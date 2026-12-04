@@ -7,21 +7,6 @@
   overflow: hidden;
 }
 
-.update-required {
-  display: grid;
-  flex: 1;
-  place-items: center;
-  padding: 2rem;
-  overflow: auto;
-  section { max-width: 36rem; }
-  h1 { font-size: 2rem; font-weight: 700; margin-bottom: 1rem; }
-  p { margin-bottom: 1rem; }
-  .update-version { opacity: 0.65; font-size: 0.875rem; }
-  .update-actions { display: flex; flex-wrap: wrap; gap: 1rem; }
-  button { padding: 0.65rem 1rem; border: 1px solid currentColor; border-radius: 0.5rem; cursor: pointer; }
-  button:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-  button:disabled { opacity: 0.5; cursor: wait; }
-}
 
 app-background {
   flex: 1 1 auto;

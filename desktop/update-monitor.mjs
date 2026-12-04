@@ -16,27 +16,25 @@ export function compareVersions(left, right) {
 }
 
 // The main process owns this state. Network failures cannot invent an update,
-// and a previously confirmed required update cannot be cleared by going offline.
+// and a previously confirmed available update cannot be cleared by going offline.
 export function createUpdateMonitor({currentVersion, loadLatest, readRemembered = async () => null,
-  remember = async () => {}, validate, onRequired = async () => {}, onChange = () => {},
+  remember = async () => {}, validate, download, install, onChange = () => {},
   onError = () => {}, intervalMs = UPDATE_INTERVAL_MS, timeoutMs = UPDATE_TIMEOUT_MS,
   schedule = (callback, ms) => setInterval(callback, ms), cancel = clearInterval}) {
   compareVersions(currentVersion, currentVersion);
   let latest = null, pending, timer, stopped = false, revision = 0, checking = false;
+  let phase='idle',progress=0,error=null,downloaded=null,operation=null;
   const lifetime = new AbortController();
   const state = () => ({currentVersion, latestVersion: latest?.version ?? null,
-    required: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision});
+    available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision,phase,progress,error});
   const emit = () => {revision++; onChange(state());};
   async function accept(value, persist) {
     if (stopped || value === null) return;
     const candidate = validate(value);
     if (latest && compareVersions(candidate.version, latest.version) <= 0) return;
-    const wasRequired = state().required;
-    latest = candidate;
+    if (compareVersions(candidate.version,currentVersion)<=0 || ['downloading','downloaded','installing'].includes(phase)) return;
+    latest = candidate;phase='available';error=null;
     emit();
-    // Disable normal operations immediately; a failed cache write must not
-    // leave an obsolete live session usable for the rest of this process.
-    if (!wasRequired && state().required) await onRequired();
     if (persist) await remember(candidate);
   }
   function check() {
@@ -59,7 +57,29 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
   return {
     state,
     check,
-    downloadUrl: () => state().required ? latest.downloadUrl : null,
+    download() {
+      if(operation)return operation;
+      if(stopped||!state().available||phase==='downloaded'||phase==='installing')return Promise.resolve(state());
+      phase='downloading';progress=0;error=null;emit();
+      operation=(async()=>{
+        try {
+          downloaded=await Promise.resolve().then(()=>download(latest,{signal:lifetime.signal,onProgress:value=>{
+            const next=Math.max(0,Math.min(100,Math.floor(value)));
+            if(!stopped&&next!==progress){progress=next;emit();}
+          }}));
+          phase='downloaded';progress=100;
+        } catch(caught) {phase='available';error='Download failed. Please try again.';onError('update_download',caught);}
+        finally {operation=null;if(!stopped)emit();}
+        return state();
+      })();
+      return operation;
+    },
+    async restart() {
+      if(phase!=='downloaded'||!downloaded)throw Error('No downloaded update.');
+      phase='installing';error=null;emit();
+      try {await install(downloaded,latest);}
+      catch(caught){phase='downloaded';error='Could not restart to update. Please try again.';emit();onError('update_install',caught);throw caught;}
+    },
     async start() {
       try {await accept(await readRemembered(), false);} catch(error) {if(error.code!=='ENOENT')onError('update_cache',error);}
       if (stopped) return;

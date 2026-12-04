@@ -19,6 +19,7 @@ import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
 import {createUpdateMonitor} from './update-monitor.mjs';
 import {loadLatestRelease} from './update-release.mjs';
+import {downloadInstaller,launchInstaller,verifyInstaller} from './update-installer.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
@@ -86,7 +87,7 @@ else {
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',frame:false,
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
       contextIsolation:true,nodeIntegration:false,sandbox:true}});
-  const stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
+  let stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,hostOrigin});
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
@@ -94,6 +95,28 @@ else {
     loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
     readRemembered:async()=>JSON.parse(await readFile(cache,'utf8')),
     remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
+    download:(release,options)=>downloadInstaller(release,{...options,directory:path.join(app.getPath('userData'),'updates'),fetcher:net.fetch}),
+    install:async(file,release)=>{
+      await verifyInstaller(file,release);
+      stopSupervision();
+      try {
+        // Resolve the current authenticated host record, not the startup PID:
+        // supervision may have restarted it since this UI opened.
+        const current=await ensureHost(hostOptions);
+        process.kill(current.pid);
+        for(let attempt=0;attempt<100;attempt++){
+          try{process.kill(current.pid,0);}catch(error){if(error.code==='ESRCH')break;throw error;}
+          if(attempt===99)throw Error('Host did not stop for installation.');
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        await launchInstaller(file,release);
+        app.quit();
+      } catch(error){
+        await ensureHost(hostOptions);
+        stopSupervision=superviseHost(hostOptions,{onError:caught=>log.error('host_restart',caught)});
+        throw error;
+      }
+    },
     onChange:state=>{if(!window.isDestroyed())window.webContents.send('desktop:update-state',state);}});
   await updates.start();
   powerMonitor.on('resume',()=>void updates.check());
@@ -139,14 +162,10 @@ else {
   invoke('desktop:state',()=>({decorated:false,maximized:window.isMaximized()}));
   invoke('desktop:minimize',()=>window.minimize());
   invoke('desktop:maximize',()=>window.isMaximized()?window.unmaximize():window.maximize());
-  invoke('desktop:close',()=>{if(updates.state().required)app.quit();else window.close();});
-  const refreshUpdates=async()=>({...updates.state(),downloadUrl:updates.downloadUrl()});
-  invoke('desktop:update-state',refreshUpdates);
-  invoke('desktop:update-download',async()=>{
-    const state=await refreshUpdates();
-    if(!state.required)throw new Error('No required update.');
-    await shell.openExternal(validateUpdate({version:state.latestVersion,downloadUrl:state.downloadUrl}).downloadUrl);
-  });
+  invoke('desktop:close',()=>window.close());
+  invoke('desktop:update-state',()=>updates.state());
+  invoke('desktop:update-download',()=>updates.download());
+  invoke('desktop:update-restart',()=>updates.restart());
   const pendingPresentation=new Map(),closing=new Map();
   const askRenderer=(method,request)=>new Promise((resolve,reject)=>{
     const id=randomUUID();

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createUpdateMonitor,compareVersions,UPDATE_INTERVAL_MS} from './update-monitor.mjs';
 import {loadLatestRelease,validateUpdate,repository} from './update-release.mjs';
-const update=version=>({version,downloadUrl:`https://github.com/${repository}/releases/download/v${version}/Pulchra-Desktop-${version}-Windows-x64-Setup.exe`});
+const update=version=>({version,sha256:'a'.repeat(64),size:1,downloadUrl:`https://github.com/${repository}/releases/download/v${version}/Pulchra-Desktop-${version}-Windows-x64-Setup.exe`});
 
 test('stable numeric versions and trusted installer URLs only',async()=>{
   assert.ok(compareVersions('0.1.10','0.1.9')>0);
   for(const version of ['v1.0.0','1.0.0-beta','01.0.0','1.0','9007199254740992.0.0']) assert.throws(()=>compareVersions(version,'1.0.0'));
   assert.throws(()=>validateUpdate({...update('1.0.0'),downloadUrl:'https://evil.example/setup.exe'}));
-  const release={tag_name:'v1.0.0',draft:false,prerelease:false,assets:[{name:'Pulchra-Desktop-1.0.0-Windows-x64-Setup.exe',state:'uploaded',size:1,browser_download_url:update('1.0.0').downloadUrl}]};
+  const release={tag_name:'v1.0.0',draft:false,prerelease:false,assets:[{name:'Pulchra-Desktop-1.0.0-Windows-x64-Setup.exe',state:'uploaded',size:1,digest:'sha256:'+'a'.repeat(64),browser_download_url:update('1.0.0').downloadUrl}]};
   assert.deepEqual(await loadLatestRelease({},async()=>Response.json(release)),update('1.0.0'));
   for(const invalid of [{...release,prerelease:true},{...release,draft:true},{...release,assets:[]}]) {
     await assert.rejects(loadLatestRelease({},async()=>Response.json(invalid)));
@@ -16,25 +16,25 @@ test('stable numeric versions and trusted installer URLs only',async()=>{
   await assert.rejects(loadLatestRelease({},async()=>new Response('',{status:404})));
 });
 
-test('startup and periodic check require an update once; offline and older feeds cannot undo it',async()=>{
-  let next=update('0.1.9'),tick,remembered,stops=0,cancelled=false;
+test('startup and periodic check offer an update; offline and older feeds cannot undo it',async()=>{
+  let next=update('0.1.9'),tick,remembered,cancelled=false;
   const monitor=createUpdateMonitor({currentVersion:'0.1.9',validate:validateUpdate,loadLatest:async()=>{
     if(next instanceof Error)throw next;return next;
-  },remember:async value=>{remembered=value;},onRequired:async()=>{stops++;},
+  },remember:async value=>{remembered=value;},
   schedule:(callback,interval)=>{assert.equal(interval,UPDATE_INTERVAL_MS);tick=callback;return 1;},cancel:()=>{cancelled=true;}});
-  await monitor.start();assert.equal(monitor.state().required,false);
+  await monitor.start();assert.equal(monitor.state().available,false);
   next=update('0.1.10');tick();await monitor.check();
-  assert.equal(monitor.state().required,true);assert.equal(stops,1);assert.equal(remembered.version,'0.1.10');
-  next=new Error('Offline');await monitor.check();assert.equal(monitor.state().required,true);
+  assert.equal(monitor.state().available,true);assert.equal(remembered.version,'0.1.10');
+  next=new Error('Offline');await monitor.check();assert.equal(monitor.state().available,true);
   next=update('0.1.8');await monitor.check();assert.equal(monitor.state().latestVersion,'0.1.10');
   monitor.stop();assert.equal(cancelled,true);
 });
 
-test('remembered requirement survives unavailable feed; installed version clears it',async()=>{
+test('remembered update survives unavailable feed; installed version clears it',async()=>{
   for(const currentVersion of ['0.1.9','0.1.10']) {
     const monitor=createUpdateMonitor({currentVersion,validate:validateUpdate,readRemembered:async()=>update('0.1.10'),
       loadLatest:async()=>{throw new Error('Offline');}});
-    await monitor.start();assert.equal(monitor.state().required,currentVersion==='0.1.9');monitor.stop();
+    await monitor.start();assert.equal(monitor.state().available,currentVersion==='0.1.9');monitor.stop();
   }
 });
 
@@ -45,7 +45,7 @@ test('bounded checks coalesce, recover from synchronous failures and stop in-fli
   }});
   await monitor.check();await monitor.check();assert.equal(calls,2);
   mode='pending';const first=monitor.check();assert.equal(monitor.check(),first);await first;
-  assert.equal(monitor.state().required,false);assert.equal(monitor.state().checking,false);
+  assert.equal(monitor.state().available,false);assert.equal(monitor.state().checking,false);
   const last=monitor.check();await Promise.resolve();monitor.stop();resolve(update('1.0.0'));await last;
-  assert.equal(monitor.state().required,false);
+  assert.equal(monitor.state().available,false);
 });

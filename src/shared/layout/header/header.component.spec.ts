@@ -1,3 +1,4 @@
+import {DesktopUpdates} from '@core/services/desktop-updates';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
 import {UserService as AccountUserService} from '@core/services/user.service';
@@ -101,9 +102,10 @@ describe('SiteHeader shared user presentation', () => {
   it('renders the hub search in the title bar and removes it when the hub closes', async () => {
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
+      {provide: DesktopUpdates, useValue: {available: () => true, busy: () => false, label: () => 'Update', error: () => null, activate: vi.fn()}},
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: () => null, userByID: () => null}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => [], pendingCommunities: () => [], busy: () => false, error: () => null}, currentUser: () => null, userByID: () => null}},
       {provide: CommunityDownloads, useValue: {unavailable: () => false, progress: () => []}},
     ]});
     const header = TestBed.createComponent(SiteHeader);
@@ -113,6 +115,9 @@ describe('SiteHeader shared user presentation', () => {
     hub.componentInstance.searchPublicCommunities.subscribe(search);
     await header.whenStable();
     const root = header.nativeElement as HTMLElement;
+    const update = root.querySelector('app-update-button')!;
+    expect(update.querySelector('button')?.textContent?.trim()).toBe('Update');
+    expect(update.nextElementSibling?.classList.contains('account-menu')).toBe(true);
     const input = root.querySelector<HTMLInputElement>('header #community-discovery-query')!;
     expect(input).not.toBeNull();
     expect(hub.nativeElement.querySelector('form[role="search"]')).toBeNull();

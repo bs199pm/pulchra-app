@@ -41,7 +41,6 @@ import {MessageBoardService} from '@core/services/message-board.service';
 import {CommunityRulesService} from '@core/services/community-rules.service';
 import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 import {SiteHeader} from '@shared/layout/header/header.component';
-import {AboutPulchraComponent} from './about-pulchra/about-pulchra.component';
 import {AccountTitlebar} from '@shared/components/account-titlebar/account-titlebar.component';
 
 @Component({
@@ -60,7 +59,6 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
     HlmSpinnerImports,
     SiteHeader,
     AccountTitlebar,
-    AboutPulchraComponent,
   ],
   providers: [
     provideIcons({

@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
     state:()=>ipcRenderer.invoke('desktop:update-state'),
     onChange:receive=>subscribe('desktop:update-state',receive),
     download:()=>ipcRenderer.invoke('desktop:update-download'),
+    restart:()=>ipcRenderer.invoke('desktop:update-restart'),
   },
   window:{
     onFocusChanged:receive=>subscribe('desktop:focus',receive),

@@ -261,11 +261,7 @@ describe('LoginPage', () => {
 
     const version = (fixture.nativeElement as HTMLElement).querySelector('.account-version');
     expect(version?.textContent).toContain('Version 9.8.7');
-    const about = (fixture.nativeElement as HTMLElement).querySelector('app-about-pulchra');
-    expect(about?.textContent).toContain('No central server');
-    expect(about?.querySelector('.about-heading')).toBeNull();
-    expect(version!.compareDocumentPosition(about!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(about?.querySelector('form')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-about-pulchra')).toBeNull();
   });
 
   it.each(['ready', 'enrollment_required'] as const)('loads %s account status before a profile is available', async kind => {

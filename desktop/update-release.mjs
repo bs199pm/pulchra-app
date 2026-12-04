@@ -1,4 +1,4 @@
-export const repository = 'matthewMelang/pulchra-frontend';
+export const repository = 'bs199pm/pulchra-app';
 export const releaseEndpoint = `https://api.github.com/repos/${repository}/releases/latest`;
 import {compareVersions} from './update-monitor.mjs';
 
@@ -6,7 +6,8 @@ export function validateUpdate(value) {
   compareVersions(value?.version, value?.version);
   const downloadUrl = `https://github.com/${repository}/releases/download/v${value.version}/Pulchra-Desktop-${value.version}-Windows-x64-Setup.exe`;
   if (value.downloadUrl !== downloadUrl) throw new Error('Invalid update download.');
-  return {version: value.version, downloadUrl};
+  if (!/^[a-f0-9]{64}$/i.test(value.sha256??'') || !Number.isSafeInteger(value.size) || value.size<=0 || value.size>=2**31) throw Error('Invalid update integrity metadata.');
+  return {version: value.version, downloadUrl,sha256:value.sha256.toLowerCase(),size:value.size};
 }
 
 export async function loadLatestRelease({signal}, fetcher = fetch) {
@@ -20,5 +21,5 @@ export async function loadLatestRelease({signal}, fetcher = fetch) {
   const version = release.tag_name.slice(1);
   const name = `Pulchra-Desktop-${version}-Windows-x64-Setup.exe`;
   const asset = release.assets?.find(asset => asset.name === name && asset.state === 'uploaded' && asset.size > 0);
-  return validateUpdate({version, downloadUrl: asset?.browser_download_url});
+  return validateUpdate({version, downloadUrl: asset?.browser_download_url,sha256:asset?.digest?.replace(/^sha256:/,''),size:asset?.size});
 }

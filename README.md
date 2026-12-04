@@ -92,9 +92,9 @@ The packaged host/media executables are outside ASAR under `resources/host`; the
 
 ## Package, publish and retain releases
 
-The desktop checks the latest stable GitHub release at startup, every 30 minutes, and after resume from sleep. A newer version with an uploaded Windows installer replaces the normal interface with a required-update screen and shuts down account operations. Download opens that release's installer in the default browser; the user installs it and restarts Pulchra. The installer preserves account data. There is no dismiss or automatic installer execution. Browser users are unaffected.
+The desktop checks `bs199pm/pulchra-app` for stable GitHub releases at startup, every 30 minutes, and after resume from sleep. A newer release with an uploaded Windows installer and GitHub SHA-256 digest shows an **Update** button immediately left of the profile picture (also available on the account title bar). Clicking it downloads in the background with percentage progress and verifies the installer before offering **Restart now**. Cancel keeps the app usable and leaves **Restart to update** available. Download failures can be retried.
 
-Checks use the public, unauthenticated GitHub API for this repository. While the repository is private during development, ordinary installations receive no update information; making the repository public enables checks without shipping credentials. Unavailable/invalid feeds leave the app usable unless it has already confirmed a required update. That requirement is remembered across restarts and offline use until the installed version catches up. No repository visibility is changed by these commands.
+Confirming restart stops the owned host to release its executable, launches the silent installer in the current installation directory, and exits the desktop. The installer preserves account data, starts the host, and reopens the app. Normal desktop closes still leave the host running. Checks use the public unauthenticated GitHub API; unavailable or invalid feeds never block the app. Browser sessions do not install desktop updates. Existing installations need a release containing this updater before they can use the new flow.
 
 Run these commands on Windows x64 with Node 24 or newer, after installing dependencies and the pinned SDK as described above:
 

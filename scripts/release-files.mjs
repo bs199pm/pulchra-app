@@ -3,7 +3,7 @@ import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 
-export const repository = 'matthewMelang/pulchra-frontend';
+export const repository = 'bs199pm/pulchra-app';
 export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export async function qualifiedHostBinary(file, expectedHash) {
   if (!file || !path.isAbsolute(file) || await sha256(file) !== expectedHash)

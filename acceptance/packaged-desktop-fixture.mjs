@@ -40,10 +40,10 @@ export async function packagedDesktop(t,prefix,{withServer=false,enableMedia=fal
     await writeFile(config,JSON.stringify({bind,data_dir:path.join(root,'vault'),local_token_stdin:true,browser_origins:['pulchra-ui://app']}));
   }
   const username='desktop_test',password='Desktop!21-'+randomBytes(20).toString('hex');
-  let app,page,client;
+  let app,page,client,appProcess;
   const close=async()=>{
-    if(app&&app.process().exitCode===null){
-      const exited=once(app.process(),'exit',{signal:AbortSignal.timeout(12000)});
+    if(app&&appProcess.exitCode===null){
+      const exited=once(appProcess,'exit',{signal:AbortSignal.timeout(12000)});
       await app.evaluate(({app})=>{setTimeout(()=>app.quit(),0);});await exited;
     }
     app=undefined;
@@ -65,9 +65,10 @@ export async function packagedDesktop(t,prefix,{withServer=false,enableMedia=fal
       try{process.kill(saved.pid);}catch(e){if(e.code!=='ESRCH')throw e;}
     });
   });
-  return {directory,env,executablePath,username,password,close,get app(){return app;},get client(){return client;},
+  return {directory,env,executablePath,username,password,close,disconnectClient(){client?.disconnect();client=undefined;},get app(){return app;},get client(){return client;},
     async launch(args=[]){
       app=await electron.launch({executablePath,env,args:['--user-data-dir='+directory,...args],timeout:30000});
+      appProcess=app.process();
       page=await app.firstWindow();page.setDefaultTimeout(20000);
       await page.waitForURL('pulchra-ui://app/**');
       const credentials=await page.evaluate(()=>({endpoint:window.pulchraDesktop.hostOrigin,token:window.pulchraDesktop.hostToken}));

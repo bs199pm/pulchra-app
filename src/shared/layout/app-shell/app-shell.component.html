@@ -1,21 +1,3 @@
-@if (updates.required()) {
-  <app-background>
-    <account-titlebar />
-    <main id="main-content" class="update-required" aria-labelledby="update-title">
-      <section role="alert">
-        <h1 id="update-title">Update required</h1>
-        <p>Pulchra Desktop {{ updates.state()?.latestVersion }} is available.</p>
-        <p>Download and install the new version to continue. Your account will be kept.</p>
-        <p class="update-version">Installed version: {{ updates.state()?.currentVersion }}</p>
-        <div class="update-actions">
-          <button type="button" (click)="updates.download()" [disabled]="updates.opening()">Download update</button>
-          @if (updates.canQuit) {<button type="button" (click)="updates.quit()">Quit</button>}
-        </div>
-        @if (updates.error()) { <p role="alert">{{ updates.error() }}</p> }
-      </section>
-    </main>
-  </app-background>
-} @else {
 <a class="skip-link" href="#main-content">Skip to main content</a>
 @if (!focusLockActive()) {
   <hlm-toaster position="top-center" theme="dark" [visibleToasts]="1" offset="calc(var(--desktop-titlebar-height, 0px) + 12px)" />
@@ -100,4 +82,3 @@
     </div>
   }
 </app-background>
-}

@@ -6,7 +6,6 @@ import {DESKTOP_WINDOW} from '@core/services/desktop-window.service';
 import {listenWindowFocus} from '@core/services/window-focus';
 import {listenStandardLibrary} from '@core/services/standard-library-events';
 import {AccountTitlebar} from '@shared/components/account-titlebar/account-titlebar.component';
-import {DesktopUpdates} from '@core/services/desktop-updates';
 import {missingStandardLibraryIntegration} from '@core/services/standard-library-bridge';
 import {
   ChangeDetectionStrategy,
@@ -87,7 +86,6 @@ export class AppShell implements OnInit {
   private readonly notificationFavicon = inject(NotificationFaviconService);
   private readonly messageNotifications = inject(MessageNotificationService);
   private readonly appNotifications = inject(AppNotificationService);
-  protected readonly updates = inject(DesktopUpdates);
   protected readonly missingIntegration = missingStandardLibraryIntegration;
   private readonly focusShieldEnabled = inject(WINDOW_FOCUS_SHIELD_ENABLED);
   protected readonly ui = inject(UiCoordinator);
@@ -116,7 +114,7 @@ export class AppShell implements OnInit {
     const preview = this.themePreview.current();
     const color = preview?.communityId === community?.community_id ? preview?.color : community?.theme_color;
     const showCommunityTheme = inCommunity && this.ui.unlocked()
-      && !this.focusLockActive() && !this.sessionBootstrapPending() && !this.updates.required();
+      && !this.focusLockActive() && !this.sessionBootstrapPending();
     const tokens = communityTheme(showCommunityTheme ? color : null);
     const style = this.themeDocument.documentElement.style;
     for (const [name, value] of Object.entries(tokens)) style.setProperty(name, value);
@@ -252,7 +250,7 @@ export class AppShell implements OnInit {
       if (this.profileLogin.authenticated()) queueMicrotask(() => void this.resumeJoinLink());
     });
     effect(() => {
-      if (this.sessionBootstrapPending() || this.signingIn() || this.ui.changingCommunity() || this.focusLockActive() || this.updates.required()) return;
+      if (this.sessionBootstrapPending() || this.signingIn() || this.ui.changingCommunity() || this.focusLockActive()) return;
       const onLogin = this.routeUrl().split(/[?#]/u)[0] === '/login';
       const authenticated = this.appReady() || this.authenticatedAccountUsername() !== null;
       if (!authenticated && !onLogin) {
@@ -273,7 +271,7 @@ export class AppShell implements OnInit {
     });
     inject(DestroyRef).onDestroy(() => { this.accountLifecycle++; });
     effect(() => {
-      const concealed = this.updates.required() || this.focusLockActive() || this.sessionBootstrapPending();
+      const concealed = this.focusLockActive() || this.sessionBootstrapPending();
       const shielded = concealed || this.ui.changingCommunity();
       const authenticated = this.appReady() || this.authenticatedAccountUsername() !== null;
       this.profileLogin.shielded.set(shielded || !authenticated);
@@ -314,7 +312,6 @@ export class AppShell implements OnInit {
       const authenticated =
         this.appReady() || this.authenticatedAccountUsername() !== null;
       if (
-        this.updates.required() ||
         !authenticated ||
         this.focusLockActive() ||
         this.prototype.busy() ||
