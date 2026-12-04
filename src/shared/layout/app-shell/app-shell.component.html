@@ -1,0 +1,103 @@
+@if (updates.required()) {
+  <app-background>
+    <account-titlebar />
+    <main id="main-content" class="update-required" aria-labelledby="update-title">
+      <section role="alert">
+        <h1 id="update-title">Update required</h1>
+        <p>Pulchra Desktop {{ updates.state()?.latestVersion }} is available.</p>
+        <p>Download and install the new version to continue. Your account will be kept.</p>
+        <p class="update-version">Installed version: {{ updates.state()?.currentVersion }}</p>
+        <div class="update-actions">
+          <button type="button" (click)="updates.download()" [disabled]="updates.opening()">Download update</button>
+          @if (updates.canQuit) {<button type="button" (click)="updates.quit()">Quit</button>}
+        </div>
+        @if (updates.error()) { <p role="alert">{{ updates.error() }}</p> }
+      </section>
+    </main>
+  </app-background>
+} @else {
+<a class="skip-link" href="#main-content">Skip to main content</a>
+@if (!focusLockActive()) {
+  <hlm-toaster position="top-center" theme="dark" [visibleToasts]="1" offset="calc(var(--desktop-titlebar-height, 0px) + 12px)" />
+}
+
+<app-background>
+  @if (missingIntegration()) {
+    <p role="alert">This feature is unavailable in this version of Pulchra.</p>
+  }
+  @if (suspendingView() && !focusLockActive()) {
+    <account-titlebar />
+  }
+  @if (suspendingView() && !focusLockActive()) {
+    <!-- Keep private content hidden while checking the account session. -->
+    <main id="main-content" tabindex="-1" class="account-main">
+
+    </main>
+  }
+  @if (focusLockActive()) {
+    <div class="focus-shield">
+    <account-titlebar />
+    <main id="main-content" tabindex="-1" class="focus-lock-main">
+      <focus-lock-screen
+        [phase]="focusLockPhase()"
+        [policy]="focusUnlockPolicy()"
+        (pinSubmitted)="submitFocusPin($event)"
+        (helloRetry)="retryWindowsHello()"
+        (retryRequested)="retryFocusUnlock()"
+      />
+    </main>
+    </div>
+  }
+  @if (!suspendingView() && (!focusLockActive() || retainFocusView())) {
+    <div class="session-content" [class.focus-concealed]="focusLockActive()"
+      [attr.inert]="focusLockActive() ? '' : null" [attr.aria-hidden]="focusLockActive() ? 'true' : null">
+    @if (authenticatedViewReady()) {
+      <site-header
+        [accountLabel]="authenticatedAccountUsername()"
+        (accountLocked)="trackAccountAuthentication(null)"
+      />
+    }
+
+    <main
+      [attr.id]="focusLockActive() ? null : 'main-content'"
+      tabindex="-1"
+      [class.account-main]="!authenticatedViewReady()"
+      [class.authenticated-main]="authenticatedViewReady()"
+      [attr.inert]="ui.changingCommunity() && !ui.retainingCreationForm() ? '' : null"
+      [attr.aria-busy]="ui.changingCommunity() ? 'true' : null"
+    >
+      @if (authenticatedViewReady()) {
+        <hlm-alert-dialog [state]="ui.confirmation() ? 'open' : 'closed'" [disableClose]="true">
+          <hlm-alert-dialog-content *hlmAlertDialogPortal>
+            <hlm-alert-dialog-header>
+              <h2 hlmAlertDialogTitle>Are you sure?</h2>
+              <p hlmAlertDialogDescription>
+                Pulchra needs your approval before making this sensitive change.
+              </p>
+            </hlm-alert-dialog-header>
+            <hlm-alert-dialog-footer>
+              <button hlmAlertDialogCancel type="button" (click)="ui.rejectConfirmation()">Cancel</button>
+              <button hlmAlertDialogAction type="button" (click)="ui.executeConfirmation()">Yes, continue</button>
+            </hlm-alert-dialog-footer>
+          </hlm-alert-dialog-content>
+        </hlm-alert-dialog>
+        @if (!communityEntryBlocked()) { <router-outlet /> }
+        <app-overlay-host />
+        <!-- Keep call audio and popout position alive when the routed page changes. -->
+        <call-popout
+          [activeChannelID]="callPageChannelID()"
+          [activeChannelTab]="callPageTab()"
+          (returnToCall)="returnToCall($event)"
+        />
+      } @else {
+        <app-login
+          [authenticatedSessionUsername]="authenticatedAccountUsername()"
+          (accountAuthenticationChange)="trackAccountAuthentication($event)"
+          (signingInChange)="signingIn.set($event)"
+        />
+      }
+    </main>
+    </div>
+  }
+</app-background>
+}

@@ -1,0 +1,485 @@
+{
+  "presentation": {
+    "rules": [
+      {
+        "selector": ".card",
+        "styles": {
+          "display": "grid"
+        }
+      },
+      {
+        "selector": ".card",
+        "styles": {
+          "gap": "calc(var(--space) * 2)"
+        }
+      },
+      {
+        "selector": ".card",
+        "styles": {
+          "padding": "1rem"
+        }
+      },
+      {
+        "selector": ".card",
+        "styles": {
+          "font-family": "\"Noto Sans\", \"Segoe UI\", sans-serif"
+        }
+      },
+      {
+        "selector": ".row",
+        "styles": {
+          "display": "inline-flex"
+        }
+      },
+      {
+        "selector": ".row",
+        "styles": {
+          "align-items": "center"
+        }
+      },
+      {
+        "selector": ".row",
+        "styles": {
+          "gap": "8px"
+        }
+      },
+      {
+        "selector": ".row",
+        "styles": {
+          "position": "relative"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "display": "inline-flex"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "border": "1px solid transparent"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "border-radius": "9999px"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "padding": "4px 12px"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "background": "var(--accent)"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "background-clip": "padding-box"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "color": "#111"
+        }
+      },
+      {
+        "selector": ".button",
+        "styles": {
+          "transition": "all 150ms ease"
+        }
+      },
+      {
+        "selector": ".button:focus-visible",
+        "styles": {
+          "outline": "2px solid var(--accent)"
+        }
+      },
+      {
+        "selector": ".button:focus-visible",
+        "styles": {
+          "outline-offset": "2px"
+        }
+      },
+      {
+        "selector": ".button:focus-visible",
+        "styles": {
+          "box-shadow": "0 0 0 2px #111, 0 0 0 4px var(--accent)"
+        }
+      },
+      {
+        "selector": ".button:disabled",
+        "styles": {
+          "opacity": ".4"
+        }
+      },
+      {
+        "selector": ".button:disabled",
+        "styles": {
+          "cursor": "not-allowed"
+        }
+      },
+      {
+        "selector": ".button:disabled",
+        "styles": {
+          "animation": "none"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "appearance": "none"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "width": "36px"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "height": "18.4px"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "border-radius": "9999px"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "background": "#64748b"
+        }
+      },
+      {
+        "selector": ".switch",
+        "styles": {
+          "cursor": "pointer"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "position": "absolute"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "width": "14px"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "height": "14px"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "border-radius": "50%"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "background": "#fff"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "pointer-events": "none"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "transform": "translateX(2px)"
+        }
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "transition": "transform 100ms ease-in-out"
+        }
+      },
+      {
+        "selector": ".switch:checked + .thumb",
+        "styles": {
+          "transform": "translateX(calc(18px + 2px))"
+        }
+      },
+      {
+        "selector": ".row:has(> .switch:checked)",
+        "styles": {
+          "color": "var(--accent)"
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "content": "\"\""
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "display": "inline-block"
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "width": "4px"
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "height": "4px"
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "background": "currentColor"
+        }
+      },
+      {
+        "selector": ".badge::before",
+        "styles": {
+          "border-radius": "50%"
+        }
+      },
+      {
+        "selector": ":is(input, select):not(:disabled)",
+        "styles": {
+          "border": "1px solid var(--accent)"
+        }
+      },
+      {
+        "selector": "input::placeholder",
+        "styles": {
+          "color": "rgb(120 120 120 / .8)"
+        }
+      },
+      {
+        "selector": "::selection",
+        "styles": {
+          "color": "#fff"
+        }
+      },
+      {
+        "selector": "::selection",
+        "styles": {
+          "background": "#123"
+        }
+      },
+      {
+        "selector": "[data-state=\"open\"]",
+        "styles": {
+          "animation": "enter 200ms ease-out both"
+        }
+      },
+      {
+        "selector": ".row",
+        "styles": {
+          "flex-direction": "column"
+        },
+        "container": "(max-width: 360px)"
+      },
+      {
+        "selector": ".badge",
+        "styles": {
+          "padding-block": "2px"
+        },
+        "container": "(min-height: 100px)"
+      },
+      {
+        "selector": ".thumb",
+        "styles": {
+          "transition": "none"
+        },
+        "reduced_motion": true
+      }
+    ],
+    "keyframes": {
+      "enter": [
+        {
+          "offset": 0,
+          "styles": {
+            "opacity": "0",
+            "transform": "translateY(4px) scale(.95)"
+          }
+        },
+        {
+          "offset": 100,
+          "styles": {
+            "opacity": "1",
+            "transform": "translateY(0) scale(1)"
+          }
+        }
+      ]
+    }
+  },
+  "id": "card",
+  "attributes": {
+    "class": "card"
+  },
+  "tag": "div",
+  "text": "",
+  "styles": {
+    "--accent": "oklch(.7 .15 240)",
+    "--space": "4px"
+  },
+  "command": null,
+  "arguments": {},
+  "children": [
+    {
+      "attributes": {
+        "class": "row"
+      },
+      "tag": "div",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [
+        {
+          "id": "toggle",
+          "attributes": {
+            "aria-label": "Enabled",
+            "class": "switch"
+          },
+          "tag": "input",
+          "text": "",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": [],
+          "field": {
+            "name": "enabled",
+            "label": "Enabled",
+            "kind": "checkbox",
+            "required": false,
+            "value": false
+          }
+        },
+        {
+          "attributes": {
+            "class": "thumb"
+          },
+          "tag": "span",
+          "text": "",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": []
+        },
+        {
+          "attributes": {
+            "class": "badge"
+          },
+          "tag": "span",
+          "text": "",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": [
+            {
+              "tag": "text",
+              "text": "Enabled",
+              "styles": {},
+              "command": null,
+              "arguments": {},
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "name",
+      "attributes": {
+        "aria-label": "Name",
+        "placeholder": "Name"
+      },
+      "tag": "input",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [],
+      "field": {
+        "name": "name",
+        "label": "Name",
+        "kind": "text",
+        "required": false
+      }
+    },
+    {
+      "id": "choice",
+      "attributes": {
+        "aria-label": "Choice"
+      },
+      "tag": "select",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [],
+      "field": {
+        "name": "choice",
+        "label": "Choice",
+        "required": false,
+        "options": [
+          {
+            "value": "a",
+            "label": "First"
+          },
+          {
+            "value": "b",
+            "label": "Second"
+          }
+        ]
+      }
+    },
+    {
+      "id": "save",
+      "attributes": {
+        "class": "button",
+        "data-state": "open"
+      },
+      "tag": "button",
+      "text": "",
+      "styles": {},
+      "command": "save",
+      "arguments": {},
+      "children": [
+        {
+          "tag": "text",
+          "text": "Save",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": []
+        }
+      ]
+    }
+  ],
+  "revision": "22b4dc52c69aa6c6ddd6088b6d70c9fb48d91f294b2247fe67f9abdc7116e4b3"
+}

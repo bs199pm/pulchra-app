@@ -1,0 +1,174 @@
+@for (section of sections(); track section.key) {
+  <section
+    hlmCollapsible
+    class="channel-section"
+    [expanded]="sectionExpansion().get(section.key) ?? (section.channels.length > 0)"
+    (expandedChange)="setExpanded(section.key, $event)"
+  >
+    <div class="channel-group-heading">
+      <button hlmSidebarGroupLabel hlmCollapsibleTrigger class="channel-group-label" type="button">
+        <ng-icon name="lucideChevronRight" aria-hidden="true" />
+        <span class="truncate">{{ section.label }}</span>
+      </button>
+      @if (section.key === 'pinned') {
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Edit Pinned channels"
+          hlmTooltip="Edit Pinned channels" (click)="pinnedChannelsEditRequested.emit()">
+          <ng-icon name="lucidePencil" aria-hidden="true" />
+        </button>
+      } @else if (boards.canManageChannelGroups()) {
+        <button
+          hlmBtn
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          [attr.aria-label]="section.group ? 'Edit ' + section.group.name : 'Edit Uncategorized'"
+          [hlmTooltip]="section.group ? 'Edit ' + section.group.name : 'Edit Uncategorized'"
+          position="bottom"
+          (click)="channelGroupEditRequested.emit(section.group)"
+        >
+          <ng-icon name="lucidePencil" aria-hidden="true" />
+        </button>
+      }
+      @if (section.key !== 'pinned' && boards.canCreateChannels()) {
+        <button
+          hlmBtn
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          [attr.aria-label]="section.group ? 'Create message board in ' + section.group.name : 'Create uncategorized message board'"
+          [hlmTooltip]="section.group ? 'Create message board in ' + section.group.name : 'Create uncategorized message board'"
+          position="bottom"
+          (click)="channelCreateRequested.emit(section.group)"
+        >
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+        </button>
+      }
+    </div>
+    <div hlmCollapsibleContent class="channel-category-content">
+      <ul hlmSidebarMenu [attr.aria-label]="section.key === 'pinned' ? section.label : section.label + ' channels'">
+        @for (channel of section.channels; track channel.channelID) {
+          <li hlmSidebarMenuItem animate.enter="channel-row-enter">
+            <div class="channel-row">
+            <button
+              hlmSidebarMenuButton
+              type="button"
+              size="default"
+              class="channel-button"
+              [attr.aria-disabled]="!boards.canOpenChannel(channel)"
+              [cdkContextMenuTriggerFor]="channelMenu"
+              (cdkContextMenuOpened)="prepareMenu(channel)"
+              [isActive]="boards.selectedChannel()?.channelID === channel.channelID"
+              [closeMobileSidebarOnClick]="true"
+              (click)="selectChannel(channel)"
+            >
+              <channel-name [channelID]="channel.channelID" [compact]="true" [showDescription]="false" [muteWhenRead]="true" />
+              @if (boards.channelViewers().get(channel.channelID); as viewers) {
+                <span class="channel-viewers" role="img" [attr.aria-label]="viewers.length + ' other people viewing ' + channel.name">
+                  @for (userID of viewers.slice(0, 3); track userID) {
+                    <span class="channel-viewer-avatar" aria-hidden="true">
+                      <user-display [userID]="userID" [profilePictureSize]="22" [showDisplayName]="false"
+                        [showUsername]="false" [showActivityStatus]="false" [clickable]="false" [contentGap]="0" />
+                    </span>
+                  }
+                  @if (viewers.length > 3) { <span class="channel-viewer-overflow" aria-hidden="true">+{{ viewers.length - 3 }}</span> }
+                </span>
+              }
+            </button>
+            @if (voiceSeats().get(channel.channelID); as occupiedSeats) {
+              <button type="button" class="voice-info" (click)="toggleVoiceParticipants(channel.channelID)"
+                [attr.aria-expanded]="!collapsedVoiceChannels().has(channel.channelID)"
+                [attr.aria-controls]="'voice-list-' + section.key + '-' + channel.channelID"
+                [attr.aria-label]="(collapsedVoiceChannels().has(channel.channelID) ? 'Show' : 'Hide') + ' voice participants in ' + channel.name"
+                [hlmTooltip]="collapsedVoiceChannels().has(channel.channelID) ? 'Show participants' : 'Hide participants'">
+                @if (voiceDurations().get(channel.channelID); as duration) {
+                  <span class="voice-duration" aria-label="Call duration">{{ duration }}</span>
+                }
+                <span class="voice-seat-count" [class.voice-seat-count--full]="occupiedSeats >= voiceSeatLimit"
+                  [attr.aria-label]="occupiedSeats + ' of ' + voiceSeatLimit + ' voice seats occupied'">
+                  {{ occupiedSeats }}/{{ voiceSeatLimit }}
+                </span>
+              </button>
+            }
+            </div>
+            <ng-template #channelMenu>
+              <hlm-dropdown-menu class="block min-w-52" [attr.aria-label]="channel.name + ' options'">
+                @if (canQuickJoin(channel)) {
+                  <button hlmDropdownMenuItem type="button" [disabled]="quickJoinDisabled(channel.channelID)" (triggered)="joinVoiceChat(channel)">
+                    <ng-icon name="lucidePhone" aria-hidden="true" />
+                    Join voice chat
+                  </button>
+                }
+                <button hlmDropdownMenuItem type="button" [disabled]="!pins.ready() || pins.saving()"
+                  (triggered)="pins.toggle(channel.channelID)">
+                  <ng-icon [name]="pins.isPinned(channel.channelID) ? 'lucidePinOff' : 'lucidePin'" aria-hidden="true" />
+                  {{ pins.isPinned(channel.channelID) ? 'Unpin channel' : 'Pin channel' }}
+                </button>
+                <button hlmDropdownMenuItem type="button" [disabled]="readPending() || boards.unreadCountForChannel(channel.channelID) === 0" (triggered)="readAll(channel.channelID)">
+                  <ng-icon name="lucideCheckCheck" aria-hidden="true" />
+                  Read all
+                </button>
+                <div hlmDropdownMenuSeparator></div>
+                <button hlmDropdownMenuItem [hlmDropdownMenuSubTrigger]="muteMenu" side="right" align="start" type="button"
+                  [disabled]="!notifications.ready() || notifications.saving()">
+                  <ng-icon name="lucideBellOff" aria-hidden="true" />
+                  {{ notifications.isMuted(channel.channelID) ? 'Change channel mute' : 'Mute channel' }}
+                  <ng-icon name="lucideChevronRight" class="ml-auto" aria-hidden="true" />
+                </button>
+              </hlm-dropdown-menu>
+            </ng-template>
+            <ng-template #muteMenu>
+              <hlm-dropdown-menu-sub class="block min-w-52" aria-label="Channel mute duration">
+                @if (notifications.mutedUntil(channel.channelID); as until) {
+                  <div hlmDropdownMenuLabel>Muted until {{ until | date:'short' }}</div>
+                } @else if (notifications.mutedUntil(channel.channelID) === 0) {
+                  <div hlmDropdownMenuLabel>Muted until you turn it back on</div>
+                } @else { <div hlmDropdownMenuLabel>Mute notification popups</div> }
+                <button hlmDropdownMenuItem type="button" (triggered)="notifications.setMute(channel.channelID, null)">
+                  <ng-icon name="lucideBell" aria-hidden="true" />
+                  Unmute channel
+                </button>
+                <div hlmDropdownMenuSeparator></div>
+                @for (option of muteOptions; track option.duration) {
+                  <button hlmDropdownMenuItem type="button" (triggered)="notifications.setMute(channel.channelID, option.duration)">
+                    <ng-icon [name]="option.duration === 0 ? 'lucideBellOff' : 'lucideClock'" aria-hidden="true" />
+                    {{ option.label }}
+                  </button>
+                }
+              </hlm-dropdown-menu-sub>
+            </ng-template>
+            @if (voiceParticipants().get(channel.channelID); as participants) {
+              <div class="voice-tree" [hidden]="collapsedVoiceChannels().has(channel.channelID)">
+              <button type="button" class="voice-dropline" (click)="collapseVoiceParticipants(channel.channelID, $event)"
+                [attr.aria-label]="'Hide voice participants in ' + channel.name" tabindex="-1"></button>
+              <ul [id]="'voice-list-' + section.key + '-' + channel.channelID" class="voice-participants" [attr.aria-label]="'In voice call in ' + channel.name">
+                @for (userID of participants; track userID) {
+                  <li class="voice-participant">
+                    <user-display [userID]="userID" [profilePictureSize]="24"
+                      [showUsername]="false" [showActivityStatus]="false" displayNameSize="text-sm" />
+                    <span class="voice-media">
+                      @for (indicator of voiceMedia().get(channel.channelID)?.get(userID); track $index) {
+                        @if (indicator.image) {
+                          <img [src]="indicator.image" [alt]="indicator.label" width="16" height="16" [hlmTooltip]="indicator.label" />
+                        } @else {
+                          <ng-icon [name]="indicator.icon" size="12px" role="img" aria-hidden="false" [attr.aria-label]="indicator.label"
+                            [hlmTooltip]="indicator.label" />
+                        }
+                      }
+                    </span>
+                  </li>
+                }
+              </ul>
+              </div>
+            }
+          </li>
+        } @empty {
+          @if (boards.channelLoadState() === 'ready' && !boards.channelRecoveryAttempts()) {
+          <li hlmEmpty class="empty-channels">
+            <div hlmEmptyHeader><p hlmEmptyDescription>No message boards in this group.</p></div>
+          </li>
+          }
+        }
+      </ul>
+    </div>
+  </section>
+}

@@ -1,0 +1,105 @@
+<div class="page channel-messages-page" [notificationSeen]="notificationCommunity() ? {kinds: ['community_accepted'], communityId: notificationCommunity()!.community_id} : null"
+  [notificationSeenEnabled]="active() && boards.messageLoadState() === 'ready'">
+  <div #messageArea class="channel-message-area" (scroll)="onScroll()" (scrollend)="onScrollEnd()"
+    (wheel)="onViewportInteraction()" (pointerdown)="onViewportInteraction()"
+    (touchstart)="onViewportInteraction()" (keydown)="onViewportInteraction()" tabindex="-1" role="region" aria-label="Channel messages">
+    <div #messageContent class="channel-message-content" [messageArrivals]="displayItems()"
+      [arrivalContext]="channelID()" [arrivalsReady]="boards.messageLoadState() === 'ready'" [arrivalsActive]="active()">
+      @switch (boards.messageLoadState()) {
+        @case ('loading') {
+          <app-skeleton-layout layout="messages" [rows]="3" label="Loading messages" />
+        }
+        @case ('unavailable') {
+          <div hlmEmpty class="channel-empty-state">
+            <div hlmAlert variant="destructive" role="alert">
+              <h2 hlmAlertTitle>
+                Message history is not available{{ channel()?.name ? ' for ' + channel()?.name : '' }}
+              </h2>
+              <p hlmAlertDescription>
+                The current native protocol transport can list channels, but does not expose
+                verified message bodies and authors.
+              </p>
+            </div>
+            <button hlmBtn type="button" variant="outline" (click)="boards.refreshMessages()">
+              Retry
+            </button>
+          </div>
+        }
+        @default {
+          @if (boards.olderMessagesLoading()) {
+            <div class="history-status" role="status"><hlm-spinner aria-label="Loading older messages" /></div>
+          } @else if (boards.olderMessagesError(); as error) {
+            <div class="history-status" role="status">{{ error }} <button hlmBtn variant="ghost" size="sm" (click)="loadOlderMessages()">Retry</button></div>
+          } @else if (hasOlderMessages()) {
+            <div class="history-status"><button hlmBtn type="button" variant="ghost" size="sm" (click)="loadOlderMessages()">Load older messages</button></div>
+          }
+          @for (item of displayItems(); track item.key) {
+            @if (item.dateChangeEventName; as dateLabel) {
+              <channel-event [eventName]="dateLabel" [showDivider]="true" />
+            }
+            <user-message
+              [commandDisplayed]="item.message" [commandDisplayedEnabled]="active()"
+              [notificationSeen]="{kinds: ['community_mention', 'community_role_mention'], resourceId: item.message.messageID, communityId: notificationCommunity()?.community_id}"
+              [notificationSeenEnabled]="active() && !!notificationCommunity() && item.message.state === 'ready'"
+              [attr.data-message-id]="item.message.messageID"
+              [message]="item.message"
+              [sameUserAbove]="item.sameUserAbove"
+              [sameUserBelow]="item.sameUserBelow"
+              [jumpHighlighted]="item.message.messageID === highlightedMessageID()"
+              (replyRequested)="beginReply($event)"
+              (messageSelected)="jumpToMessage($event)"
+              (privateReplyDismissed)="dismissPrivateReply($event)"
+            />
+          } @empty {
+            <div hlmEmpty class="channel-empty-state" role="status">
+              <div hlmEmptyHeader>
+                <div hlmEmptyMedia>
+                  <div class="channel-empty-icon" aria-hidden="true">
+                    @if (channel()?.stillMediaID ?? channel()?.mediaID; as icon) {
+                      <media-display class="channel-icon-still" [class.channel-icon-hidden]="emptyAnimatedIcon()?.imageReady() ?? false"
+                        [mediaID]="icon" [channelID]="channelID()" [animate]="!!channel()?.stillMediaID"
+                        [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+                      @if (channel()?.mediaID && channel()?.mediaID !== channel()?.stillMediaID) {
+                        <media-display #emptyAnimatedIcon class="channel-icon-animated" [class.channel-icon-hidden]="!emptyAnimatedIcon.imageReady()"
+                          [mediaID]="channel()!.mediaID!" [channelID]="channelID()"
+                          [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+                      }
+                    } @else {
+                      <ng-icon name="lucideHash" size="30px" class="text-muted-foreground" aria-hidden="true" />
+                    }
+                  </div>
+                </div>
+                <h2 hlmEmptyTitle>{{ emptyHeading() || 'Start the conversation in ' + channel()?.name }}</h2>
+                <p hlmEmptyDescription>
+                  Share the first update and give everyone something to talk about.
+                </p>
+              </div>
+            </div>
+          }
+        }
+      }
+    </div>
+  </div>
+  <div class="jump-to-latest">
+    @if (showJumpToLatest()) {
+      <button hlmBtn type="button" size="sm" (click)="jumpToLatest(true)"
+        animate.enter="jump-to-latest-enter" animate.leave="jump-to-latest-leave">
+        <google-icon [size]="18" aria-hidden="true">arrow_downward</google-icon>
+        {{ newMessageCount() ? newMessageCount() + (newMessageCount() === 1 ? ' new message' : ' new messages') : 'Jump to latest' }}
+      </button>
+    }
+  </div>
+  @if (boards.supportsRichMessages()) {
+    <div class="send-message-area">
+      @if (boards.typingUsers().length) {
+        <users-typing [users]="boards.typingUsers()" />
+      }
+      <send-message
+        [channelID]="channelID()"
+        [replyTo]="replyingTo()"
+        (replyCancelled)="replyingTo.set(null)"
+        (messageSubmit)="jumpToLatest()"
+      />
+    </div>
+  }
+</div>

@@ -1,0 +1,63 @@
+<article class="community-card" [class.community-card--compact]="compact()" [attr.aria-label]="accessibleName()">
+  <header class="community-card__header" [class.community-card__header--empty]="bannerUrl() === null">
+    @if (bannerUrl(); as source) {
+      <img class="community-card__banner" [src]="source" alt="" (error)="imageLoadError.emit('banner')" />
+    }
+    <div class="community-card__identity">
+      <community-avatar class="community-card__avatar" [communityName]="communityName()" [avatarUrl]="avatarUrl()" (imageLoadError)="imageLoadError.emit('avatar')" />
+      <div class="community-card__name">
+        @if (headingLevel() === 2) {
+          <h2>{{ communityName() }}</h2>
+        } @else {
+          <h3>{{ communityName() }}</h3>
+        }
+        @if (compact() && membersVisible() && presenceInteractive()) {
+          <button type="button" class="community-card__channel-count" (click)="presenceSelected.emit()">
+            {{ channelCount() }} {{ channelCount() === 1 ? 'channel' : 'channels' }}
+          </button>
+        } @else if (compact() && presenceCounts().length) {
+          <div class="community-card__presence-control">
+            @if (presenceInteractive()) {
+              <button type="button" class="community-card__presence-trigger"
+                aria-label="Show community members"
+                [attr.aria-expanded]="membersVisible()" (click)="presenceSelected.emit()"></button>
+            }
+          <div class="community-card__presence" role="list" aria-label="Community member presence">
+            @for (summary of presenceCounts(); track summary.status) {
+              @let label = summary.count + ' ' + summary.status + (summary.count === 1 ? ' member' : ' members');
+              <span class="community-card__status" role="listitem"
+                [attr.data-status]="summary.status" [attr.aria-label]="label">
+                <span class="community-card__status-dot" aria-hidden="true"></span>
+                <span aria-hidden="true">{{ summary.count }}</span>
+              </span>
+            }
+          </div>
+          </div>
+        }
+      </div>
+    </div>
+  </header>
+  @if (!compact()) {
+  <div class="community-card__details">
+    <p>{{ description().trim() || 'No description yet.' }}</p>
+    <div class="community-card__metadata">
+      @if (memberCount() !== null) {
+        <span
+          title="Approximate member count"
+        >
+          <google-icon aria-hidden="true" [size]="18">group</google-icon>
+          <span class="sr-only">Approximately </span>
+          {{ memberCount() }} {{ memberCount() === 1 ? 'member' : 'members' }}
+        </span>
+      }
+      @if (createdMonth(); as month) {
+        <span [attr.title]="'Created ' + month">
+          <google-icon aria-hidden="true" [size]="18">calendar_month</google-icon>
+          <span class="sr-only">Created </span>
+          {{ month }}
+        </span>
+      }
+    </div>
+  </div>
+  }
+</article>

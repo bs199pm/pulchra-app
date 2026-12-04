@@ -1,0 +1,91 @@
+# See https://docs.github.com/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
+
+# Compiled output
+/dist
+/.package-work
+/.frontend-package.lock
+/tmp
+/.tmp
+/out-tsc
+/bazel-out
+
+# Node
+/node_modules
+npm-debug.log
+/debug.log
+yarn-error.log
+
+# IDEs and editors
+.idea/
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+
+# Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/mcp.json
+.history/*
+
+# Miscellaneous
+/.angular/cache
+.sass-cache/
+/connect.lock
+/coverage
+/libpeerconnection.log
+testem.log
+/typings
+__screenshots__/
+
+# System files
+.DS_Store
+Thumbs.db
+
+.pulchra/
+.acceptance-data/
+test-results/
+/test-results-*.log
+.npm-cache/
+installer-output/
+
+# SDK archives are downloaded from the private standard-library release.
+/vendor/*.tgz
+
+# Local environment credentials
+.env
+.env.*
+!.env.example
+!/vendor/pulchra-standard-library-0.2.197.tgz
+!/vendor/pulchra-standard-library-0.2.198.tgz
+!/vendor/pulchra-standard-library-0.2.199.tgz
+!/vendor/pulchra-standard-library-0.2.200.tgz
+!/vendor/pulchra-standard-library-0.2.201.tgz
+!/vendor/pulchra-standard-library-0.2.202.tgz
+!/vendor/pulchra-standard-library-0.2.203.tgz
+!/vendor/pulchra-standard-library-0.2.204.tgz
+!/vendor/pulchra-standard-library-0.2.205.tgz
+!/vendor/pulchra-standard-library-0.2.206.tgz
+!/vendor/pulchra-standard-library-0.2.209.tgz
+!/vendor/pulchra-standard-library-0.2.210.tgz
+!/vendor/pulchra-standard-library-0.2.211.tgz
+!/vendor/pulchra-standard-library-0.2.217.tgz
+!/vendor/pulchra-standard-library-0.2.218.tgz
+!/vendor/pulchra-standard-library-0.2.219.tgz
+!/vendor/pulchra-standard-library-0.2.220.tgz
+!/vendor/pulchra-standard-library-0.2.221.tgz
+!/vendor/pulchra-standard-library-0.2.222.tgz
+!/vendor/pulchra-standard-library-0.2.223.tgz
+!/vendor/pulchra-standard-library-0.2.224.tgz
+!/vendor/pulchra-standard-library-0.2.225.tgz
+!/vendor/pulchra-standard-library-0.2.226.tgz
+!/vendor/pulchra-standard-library-0.2.227.tgz
+!/vendor/pulchra-standard-library-0.2.228.tgz
+!/vendor/pulchra-standard-library-0.2.229.tgz
+!/vendor/pulchra-standard-library-0.2.230.tgz
+!/vendor/pulchra-standard-library-0.2.231.tgz

@@ -1,0 +1,232 @@
+@if (!editing() && messageCreationRestricted()) {
+  <div hlmAlert class="message-send-restricted" role="status">
+    <ng-icon hlmAlertIcon name="lucideTriangleAlert" />
+    <p hlmAlertTitle>You can't send messages</p>
+    <p hlmAlertDescription>{{ restrictionDescription() }}</p>
+  </div>
+} @else {
+  @if (markdownToolbarVisible()) {
+    <div
+      [id]="markdownToolbarID"
+      class="markdown-selection-toolbar"
+      role="toolbar"
+      aria-label="Format selected text"
+      aria-description="Select text in your message to apply formatting."
+      (pointerdown)="onMarkdownToolbarPointerDown($event)"
+    >
+      @if (markdownToolbarPage() === 'main') {
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Bold" hlmTooltip="Bold" position="top" [disabled]="!markdownSelection()" (click)="applyInlineMarkdown('bold')"><ng-icon name="lucideBold" /></button>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Italic" hlmTooltip="Italic" position="top" [disabled]="!markdownSelection()" (click)="applyInlineMarkdown('italic')"><ng-icon name="lucideItalic" /></button>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Underline" hlmTooltip="Underline" position="top" [disabled]="!markdownSelection()" (click)="applyInlineMarkdown('underline')"><ng-icon name="lucideUnderline" /></button>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Strikethrough" hlmTooltip="Strikethrough" position="top" [disabled]="!markdownSelection()" (click)="applyInlineMarkdown('strike')"><ng-icon name="lucideStrikethrough" /></button>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Heading style" hlmTooltip="Heading style" position="top" (click)="markdownToolbarPage.set('headings')"><ng-icon name="lucideHeading" /></button>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Unordered list" hlmTooltip="Unordered list" position="top" [disabled]="!markdownSelection()" (click)="applyMarkdownHeading('ul')"><ng-icon name="lucideList" /></button>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Ordered list" hlmTooltip="Ordered list" position="top" [disabled]="!markdownSelection()" (click)="applyMarkdownHeading('ol')"><ng-icon name="lucideListOrdered" /></button>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Code block" hlmTooltip="Code block" position="top" [disabled]="!markdownSelection()" (click)="applyMarkdownCodeBlock()"><ng-icon name="lucideCode" /></button>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Spoiler" hlmTooltip="Spoiler" position="top" [disabled]="!markdownSelection()" (click)="applyInlineMarkdown('spoiler')"><ng-icon name="lucideEyeOff" /></button>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <label class="markdown-color-tool" [style.--format-color]="markdownForegroundColor()">
+          <ng-icon name="lucideType" aria-hidden="true" />
+          <span class="markdown-color-indicator" aria-hidden="true"></span>
+          <input #foregroundColor type="color" [disabled]="!markdownSelection()" aria-label="Text color" hlmTooltip="Text color" position="top" [value]="markdownForegroundColor()" (change)="applyMarkdownColor('fg', foregroundColor.value)" />
+        </label>
+        <label class="markdown-color-tool" [style.--format-color]="markdownBackgroundColor()">
+          <ng-icon name="lucidePaintBucket" aria-hidden="true" />
+          <span class="markdown-color-indicator" aria-hidden="true"></span>
+          <input #backgroundColor type="color" [disabled]="!markdownSelection()" aria-label="Background color" hlmTooltip="Background color" position="top" [value]="markdownBackgroundColor()" (change)="applyMarkdownColor('bg', backgroundColor.value)" />
+        </label>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Text effect" hlmTooltip="Text effect" position="top" (click)="markdownToolbarPage.set('effects')"><ng-icon name="lucideSparkles" /></button>
+        <span class="markdown-toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Clear formatting" hlmTooltip="Clear formatting" position="top" [disabled]="!markdownSelection()" (click)="clearSelectedFormatting()"><ng-icon name="lucideEraser" /></button>
+      } @else {
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Back to formatting" hlmTooltip="Back to formatting" position="top" (click)="markdownToolbarPage.set('main')"><ng-icon name="lucideArrowLeft" /></button>
+        @if (markdownToolbarPage() === 'headings') {
+          <span class="markdown-toolbar-page-title">Headings</span>
+          <button hlmBtn type="button" variant="ghost" size="xs" [disabled]="!markdownSelection()" (click)="applyMarkdownHeading(0)">Paragraph</button>
+          <button hlmBtn type="button" variant="ghost" size="xs" [disabled]="!markdownSelection()" (click)="applyMarkdownHeading('subtext')">Subtext</button>
+          @for (level of markdownHeadings; track level) {
+            <button hlmBtn type="button" variant="ghost" size="xs" [attr.aria-label]="'Heading ' + level" [hlmTooltip]="'Heading ' + level" position="top" [disabled]="!markdownSelection()" (click)="applyMarkdownHeading(level)">H{{ level }}</button>
+          }
+        } @else {
+          <span class="markdown-toolbar-page-title">Effects</span>
+          @for (effect of markdownTextEffects; track effect.name) {
+            <button hlmBtn type="button" variant="ghost" size="xs" [disabled]="!markdownSelection()" (click)="applyMarkdownEffect(effect.name)">{{ effect.label }}</button>
+          }
+        }
+      }
+    </div>
+  }
+
+  <div hlmInputGroup class="send-message-container" [class.markdown-toolbar-open]="markdownToolbarVisible()">
+    <ng-content select="[composer-suggestions]" />
+    @if (emojiOptions().length) {
+      <div class="emoji-suggestions" [id]="emojiListID" role="listbox" aria-label="Emoji suggestions">
+        @for (name of emojiOptions(); track name; let index = $index) {
+          <button hlmBtn type="button" variant="ghost" role="option" tabindex="-1"
+            [id]="emojiListID + '-' + index" [attr.aria-selected]="emojiIndex() === index"
+            [attr.aria-label]="':' + name + ':'"
+            (pointerdown)="$event.preventDefault()" (click)="selectEmojiSuggestion(name)">
+            @if (emojiShortcodes.resolve(name); as url) { <img [src]="url" alt="" width="24" height="24" /> }
+            <span>:{{ name }}:</span>
+          </button>
+        }
+      </div>
+    }
+    @if (hasReply()) {
+      <div class="reply-to-area">
+        <div class="reply-to-copy"><p class="text-sm text-muted-foreground">Replying to</p><ng-content select="[composer-reply]" /></div>
+        <button hlmInputGroupButton type="button" size="icon-sm" class="reply-cancel composer-secondary-action" hlmTooltip="Cancel reply" position="top" aria-label="Cancel reply" (click)="replyCancelled.emit()"><ng-icon name="lucideX" aria-hidden="true" /></button>
+      </div>
+    }
+
+    <div class="main-message-area">
+        @if (attachments().length > 0) {
+          <div class="attachment-list">
+            @for (attachment of attachments(); track attachment.id) {
+              <div class="attachment" [class.attachment-processing]="attachment.processing">
+                <div class="thumbnail" [class.spoiler-thumbnail]="attachment.spoilered">
+                  @if (attachment.processing) {
+                    <app-skeleton style="width: 100%; height: 100%" />
+                  } @else if (attachment.previewDataUrl; as preview) {
+                    @if (attachment.previewKind === 'video') {
+                      <video class="attachment-preview" [src]="preview" [attr.aria-label]="attachment.displayName" muted preload="metadata"></video>
+                    } @else {
+                      <img class="attachment-preview" [src]="preview" [alt]="attachment.displayName" />
+                    }
+                  } @else if (attachmentPreview() && (attachment.mediaType.startsWith('image/') || attachment.mediaType.startsWith('video/'))) {
+                    <ng-container [ngTemplateOutlet]="attachmentPreview()" [ngTemplateOutletContext]="{$implicit: attachment}" />
+                  } @else {
+                    <file-type-icon [name]="attachment.displayName" [mime]="attachment.mediaType" />
+                  }
+                </div>
+                <div class="attachment-info">
+                  <p class="text-sm" [hlmTooltip]="attachment.displayName">{{ attachment.displayName }}</p>
+                  <span class="attachment-type" [attr.role]="attachment.processing ? 'status' : null">
+                    @if (attachment.processing) {
+                      {{ attachment.uploadStatus ?? (attachment.uploadProgress === undefined ? 'Waiting…' : attachment.uploadProgress === 100 ? 'Finishing…' : attachment.uploadProgress + '% uploaded') }}
+                    } @else {
+                      {{ fileAppearance(attachment.displayName, attachment.mediaType).label }}
+                    }
+                  </span>
+                </div>
+                  <div class="attachment-actions">
+                    @if (canSetSpoiler()) {
+                    <button hlmBtn type="button" variant="ghost" size="icon-xs" class="attachment-spoiler-toggle"
+                      [attr.aria-label]="attachment.spoilered ? 'Remove spoiler' : 'Mark as spoiler'"
+                      [attr.aria-pressed]="attachment.spoilered === true"
+                      [hlmTooltip]="attachment.spoilered ? 'Remove spoiler' : 'Mark as spoiler'" position="top"
+                      [disabled]="disabled() || !canSetSpoiler()" (click)="attachmentSpoilerChanged.emit({id: attachment.id, spoilered: !attachment.spoilered})">
+                      <ng-icon [name]="attachment.spoilered ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />
+                    </button>
+                    }
+                  <button hlmBtn type="button" variant="ghost" size="icon-xs" class="attachment-remove" [attr.aria-label]="'Remove ' + attachment.displayName" hlmTooltip="Remove" position="top" [disabled]="disabled()" (click)="attachmentRemoved.emit(attachment.id)">
+                    <google-icon [size]="16">delete</google-icon>
+                  </button>
+                  </div>
+              </div>
+            }
+          </div>
+        }
+      <div class="message-content">
+        @if (editorTemplate(); as editor) {
+          <ng-container [ngTemplateOutlet]="editor" />
+        } @else {
+        <message-text-editor
+          [ariaLabel]="ariaLabel() ?? (editing() ? 'Edit message' : 'New message text')"
+          [submitOnEnter]="!embedded()" [describedBy]="describedBy()" [invalid]="invalid()"
+          placeholder="Type something here..."
+          [autofocus]="autofocus()"
+          (cancel)="cancelEditing()"
+          [value]="messageText()"
+          [disabled]="draftDisabled()"
+          (valueChange)="updateMessageText($event)"
+          (formatShortcut)="applyInlineMarkdown($event)"
+          (editorBlur)="emojiQuery.set(null); editorBlur.emit()"
+          (editorPaste)="editorPaste.emit($event)"
+          [mentionUsers]="mentionUsers()" [mentionChannels]="mentionChannels()" [mentionRoles]="mentionRoles()"
+          (editorSelectionChange)="onMessageEditorSelectionChange($event)"
+          (editorKeydown)="onEditorKeydown($event)"
+          [suggestionsID]="emojiOptions().length ? emojiListID : suggestionsID()"
+          [activeSuggestionID]="emojiOptions().length ? emojiListID + '-' + emojiIndex() : activeSuggestionID()"
+          (multilineChange)="messageEditorMultiline.set($event)"
+          (submit)="submitMessage($event)"
+        />
+        }
+        @if (!customActionsOnly() && previewDraft(); as draft) {
+          <div class="composer-link-preview">
+            <link-preview-card [preview]="draft.preview" [imageUrl]="draft.imageUrl ?? ''" />
+            <button hlmBtn type="button" variant="ghost" size="icon-xs" class="link-preview-remove"
+              aria-label="Remove link preview" hlmTooltip="Remove preview" position="top" (click)="removeLinkPreview()">
+              <ng-icon name="lucideX" aria-hidden="true" />
+            </button>
+          </div>
+        }
+      </div>
+
+      <div class="action-buttons" [class.action-buttons-top-aligned]="!customActionsOnly() && (attachments().length > 0 || !!previewDraft() || messageEditorMultiline())">
+        @if (!customActionsOnly() && silentMentionsEnabled() && !editing() && (hasMentions() || silentMentions())) {
+          <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action"
+            aria-label="Silent mentions" [attr.aria-pressed]="silentMentions()"
+            [hlmTooltip]="silentMentions() ? 'Silent mentions on: no notifications for this message' : 'Silence all user and role mentions in this message'"
+            position="top" [disabled]="draftDisabled()" (click)="silentMentionsChange.emit(!silentMentions())">
+            <google-icon [size]="20" aria-hidden="true">{{ silentMentions() ? 'notifications_off' : 'notifications_active' }}</google-icon>
+          </button>
+        }
+        @if (!editorTemplate()) {
+        <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action"
+          aria-label="Insert emoji" hlmTooltip="Insert emoji" position="top"
+          [disabled]="draftDisabled()"
+          [clickPopoverDisabled]="draftDisabled()"
+          [clickPopover]="composerEmojiPicker" clickPopoverPlacement="top" clickPopoverAlignment="end"
+          clickPopoverWidth="352px" clickPopoverMaxWidth="calc(100vw - 32px)"
+          #emojiPopover="clickPopover" #emojiTrigger
+          (clickPopoverOpened)="focusEmojiSearch($event)" (clickPopoverClosed)="restoreEmojiTrigger(emojiTrigger)"
+          aria-haspopup="dialog" [attr.aria-expanded]="emojiPopover.isOpen">
+          <google-icon [size]="20" aria-hidden="true">sentiment_satisfied</google-icon>
+        </button>
+        <ng-template #composerEmojiPicker let-overlayRef="overlayRef">
+          <emoji-panel role="dialog" aria-label="Emoji picker" [communityEmojisEnabled]="communityEmojisEnabled()" [overlayParentRef]="overlayRef"
+            (emojiSelected)="insertEmoji($event, overlayRef)" />
+        </ng-template>
+        <button hlmInputGroupButton type="button" size="icon-sm" class="markdown-toolbar-toggle composer-secondary-action"
+          [attr.aria-label]="markdownToolbarToggleLabel()"
+          [hlmTooltip]="markdownToolbarToggleLabel()" position="top"
+          [attr.aria-pressed]="markdownToolbarPinned()"
+          [attr.aria-expanded]="markdownToolbarVisible()"
+          [attr.aria-controls]="markdownToolbarVisible() ? markdownToolbarID : null"
+          (pointerdown)="onMarkdownToolbarPointerDown($event)"
+          (click)="toggleMarkdownToolbar()">
+          <ng-icon name="lucideType" />
+        </button>
+        }
+        @if (editing()) {
+          <button hlmInputGroupButton type="button" size="icon-sm" aria-label="Cancel edit" hlmTooltip="Cancel edit" position="top"
+            [disabled]="disabled()" (click)="editCancelled.emit()">
+            <ng-icon name="lucideX" aria-hidden="true" />
+          </button>
+          <button hlmInputGroupButton type="button" variant="default" size="icon-sm" aria-label="Save changes" hlmTooltip="Save changes" position="top"
+            [disabled]="disabled() || !canSaveEdit()" (click)="submitMessage(messageText())">
+            <ng-icon name="lucideCheck" aria-hidden="true" />
+          </button>
+        } @else {
+        @if (!customActionsOnly() && canAddAttachments()) {
+        <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action" [attr.aria-label]="attachmentLabel()" [hlmTooltip]="attachmentLabel()" position="top" [disabled]="disabled() || importingAttachment() || attachmentLimitReached()" (click)="attachmentRequested.emit()">
+          @if (importingAttachment()) { <hlm-spinner aria-label="Preparing attachment" /> }
+          @else { <google-icon [fill]="1">add</google-icon> }
+        </button>
+        }
+        <ng-content select="[composer-extra-actions]" />
+        @if (!customActionsOnly() && !embedded()) {
+        <button hlmInputGroupButton type="button" variant="default" size="icon-sm" aria-label="Send message" hlmTooltip="Send message" position="top" [disabled]="disabled() || !canSend()" (click)="submitMessage(messageText())">
+          <ng-icon name="lucideSend" />
+        </button>
+        }
+        }
+      </div>
+    </div>
+  </div>
+}

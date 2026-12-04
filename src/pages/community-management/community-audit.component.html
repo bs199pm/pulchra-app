@@ -1,0 +1,120 @@
+@if (context.scope()) {
+  <section class="panel" aria-labelledby="history-heading">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h3 id="history-heading">History</h3>
+      <div hlmInputGroup class="w-full sm:w-80">
+        <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+        <input hlmInputGroupInput id="audit-search" [formControl]="form.controls.search" type="search" maxlength="128"
+        aria-label="Search community history" placeholder="Search history..." title="Search types, actions, users, or targets" />
+      </div>
+    </div>
+    @if (page()?.coverage_limited) {<p role="status">Some older records could not be verified for disclosure and were omitted.</p>}
+    <div class="history-table overflow-hidden rounded-md border">
+      <div hlmTableContainer class="history-scroll" role="region" aria-label="History records">
+        <table hlmTable aria-labelledby="history-heading">
+          <thead hlmTHead>
+            @for (group of table.getHeaderGroups(); track group.id) {
+              <tr hlmTr>@for (header of group.headers; track header.id) {
+                <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                  [attr.aria-sort]="header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'">
+                  <div class="flex items-center gap-1">
+                    <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                      [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                      (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                      {{ header.column.columnDef.header }}
+                      <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                    </button>
+                    @if (header.column.id === 'type' || header.column.id === 'user') {
+                      <hlm-popover align="start" sideOffset="5">
+                        <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                          <ng-icon name="lucideListFilter" aria-hidden="true" />
+                        </button>
+                        <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                          @if (header.column.id === 'type') {
+                            <label for="audit-category">Type</label>
+                            <hlm-select [formControl]="form.controls.category" [itemToString]="auditCategoryLabel">
+                              <hlm-select-trigger buttonId="audit-category" class="w-full" aria-label="Filter history type"><hlm-select-value placeholder="All policy changes" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Type">
+                                <hlm-select-item value="all">All policy changes</hlm-select-item><hlm-select-item value="roles">Roles</hlm-select-item>
+                                <hlm-select-item value="channels">Channels &amp; categories</hlm-select-item><hlm-select-item value="invites">Invite policy</hlm-select-item><hlm-select-item value="community">Community policy</hlm-select-item>
+                              </hlm-select-content>
+                            </hlm-select>
+                          } @else {
+                            <label for="audit-actor">User</label>
+                            <hlm-select [formControl]="form.controls.actor" [itemToString]="userLabel">
+                              <hlm-select-trigger buttonId="audit-actor" class="w-full" aria-label="Filter history user"><hlm-select-value placeholder="All users" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="User">
+                                <hlm-select-item value="">All users</hlm-select-item>
+                                @for (user of users(); track user.identity) {
+                                  <hlm-select-item [value]="user.identity"><pm-user-display [isBot]="communityProfiles.isBot(user.identity)" [roleIcon]="roleIcons.forMember(user.identity)" [userSnapshot]="user.profile" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="24" /></hlm-select-item>
+                                }
+                              </hlm-select-content>
+                            </hlm-select>
+                          }
+                        </hlm-popover-content>
+                      </hlm-popover>
+                    }
+                  </div>
+                </th>
+              }</tr>
+            }
+          </thead>
+          <tbody hlmTBody>
+            @for (row of table.getRowModel().rows; track row.id) {
+              <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+                <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+              }</tr>
+            } @empty {
+              <tr hlmTr><td hlmTd colspan="4" class="h-24 text-center">
+                @if (error()) {
+                  <p class="error" role="alert">{{ error() }}</p>
+                  <button hlmBtn variant="outline" type="button" (click)="load()">Retry loading history</button>
+                } @else if (busy()) {
+                  <app-skeleton-layout label="Loading community history" layout="table" [columns]="4" />
+                } @else { No history matches these filters. }
+              </td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="table-pagination">
+      <nav hlmPagination aria-label="Community history pages" class="ml-auto mr-0 w-auto justify-end">
+        <ul hlmPaginationContent>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || !history().length" (click)="previous()"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+          <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ (page()?.rows?.length ?? 0) ? history().length * 25 + 1 : 0 }}&ndash;{{ (page()?.rows?.length ?? 0) ? history().length * 25 + (page()?.rows?.length ?? 0) : 0 }} of {{ page()?.total_matches ?? 0 }}</span></li>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || !page()?.next_cursor" (click)="next()"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+        </ul>
+      </nav>
+    </div>
+  </section>
+}
+
+<ng-template #typeCell let-cell>
+  @let description = action(cell.row.original.action);
+  <div class="audit-change"><ng-icon class="subject-icon" [name]="description.subject.icon" size="18" aria-hidden="true" /><strong>{{ description.subject.label }}</strong></div>
+</ng-template>
+<ng-template #actionCell let-cell>
+  @let change = action(cell.row.original.action).change;
+  <span class="action-badge" [attr.data-tone]="change.tone"><ng-icon [name]="change.icon" size="14" aria-hidden="true" />{{ change.label }}</span>
+  @if (cell.row.original.acceptedMs; as time) {<small class="block">{{ time | date:"medium" }}</small>}
+</ng-template>
+<ng-template #userCell let-cell>
+  @let row = cell.row.original;
+  <a [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'members']" [queryParams]="{member: row.actor_id}" [attr.aria-label]="'View user ' + userLabel(row.actor_id)">
+    <pm-user-display [isBot]="communityProfiles.isBot(row.actor_id)" [roleIcon]="roleIcons.forMember(row.actor_id)" [userSnapshot]="presentations().get(row.actor_id)" [showActivityStatus]="false" [clickable]="false" />
+  </a>
+</ng-template>
+<ng-template #targetCell let-cell>
+  @let row = cell.row.original;
+  <div class="identifier audit-target">
+    @if (targetChannel(row); as channel) {
+      @if (channel.stillMediaID || channel.mediaID; as icon) {
+        <media-display class="target-icon" [mediaID]="icon" [channelID]="channel.channelID" [animate]="!!channel.stillMediaID" [interactive]="false" alt="Message board icon" fallbackLabel="" />
+      }
+    }
+    <span>{{ targetChannel(row)?.name || targetName(row.target_label) }}</span>
+  </div>
+</ng-template>

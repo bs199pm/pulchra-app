@@ -1,0 +1,322 @@
+@if (accessEditor()) {
+<header class="section-header" [class.access-page-header]="accessEditor()">
+  <div class="access-heading">
+    @if (accessEditor()) {
+      <a hlmBtn variant="ghost" size="icon-sm" class="back-link" [attr.aria-label]="'Back to ' + kind() + ' access'" [hlmTooltip]="'Back to ' + kind() + ' access'" [routerLink]="accessListLink()">
+        <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+      </a>
+    }
+    @if (accessEditor() && kind() === 'channel') {
+      @let channel = channelMetadata().get(selected()?.id ?? '');
+      <span class="access-heading-icon" aria-hidden="true">
+        @if (channel?.stillMediaID ?? channel?.mediaID; as icon) {
+          <media-display [mediaID]="icon" [channelID]="channel!.channelID" [animate]="!!channel?.stillMediaID"
+            [interactive]="false" [channelIcon]="true" alt="" fallbackLabel="" />
+        } @else {
+          <ng-icon name="lucideHash" size="20px" />
+        }
+      </span>
+    } @else if (accessEditor()) { <span class="access-heading-icon" aria-hidden="true"><ng-icon name="lucideFolder" size="20px" /></span> }
+    <h2 #scopeHeading tabindex="-1">{{ selectedScopeName() + ' access' }}</h2>
+  </div>
+  @if (target()) {
+    <div class="actions access-header-actions" [attr.aria-label]="scopeLabel() + ' access actions'">
+      <ng-container *ngTemplateOutlet="overrideActions" />
+    </div>
+  }
+</header>
+}
+<div [class.access-page-content]="accessEditor()" [class.table-page-content]="!accessEditor()">
+@if (error()) { <p role="alert" class="error">{{ errorText() }}</p> }
+@if (stale() && !busy() && !pending()) {
+  <p role="status">Access settings changed while you were editing. Your unsaved changes are preserved.</p>
+  <button hlmBtn variant="outline" (click)="discard()">Discard changes and use latest settings</button>
+}
+@if (notice()) { <p role="status">{{ notice() }}</p> }
+@if (pending()) { <p>The last save needs confirmation. Retry it before making more changes.</p><button hlmBtn [disabled]="busy()" (click)="retry()">Retry save</button> }
+<div class="access-layout" [class.table-page-layout]="!accessEditor()" [attr.aria-busy]="busy()">
+  @if (!accessEditor()) {
+    <section class="panel access-list table-panel" aria-labelledby="access-list-heading">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h3 id="access-list-heading">{{ kind() === 'channel' ? 'Channels' : 'Categories' }}</h3>
+        <div hlmInputGroup class="w-full sm:w-80">
+          <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+          <input hlmInputGroupInput type="search" maxlength="128" [attr.aria-label]="'Search ' + scopePlural()" [placeholder]="'Search ' + scopePlural() + '...'"
+          [value]="scopeSearch()" (input)="scopeSearch.set($any($event.target).value); scopePage.set(0)" />
+        </div>
+      </div>
+      <div class="table-frame overflow-hidden rounded-md border">
+        <div hlmTableContainer class="table-viewport" role="region" [attr.aria-label]="scopeLabel() + ' access'">
+          <table hlmTable aria-labelledby="access-list-heading">
+            <thead hlmTHead>
+              @for (group of scopeTable.getHeaderGroups(); track group.id) {
+                <tr hlmTr>@for (header of group.headers; track header.id) {
+                  <th hlmTh scope="col" class="py-2 align-top"
+                    [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                    @if (header.column.getCanSort()) {
+                      <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                        [attr.aria-label]="'Sort ' + scopeLabel() + ' ' + (header.column.getIsSorted() === 'asc' ? 'descending' : 'ascending')"
+                        (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                        {{ header.column.columnDef.header }}
+                        <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                      </button>
+                    } @else { <span class="flex h-7 items-center">{{ header.column.columnDef.header }}</span> }
+                  </th>
+                }</tr>
+              }
+            </thead>
+            <tbody hlmTBody>
+              @for (row of visibleScopes(); track row.id) {
+                <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+                  <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+                }</tr>
+              } @empty { <tr hlmTr><td hlmTd colspan="3" class="h-24 text-center">@if (busy()) {<app-skeleton-layout [label]="'Loading ' + scopePlural()" />} @else {{{ error() ? 'Access settings are unavailable right now.' : scopeSearch().trim() ? 'No ' + scopePlural() + ' match your search.' : 'No visible ' + scopePlural() + '.' }}}</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="table-pagination">
+        <nav hlmPagination [attr.aria-label]="scopeLabel() + ' pages'" class="ml-auto mr-0 w-auto justify-end">
+          <ul hlmPaginationContent>
+            <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="busy() || currentScopePage() === 0" (click)="scopePage.set(currentScopePage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+            <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visibleScopes().length ? currentScopePage() * 25 + 1 : 0 }}&ndash;{{ visibleScopes().length ? currentScopePage() * 25 + visibleScopes().length : 0 }} of {{ scopeTable.getRowModel().rows.length }}</span></li>
+            <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="busy() || currentScopePage() + 1 >= scopePages()" (click)="scopePage.set(currentScopePage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+          </ul>
+        </nav>
+        @if (error() && !pending()) { <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="loadScopes()">Retry loading {{ scopePlural() }}</button> }
+      </div>
+    </section>
+  }
+  @if (accessEditor()) {
+  <div class="details">
+    @if (page(); as page) {
+      <section class="panel saved-access table-panel" aria-labelledby="saved-access-heading">
+        <div class="access-section-heading">
+          <div class="flex items-center gap-2">
+            <h3 id="saved-access-heading">Access rules</h3>
+            <button hlmBtn size="icon-sm" type="button" aria-label="Add role or person" hlmTooltip="Add role or person" [disabled]="busy() || !!pending() || stale()" (click)="startAdding()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+          </div>
+          <div class="access-rule-tools">
+            @if (page.scope.kind === 'channel' && page.category) {
+              <button hlmBtn type="button" variant="outline" [disabled]="!page.can_manage || busy() || !!pending() || hasUnsavedChanges() || stale()" (click)="sync()">{{ page.synced ? 'Stop syncing' : 'Sync with category' }}</button>
+            }
+            <div hlmInputGroup class="w-full sm:w-80">
+              <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+              <input hlmInputGroupInput type="search" maxlength="128" aria-label="Search access rules" placeholder="Search access rules..." [value]="ruleSearch()" (input)="ruleSearch.set($any($event.target).value)" />
+            </div>
+          </div>
+        </div>
+        @if (!page.can_manage) { <p>You have read-only access to these settings.</p> }
+        <div class="table-frame overflow-hidden rounded-md border">
+        <div hlmTableContainer class="table-viewport" role="region" aria-label="Access rules table">
+          <table hlmTable class="saved-rules" aria-labelledby="saved-access-heading">
+            <thead hlmTHead><tr hlmTr>
+              <th hlmTh scope="col" class="py-2 align-top"><span class="flex h-7 items-center">Name</span></th>
+              <th hlmTh scope="col" class="py-2 align-top">
+                <div class="flex items-center gap-1">
+                  <span class="flex h-7 items-center">Type</span>
+                  <hlm-popover align="start" sideOffset="5">
+                    <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Filter Type" [class.text-primary]="ruleType() !== 'all'"><ng-icon name="lucideListFilter" aria-hidden="true" /></button>
+                    <hlm-popover-content *hlmPopoverPortal role="dialog" aria-label="Filter rule type" class="grid w-64 gap-2">
+                      <label for="access-type-filter">Type</label>
+                      <hlm-select [value]="ruleType()" (valueChange)="ruleType.set($event ?? 'all')" [itemToString]="ruleTypeLabel">
+                        <hlm-select-trigger buttonId="access-type-filter" class="w-full"><hlm-select-value placeholder="All types" /></hlm-select-trigger>
+                        <hlm-select-content *hlmSelectPortal aria-label="Rule type">
+                          <hlm-select-item value="all">All types</hlm-select-item>
+                          <hlm-select-item value="role">Role</hlm-select-item>
+                          <hlm-select-item value="member">Person</hlm-select-item>
+                        </hlm-select-content>
+                      </hlm-select>
+                    </hlm-popover-content>
+                  </hlm-popover>
+                </div>
+              </th>
+              <th hlmTh scope="col" class="py-2 align-top"><span class="flex h-7 items-center">Source</span></th>
+              <th hlmTh scope="col" class="w-12"><span class="sr-only">Actions</span></th>
+            </tr></thead>
+            <tbody hlmTBody>
+              @for (row of visibleAccessRows().slice(rulePages.startIndex(), rulePages.endIndex()); track row.target.kind + row.target.id) {
+                <tr hlmTr [attr.data-custom]="!row.inheritedRole && row.revision !== ''" [attr.data-state]="isSelected(row.target) && expandedRules().has(row.target.kind + row.target.id) ? 'selected' : null">
+                  <td hlmTd><div class="saved-rule-name">
+                    <button hlmBtn variant="ghost" size="icon-sm" type="button" class="rule-expand"
+                      [attr.aria-label]="'View permissions for ' + name(row.target)"
+                      [attr.aria-expanded]="expandedRules().has(row.target.kind + row.target.id)"
+                      [attr.aria-controls]="'rule-details-' + row.target.kind + row.target.id"
+                      [disabled]="busy() || !!pending() || stale()" (click)="toggleRule(row.target)">
+                      <ng-icon name="lucideChevronRight" aria-hidden="true" />
+                    </button>
+                    @if (row.target.kind === 'member') {<user-display [userSnapshot]="{userID: 'profile05_' + row.target.id, displayName: name(row.target), username: '', status: 'offline'}" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />} @else {
+                      <span class="inline-flex items-center gap-2">
+                        @if (roleIcons().get(row.target.id); as icon) {
+                          <img class="role-table-icon" [src]="icon" alt="" width="16" height="16" />
+                        }
+                        <strong>{{ name(row.target) }}</strong>
+                      </span>
+                    }
+                  </div></td>
+                  <td hlmTd class="rule-type">{{ row.target.kind === 'role' ? 'Role' : 'Person' }}</td>
+                  <td hlmTd>{{ row.inheritedRole ? 'Community role' : row.revision === '' ? 'Unsaved rule' : page.synced ? 'Category rule' : 'Custom rule' }}</td>
+                  <td hlmTd>
+                    @if (row.revision !== '') {
+                      <button hlmBtn type="button" variant="destructive" size="icon-sm"
+                        [attr.aria-label]="'Remove override for ' + name(row.target)" hlmTooltip="Remove override"
+                        [disabled]="!canRemove(row)" (click)="removeOverride(row)">
+                        <ng-icon name="lucideTrash2" aria-hidden="true" />
+                      </button>
+                    }
+                  </td>
+
+                </tr>
+                <tr hlmTr [hidden]="!expandedRules().has(row.target.kind + row.target.id)" [id]="'rule-details-' + row.target.kind + row.target.id" class="rule-details-row">
+                  <td hlmTd colspan="4">
+                    @if (isSelected(row.target)) {
+                      <ng-container *ngTemplateOutlet="permissionControls" />
+                    } @else if (row.inheritedRole?.kind === 'owner' && expandedRules().has(row.target.kind + row.target.id)) {
+                      <section class="panel permission-editor owner-permissions" [attr.aria-label]="'Permissions for ' + name(row.target)">
+                        <p class="owner-note">Owner always has full access.</p>
+                        <ng-container *ngTemplateOutlet="permissionFields; context: {owner: true}" />
+                      </section>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr hlmTr><td hlmTd colspan="4" class="h-24 text-center">{{ ruleSearch().trim() ? 'No rules match your search.' : ruleType() === 'all' ? 'No custom rules. Add a role or person to set permissions.' : 'No rules match this type.' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        </div>
+        <app-table-pagination #rulePages [total]="visibleAccessRows().length" label="Access rule pages" [busy]="busy()" />
+      </section>
+    } @else { <section class="panel">@if (busy()) {<app-skeleton-layout label="Loading access settings" layout="form" />} @else {<p>{{ scopeLabel() + ' access is unavailable.' }}</p>}
+      @if (!busy() && accessEditor() && selected(); as selected) { <button hlmBtn variant="outline" (click)="select(selected)">Retry loading access</button> }
+    </section> }
+  </div>
+  }
+</div>
+</div>
+<ng-template #overrideActions>
+  <button hlmBtn type="button" [disabled]="!editable() || !hasUnsavedChanges()" (click)="save()">Save changes</button>
+  <button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending()" (click)="closeEditor()">Cancel</button>
+  <button hlmBtn type="button" variant="ghost" [disabled]="!editable() || !original()" (click)="save(true)">Reset to default</button>
+</ng-template>
+<ng-template #scopeNameCell let-cell>
+  @if (kind() === 'category') {
+    <div class="min-w-0 truncate">{{ cell.row.original.name }}</div>
+  } @else {
+  @let channel = channelMetadata().get(cell.row.original.id);
+  <div channelPresentation [name]="cell.row.original.name" [nsfw]="channel?.nsfw ?? false" [anonymous]="channel?.anonymousEnabled ?? false"
+    [hasImage]="!!(channel?.stillMediaID ?? channel?.mediaID)" [compact]="true" [showDescription]="false">
+    @if (channel?.stillMediaID ?? channel?.mediaID; as icon) {
+      <media-display [mediaID]="icon" [channelID]="channel!.channelID" [animate]="!!channel?.stillMediaID"
+        [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+    } @else {
+      <ng-icon name="lucideHash" size="18px" aria-hidden="true" />
+    }
+  </div>
+  }
+</ng-template>
+<ng-template #scopeActionsCell let-cell>
+  <a hlmBtn variant="ghost" size="sm" [attr.aria-label]="'Edit access for ' + cell.row.original.name"
+    [routerLink]="accessListLink().concat(cell.row.original.id)">Edit</a>
+</ng-template>
+
+<ng-template #permissionControls>
+      @if (target(); as target) {
+        <section class="panel permission-editor" #permissionEditor tabindex="-1" [attr.aria-label]="'Permissions for ' + name(target)">
+          @if (!editable() && !busy() && !pending() && !stale()) { <p>Only roles below your highest role can be edited. Member changes are checked against their current roles when saved.</p> }
+          <ng-container *ngTemplateOutlet="permissionFields; context: {owner: false}" />
+        </section>
+      }
+</ng-template>
+
+<hlm-dialog [state]="adding() ? 'open' : 'closed'" [autoFocus]="pickerKind() === 'role' ? '#access-role' : '#access-member'" (stateChanged)="adding.set($event === 'open')">
+  <hlm-dialog-content *hlmDialogPortal class="access-rule-picker w-[calc(100vw-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Add role or person</h2>
+      <p hlmDialogDescription>Choose whose permissions to edit.</p>
+    </hlm-dialog-header>
+        <hlm-toggle-group type="single" variant="outline" [nullable]="false" aria-label="Rule type" [value]="pickerKind()" (valueChange)="pickerKind.set($event === 'member' ? 'member' : 'role')">
+          <button hlmToggleGroupItem value="role" type="button">Role</button>
+          <button hlmToggleGroupItem value="member" type="button">Person</button>
+        </hlm-toggle-group>
+        <div class="access-target-selectors">
+        @if (pickerKind() === 'role') {
+        <div>
+        <label for="access-role">Role</label>
+        <hlm-popover #roleCombobox brnCombobox align="start" sideOffset="5" autoFocus="#access-role-search"
+          [value]="target()?.kind === 'role' ? target()?.id : undefined" (valueChange)="chooseRole($event ?? '')"
+          [disabled]="busy() || !!pending() || stale()" [itemToString]="accessRoleLabel" [filter]="memberFilter"
+          (searchChange)="roleSearch.set($event)">
+          <button type="button" hlmBtn variant="outline" hlmPopoverTrigger brnComboboxTrigger brnComboboxAnchor
+            id="access-role" class="access-user-trigger" [attr.aria-controls]="rolePicker()?.isExpanded() ? 'access-role-picker' : null">
+            {{ accessRoleLabel(target()?.kind === 'role' ? target()?.id : '') }}
+            <ng-icon name="lucideChevronDown" aria-hidden="true" />
+          </button>
+          <hlm-popover-content *hlmPopoverPortal brnComboboxContent id="access-role-picker" role="dialog" aria-label="Choose a role" class="access-user-picker">
+            <input hlmInput brnComboboxInput id="access-role-search" aria-label="Search roles" placeholder="Search roles" maxlength="128"
+              [attr.aria-activedescendant]="rolePicker()?.keyManager?.activeItem?.id() ?? null" />
+            <div brnComboboxList aria-label="Roles" class="access-user-options">
+              @for (role of filteredRoles(); track role.id) {
+                <div brnComboboxItem [value]="role.id" class="access-user-option" [disabled]="busy() || !!pending() || stale()">{{ role.name }}</div>
+              }
+            </div>
+            @if (!filteredRoles().length) { <p role="status">No roles match your search.</p> }
+          </hlm-popover-content>
+        </hlm-popover>
+        </div>
+        } @else {
+        <div>
+        <label for="access-member">Person</label>
+        <hlm-popover #memberCombobox brnCombobox align="start" sideOffset="5" autoFocus="#access-member-search"
+          [value]="selectedMember()?.id" (valueChange)="selectMember($event ?? '')"
+          [disabled]="busy() || !!pending() || stale()" [itemToString]="memberLabel" [filter]="memberFilter"
+          (searchChange)="memberSearch.setValue($event)">
+          <button type="button" hlmPopoverTrigger brnComboboxTrigger brnComboboxAnchor
+            id="access-member" class="access-user-trigger flex items-center gap-1.5 rounded-lg border border-input bg-transparent ps-2.5 pe-2 text-sm transition-colors outline-none dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50" [attr.aria-controls]="memberPicker()?.isExpanded() ? 'access-user-picker' : null">
+            @if (selectedMember(); as member) {
+              <user-display [userSnapshot]="{userID: 'profile05_' + member.id, displayName: member.display_name, username: '', status: 'offline'}" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="24" displayNameSize="text-sm" />
+            } @else { <span>Select a user</span> }
+            <ng-icon name="lucideChevronDown" class="text-muted-foreground text-[length:--spacing(4)] ms-auto" aria-hidden="true" />
+          </button>
+          <hlm-popover-content *hlmPopoverPortal brnComboboxContent id="access-user-picker" role="dialog" aria-label="Choose a user" class="access-user-picker">
+            <input hlmInput brnComboboxInput id="access-member-search" aria-label="Search users" placeholder="Search by name or community identity" maxlength="128"
+              [attr.aria-activedescendant]="memberPicker()?.keyManager?.activeItem?.id() ?? null" (keydown.enter)="finishMemberSelection()" />
+            @if (membersLoading()) { <app-skeleton-layout label="Searching users" layout="list" [rows]="3" /> }
+            @if (membersError()) { <p role="alert">Users could not be loaded.</p><button hlmBtn type="button" variant="outline" (click)="searchMembers()">Retry users</button> }
+            <div brnComboboxList aria-label="Users" class="access-user-options">
+              @for (member of members(); track member.id) {
+                <div brnComboboxItem [value]="member.id" [disabled]="busy() || !!pending() || stale()" class="access-user-option">
+                  <user-display [userSnapshot]="{userID: 'profile05_' + member.id, displayName: member.display_name || 'Unknown user', username: '', status: 'offline'}" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />
+                  @if (member.id === selectedMember()?.id) { <ng-icon name="lucideCheck" aria-hidden="true" /> }
+                </div>
+              }
+            </div>
+            @if (!membersLoading() && !membersError() && !members().length) { <p role="status">No users match your search.</p> }
+            @if (memberCursor()) { <button hlmBtn type="button" variant="outline" [disabled]="membersLoading()" (click)="searchMembers(true)">More users</button> }
+          </hlm-popover-content>
+        </hlm-popover>
+        </div>
+        }
+        </div>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<ng-template #permissionFields let-owner="owner">
+          <fieldset [disabled]="owner || !editable()"><legend class="sr-only">Permission overrides</legend>
+            @for (permission of permissions; track permission.index) {
+              <div class="permission-row">
+                <span class="permission-label" [id]="(owner ? 'owner-label-' : 'override-label-') + permission.index">{{ permission.label }}</span>
+                <hlm-toggle-group class="permission-toggle" type="single" variant="outline" [nullable]="false"
+                  [id]="(owner ? 'owner-' : 'override-') + permission.index" [attr.aria-labelledby]="(owner ? 'owner-label-' : 'override-label-') + permission.index"
+                  [value]="owner ? 'allow' : state(permission.bit)" [disabled]="owner || !editable()" (valueChange)="!owner && setPermission(permission.bit, $event)">
+                  <button hlmToggleGroupItem type="button" value="allow" class="permission-allow" [disabled]="owner || !canAllow(permission.bit)" aria-label="Allow">Allow</button>
+                  <button hlmToggleGroupItem type="button" value="inherit" aria-label="Inherit" title="Inherit"><ng-icon name="lucideMinus" aria-hidden="true" /></button>
+                  <button hlmToggleGroupItem type="button" value="deny" class="permission-deny" aria-label="Block">Block</button>
+                </hlm-toggle-group>
+              </div>
+            }
+          </fieldset>
+</ng-template>

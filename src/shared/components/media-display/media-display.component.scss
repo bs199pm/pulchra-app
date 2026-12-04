@@ -1,0 +1,139 @@
+:host, .media-fallback { display: block; height: 100%; width: 100%; }
+:host { min-height: 3rem; position: relative; border-radius: inherit; }
+:host(.inline-channel-mention-icon) {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  margin-inline: .25rem;
+  vertical-align: -0.125em;
+  overflow: hidden;
+  border-radius: 2px;
+  --media-renderer-background: transparent;
+}
+:host(.media-document) { min-height: 4rem; }
+:host(.media-viewer-open) { background: var(--muted); }
+:host(.media-viewer-open) > img,
+:host(.media-viewer-open) > video { visibility: hidden; }
+:host(.media-viewer-open) .media-open-button { pointer-events: none; }
+:host(.media-viewer-open) .media-video-indicator { visibility: hidden; }
+.media-open-button { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.media-open-button:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.media-video-indicator {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: var(--media-play-background);
+  color: var(--media-play-foreground);
+  backdrop-filter: blur(6px);
+  transition: background-color 150ms ease;
+  pointer-events: none;
+}
+.media-video-indicator svg { width: 1.25rem; height: 1.25rem; margin-left: .125rem; }
+.media-open-button:hover .media-video-indicator,
+.media-open-button:focus-visible .media-video-indicator { background: var(--media-play-hover-background); }
+@media (prefers-reduced-motion: reduce) { .media-video-indicator { transition: none; } }
+@media (forced-colors: active) { .media-video-indicator { background: Canvas; color: CanvasText; border: 1px solid CanvasText; } }
+.media-loading-state { position: absolute; inset: 0; border-radius: inherit; }
+.media-loading-state app-skeleton { width: 100%; height: 100%; border-radius: inherit; }
+.media-fallback { align-items: center; background: var(--media-renderer-background, var(--muted)); color: var(--muted-foreground); display: flex; justify-content: center; overflow: hidden; }
+img, video { display: block; height: 100%; max-height: 28rem; object-fit: var(--media-renderer-object-fit, contain); width: 100%; }
+.audio-player {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: 22rem;
+  max-width: 100%;
+  min-height: 3rem;
+  padding: .5rem .625rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+  color: var(--foreground);
+}
+.audio-player audio { display: none; }
+.audio-button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  text-decoration: none;
+}
+.audio-button:hover { color: var(--foreground); background: var(--accent); }
+.audio-button:focus-visible, .audio-progress input:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.audio-button ng-icon { font-size: 1rem; }
+.audio-play { width: 2rem; height: 2rem; color: var(--foreground); }
+.audio-play:hover { background: transparent; color: var(--muted-foreground); }
+.audio-progress { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; }
+.audio-waveform-scroll {
+  flex: 1;
+  min-width: 0;
+  mask-image: linear-gradient(to right, transparent, currentColor 2rem);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.audio-waveform-scroll::-webkit-scrollbar { display: none; }
+.audio-waveform-track { position: relative; min-width: 100%; height: 2rem; }
+.audio-waveform-bars { display: flex; align-items: center; justify-content: space-between; gap: 3px; height: 100%; pointer-events: none; }
+.audio-waveform-bars span { flex: 0 0 2px; border-radius: 999px; background: currentColor; opacity: .3; }
+.audio-waveform-bars span.played { opacity: .9; }
+.audio-waveform-track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.audio-waveform-scroll:focus-within { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: .25rem; }
+.audio-time { flex: 0 0 auto; white-space: nowrap; font-size: .6875rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.audio-time span { color: var(--muted-foreground); }
+.audio-error { margin: .25rem 0; color: var(--muted-foreground); font-size: .75rem; }
+.media-download { display: flex; align-items: center; gap: .75rem; width: 22rem; max-width: 100%; min-height: 4rem; box-sizing: border-box; padding: .6875rem .75rem; border: 1px solid var(--border); border-radius: .75rem; color: var(--foreground); background: color-mix(in oklch, var(--background) 70%, transparent); text-decoration: none; }
+.file-download-button { display: grid; place-items: center; width: 2rem; height: 2rem; flex: 0 0 auto; border-radius: .375rem; color: var(--muted-foreground); text-decoration: none; }
+.file-download-button:hover { color: var(--foreground); background: var(--accent); }
+.file-download-button:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.file-details { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
+.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; font-weight: 500; }
+.file-meta { color: var(--muted-foreground); font-size: .75rem; }
+.file-download-icon { font-size: 1.125rem; }
+.media-fallback button { border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; margin-left: .75rem; padding: .35rem .6rem; }
+.spoiler-cover-leave { animation: spoiler-uncover 180ms ease-out both; pointer-events: none; }
+@keyframes spoiler-uncover { to { opacity: 0; } }
+:host(.media-respoiling) .spoiler-cover-enter { animation: spoiler-cover 180ms ease-out both; }
+:host(.media-respoiling) .spoiler-media-leave {
+  animation: spoiler-conceal-media 180ms ease-out both;
+  pointer-events: none;
+}
+@keyframes spoiler-cover { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spoiler-conceal-media { from { opacity: 1; filter: blur(0); } to { opacity: 0; filter: blur(6px); } }
+.media-hide-spoiler {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 2;
+  color: var(--muted-foreground);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px var(--shadow-medium);
+  cursor: pointer;
+}
+.media-hide-spoiler:hover { color: var(--foreground); background: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .spoiler-cover-leave,
+  :host(.media-respoiling) .spoiler-cover-enter,
+  :host(.media-respoiling) .spoiler-media-leave { animation: none; }
+}
+
+// Keep the same intrinsic frame for loading, decoded media, spoilers and errors.
+:host(.media-natural-size) { height: auto; min-height: 0; aspect-ratio: var(--media-aspect-ratio, 1); }
+:host(.media-natural-size) > img,
+:host(.media-natural-size) > video,
+:host(.media-natural-size) > .media-fallback { position: absolute; inset: 0; height: 100%; max-height: none; object-fit: contain; }

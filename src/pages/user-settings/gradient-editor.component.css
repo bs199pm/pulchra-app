@@ -1,0 +1,60 @@
+:host { display: block; min-width: 0; }
+.gradient-editor { display: grid; gap: 0.875rem; }
+.gradient-preview { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
+.gradient-preview { height: 7rem; }
+.gradient-preview > div { position: absolute; inset: 0; }
+.gradient-stop-editor { margin: 1.5rem 0.75rem 0; }
+.gradient-ramp { position: relative; height: 2.5rem; }
+.gradient-ramp-add { position: absolute; inset: 0; width: 100%; overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: 0.4rem; cursor: crosshair; touch-action: none; }
+.gradient-ramp-add > span { position: absolute; inset: 0; }
+.gradient-ramp-add[aria-disabled='true'] { cursor: default; }
+.gradient-stop-handle { position: absolute; top: -0.5rem; width: 1.5rem; height: 3.5rem; transform: translateX(-50%); border: 2px solid var(--foreground); border-radius: 0.7rem; padding: 0; background: var(--background); cursor: ew-resize; touch-action: none; user-select: none; z-index: 1; }
+.gradient-stop-swatch, .gradient-stop-swatch > span { display: block; width: 100%; height: 100%; border-radius: 0.55rem; }
+.gradient-stop-handle--selected { z-index: 2; border-color: var(--ring); }
+.gradient-stop-handle--invalid { border-color: var(--destructive); }
+.gradient-ramp-scale { display: flex; justify-content: space-between; padding-top: 1rem; color: var(--muted-foreground); font-size: 0.75rem; }
+.gradient-angle, .gradient-type, .gradient-blend, .gradient-motion { display: grid; gap: 0.3rem; }
+.gradient-angle-controls { display: flex; gap: 0.5rem; align-items: center; }
+.gradient-angle-controls input { min-width: 0; flex: 1; }
+.gradient-angle-dial { position: relative; flex: 0 0 2rem; height: 2rem; border: 2px solid var(--foreground); border-radius: 50%; cursor: crosshair; touch-action: none; }
+.gradient-angle-needle { position: absolute; inset: 3px; pointer-events: none; }
+.gradient-angle-needle::after { content: ''; position: absolute; width: 0.5rem; height: 0.5rem; top: 0; left: calc(50% - 0.25rem); background: var(--foreground); border-radius: 50%; }
+.gradient-stop-handle:focus-visible, .gradient-ramp-add:focus-visible, .gradient-angle-dial:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.checkerboard { background: repeating-conic-gradient(var(--muted) 0% 25%, var(--background) 0% 50%) 0 0 / 12px 12px; }
+.gradient-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.gradient-toolbar strong { flex: 1; }
+.gradient-help { color: var(--muted-foreground); font-size: 0.8rem; }
+.gradient-layer { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.gradient-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-top: 0.75rem; }
+.gradient-type { flex: 0 1 10rem; min-width: 0; }
+.gradient-blend { flex: 1 1 8rem; min-width: 0; }
+.gradient-angle { flex: 0 1 10rem; min-width: 0; }
+.gradient-layer-actions { display: flex; flex: 0 0 auto; gap: 0.25rem; align-items: center; min-height: 2.25rem; margin-inline-start: auto; }
+label { display: grid; gap: 0.3rem; font-size: 0.8rem; }
+.gradient-check { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; min-height: 2.25rem; }
+.gradient-stop { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin-block: 0.75rem; }
+.gradient-stop-color { flex: 0 1 18rem; min-width: 0; }
+.gradient-position { flex: 0 0 6rem; }
+.gradient-error { flex-basis: 100%; font-size: 0.8rem; color: var(--destructive); }
+
+.gradient-layer-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.gradient-layer-heading h3 { margin: 0; font-size: .95rem; font-weight: 600; }
+.gradient-advanced { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: .75rem; }
+.gradient-advanced summary { width: fit-content; cursor: pointer; color: var(--muted-foreground); font-size: .875rem; font-weight: 500; }
+.gradient-advanced summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
+.gradient-advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; margin-top: 1rem; }
+.gradient-advanced-fields > * { min-width: 0; }
+
+.gradient-layer-heading { cursor: pointer; list-style: none; }
+.gradient-layer-heading::-webkit-details-marker { display: none; }
+.gradient-layer-heading::before { content: ''; width: .45rem; height: .45rem; flex-shrink: 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.gradient-layer[open] > .gradient-layer-heading::before { transform: rotate(45deg); }
+.gradient-layer-heading h3 { flex: 1; }
+.gradient-layer-heading:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
+
+.gradient-editor--compact .gradient-layer { border: 0; padding: 0; }
+.gradient-layer-heading[hidden] { display: none; }
+.gradient-editor--compact .gradient-fields { margin-top: 0; }
+.gradient-opacity { display: grid; gap: .75rem; margin-block: 1rem; }
+.gradient-opacity label { display: flex; justify-content: space-between; }
+.gradient-opacity output { color: var(--muted-foreground); }

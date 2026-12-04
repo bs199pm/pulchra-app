@@ -1,0 +1,26 @@
+{
+  "revision": "94301472b4d809299b4775bc6502592b83dd6934",
+  "fonts": [
+    {
+      "id": "permanent-marker",
+      "family": "Permanent Marker",
+      "source": "apache/permanentmarker/PermanentMarker-Regular.ttf",
+      "weight": 400,
+      "sha256": "28f82c8a7943cb8e9d599f8554da1d4fc75dbcf69b9885ad6c0611d20c6946c5"
+    },
+    {
+      "id": "unifrakturcook",
+      "family": "UnifrakturCook",
+      "source": "ofl/unifrakturcook/UnifrakturCook-Bold.ttf",
+      "weight": 700,
+      "sha256": "ea002fa9c65f1a612af100e00d87ab65f16381f450020ec3d021f3dbf79a6dcd"
+    },
+    {
+      "id": "press-start-2p",
+      "family": "Press Start 2P",
+      "source": "ofl/pressstart2p/PressStart2P-Regular.ttf",
+      "weight": 400,
+      "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d"
+    }
+  ]
+}

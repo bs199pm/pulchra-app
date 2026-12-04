@@ -1,0 +1,17 @@
+@if (loadingSkeleton && imageState() !== 'loaded') {
+    <app-skeleton class="emoji-loading" [animated]="!imageLoadFailed" />
+}
+@if (imageUrl && !imageLoadFailed) {
+    <img
+        [src]="imageUrl"
+        [class.emoji-image-loading]="loadingSkeleton && imageState() !== 'loaded'"
+        [alt]="emojiIdentifier"
+        [style.width]="resolvedSize"
+        [style.height]="resolvedSize"
+        draggable="false"
+        decoding="async"
+        loading="lazy"
+        (load)="cacheImage($event)"
+        (error)="handleImageError()"
+    >
+}

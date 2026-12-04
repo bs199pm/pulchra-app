@@ -1,0 +1,166 @@
+<div hlmTabs [tab]="activeTab()" (tabActivated)="activeTab.set($event)">
+<header class="section-header" [class.section-header--compact]="(!detail()?.can_review || terminal()) && appeal()?.state !== 'pending'">
+  <div class="report-heading">
+    <div class="report-title">
+      <a hlmBtn variant="ghost" size="icon" aria-label="Back to reports"
+        [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'reports']" [queryParams]="returnQuery()">
+        <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+      </a>
+      <h2 id="case-title">Report case</h2>
+    </div>
+    @if (detail()?.can_review && !terminal()) {
+      <div class="report-decisions">
+        <button hlmBtn type="button" [disabled]="isPending() || stale()" (click)="review('sustain')">Sustain report</button>
+        <button hlmBtn variant="outline" type="button" [disabled]="isPending() || stale()" (click)="review('dismiss')">Dismiss report</button>
+      </div>
+    }
+    @if (appeal(); as a) {
+      @if (a.state === 'pending') {
+        <div class="report-decisions">
+          <button hlmBtn type="button" [disabled]="!a.can_decide || isPending() || stale()" (click)="decideAppeal(true)">Grant appeal</button>
+          <button hlmBtn variant="outline" type="button" [disabled]="!a.can_decide || isPending() || stale()" (click)="decideAppeal(false)">Deny appeal</button>
+        </div>
+      }
+    }
+  </div>
+  <div class="report-header-bottom">
+  @if (detail(); as d) {
+    <div class="report-meta" [notificationSeen]="context.scope() ? {kinds: ['community_report', 'community_appeal_submitted'], resourceId: d.row.id, communityId: context.scope()!.id} : null">
+      <span class="list-status" [attr.data-tone]="d.row.state === 'sustained' ? 'danger' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ labels[d.row.state] }}</span>
+      <span class="list-status" [attr.data-tone]="d.row.appeal_status === 'pending' ? 'warning' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ appealLabels[d.row.appeal_status] }}</span>
+    </div>
+  }
+  <div hlmTabsList variant="line" class="report-tabs" aria-label="Report sections">
+    <button hlmTabsTrigger="details" type="button" [disabled]="chatPending()"><ng-icon name="lucideFileText" size="20px" aria-hidden="true" /><span>Details</span></button>
+    @if (detail()?.can_review) {<button hlmTabsTrigger="discussion" type="button" [disabled]="chatPending()"><ng-icon name="lucideMessagesSquare" size="20px" aria-hidden="true" /><span>Discussion</span></button>
+    }
+  </div>
+  </div>
+</header>
+<div class="report-body">
+@if (error()) {<p role="alert" class="error">{{ error() }}</p>}
+@if (stale()) {<p role="status">This report changed. Reload before taking another action. Your unsaved text is preserved.</p>}
+@if (notice()) {<p role="status">{{ notice() }}</p>}
+@if (busy() && !detail()) {<app-skeleton-layout label="Loading report" layout="form" />}
+@if (pending()) {
+  <div class="panel"><p>This action is unconfirmed. Retry it before starting another action.</p>
+    <button hlmBtn type="button" [disabled]="busy()" (click)="retry()">Retry action</button></div>
+}
+@if (stale() || error()) {<button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="reload()">Reload report</button>}
+@if (detail(); as d) {
+  <div hlmTabsContent="details">
+  @if (d.can_review) {
+    <details class="panel report-section" open aria-labelledby="case-submissions-heading">
+      <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h3 id="case-submissions-heading">Reports ({{ submissions().length }})</h3></summary>
+      @if (submissionError()) {<p role="status">{{ submissionError() }}</p>}
+      <div hlmTableContainer class="case-submissions rounded-md border">
+        <table hlmTable aria-labelledby="case-submissions-heading">
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">Offence</th><th hlmTh scope="col">Submitted</th><th hlmTh scope="col">Reporter</th></tr></thead>
+          <tbody hlmTBody>
+        @for (submission of submissions(); track submission.id) {
+          <tr hlmTr [attr.data-state]="submission.id === d.row.id ? 'selected' : null">
+            <td hlmTd><a class="submission-link" hlmBtn variant="link" [attr.data-submission-id]="submission.id" [attr.aria-current]="submission.id === d.row.id ? 'page' : null" [title]="submission.offence_name"
+              [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'reports', submission.id]" [queryParams]="returnQuery()">
+              {{ submission.offence_name }}
+            </a></td>
+            <td hlmTd>{{ submission.submitted_ms | date:'short' }}</td>
+            <td hlmTd>@if (submission.reporter; as reporter) {<user-display [userID]="reporter" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="24" />}</td>
+          </tr>
+        }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
+  <div class="report-workspace">
+    <div class="report-context">
+      @if (d.reporter) {
+        <details class="panel report-section" open aria-labelledby="report-information-heading">
+          <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h3 id="report-information-heading">Reporter info</h3></summary>
+          @if (d.information) {<markdown-renderer [markdown]="d.information" />} @else {<p>No additional information.</p>}
+            @if (d.images.length) {
+              <div class="report-images">
+                @for (image of d.images; track image.index) {
+                  <figure>
+                    @if (imageUrls()[image.index]; as url) {<a [href]="url" target="_blank" rel="noopener" [attr.aria-label]="'Open ' + image.display_name"><img [src]="url" [alt]="image.display_name" /></a>}
+                    @else if (imageError()) {<p role="alert">{{imageError()}}</p>} @else {<app-skeleton-layout label="Loading evidence image" layout="image" />}
+                    <figcaption>{{image.display_name}}</figcaption>
+                  </figure>
+                }
+              </div>
+            }
+        </details>
+        <details class="panel report-section" open aria-labelledby="report-evidence-heading">
+          <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h3 id="report-evidence-heading">Reported content</h3></summary>
+          @for (item of evidence(); track $index) {
+            @let source = item.source;
+            <div class="source">
+              @if (item.message; as message) {
+                <discord-message-format [message]="message">
+                  @if (item.attachments.length) {
+                    <div class="evidence-attachments" role="group" aria-label="Reported attachments">
+                      @for (attachment of item.attachments; track attachment) {
+                        <media-display [channelID]="message.channelID" [mediaID]="attachment"
+                          [galleryMediaIDs]="item.attachments" [gallerySpoilerIDs]="message.spoilerAttachmentIDs ?? []"
+                          [spoilered]="message.spoilerAttachmentIDs?.includes(attachment) === true" fallbackLabel="Reported attachment unavailable" />
+                      }
+                    </div>
+                  }
+                </discord-message-format>
+              } @else {
+              @if (source.target.kind === 'member') {<user-display [userID]="source.target.id" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />}
+              @if (source.text) {
+                @if (source.target.kind === 'post') {<markdown-renderer [markdown]="source.text" />}
+                @else {<p class="snapshot">{{source.text}}</p>}
+              }
+              @else if (source.target.kind !== 'member') {<p>The original reported content is unavailable.</p>}
+              }
+            </div>
+          }
+        </details>
+      } @else {<p>You can track the status of your report here. Moderator discussions and captured evidence are private.</p>}
+      @if (d.decision_reason) {<section class="panel" aria-labelledby="report-decision-heading"><h3 id="report-decision-heading">Decision reason</h3><p class="snapshot">{{d.decision_reason}}</p></section>}
+    </div>
+    @if (d.reporter && d.row.state === 'sustained') {
+      <details class="panel report-section punishment-panel" open aria-labelledby="report-punishments-heading">
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h3 id="report-punishments-heading">Punishments</h3></summary>
+        <app-community-case-actions [showHeading]="false" [report]="caseDetail()!" [accessStale]="stale() || busy()" (blockedChanged)="actionsChanged($event)" />
+      </details>
+    }
+    @if (d.can_review && hasAppeal()) {
+      <details class="panel report-section" open aria-labelledby="report-appeal-heading">
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h3 id="report-appeal-heading">Appeal statement</h3></summary>
+        @if (appeal(); as a) {
+          <markdown-renderer [markdown]="a.information" />
+          @if (a.reason) {<h4>Decision reason</h4><p class="snapshot">{{ a.reason }}</p>}
+          @if (a.state === 'pending') {
+            @if (a.can_decide) {
+              <div class="field appeal-decision">
+                <label for="appeal-decision-reason">Decision reason</label>
+                <textarea hlmTextarea id="appeal-decision-reason" [value]="appealReason()" (input)="appealReason.set($any($event.target).value)" [readOnly]="appealBusy() || !!appealPending()" placeholder="Explain the appeal decision." rows="3"></textarea>
+              </div>
+            } @else {<p role="status">An eligible independent reviewer must decide this appeal. You cannot review your own appeal or a decision you made.</p>}
+
+          }
+          @if (appealError()) {<p role="alert" class="error">{{ appealError() }}</p>}
+          @if (appealPending()) {<p role="status">The decision is unconfirmed. Retry to check its result.</p><button hlmBtn variant="outline" type="button" [disabled]="appealBusy()" (click)="retryAppeal()">Retry appeal decision</button>}
+
+        } @else {
+          @if (appealError()) {<p role="alert">{{ appealError() }}</p>} @else {<app-skeleton-layout label="Loading appeal" layout="form" />}
+          @if (appealError()) {<button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="reload()">Reload report</button>}
+        }
+      </details>
+    }
+  </div>
+  </div>
+  @if (d.can_review) {
+    <div hlmTabsContent="discussion">
+      <app-community-report-discussion [communityID]="context.scope()!.id" [reportID]="d.case_report_id" [active]="activeTab() === 'discussion'" />
+    </div>
+  }
+}
+</div>
+</div>
+@if (sustainDialog(); as report) {
+  <app-community-sustain-dialog [report]="report" (finished)="closeSustain()" (cancelled)="closeSustain()" />
+}

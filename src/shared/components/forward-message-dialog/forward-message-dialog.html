@@ -1,0 +1,108 @@
+<section class="forward-dialog" aria-labelledby="forward-dialog-title">
+  <header class="forward-dialog-header">
+    <div hlmDialogHeader>
+      <h2 id="forward-dialog-title">{{ title }}</h2>
+    </div>
+
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      [attr.aria-label]="content.kind === 'post' ? 'Cancel sharing' : 'Cancel forwarding'"
+      [disabled]="sendPending()"
+      (click)="cancel()"
+    >
+      <ng-icon name="lucideX" />
+    </button>
+  </header>
+
+  <div class="forward-dialog-body">
+  <div class="message-preview">
+    @if (previewMediaID(); as mediaID) {
+      <media-display
+        class="post-preview-media"
+        [mediaID]="mediaID"
+        [loadImmediately]="true"
+        alt="Post preview"
+      />
+    }
+    <div class="message-preview-copy">
+      @if (previewIsAnonymous()) {
+        <span class="font-semibold">Anonymous</span>
+      } @else if (previewUserID(); as userID) {
+        <user-display
+          [userID]="userID"
+          [showProfilePicture]="false"
+          [showUsername]="false"
+        ></user-display>
+      }
+      <p class="text-sm text-muted-foreground">
+        {{ previewText() || (content.kind === 'post' ? '[post]' : '[attachment]') }}
+      </p>
+    </div>
+  </div>
+
+  <forward-destination-picker [destinations]="destinations()"
+    [loading]="forwarding.loading() || communities.loading()" [disabled]="sendPending()"
+    placeholder="Search channels, communities or people" [(selection)]="selectedChannelID" />
+  @if (forwarding.loadError() || communities.error()) {
+    <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ communities.error() || forwarding.loadError() }}</p>
+      <button hlmBtn variant="ghost" [disabled]="forwarding.loading() || communities.loading()" (click)="refresh()">Retry</button>
+    </div>
+  }
+  @if (showsPrivateChannelWarning()) {
+    <div hlmAlert variant="warning" role="status">
+      <google-icon [fill]="1">warning</google-icon>
+      <p hlmAlertDescription>
+        This content came from a private channel. Everyone with access to
+        #{{ selectedChannel()?.name }} will be able to see the forwarded copy.
+      </p>
+    </div>
+  }
+
+  <div hlmField>
+    <span hlmFieldLabel>Add a message</span>
+    <message-composer
+      [embedded]="true"
+      ariaLabel="Add a message"
+      describedBy="forward-message-optional"
+      [disabled]="sendPending()"
+      [value]="optionalMessage()"
+      (valueChange)="optionalMessage.set($event)"
+      [canAddAttachments]="false"
+      [canSetSpoiler]="false"
+    />
+    <p hlmFieldDescription id="forward-message-optional">Optional</p>
+  </div>
+
+  @if (errorMessage(); as error) {
+    <div hlmAlert variant="destructive">
+      <p hlmAlertDescription>{{ error }}</p>
+    </div>
+  }
+
+  </div>
+  <footer hlmDialogFooter class="forward-dialog-actions">
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      [disabled]="sendPending()"
+      (click)="cancel()"
+    >
+      Cancel
+    </button>
+    <button
+      hlmBtn
+      type="button"
+      [disabled]="!canSend()"
+      (click)="send()"
+    >
+      @if (sendPending()) {
+        <hlm-spinner [attr.aria-label]="content.kind === 'post' ? 'Sharing post' : 'Sending forwarded message'" />
+      }
+        {{ sendPending() ? 'Sending' : (content.kind === 'post' ? 'Share' : 'Send') }}
+    </button>
+  </footer>
+</section>

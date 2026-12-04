@@ -1,0 +1,89 @@
+import {afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, viewChild} from '@angular/core';
+import {Chart, ChartData, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip} from 'chart.js';
+
+Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
+
+export interface InsightsSeries {label:string; values:(number|null)[]}
+
+@Component({
+  selector: 'app-insights-chart',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="legend" aria-hidden="true">
+      @for (item of series(); track item.label; let i=$index) {
+        <span [class.secondary]="i===1"><i></i>{{item.label}}</span>
+      }
+    </div>
+    <div class="plot"><canvas #canvas role="img" [attr.aria-label]="title()+' over '+dates().length+' intervals of '+intervalMinutes()+' minutes.'"></canvas></div>
+  `,
+  styleUrl: './insights-chart.component.css',
+})
+export class InsightsChartComponent {
+  readonly title=input.required<string>();
+  readonly intervalMinutes=input(1440);
+  readonly dates=input.required<number[]>();
+  readonly series=input.required<InsightsSeries[]>();
+  readonly formatValue=input<(value:number)=>string>(value=>value.toLocaleString());
+  private readonly canvas=viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+
+  protected tooltipTime(at:number):string {
+    if(this.intervalMinutes()>=1440) return new Date(at).toLocaleDateString(undefined,{dateStyle:'full',timeZone:'UTC'});
+    const start=new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
+    const end=new Date(at+this.intervalMinutes()*60000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',timeZone:'UTC'});
+    return `${start} ? ${end} UTC`;
+  }
+
+  constructor() {
+    let current:Chart<'line',(number|null)[],string>|undefined;
+    let observer:MutationObserver|undefined;
+    inject(DestroyRef).onDestroy(()=>{observer?.disconnect();current?.destroy();});
+    afterRenderEffect(()=>{
+      const canvas=this.canvas().nativeElement, dates=this.dates(), series=this.series();
+      const style=getComputedStyle(canvas);
+      const color=(name:string)=>style.getPropertyValue(name).trim();
+      this.formatValue();
+      const intraday=this.intervalMinutes()<1440;
+      const data:ChartData<'line',(number|null)[],string>={
+        labels:dates.map(date=>new Date(date).toLocaleString(undefined,{month:'short',day:'numeric',...(intraday?{hour:'2-digit',minute:'2-digit'} as const:{}),timeZone:'UTC'})),
+        datasets:series.map((item,index)=>({label:item.label,data:item.values,
+          borderColor:color(index===0?'--primary':'--info'),backgroundColor:color(index===0?'--primary':'--info'),
+          borderWidth:2,pointRadius:dates.length>30?0:3,pointHoverRadius:5,pointHitRadius:12,
+          borderDash:index===1?[5,3]:[],tension:0.2,cubicInterpolationMode:'monotone',spanGaps:false})),
+      };
+      if(current){
+        current.data=data;
+        current.update('none');
+        return;
+      }
+      const chart=current=new Chart<'line',(number|null)[],string>(canvas, {
+        type:'line',data,
+        options:{responsive:true,maintainAspectRatio:false,animation:false,
+          interaction:{mode:'index',intersect:false},
+          scales:{
+            x:{grid:{display:false},border:{display:false},ticks:{color:color('--muted-foreground'),maxRotation:0,maxTicksLimit:6}},
+            y:{beginAtZero:true,suggestedMax:1,border:{display:false},
+              grid:{color:color('--border')},ticks:{color:color('--muted-foreground'),precision:0,maxTicksLimit:5,callback:value=>this.formatValue()(Number(value))}},
+          },
+          plugins:{tooltip:{backgroundColor:color('--popover'),titleColor:color('--popover-foreground'),
+            bodyColor:color('--popover-foreground'),borderColor:color('--border'),borderWidth:1,padding:12,
+            cornerRadius:8,displayColors:true,
+            callbacks:{label:item=>`${item.dataset.label}: ${this.formatValue()(item.parsed.y??0)}`,title:items=>this.tooltipTime(this.dates()[items[0].dataIndex])}}},
+        },
+      });
+      observer=new MutationObserver(()=>{
+        const colors=getComputedStyle(canvas);
+        const value=(name:string)=>colors.getPropertyValue(name).trim();
+        chart.data.datasets.forEach((dataset,index)=>{
+          dataset.borderColor=value(index===0?'--primary':'--info');
+          dataset.backgroundColor=dataset.borderColor;
+        });
+        for (const axis of ['x','y'] as const) chart.options.scales![axis]!.ticks!.color=value('--muted-foreground');
+        chart.options.scales!['y']!.grid!.color=value('--border');
+        Object.assign(chart.options.plugins!.tooltip!,{backgroundColor:value('--popover'),titleColor:value('--popover-foreground'),bodyColor:value('--popover-foreground'),borderColor:value('--border')});
+        chart.update('none');
+      });
+      for(let parent=canvas.parentElement;parent;parent=parent.parentElement) observer.observe(parent,{attributes:true,attributeFilter:['class','style','data-theme']});
+
+    });
+  }
+}

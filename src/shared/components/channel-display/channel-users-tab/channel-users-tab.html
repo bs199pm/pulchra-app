@@ -1,0 +1,153 @@
+<div class="page users-page">
+  @if (channelSelected) {
+    @if (privateChannel && currentUserIsOwner) {
+      <div class="users-page-actions">
+        <button
+          hlmBtn
+          type="button"
+          size="sm"
+          [disabled]="usersLoading"
+          (click)="inviteRequested.emit()"
+        >
+          <ng-icon name="lucideUserPlus" />
+          Invite people
+        </button>
+      </div>
+    }
+
+    @if (usersError; as error) {
+      <div hlmAlert variant="destructive">
+        <p hlmAlertDescription>{{ error }}</p>
+      </div>
+    }
+
+    @if (managementError; as error) {
+      <div hlmAlert variant="destructive">
+        <p hlmAlertDescription>{{ error }}</p>
+      </div>
+    }
+
+    <div hlmInputGroup class="channel-user-search">
+      <span hlmInputGroupAddon>
+        <google-icon aria-hidden="true" [size]="18">search</google-icon>
+      </span>
+      <input
+        hlmInputGroupInput
+        #channelUserSearchInput
+        type="text"
+        role="searchbox"
+        autocomplete="off"
+        placeholder="Search users"
+        [value]="search"
+        (input)="searchChange.emit(channelUserSearchInput.value)"
+      >
+      @if (hasSearch) {
+        <button
+          hlmInputGroupButton
+          type="button"
+          size="icon-xs"
+          aria-label="Clear user search"
+          (click)="searchChange.emit('')"
+        >
+          <google-icon>close</google-icon>
+        </button>
+      }
+    </div>
+
+    @if (usersLoading) {
+      <div class="channel-user-list" role="status" aria-label="Loading channel access">
+        @for (placeholder of loadingPlaceholders; track placeholder) {
+          <div class="channel-user-row" aria-hidden="true">
+            <div class="channel-user-skeleton-identity">
+              <app-skeleton class="size-10" shape="circle" />
+              <div class="channel-user-skeleton-copy">
+                <app-skeleton class="h-4 w-36" shape="text" />
+                <app-skeleton class="h-3 w-24" shape="text" />
+              </div>
+            </div>
+            <app-skeleton class="h-8 w-20" />
+          </div>
+        }
+      </div>
+    } @else if (users.length <= 0) {
+      <div hlmEmpty>
+        <div hlmEmptyHeader>
+          @if (hasSearch) {
+            <p hlmEmptyTitle>No matches</p>
+            <p hlmEmptyDescription>No accessible users match your search.</p>
+          } @else {
+            <p hlmEmptyTitle>No users</p>
+            <p hlmEmptyDescription>No one currently has access to this channel.</p>
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="channel-user-list" role="list">
+        @for (user of users; track user.userID) {
+          <div class="channel-user-row" role="listitem">
+            <div class="channel-user-identity">
+              <user-display
+                [userID]="user.userID"
+                [profilePictureSize]="40"
+                displayNameSize="text-base"
+                usernameSize="text-sm"
+              ></user-display>
+              @if (privateChannel && canViewHistoryAccess()) {
+                <span hlmBadge variant="outline">
+                  {{ historyAccessLabel(user.userID) }}
+                </span>
+              }
+            </div>
+
+            @if (
+              privateChannel
+              && currentUserIsOwner
+              && user.userID !== ownerUserID
+            ) {
+              @if (actionPendingUserID === user.userID) {
+                <hlm-spinner aria-label="Updating channel member" />
+              } @else {
+                <button
+                  hlmBtn
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Member actions"
+                  [hlmDropdownMenuTrigger]="memberActions"
+                >
+                  <ng-icon name="lucideEllipsisVertical" />
+                </button>
+                <ng-template #memberActions>
+                  <div hlmDropdownMenu aria-label="Member actions">
+                    <button
+                      hlmDropdownMenuItem
+                      type="button"
+                      (click)="ownershipTransferRequested.emit(user)"
+                    >
+                      Make channel owner
+                    </button>
+                    <button
+                      hlmDropdownMenuItem
+                      type="button"
+                      variant="destructive"
+                      (click)="kickRequested.emit(user)"
+                    >
+                      Kick from channel
+                    </button>
+                  </div>
+                </ng-template>
+              }
+            }
+          </div>
+        }
+      </div>
+    }
+  } @else {
+    <div hlmEmpty>
+      <div hlmEmptyHeader>
+        <p hlmEmptyTitle>No channel selected</p>
+        <p hlmEmptyDescription>Choose a channel to view user access.</p>
+      </div>
+    </div>
+  }
+</div>

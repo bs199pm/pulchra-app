@@ -1,0 +1,30 @@
+:host { display: contents; }
+.call-popout { background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) + .25rem); --popout-gap: 16px; box-shadow: 0 1rem 3rem color-mix(in oklch, var(--background) 55%, transparent); color: var(--card-foreground); overflow: hidden; position: fixed; left: calc(var(--popout-gap) + (100vw - 2 * var(--popout-gap)) * var(--dock-x)); top: calc(var(--desktop-titlebar-height, 0px) + var(--popout-gap) + (100dvh - var(--desktop-titlebar-height, 0px) - 2 * var(--popout-gap)) * var(--dock-y)); transform: translate(calc(-100% * var(--dock-x)), calc(-100% * var(--dock-y))); max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2 * var(--popout-gap)); width: min(18rem, calc(100vw - 2rem)); z-index: 40; }
+/* One compact toolbar leaves the full preview unobstructed. */
+.call-popout-header { touch-action: none; user-select: none; cursor: grab; align-items: center; display: flex; gap: .5rem; padding: .375rem .5rem; }
+.call-popout-channel { flex: 1 1 auto; min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: grab; }
+.call-popout-preview call-activity-panel { position: absolute; inset: 0; }
+.call-popout-return { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: transparent; color: inherit; cursor: pointer; }
+.call-popout-channel:focus-visible, .call-popout-return:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.call-popout-channel channel-name { display: block; --channel-compact-icon-size: 18px; }
+.call-popout-duration { display: block; color: var(--muted-foreground); font-size: .625rem; line-height: 1; margin: .125rem 0 0 1.625rem; font-variant-numeric: tabular-nums; }
+.call-popout-controls { display: flex; align-items: center; flex: 0 0 auto; gap: .125rem; }
+.call-popout-controls > button { width: 1.75rem; height: 1.75rem; padding: 0; }
+.call-popout-preview { aspect-ratio: 16 / 9; background: var(--background); border: 0; color: var(--foreground); cursor: pointer; display: flex; padding: 0; position: relative; width: 100%; }
+.call-popout-preview:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.call-popout-preview video { height: 100%; object-fit: contain; width: 100%; }
+.call-popout-placeholder { align-items: center; color: var(--muted-foreground); display: flex; flex: 1 1 auto; flex-direction: column; font-size: .75rem; gap: .5rem; justify-content: center; }
+.call-popout-nameplate { align-items: center; backdrop-filter: blur(.5rem); background: color-mix(in oklch, var(--background) 78%, transparent); border-radius: .35rem; bottom: .5rem; display: flex; gap: .35rem; left: .5rem; max-width: calc(100% - 1rem); padding: .35rem .5rem; position: absolute; }
+.call-popout-nameplate user-display { min-width: 0; overflow: hidden; }
+.call-popout-return-hint { align-items: center; backdrop-filter: blur(.5rem); background: color-mix(in oklch, var(--background) 82%, transparent); border-radius: .35rem; display: flex; font-size: .75rem; gap: .35rem; left: 50%; opacity: 0; padding: .35rem .5rem; position: absolute; top: 50%; transform: translate(-50%, -50%); transition: opacity 120ms ease; }
+.call-popout-preview:hover .call-popout-return-hint, .call-popout-return:focus-visible .call-popout-return-hint { opacity: 1; }
+@media (max-width: 560px) { .call-popout { --popout-gap: 8px; width: min(15rem, calc(100vw - 1rem)); } }
+.call-popout:not(.call-popout-dragging) {
+  transition: left 240ms cubic-bezier(.22, 1, .36, 1), top 240ms cubic-bezier(.22, 1, .36, 1), transform 240ms cubic-bezier(.22, 1, .36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-popout:not(.call-popout-dragging), .call-popout-return-hint { transition: none; }
+}
+
+.call-popout-dragging .call-popout-header, .call-popout-dragging .call-popout-channel { cursor: grabbing; }
+.call-popout-dragging .call-popout-preview { pointer-events: none; }

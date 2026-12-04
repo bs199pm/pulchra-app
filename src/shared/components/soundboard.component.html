@@ -1,0 +1,102 @@
+<section class="soundboard" [class.management]="management()" [class.collapsed]="management() && collapsed()" aria-label="Community soundbites">
+  <header [class.picker-header]="!management()" [class.section-toolbar]="management()">
+    @if (management()) {
+      <div class="flex items-center gap-2">
+        <h3><button type="button" class="section-toggle" [attr.aria-expanded]="!collapsed()" aria-controls="soundbite-table-content" (click)="collapsed.set(!collapsed())"><ng-icon class="section-chevron" [class.expanded]="!collapsed()" name="lucideChevronRight" size="18px" aria-hidden="true" />Community soundbites</button></h3>
+        <button hlmBtn size="icon-sm" type="button" aria-label="Add soundbite" title="Add soundbite" (click)="openAdd()" [disabled]="busy() || !catalog.available()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+      </div>
+      @if (!collapsed()) {
+      <input hlmInput class="w-full sm:w-80" type="search" aria-label="Search soundbites" placeholder="Search soundbites..." [value]="search()" (input)="search.set($any($event.target).value)" />
+      }
+    } @else if (!adding() && !editing()) {
+      <div hlmInputGroup class="soundbite-search">
+        <span hlmInputGroupAddon><google-icon [size]="18" aria-hidden="true">search</google-icon></span>
+        <input hlmInputGroupInput type="search" aria-label="Search soundbites" placeholder="Search soundbites"
+          autocomplete="off" spellcheck="false" [value]="search()" (input)="search.set($any($event.target).value)" />
+      </div>
+      <button hlmBtn variant="ghost" size="icon-sm" class="soundbite-add" type="button" aria-label="Add soundbite"
+        hlmTooltip="Add soundbite" position="top" (click)="openAdd()" [disabled]="busy() || !catalog.available()">
+        <google-icon [size]="20" aria-hidden="true">add</google-icon>
+      </button>
+    }
+  </header>
+  <div class="soundboard-content" [class.table-section-body]="management()" [attr.id]="management() ? 'soundbite-table-content' : null" [hidden]="management() && collapsed()">
+  @if (error() && !(management() && adding())) {<p role="alert" class="error">{{ error() }}</p>}
+  @if (notice()) {<p role="status">{{ notice() }}</p>}
+  @if (editing() || (adding() && !management())) {
+    <ng-container *ngTemplateOutlet="soundbiteForm" />
+  } @else if (management()) {
+    <div class="table-frame overflow-hidden rounded-md border" [attr.aria-busy]="loading()">
+      <div hlmTableContainer class="table-viewport" role="region" aria-label="Community soundbite table">
+        <table hlmTable aria-label="Community soundbites">
+          <thead hlmTHead><tr hlmTr><th hlmTh scope="col">Soundbite</th><th hlmTh scope="col">Name</th><th hlmTh scope="col">Actions</th></tr></thead>
+          <tbody hlmTBody>
+            @for (entry of filtered().slice(soundPages.startIndex(), soundPages.endIndex()); track entry.id) {
+              <tr hlmTr>
+                <td hlmTd><button hlmBtn variant="ghost" size="sm" class="table-preview" type="button" [attr.aria-label]="'Preview ' + entry.name" (click)="choose(entry.id)">
+                  @if (catalog.images().get(entry.id); as image) {<img [src]="image" alt="" />} @else {<ng-icon name="lucideMusic" size="20px" aria-hidden="true" />}
+                  <google-icon aria-hidden="true" [size]="18">play_arrow</google-icon><span>Preview</span>
+                </button></td>
+                <td hlmTd class="entry-name">{{ entry.name }}</td>
+                <td hlmTd>
+                  <div class="table-actions"><button hlmBtn variant="outline" size="sm" type="button" [attr.aria-label]="'Rename ' + entry.name" (click)="rename(entry.id, entry.name)" [disabled]="busy() || !canManage()">Rename</button><button hlmBtn variant="destructive" size="icon-sm" type="button" [attr.aria-label]="'Remove ' + entry.name" (click)="removing.set(entry.id)" [disabled]="busy() || !canManage()"><google-icon aria-hidden="true" [size]="18">delete</google-icon></button></div>
+                  @if (removing() === entry.id) {<div class="confirm" role="group" [attr.aria-label]="'Remove ' + entry.name + '?'">Remove {{ entry.name }}?<button hlmBtn variant="destructive-solid" size="sm" (click)="remove()" [disabled]="busy()">Confirm remove soundbite</button><button hlmBtn variant="ghost" size="sm" (click)="removing.set(null)" [disabled]="busy()">Cancel</button></div>}
+                </td>
+              </tr>
+            } @empty {<tr hlmTr><td hlmTd colspan="3" class="h-24 text-center">@if (loading()) {<app-skeleton-layout label="Loading soundbites" />} @else {{{ search().trim() ? 'No matching soundbites.' : 'No soundbites' }}}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <app-table-pagination #soundPages [total]="filtered().length" label="Soundbite pages" [busy]="busy()" />
+  } @else {
+    <div class="grid">
+      @for (entry of filtered(); track entry.id) {
+          <button class="soundbite" type="button" [attr.aria-label]="'Play ' + entry.name" [title]="entry.name" (click)="choose(entry.id)">
+            @if (catalog.images().get(entry.id); as image) {<img [src]="image" alt="" />} @else {<span class="placeholder" aria-hidden="true">&#9835;</span>}
+            <span>{{ entry.name }}</span>
+          </button>
+      } @empty {@if (loading()) {<app-skeleton-layout label="Loading soundbites" layout="list" />} @else {<p role="status" class="empty-state">{{ search().trim() ? 'No matching soundbites.' : 'No soundbites' }}</p>}}
+    </div>
+  }
+  </div>
+</section>
+
+<hlm-dialog [state]="management() && adding() ? 'open' : 'closed'" [disableClose]="busy()" (stateChanged)="$event === 'closed' && !busy() && cancel()">
+  <hlm-dialog-content *hlmDialogPortal class="soundbite-dialog" [showCloseButton]="!busy()">
+    <hlm-dialog-header><h2 hlmDialogTitle>Add soundbite</h2>
+      <p hlmDialogDescription>Choose an audio clip and give it a name. You can also add an image.</p>
+    </hlm-dialog-header>
+    @if (error()) {<p role="alert" class="error">{{ error() }}</p>}
+    <ng-container *ngTemplateOutlet="soundbiteForm" />
+  </hlm-dialog-content>
+</hlm-dialog>
+<ng-template #soundbiteForm>
+    <form (submit)="save($event)">
+      @if (adding()) {
+        <label class="audio-upload" [class.selected]="audio()" [class.disabled]="busy()">
+          <input class="file-input" type="file" appNativeFileDialog aria-label="Audio file (up to 10 seconds)" accept="audio/*" (change)="selectAudio($event)" [disabled]="busy()" />
+          <span class="upload-icon"><ng-icon [name]="audio() ? 'lucideMusic' : 'lucideUpload'" size="20px" aria-hidden="true" /></span>
+          <span class="file-copy"><strong>{{ audioName() || 'Choose audio' }}</strong><span>{{ audio() ? 'Click to replace' : 'Longer clips use the first 10 seconds' }}</span></span>
+        </label>
+      }
+      <label class="name-field"><span class="field-label">Name <span class="character-count">{{ name().length }}/32</span></span>
+        <input hlmInput aria-label="Soundbite name" placeholder="Give it a name" autocomplete="off" [value]="name()" (input)="name.set($any($event.target).value)" maxlength="32" pattern="[a-zA-Z0-9_]{1,32}" required [disabled]="busy()" />
+        <span class="hint">Use letters, numbers or underscores.</span>
+      </label>
+      @if (adding()) {
+        <div class="image-row">
+          <label class="image-upload" [class.disabled]="busy()">
+            <input class="file-input" type="file" appNativeFileDialog aria-label="Image (optional)" accept="image/png,image/jpeg,image/gif,image/webp" (change)="selectImage($event)" [disabled]="busy()" />
+            <ng-icon name="lucideImagePlus" size="20px" aria-hidden="true" />
+            <span class="file-copy"><strong>{{ image()?.name || 'Add an image' }}</strong><span>{{ image() ? 'Click to replace' : 'Optional' }}</span></span>
+          </label>
+          @if (image()) {<button hlmBtn variant="ghost" size="sm" type="button" (click)="image.set(null)" [disabled]="busy()">Remove</button>}
+        </div>
+      }
+      <div class="form-actions">
+        <button hlmBtn variant="ghost" size="sm" type="button" (click)="cancel()" [disabled]="busy()">Cancel</button>
+        <button hlmBtn size="sm" type="submit" aria-label="Save soundbite" [disabled]="busy() || !validName() || (adding() && !audio())">{{ busy() ? 'Saving...' : 'Save' }}</button>
+      </div>
+    </form>
+</ng-template>

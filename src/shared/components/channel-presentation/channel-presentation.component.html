@@ -1,0 +1,20 @@
+<div class="channel-icon-container" [style.--badge-width.px]="badgeWidth()" [style.--channel-icon-mask]="iconMask()">
+  <div class="channel-icon" [class.channel-icon--has-image]="hasImage()" [class.channel-icon--notched]="!!iconMask()">
+    <ng-content />
+  </div>
+  @if (badge(); as label) {
+    <span [class.mentioned]="mentioned()" [class.unread-count]="!mentioned()"
+      [attr.aria-label]="mentioned() ? 'Mentioned in this channel' : label + ' unread messages'">{{ label }}</span>
+  }
+</div>
+<div class="channel-info">
+  <div class="channel-heading">
+    <span class="channel-title" [class.channel-title-read]="read()">{{ name() }}</span>
+    @if (nsfw()) { <span class="nsfw-tag">NSFW</span> }
+    @if (anonymous()) { <span class="anonymous-tag" aria-label="Anonymous posting">ANON</span> }
+  </div>
+  @if (showDescription() && (description() || showEmptyDescription())) {
+    <p [class.text-muted-foreground]="mutedDescription()" [class.text-sm]="mutedDescription()"
+      [title]="description() ?? ''">{{ description() }}</p>
+  }
+</div>

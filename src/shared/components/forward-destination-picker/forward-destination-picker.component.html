@@ -1,0 +1,55 @@
+<label [for]="listID + '-trigger'">Send to</label>
+<button #trigger hlmBtn type="button" variant="outline" class="destination-trigger" [id]="listID + '-trigger'"
+  cdkOverlayOrigin #origin="cdkOverlayOrigin" aria-haspopup="dialog" [attr.aria-expanded]="resultsOpen()"
+  [attr.aria-controls]="resultsOpen() ? listID + '-popup' : null" [disabled]="disabled()" (click)="toggle()"
+  (keydown.arrowdown)="$event.preventDefault(); open()">
+  @if (selected(); as destination) {
+    @if (destination.communityID) {
+      <destination-channel-icon [communityID]="destination.communityID" [channelID]="destination.id" />
+      <span class="destination-name">{{ destination.name }}</span>
+    } @else if (destination.communityChannel) {
+      <channel-name [channelID]="destination.id" [compact]="true" [showDescription]="false" />
+    } @else {
+      @if (destination.userID; as userID) { <user-display [userID]="userID" [profilePictureSize]="28" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" /> }
+      <span class="destination-name">{{ destination.name }}</span>
+    }
+    <span class="destination-kind">{{ destination.subtitle }}</span>
+  } @else { <span class="destination-placeholder">Choose a destination</span> }
+  <ng-icon name="lucideChevronDown" aria-hidden="true" />
+</button>
+<ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="resultsOpen() && !disabled()"
+  [cdkConnectedOverlayPositions]="positions" [cdkConnectedOverlayWidth]="origin.elementRef.nativeElement.getBoundingClientRect().width"
+  [cdkConnectedOverlayViewportMargin]="12" (attach)="focusSearch()" (overlayOutsideClick)="outsideClick($event)" (overlayKeydown)="closeOnKey($event)">
+<div class="destination-result-area" role="dialog" aria-label="Choose a destination" [id]="listID + '-popup'">
+<div class="destination-search">
+  <ng-icon name="lucideSearch" aria-hidden="true" />
+  <input #search hlmInput [id]="listID + '-search'" type="text" role="combobox" autocomplete="off"
+    [placeholder]="placeholder()" aria-label="Search destinations" aria-autocomplete="list" [attr.aria-controls]="listID"
+    [attr.aria-expanded]="resultsOpen()" [attr.aria-activedescendant]="activeID()"
+    [value]="query()" [disabled]="disabled()" (input)="changeQuery(search.value)" (keydown)="keydown($event)"
+    />
+  @if (query()) { <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Clear search" [disabled]="disabled()" (click)="clear()"><ng-icon name="lucideX" /></button> }
+</div>
+<div [id]="listID" role="listbox" aria-label="Channels and direct messages" [hidden]="!resultsOpen()" class="destination-results" [attr.aria-busy]="loading()">
+  @for (destination of results(); track destination.id; let index = $index) {
+    <button hlmBtn type="button" variant="ghost" role="option" tabindex="-1" class="destination-option"
+      [id]="listID + '-' + index" [attr.aria-selected]="selection() === destination.id"
+      [class.keyboard-active]="activeIndex() === index" [disabled]="disabled()" (mousedown)="$event.preventDefault()" (click)="choose(destination)">
+      @if (destination.communityID) {
+        <destination-channel-icon [communityID]="destination.communityID" [channelID]="destination.id" />
+        <span class="destination-name">{{ destination.name }}</span>
+      } @else if (destination.communityChannel) {
+        <channel-name [channelID]="destination.id" [compact]="true" [showDescription]="false" />
+      } @else {
+        @if (destination.userID; as userID) { <user-display [userID]="userID" [profilePictureSize]="28" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" /> }
+        @else { <span class="destination-icon"><ng-icon name="lucideUsersRound" /></span> }
+        <span class="destination-name">{{ destination.name }}</span>
+      }
+      @if (selection() === destination.id) { <ng-icon name="lucideCheck" aria-hidden="true" /> }
+      <span class="destination-kind">{{ destination.subtitle }}</span>
+    </button>
+  }
+</div>
+@if (resultsOpen() && !results().length) { <p class="destination-hint" role="status">{{ loading() ? 'Loading destinations...' : 'No matching destinations. Try another name.' }}</p> }
+</div>
+</ng-template>

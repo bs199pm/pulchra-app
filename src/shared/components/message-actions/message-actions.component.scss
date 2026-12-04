@@ -1,0 +1,20 @@
+:host {
+  display: flex; align-items: center; gap: .125rem; padding: .125rem;
+  background: var(--popover); border: 1px solid var(--border); border-radius: var(--radius);
+  position: absolute; right: .75rem; top: -.75rem; z-index: 2;
+  opacity: var(--message-actions-opacity, 0); pointer-events: none;
+}
+// Restored dialog focus must not compete with a different hovered message.
+// An active menu owns its bar; otherwise hover takes precedence over focus.
+:host-context(:where(.message-container:focus-within)), :host(:where(:focus-within)) { opacity: 1; pointer-events: auto; }
+:host-context(:where(body:has(.message-container:hover))) { opacity: 0; pointer-events: none; }
+:host-context(:where(.message-container:hover)) { opacity: 1; pointer-events: auto; }
+:host-context(:where(body:has(message-actions.actions-open, message-actions.floating))) { opacity: 0; pointer-events: none; }
+:host.actions-open { opacity: 1; pointer-events: auto; }
+:host-context(user-message:first-child), :host-context(.anonymous-posts > :first-child) { top: .125rem; }
+:host.floating { position: static; opacity: 1; pointer-events: auto; }
+.message-more-menu { min-width: 12rem; }
+.message-more-menu button { white-space: nowrap; }
+@media (hover: none) {
+  :host { position: static; align-self: flex-end; width: fit-content; margin-left: auto; opacity: 1; pointer-events: auto; }
+}

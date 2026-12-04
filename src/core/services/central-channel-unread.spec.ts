@@ -1,0 +1,53 @@
+import {signal} from '@angular/core';
+import {TestBed} from '@angular/core/testing';
+import {MessageBoardService} from './message-board.service';
+import {ChannelName} from '../../shared/components/channel-name/channel-name.component';
+
+const host={channel:{list:vi.fn(),capabilities:vi.fn(),postingMode:vi.fn()},readState:{get:vi.fn()}};
+
+it('loads unread state for background-synced channels and renders empty ones muted without opening them',async()=>{
+  const service=Object.create(MessageBoardService.prototype);
+  const rows=signal<any[]>([]);
+  Object.assign(service,{
+    readHost:()=>host,
+    channelRefreshGeneration:0,unreadRefreshGeneration:0,
+    channelScope:()=> 'community',boardSession:()=> 'session',
+    prototype:{activeCommunity:()=>({community_id:'community'})},ui:{unlocked:()=>true},
+    channelCatalogScope:signal(null),channelLoadStateValue:signal('ready'),channelRecoveryAttempts:signal(0),
+    communityAccess:signal(null),creationAccess:signal(null),centralChannels:rows,
+    messagePages:new Map(),canOpenChannel:()=>true,
+    unreadScope:signal('community'),unreadCounts:signal(new Map()),pendingReadMarkers:new Map(),unreadRequests:new Map(),
+    readChannelGroups:async()=>null,retainValidSelection:()=>{},selectedChannel:()=>null,
+    boardChannels:rows,
+  });
+  const channels=['empty','unread'].map(scopeId=>({scopeId,keyStatus:'available',name:scopeId,position:0,permissions:1,revision:'1',nsfw:scopeId==='empty'}));
+  host.channel.capabilities.mockResolvedValue({permissions:1});
+  host.channel.list.mockResolvedValue({channels,hasMore:false});
+  host.channel.postingMode.mockImplementation(async(scopeId:string)=>({scopeId,scopeRevision:'1',anonymousOnly:scopeId==='empty'}));
+  host.readState.get.mockImplementation(async({scopeId})=>({unreadState:'available',unreadCount:scopeId==='empty'?0:2}));
+  await service.refreshChannels(true);
+  await vi.waitFor(()=>expect(service.isChannelRead('empty')).toBe(true));
+  await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='empty')?.anonymousEnabled).toBe(true));
+  expect(service.unreadCountForChannel('unread')).toBe(2);
+  TestBed.configureTestingModule({providers:[{provide:MessageBoardService,useValue:service}]});
+  for(const id of ['empty','unread']){
+    const fixture=TestBed.createComponent(ChannelName);
+    fixture.componentRef.setInput('channelID',id);
+    fixture.componentRef.setInput('muteWhenRead',true);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.channel-title').classList.contains('channel-title-read')).toBe(id==='empty');
+    expect(!!fixture.nativeElement.querySelector('.anonymous-tag')).toBe(id==='empty');
+    expect(!!fixture.nativeElement.querySelector('.nsfw-tag')).toBe(id==='empty');
+    fixture.destroy();
+  }
+  host.readState.get.mockClear();
+  host.channel.postingMode.mockClear();
+  await service.refreshChannels(true);
+  expect(host.readState.get).not.toHaveBeenCalled();
+  expect(host.channel.postingMode).not.toHaveBeenCalled();
+  channels[1].revision='2';
+  host.channel.postingMode.mockResolvedValue({scopeId:'unread',scopeRevision:'2',anonymousOnly:true});
+  await service.refreshChannels(true);
+  await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='unread')?.anonymousEnabled).toBe(true));
+  expect(host.channel.postingMode).toHaveBeenCalledExactlyOnceWith('unread');
+});

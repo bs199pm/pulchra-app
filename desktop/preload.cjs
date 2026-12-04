@@ -1,0 +1,57 @@
+const {contextBridge,ipcRenderer}=require('electron');
+// Capture controls, never input values, key presses, message contents or links.
+for(const eventName of ['click','change','submit'])document.addEventListener(eventName,event=>{
+  const target=event.target instanceof Element ? event.target.closest('button,a,input,select,textarea,form,[role="button"],[role="tab"],[role="menuitem"]') : null;
+  if(!target)return;
+  let component=target;
+  while(component && !component.localName.includes('-'))component=component.parentElement;
+  const label=target.getAttribute('aria-label') ?? (target.matches('button,[role="tab"],[role="menuitem"]') ? target.textContent : '');
+  ipcRenderer.send('desktop:debug-action',{event:eventName,target:target.localName,component:component?.localName,
+    role:target.getAttribute('role'),type:target.getAttribute('type'),action:label?.trim().slice(0,96)});
+},true);
+const subscribe=(name,receive)=>{
+  const listener=(_event,payload)=>receive(payload);
+  ipcRenderer.on(name,listener);return ()=>ipcRenderer.removeListener(name,listener);
+};
+contextBridge.exposeInMainWorld('pulchraDesktop',{
+  channelSelection:{read:key=>ipcRenderer.sendSync('desktop:channel-selection-read',key),
+    save:(key,value)=>ipcRenderer.sendSync('desktop:channel-selection-save',key,value)},
+  sandboxOrigin:ipcRenderer.sendSync('desktop:sandbox-origin'),
+  hostOrigin:ipcRenderer.sendSync('desktop:host-origin'),
+  linkPreview:url=>ipcRenderer.invoke('desktop:link-preview',url),
+  hostToken:ipcRenderer.sendSync('desktop:host-token'),
+  parentWindowHandle:ipcRenderer.sendSync('desktop:parent-window-handle'),
+  setUnread:value=>ipcRenderer.send('desktop:unread',value===true),
+  notifications:{
+    reset:()=>ipcRenderer.send('desktop:notification-reset'),
+    show:value=>ipcRenderer.send('desktop:notification-show',value),
+    close:id=>ipcRenderer.send('desktop:notification-close',id),
+    onRequest:receive=>subscribe('desktop:notification-request',async({id,method,request})=>{
+      let value=null;try{value=await receive(method,request);}catch{}
+      ipcRenderer.send('desktop:notification-reply',id,value);
+    }),
+  },
+  screenShare:{
+    indicator:(requestId,active)=>ipcRenderer.invoke("desktop:screen-share-indicator",requestId,active),
+    onSources:receive=>subscribe('desktop:screen-share-sources',receive),
+    select:(requestId,sourceId)=>ipcRenderer.invoke('desktop:screen-share-select',requestId,sourceId),
+  },
+  updates:{
+    state:()=>ipcRenderer.invoke('desktop:update-state'),
+    onChange:receive=>subscribe('desktop:update-state',receive),
+    download:()=>ipcRenderer.invoke('desktop:update-download'),
+  },
+  window:{
+    onFocusChanged:receive=>subscribe('desktop:focus',receive),
+    isDecorated:async()=>(await ipcRenderer.invoke('desktop:state')).decorated,
+    isMaximized:async()=>(await ipcRenderer.invoke('desktop:state')).maximized,
+    onResized:async receive=>subscribe('desktop:resized',receive),
+    minimize:()=>ipcRenderer.invoke('desktop:minimize'),
+    toggleMaximize:()=>ipcRenderer.invoke('desktop:maximize'),
+    close:()=>ipcRenderer.invoke('desktop:close'),
+  },
+  onOpenLink:receive=>{
+    const stop=subscribe('desktop:open-link',receive);
+    ipcRenderer.send('desktop:links-ready');return stop;
+  },
+});

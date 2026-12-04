@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import path from 'node:path';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {startAccountHost} from '@pulchra/standard-library';
+import {testDirectory,onCleanup} from './test-workspace.mjs';
+import {cleanupCredentials} from './cleanup-credentials.mjs';
+const id=()=>randomBytes(32).toString('hex');
+const bit=1n<<43n;
+const envelope=(kind,value)=>({contract:'app-api/0.5',message:{kind,args:{value}}});
+test('native Render links grants and denials govern plain URLs, GIFs and previews',{timeout:120000},async t=>{
+ const root=await testDirectory(t,'link-permissions-');const credentialService='pulchra-account-acceptance-'+randomUUID();let owner,peer;
+ onCleanup(t,async attempt=>{await attempt(()=>peer?.stop());await attempt(()=>owner?.stop());await attempt(()=>cleanupCredentials(credentialService));await attempt(()=>cleanupCredentials(credentialService+'-peer'));});
+ const open=async(name,port,suffix)=>{const host=await startAccountHost({consent:true},{dataRoot:path.join(root,name),credentialService:credentialService+suffix,listenerPort:port,binary:process.env.PULCHRA_TEST_HOST,signal:t.signal});await host.request('account.enroll',{username:name,passphrase:'Preview!7'+id(),enable_mfa:false,enable_windows_hello:false,focus_pin:null});return host;};
+ owner=await open('RenderOwner',58970,'');await owner.request('community.create',{display_name:'Link permission acceptance'});
+ let connection=await owner.connectCommunity();let client=connection.client;
+ const admin=operation=>client.permission.admin(operation);
+ const roles=await admin({kind:'list_roles'});const everyone=roles.rows.find(r=>r.kind==='everyone');
+ const scopes=await admin({kind:'list_scopes',scope_kind:'channel',cursor:null,limit:100});const channel=scopes.rows.find(r=>r.name==='general').id;
+ const set=async(allow,deny)=>{const page=await admin({kind:'read_overwrites',scope:{kind:'channel',id:channel},target:null,cursor:null,limit:100});const previous=page.rows.find(r=>r.target.id===everyone.id);const result=await admin({kind:'set_overwrite',operation_id:id(),expected_policy_revision:page.policy_revision,scope_id:channel,expected_scope_revision:page.scope_revision,expected_category_revision:page.synced?page.category?.revision??null:null,target:{kind:'role',id:everyone.id,revision:everyone.revision},expected_overwrite_revision:previous?.revision??null,value:{allow:String(allow),deny:String(deny)}});assert.equal(result.kind,'saved',JSON.stringify(result));};
+ // This fails on the old native catalog: the new permission bit is rejected.
+ await set(bit,0n);
+ peer=await open('RenderMember',58971,'-peer');
+ const invites=await client.community.invites({kind:'create',use_limit:1,approval_mode:'approval_required'});const invite=invites.items.find(i=>!i.revoked&&i.use_count===0);
+ await peer.request('setup.inspect',{invite_uri:invite.invite_uri});await peer.request('setup.confirm');
+ const until=async(action,accept,label)=>{for(let n=0;n<100;n++){const value=await action();if(accept(value))return value;await delay(200,undefined,{signal:t.signal});}throw new Error(label);};
+ const pending=await until(()=>client.community.joins({kind:'list'}),v=>v.rows.length>0,'join request');const join=pending.rows[0];
+ await client.community.joins({kind:'review',host_device:join.host_device,request_id:join.request_id,identity_id:join.identity_id,device_id:join.device_id,approve:true});
+ await until(()=>peer.request('setup.poll'),v=>v.phase==='complete','admission');await peer.request('network.start');
+ connection.stop();connection=await owner.connectCommunity();client=connection.client;const reader=(await peer.connectCommunity()).client;
+ const query=async q=>(await reader.message.query(envelope('query_request',{query:q}))).message.args.value.args.value;
+ const channels=()=>query({kind:'channels',args:{page:{cursor:null,limit:100}}});
+ await until(channels,v=>v.rows.some(r=>r.channel_id==='channel05_'+channel&&(r.permissions&512)!==0),'render permission replicated');
+ const body='https://example.org/article https://tenor.com/bGYEt.gif';
+ const preview={url:'https://example.org/article',title:'Snapshot',description:'No recipient website lookup',image_attachment_index:null};
+ const send=async(render,withPreview=false)=>{const post='post05_'+id();const result=await reader.message.command(envelope('command_request',{command:{kind:'create_post',args:{operation_id:'op05_'+id(),post_id:post,channel_id:'channel05_'+channel,reply_to_post_id:null,body,content_warning:null,attachments:[],mention_profile_ids:[],render_links:render,...(withPreview?{link_preview:preview}:{})}}}));return {post,result};};
+ const allowed=await send(true,true);assert.equal(allowed.result.message.kind,'command_outcome',JSON.stringify(allowed.result));
+ await set(0n,bit);
+ await until(channels,v=>v.rows.some(r=>r.channel_id==='channel05_'+channel&&(r.permissions&512)===0),'denial replicated');
+ for(const withPreview of [false,true]){let rejected=false;try{const sent=await send(true,withPreview);rejected=sent.result.message.kind!=='command_outcome';}catch(error){assert.match(String(error),/403|unauthor|permission/i);rejected=true;}assert.ok(rejected,'Native host rejects denied rich links');}
+ const plain=await send(false);assert.equal(plain.result.message.kind,'command_outcome');
+ const posts=await query({kind:'posts',args:{channel_id:'channel05_'+channel,page:{cursor:null,limit:100}}});
+ assert.equal(posts.rows.find(r=>r.post_id===plain.post).render_links??false,false);assert.equal(posts.rows.find(r=>r.post_id===plain.post).body,body);
+ assert.equal(posts.rows.find(r=>r.post_id===allowed.post).render_links,true);
+});

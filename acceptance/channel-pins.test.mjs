@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startAccountHost} from '@pulchra/standard-library';
+import {testDirectory,onCleanup} from './test-workspace.mjs';
+import {cleanupCredentials} from './cleanup-credentials.mjs';
+test('ordered channel pins are durable private account preferences', {timeout:60000}, async t => {
+ const dataRoot=await testDirectory(t,'channel-pins-'), credentialService='pulchra-account-acceptance-'+randomUUID();
+ let host;
+ onCleanup(t,async attempt=>{await attempt(()=>host?.stop());await attempt(()=>cleanupCredentials(credentialService));});
+ const options={dataRoot,credentialService,listenerPort:58818,binary:process.env.PULCHRA_TEST_HOST,signal:t.signal};
+ host=await startAccountHost({consent:true},options);
+ await host.request('account.enroll',{username:'PinsAcceptance',passphrase:'Channel pins acceptance 7!',enable_mfa:false,enable_windows_hello:false,focus_pin:null});
+ const preferences=async(method,body=null)=>host.request('social.request',{contract:'pulchra-social/1',operation_id:randomUUID(),method,path:'/users/me/preferences/pinned-channels',query:{},body});
+ assert.deepEqual((await preferences('GET')).body,{channelIDs:[]});
+ const ids=['channel05_'+'b'.repeat(64),'channel05_'+'a'.repeat(64)];
+ assert.equal((await preferences('PUT',{channelIDs:ids})).status,200);
+ await host.stop();host=await startAccountHost({consent:true},options);
+ await host.request('account.authenticate',{username:'PinsAcceptance',passphrase:'Channel pins acceptance 7!',mfa_code:null});
+ assert.deepEqual((await preferences('GET')).body,{channelIDs:ids});
+});

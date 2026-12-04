@@ -1,0 +1,193 @@
+<article
+  messageSurface
+  [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation"
+  [class.same-user-below]="sameUserBelow()"
+  [highlighted]="jumpHighlighted()"
+  [attr.aria-label]="message().ephemeral ? 'Private bot reply' : null"
+  (pointerenter)="nameHovered.set($event.pointerType !== 'touch')"
+  (pointerleave)="nameHovered.set(false)" (pointercancel)="nameHovered.set(false)"
+>
+  <discord-message-format [message]="presentation()" [sameUserAbove]="sameUserAbove()"
+    [editing]="editing()" [animateDisplayName]="nameHovered()"
+    (messageSelected)="messageSelected.emit($event)">
+  @if (editing()) {
+    <div class="message-edit-area" ngProjectAs="[messageEditor]">
+      <send-message
+        [channelID]="message().channelID"
+        [editing]="true"
+        [initialText]="initialEditText()"
+        [disabled]="actionPending() || !canEditMessage()"
+        (messageTextChange)="editText.set($event)"
+        (messageSubmit)="saveEdit()"
+        (editCancelled)="cancelEdit()"
+      />
+    </div>
+  }
+    @if (standaloneAttachments().length) {
+      <div class="message-attachments" [attr.data-count]="standaloneAttachments().length">
+        @for (mediaID of standaloneAttachments(); track mediaID) {
+          <media-display
+            [forwardReference]="message().forwardReference"
+            [channelID]="message().channelID"
+            [mediaID]="mediaID"
+            [mediaType]="message().attachmentMediaTypes?.[mediaID] ?? null"
+            [galleryMediaIDs]="standaloneAttachments()"
+            [gallerySpoilerIDs]="message().spoilerAttachmentIDs ?? []"
+            [spoilered]="message().spoilerAttachmentIDs?.includes(mediaID) === true"
+            fallbackLabel="Attachment"
+          />
+        }
+      </div>
+    }
+  </discord-message-format>
+  @if (message().sendError; as error) {
+    <div class="text-destructive text-xs" role="status">
+      {{ error }} <button hlmBtn type="button" variant="link" size="sm"
+        (click)="boards.retryMessage(message())">Retry</button>
+    </div>
+  }
+  @if (message().ephemeral || (message().localCommandState && message().localCommandState !== 'pending')) {
+    <div class="ephemeral-footer">
+      <span>Only you can see this</span>
+      <button hlmBtn type="button" variant="link" (click)="privateReplyDismissed.emit(message().messageID)">Dismiss</button>
+    </div>
+  }
+  @if (!editing() && !message().localCommandState && !message().ephemeral) {
+    <message-actions [emojiPicker]="emojiPicker"
+      [canReact]="canReact()" [canEdit]="canEditMessage()"
+      [canReply]="canReply()" [canForward]="message().state === 'ready'"
+      [canPin]="canPin()" [pinned]="boards.isPinned(message().messageID)"
+      [canDelete]="canDeleteMessage()" [canReport]="!!reportContext()" [canCopy]="!!message().message"
+      [disabled]="actionPending()"
+      (editRequested)="beginEdit()" (replyRequested)="canReply() && replyRequested.emit(message())"
+      (forwardRequested)="openForward()" (copyRequested)="copyText()" (pinRequested)="togglePin()"
+      (deleteRequested)="deleteMessage()" (reportRequested)="reportOpen.set(true)" />
+    <ng-template #emojiPicker let-close="close" let-overlayRef="overlayRef">
+      <emoji-panel [previewMessage]="message()" [communityEmojisEnabled]="true" [overlayParentRef]="overlayRef" (emojiSelected)="addReaction($event.emoji); close()" />
+    </ng-template>
+    @let reactions = boards.reactionSummaries(message().messageID);
+    @if (reactions.length) {
+    <div class="message-reactions">
+      @for (reaction of reactions; track reaction.emoji) {
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          size="xs"
+          animate.leave="reaction-leave"
+          [feedback]="reactionFeedback().emoji === reaction.emoji ? reactionFeedback().revision : 0"
+          [disabled]="actionPending()" messageReaction [emoji]="reaction.emoji" [count]="reaction.count" [selected]="reaction.own"
+          [label]="communityEmojis.label(reaction.emoji) + ': ' + reaction.count + ' reactions'"
+          aria-keyshortcuts="Shift+Enter Shift+F10"
+          (pointerdown)="startReactionPress($event, reaction.emoji)"
+          (pointermove)="moveReactionPress($event)"
+          (pointerup)="cancelReactionPress()" (pointercancel)="cancelReactionPress()"
+          (lostpointercapture)="cancelReactionPress()"
+          (contextmenu)="reactionContextMenu($event, reaction.emoji)"
+          (keydown)="reactionKeydown($event, reaction.emoji)"
+          (click)="reactionClick($event, reaction.emoji)"
+        >
+
+        </button>
+      }
+      @if (canReact()) {
+        <button hlmBtn type="button" variant="ghost" size="icon-xs" class="reaction-add-button"
+          aria-label="Add reaction" [disabled]="actionPending()"
+          [clickPopover]="emojiPicker" clickPopoverPlacement="top" clickPopoverWidth="352px"
+          clickPopoverMaxWidth="calc(100vw - 32px)" clickPopoverMaxHeight="calc(100dvh - 32px)"
+          clickPopoverAriaLabel="Emoji picker">
+          <ng-icon name="lucideSmilePlus" aria-hidden="true" />
+        </button>
+      }
+    </div>
+    }
+  }
+</article>
+
+<ng-template #reactionDetails>
+  <div class="reaction-details" role="region" aria-label="Who reacted">
+    <div class="reaction-details-heading">
+      <h3>Reactions</h3>
+      <p aria-live="polite">{{ totalReactions() }} {{ totalReactions() === 1 ? 'reaction' : 'reactions' }}</p>
+    </div>
+    <div class="reaction-filters" role="group" aria-label="Choose a reaction">
+      @for (reaction of reactionOptions(); track reaction.emoji) {
+        <button hlmBtn type="button" variant="ghost" size="sm" class="reaction-filter"
+          [attr.aria-pressed]="activeReactionEmoji() === reaction.emoji"
+          [attr.aria-label]="communityEmojis.label(reaction.emoji) + ': ' + reaction.count + ' reactions'"
+          (click)="reactionEmoji.set(reaction.emoji)">
+          <emoji-display [emojiIdentifier]="reaction.emoji" [size]="20" aria-hidden="true" />
+          <span>{{ reaction.count }}</span>
+        </button>
+      }
+    </div>
+    <ul class="reaction-user-list" [attr.aria-label]="'People who reacted ' + (activeReactionEmoji() ? communityEmojis.label(activeReactionEmoji()!) : '')">
+      @for (user of reactionUsers(); track user.userID) {
+        <li class="reaction-user-row">
+          <user-display [userID]="user.userID" [profilePictureSize]="32" [showUsername]="false"
+            [showActivityStatus]="false" [clickable]="false" displayNameSize="text-sm" />
+          @if (user.own) { <span class="reaction-you">You</span> }
+        </li>
+      } @empty { <li class="reaction-empty">No reactions yet.</li> }
+    </ul>
+  </div>
+</ng-template>
+
+@if (forwardOpen() && !forwardShielded()) {
+  <hlm-dialog state="open" autoFocus="forward-destination-picker .destination-trigger" [disableClose]="forwardPending()" (stateChanged)="forwardOpen.set($event === 'open')">
+    <hlm-dialog-content *hlmDialogPortal class="forward-dialog sm:max-w-lg" [showCloseButton]="!forwardPending()">
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>Forward message</h2>
+        <p hlmDialogDescription>Choose a channel or direct message for this copy.</p>
+      </hlm-dialog-header>
+      <div class="forward-message-preview">
+        <discord-message-format class="compact-message-preview" [message]="presentation()" inert>
+          @if (standaloneAttachments().length) {
+            <ng-container [ngTemplateOutlet]="attachmentPreview" [ngTemplateOutletContext]="{mediaIDs: standaloneAttachments(), forwarding: true}" />
+          }
+        </discord-message-format>
+      </div>
+      <forward-destination-picker [destinations]="forwarding.destinations()" [(selection)]="forwardDestination"
+        [disabled]="forwardPending()" [loading]="forwarding.loading()" />
+      @if (forwarding.loadError()) {
+        <p class="forward-note" role="status">{{ forwarding.loadError() }} <button hlmBtn type="button" variant="ghost" size="sm" [disabled]="forwardPending()" (click)="forwarding.refresh()">Retry</button></p>
+      }
+      @if (forwardError()) { <p class="forward-error" role="alert">{{ forwardError() }}</p> }
+      <hlm-dialog-footer>
+        <button hlmBtn type="button" variant="ghost" [disabled]="forwardPending()" (click)="forwardOpen.set(false)">Cancel</button>
+        <button hlmBtn type="button" [disabled]="forwardPending() || !forwardDestination()" (click)="forwardMessage()">{{ forwardPending() ? 'Forwarding…' : 'Forward' }}</button>
+      </hlm-dialog-footer>
+    </hlm-dialog-content>
+  </hlm-dialog>
+}
+
+@if (reportOpen()) {
+  @if (reportContext(); as report) {
+    <hlm-dialog state="open" autoFocus="#report-offence" [disableClose]="reportPending()" (stateChanged)="reportOpen.set($event === 'open')">
+      <hlm-dialog-content *hlmDialogPortal class="report-dialog" [showCloseButton]="!reportPending()">
+        <hlm-dialog-header><h2 hlmDialogTitle>Report message</h2><p hlmDialogDescription class="sr-only">Choose an offence and add any information or images that may help moderators review this message.</p></hlm-dialog-header>
+        <div class="report-message-preview" role="region" aria-label="Message being reported" tabindex="0">
+          <discord-message-format [message]="presentation()">
+            @if (standaloneAttachments().length) {
+              <ng-container [ngTemplateOutlet]="attachmentPreview" [ngTemplateOutletContext]="{mediaIDs: standaloneAttachments(), forwarding: false}" />
+            }
+          </discord-message-format>
+        </div>
+        <app-community-report-form [communityId]="report.communityId" [target]="report.target" (pendingChanged)="reportPending.set($event)" (completed)="reportPending.set(false); reportOpen.set(false)" />
+      </hlm-dialog-content>
+    </hlm-dialog>
+  }
+}
+
+<ng-template #attachmentPreview let-mediaIDs="mediaIDs" let-forwarding="forwarding">
+  <div class="message-attachments compact-preview-attachments" [class.forward-preview-attachments]="forwarding"
+    [attr.data-count]="mediaIDs.length" role="group" [attr.aria-label]="forwarding ? 'Attachments to forward' : 'Attachments being reported'">
+    @for (mediaID of mediaIDs; track mediaID) {
+      <media-display [channelID]="message().channelID" [mediaID]="mediaID"
+        [previewOnly]="!!forwarding"
+        [mediaType]="message().attachmentMediaTypes?.[mediaID] ?? null"
+        [galleryMediaIDs]="standaloneAttachments()" [gallerySpoilerIDs]="message().spoilerAttachmentIDs ?? []"
+        [spoilered]="message().spoilerAttachmentIDs?.includes(mediaID) === true" fallbackLabel="Attachment" />
+    }
+  </div>
+</ng-template>

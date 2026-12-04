@@ -1,0 +1,27 @@
+:host > .page {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.channel-empty-state {
+  min-height: 18rem;
+  padding-block: clamp(2rem, 8vh, 5rem);
+}
+
+.direct-message-acceptance,
+.direct-message-blocked {
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+.direct-message-acceptance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.direct-message-acceptance-error {
+  color: var(--destructive);
+  font-size: 0.875rem;
+}

@@ -1,0 +1,19 @@
+<div class="forwarded-message-header">
+  <ng-icon class="forwarded-indicator" name="lucideForward" role="img" aria-label="Forwarded message" />
+  @if (source(); as original) {
+      <user-display [userID]="original.userID" [userSnapshot]="sourceAuthor()"
+        [profilePictureSize]="18" displayNameSize="text-sm" [contentGap]="0.25"
+        [showUsername]="false" [showActivityStatus]="false" />
+  } @else { <span class="forwarded-source-unavailable">Original author unavailable</span> }
+  @if (sourceChannel(); as channel) {
+    <button hlmBtn type="button" variant="ghost" size="xs" class="forwarded-source-link"
+      [attr.aria-label]="'Open original message in ' + channel.name" (click)="openSource()">#{{ channel.name }}</button>
+  } @else { <span class="forwarded-source-unavailable">Private channel</span> }
+  @if (source(); as original) {
+    @if (original.createdAtMs !== undefined) {
+    <time class="message-timestamp" [attr.datetime]="original.createdAtMs | date:'yyyy-MM-ddTHH:mm:ss.SSSZZZZZ'">
+      {{ original.createdAtMs | date:'M/d/yyyy h:mm a' }}
+    </time>
+    }
+  }
+</div>

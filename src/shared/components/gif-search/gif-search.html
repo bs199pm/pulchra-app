@@ -1,0 +1,186 @@
+<hlm-drawer #gifPickerDrawer="hlmDrawer" direction="bottom">
+    <button
+        hlmBtn
+        hlmDrawerTrigger
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="action-btn sm:hidden"
+        aria-label="Open GIF picker"
+        aria-haspopup="dialog"
+        [attr.aria-expanded]="gifPickerDrawer.stateComputed() === 'open'"
+        [disabled]="!canOpenPicker()"
+        (click)="loadKlipyCategories()"
+    >
+        <google-icon [fill]="1">gif_box</google-icon>
+    </button>
+
+    <hlm-drawer-content *hlmDrawerPortal="let context">
+        <h3 hlmDrawerTitle class="sr-only">Choose a GIF</h3>
+        <p hlmDrawerDescription class="sr-only">Search or browse Klipy GIFs to send.</p>
+
+        <div class="gif-drawer-body">
+            <ng-container
+                [ngTemplateOutlet]="gifPicker"
+                [ngTemplateOutletContext]="{ close: context.close }"
+            ></ng-container>
+        </div>
+    </hlm-drawer-content>
+</hlm-drawer>
+
+<button
+    hlmBtn
+    #gifPickerPopover="clickPopover"
+    type="button"
+    variant="ghost"
+    size="icon"
+    class="action-btn hidden sm:inline-flex"
+    aria-label="Open GIF picker"
+    aria-haspopup="dialog"
+    [clickPopover]="gifPopover"
+    clickPopoverPlacement="top"
+    clickPopoverAlignment="end"
+    [clickPopoverFallbackPlacements]="['bottom', 'left', 'right']"
+    clickPopoverWidth="500px"
+    clickPopoverHeight="486px"
+    clickPopoverMaxWidth="calc(100vw - 32px)"
+    clickPopoverMaxHeight="min(520px, calc(100vh - 32px))"
+    clickPopoverAriaLabel="GIF picker"
+    [attr.aria-expanded]="gifPickerPopover.isOpen"
+    [disabled]="!canOpenPicker()"
+    (click)="loadKlipyCategories()"
+>
+    <google-icon [fill]="1">gif_box</google-icon>
+</button>
+
+<ng-template #gifPopover let-close="close">
+    <ng-container
+        [ngTemplateOutlet]="gifPicker"
+        [ngTemplateOutletContext]="{ close: close }"
+    ></ng-container>
+</ng-template>
+
+<ng-template #gifPicker let-close="close">
+    <div class="gif-popover">
+        <div hlmInputGroup class="gif-search-field">
+            <span hlmInputGroupAddon>
+                <google-icon [size]="20">search</google-icon>
+            </span>
+            <input
+                hlmInputGroupInput
+                type="text"
+                placeholder="Search Klipy"
+                aria-label="Search Klipy"
+                [disabled]="!canSearch()"
+                [value]="searchQuery()"
+                (input)="onSearchInput($event)"
+                (keydown.enter)="onSearchEnter()"
+            >
+        </div>
+
+        @if (showingResults()) {
+            <div class="gif-results">
+                <div class="gif-results-header">
+                    <button hlmBtn type="button" variant="ghost" size="icon" aria-label="Back to GIF categories" (click)="showCategories()">
+                        <google-icon [size]="20">arrow_back</google-icon>
+                    </button>
+                    <span>{{ resultTitle() }}</span>
+                </div>
+
+                <div class="gif-result-grid" (scroll)="onResultsScroll($event)">
+                    @if (isLoadingGifs()) {
+                        <div class="gif-result-masonry" role="status" aria-label="Loading GIFs">
+                            @for (placeholder of gifLoadingPlaceholders; track placeholder) {
+                                <app-skeleton class="gif-result-skeleton" />
+                            }
+                        </div>
+                    } @else if (errorMessage()) {
+                        <div class="gif-status">{{ errorMessage() }}</div>
+                    } @else {
+                        <div class="gif-result-masonry">
+                            @for (gif of gifResults(); track gif.id) {
+                                <button
+                                    hlmBtn
+                                    type="button"
+                                    variant="ghost"
+                                    class="gif-result-card"
+                                    [attr.aria-label]="gif.title"
+                                    [style.aspect-ratio]="gifAspectRatio(gif)"
+                                    (click)="selectGif(gif, close)"
+                                >
+                                    <img
+                                        [src]="gif.imageUrl"
+                                        [alt]="gif.title"
+                                        [attr.width]="gif.width ?? 16"
+                                        [attr.height]="gif.height ?? 9"
+                                        loading="lazy"
+                                    >
+                                </button>
+                            }
+                            @if (isLoadingMoreGifs()) {
+                                @for (placeholder of gifLoadMorePlaceholders; track placeholder) {
+                                    <app-skeleton class="gif-result-skeleton" />
+                                }
+                            }
+                        </div>
+
+                        @if (loadMoreError()) {
+                            <div class="gif-load-more-status">
+                                <span>{{ loadMoreError() }}</span>
+                                <button hlmBtn type="button" variant="ghost" size="sm" (click)="loadNextPage()">
+                                    Try again
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        } @else {
+            <div class="gif-quick-search">
+                @if (isLoadingCategories()) {
+                    <div class="gif-category-grid" role="status" aria-label="Loading Klipy categories">
+                        @for (placeholder of categoryLoadingPlaceholders; track placeholder) {
+                            <app-skeleton class="gif-category-skeleton" />
+                        }
+                    </div>
+                } @else if (categoryError()) {
+                    <div class="gif-category-status">
+                        <span>{{ categoryError() }}</span>
+                        <button hlmBtn type="button" variant="ghost" size="sm" (click)="retryKlipyCategories()">
+                            Try again
+                        </button>
+                    </div>
+                } @else {
+                    <div class="gif-category-grid">
+                        @if (canBrowseTrending()) {
+                        <button
+                            hlmBtn
+                            type="button"
+                            variant="default"
+                            class="gif-category-card gif-category-card--accent"
+                            (click)="openTrending()"
+                        >
+                            <google-icon [fill]="1" [size]="20">trending_up</google-icon>
+                            <span>{{ trendingCategory.label }}</span>
+                        </button>
+                        }
+                        @if (canBrowseCategories()) {
+                        @for (category of categories(); track category.query) {
+                            <button
+                                hlmBtn
+                                type="button"
+                                variant="secondary"
+                                class="gif-category-card"
+                                [style.background-image]="categoryBackground(category)"
+                                (click)="openCategory(category)"
+                            >
+                                <span>{{ category.label }}</span>
+                            </button>
+                        }
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</ng-template>

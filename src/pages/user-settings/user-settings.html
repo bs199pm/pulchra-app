@@ -1,0 +1,800 @@
+<ng-template #settingsSearch>
+  <div class="settings-search" (focusout)="searchOpen.set(false)">
+    <div hlmInputGroup>
+      <span hlmInputGroupAddon><ng-icon name="lucideSearch" size="20" aria-hidden="true" /></span>
+      <input #settingsSearchInput hlmInputGroupInput type="search" placeholder="Search settings" aria-label="Search settings"
+        role="combobox" autocomplete="off" aria-autocomplete="list" aria-controls="settings-search-results"
+        [attr.aria-expanded]="searchOpen()" [attr.aria-activedescendant]="searchOpen() && searchResults().length ? 'settings-result-' + searchIndex() : null"
+        [value]="settingsQuery()" (input)="changeSettingsQuery(settingsSearchInput.value)"
+        (focus)="searchOpen.set(!!settingsQuery().trim())" (keydown)="settingsSearchKey($event)" />
+    </div>
+    @if (searchOpen()) {
+      <div class="settings-search-dropdown">
+        <div id="settings-search-results" role="listbox" aria-label="Matching settings">
+          @for (setting of searchResults(); track setting.label; let i = $index) {
+            <button type="button" role="option" tabindex="-1" [id]="'settings-result-' + i"
+              [attr.aria-selected]="i === searchIndex()" (mousedown)="$event.preventDefault()" (click)="openSetting(setting)">
+              <span>{{ setting.label }}</span>
+              <small><ng-icon [name]="settingPageIcon(setting.tab)" size="14" aria-hidden="true" />{{ settingPageLabel(setting.tab) }}</small>
+            </button>
+          }
+        </div>
+        @if (!searchResults().length) { <p role="status">No matching settings.</p> }
+      </div>
+    }
+  </div>
+</ng-template>
+<div #settingsRoot
+  class="settings-page"
+  [class.settings-page--has-background]="!!displayedBackgroundUrl()"
+  [style.--profile-accent]="previewProfileTheme().accentColor"
+  [style.--profile-secondary-accent]="previewProfileTheme().secondaryAccentColor"
+>
+  @if (displayedBackgroundUrl()) {
+    <div
+      class="settings-page-background"
+      aria-hidden="true"
+      [style.background-color]="previewProfileTheme().pageBackgroundColor"
+      [style.background-image]="backgroundPreviewImage()"
+      [style.background-position]="previewProfileTheme().pageBackgroundPosition"
+      [style.background-size]="previewProfileTheme().pageBackgroundSize"
+    ></div>
+  }
+  <div
+    class="settings-page-overlay"
+    aria-hidden="true"
+    [style.background]="previewProfileTheme().pageBackgroundOverlay"
+  ></div>
+
+  <hlm-sidebar-wrapper>
+    <hlm-sidebar collapsible="offcanvas" translucentBackground aria-label="Profile settings">
+      <div hlmSidebarHeader class="settings-sidebar-heading">
+        <a hlmBtn variant="ghost" size="icon-sm" [routerLink]="profileRoute()" aria-label="Back to profile" (click)="sidebar.setOpenMobile(false)">
+          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+        </a>
+        <h1>Profile settings</h1>
+        @if (!sidebar.isMobile()) {
+          <button hlmSidebarTrigger type="button" srOnlyText="Toggle settings sidebar"></button>
+        }
+      </div>
+      <div hlmSidebarContent>
+        <nav hlmSidebarGroup aria-label="Settings sections">
+          <ul hlmSidebarMenu>
+            @for (section of sections; track section.id) {
+              <li hlmSidebarMenuItem>
+                <a hlmSidebarMenuButton size="lg" [routerLink]="[]" [queryParams]="{tab: section.id}"
+                  queryParamsHandling="merge" [isActive]="activeTab() === section.id"
+                  [attr.aria-current]="activeTab() === section.id ? 'page' : null"
+                  (click)="sidebar.setOpenMobile(false)"><ng-icon [name]="section.icon" aria-hidden="true" /><span>{{ section.label }}</span></a>
+              </li>
+            }
+          </ul>
+        </nav>
+      </div>
+      <div hlmSidebarFooter class="settings-sidebar-footer" [style.--profile-accent]="previewProfileTheme().accentColor">
+        @if (activeTab() !== 'content-warnings' && activeTab() !== 'security') {
+          <button
+            hlmBtn
+            class="settings-save"
+            type="submit"
+            form="user-settings-form"
+            size="sm"
+            aria-label="Save changes"
+            [disabled]="loading() || saving() || !!loadError()"
+          >
+            @if (saving()) {
+              <hlm-spinner />
+              <span>Saving</span>
+            } @else {
+              <ng-icon name="lucideSave" />
+              <span>Save changes</span>
+            }
+          </button>
+        }
+      </div>
+      <button hlmSidebarRail type="button"></button>
+    </hlm-sidebar>
+    <section hlmSidebarInset appSidebarSwipe transparentBackground class="settings-workspace" [class.settings-workspace--sidebar-hidden]="sidebar.isMobile() || !sidebar.open()" aria-label="Profile settings workspace">
+  @if (sidebar.isMobile() || !sidebar.open()) {
+    <button hlmSidebarTrigger class="settings-sidebar-open" type="button" srOnlyText="Toggle settings sidebar"></button>
+  }
+
+  <section class="settings-scroll" [attr.aria-label]="sectionTitle()" tabindex="0">
+  <div class="settings-shell">
+    @if (activeTab() === 'security') {
+      <app-security-settings />
+    } @else if (activeTab() === 'content-warnings') {
+      <app-content-warning-settings />
+    } @else if (loading()) {
+      <div class="settings-loading" role="status" [attr.aria-label]="'Loading ' + sectionTitle()" [attr.data-loading-tab]="activeTab()">
+        <div aria-hidden="true">
+        @switch (activeTab()) {
+          @case ('profile') {
+            <div class="settings-grid settings-grid--profile">
+              <div class="avatar-editor">
+                <app-skeleton class="h-5 w-28 max-w-28" shape="text" />
+                <app-skeleton class="avatar-editor__preview" shape="circle" />
+                <div class="file-actions"><app-skeleton class="h-8 w-36" /><app-skeleton class="h-8 w-20" /></div>
+                <app-skeleton class="h-12 w-full max-w-72" />
+              </div>
+              <div class="profile-fields">
+                @for (field of ['name', 'description', 'background']; track field) {
+                  <div hlmField>
+                    <app-skeleton class="h-5 w-28 max-w-28" shape="text" />
+                    <app-skeleton class="w-full" [class.h-16]="field === 'description'" [class.h-8]="field !== 'description'" />
+                    <app-skeleton class="h-5" [class.max-w-32]="field !== 'background'" [class.max-w-3/4]="field === 'background'" shape="text" />
+                  </div>
+                }
+              </div>
+            </div>
+          }
+          @case ('name-style') {
+            <app-skeleton class="w-full h-18" />
+            <section class="name-style-section">
+              <app-skeleton class="h-6 w-16" shape="text" />
+              <div class="name-font-grid">@for (font of nameFonts; track font.id) {<app-skeleton class="h-24" />}</div>
+            </section>
+            @for (section of ['Fill', 'Glow', 'Outline', 'Letter spacing']; track section) {
+              <section class="name-style-section">
+                <div class="name-style-section__heading"><app-skeleton class="h-6 w-24" shape="text" /><app-skeleton class="h-8 w-48" /></div>
+                <app-skeleton class="h-8 w-full" />
+              </section>
+            }
+          }
+          @case ('theme') {
+            <div class="settings-panel theme-panel">
+              <div class="theme-section">
+                <div class="theme-section-heading"><app-skeleton class="h-6 w-20" shape="text" /><app-skeleton class="h-8 w-28" /></div>
+                <div class="color-pair">@for (color of [0, 1]; track color) {
+                  <div hlmField><app-skeleton class="h-5 w-32 max-w-32" shape="text" /><app-skeleton class="h-8 w-full" /><app-skeleton class="h-5 w-48 max-w-48" shape="text" /></div>
+                }</div>
+              </div>
+              <hlm-separator />
+              <div class="theme-section">
+                <div class="theme-image-heading"><div class="settings-loading-copy"><app-skeleton class="h-6 w-36" shape="text" /><app-skeleton class="h-5 w-52" shape="text" /></div><app-skeleton class="h-8 w-36" /></div>
+                <app-skeleton class="h-5 w-3/4" shape="text" />
+                <app-skeleton class="h-6 w-32" shape="text" />
+                <div class="file-actions">@for (preset of [0, 1, 2, 3]; track preset) {<app-skeleton class="h-8 w-24" />}</div>
+              </div>
+              <hlm-separator />
+              <div class="theme-section theme-surfaces">
+              @for (surface of [0, 1]; track surface) {
+                <section class="theme-surface"><app-skeleton class="h-6 w-32" shape="text" /><app-skeleton class="h-8 w-full" /></section>
+              }
+              </div>
+            </div>
+          }
+          @case ('privacy') {
+            <div class="settings-panel">
+              @for (permission of [0, 1, 2, 3, 4, 5, 6]; track permission) {
+                <div class="permission-group" [class.permission-group--audience]="permission < 3">
+                  <div class="permission-copy settings-loading-copy"><app-skeleton class="h-5 w-36" shape="text" /><app-skeleton class="h-5 w-72 max-w-full" shape="text" /></div>
+                  <app-skeleton [class.h-8]="permission < 3" [class.h-5]="permission >= 3" [class.w-64]="permission < 3" [class.w-9]="permission >= 3" />
+                </div>
+                <hlm-separator />
+              }
+              <section class="blocked-users-section"><app-skeleton class="h-6 w-36" shape="text" />
+              <app-skeleton class="h-32 w-full" /></section>
+            </div>
+          }
+        }
+        </div>
+      </div>
+    } @else if (loadError(); as error) {
+      <div hlmAlert variant="destructive" class="settings-load-alert">
+        <ng-icon name="lucideShieldCheck" />
+        <h2 hlmAlertTitle>Couldn’t load settings</h2>
+        <p hlmAlertDescription>{{ error }}</p>
+      </div>
+    } @else {
+      <form id="user-settings-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+        @if (saveError(); as error) {
+          <div hlmAlert variant="destructive" class="save-alert">
+            <ng-icon name="lucideShieldCheck" />
+            <h2 hlmAlertTitle>Changes not saved</h2>
+            <p hlmAlertDescription>{{ error }}</p>
+          </div>
+        }
+        <div class="settings-sections">
+
+          <div [hidden]="activeTab() !== 'profile'" class="settings-panel">
+            <div class="settings-grid settings-grid--profile">
+              <div class="avatar-editor">
+                <span class="field-heading">Profile picture</span>
+                <div
+                  class="avatar-editor__preview"
+                  [style.background-color]="displayedAvatarUrl() ? 'transparent' : colorValue(form.controls.avatarBackgroundColor.value)"
+                >
+                  @if (displayedAvatarUrl(); as avatarUrl) {
+                    <img [src]="avatarUrl" alt="Selected profile picture" />
+                  } @else {
+                    <span>{{ previewInitials() }}</span>
+                  }
+                </div>
+                <input
+                  #avatarInput
+                  appNativeFileDialog
+                  class="sr-only"
+                  type="file"
+                  aria-label="Choose profile picture"
+                  [accept]="acceptedImageTypes"
+                  (change)="onAvatarFileSelected($event)"
+                />
+                <div class="file-actions">
+                  <button hlmBtn type="button" variant="outline" (click)="avatarInput.click()">
+                    <ng-icon name="lucideCamera" /> Choose image
+                  </button>
+                  @if (displayedAvatarUrl()) {
+                    <button hlmBtn type="button" variant="destructive-ghost" (click)="clearAvatarImage()">
+                      <ng-icon name="lucideTrash2" /> Remove
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="profile-fields">
+                <div hlmField [forceInvalid]="form.controls.displayName.invalid && form.controls.displayName.touched">
+                  <label hlmFieldLabel for="display-name">Display name</label>
+                  <input hlmInput id="display-name" formControlName="displayName" maxlength="80" autocomplete="nickname" />
+                  <p hlmFieldDescription>{{ form.controls.displayName.value.length }}/80 characters</p>
+                  @if (form.controls.displayName.invalid && form.controls.displayName.touched) {
+                    <hlm-field-error>Enter a display name with no more than 80 characters.</hlm-field-error>
+                  }
+                </div>
+
+                <div hlmField [forceInvalid]="form.controls.description.invalid && form.controls.description.touched">
+                  <label hlmFieldLabel for="profile-description">About me</label>
+                  <textarea hlmTextarea id="profile-description" formControlName="description" maxlength="500" rows="5" placeholder="Tell people a little about yourself"></textarea>
+                  <p hlmFieldDescription>{{ form.controls.description.value.length }}/500 characters</p>
+                  @if (form.controls.description.invalid && form.controls.description.touched) {
+                    <hlm-field-error>Your description must be 500 characters or fewer.</hlm-field-error>
+                  }
+                </div>
+
+                <div hlmField [forceInvalid]="form.controls.typingIndicator.invalid && form.controls.typingIndicator.touched">
+                  <label hlmFieldLabel for="typing-indicator">Typing indicator</label>
+                  <input hlmInput id="typing-indicator" formControlName="typingIndicator" maxlength="20" autocapitalize="none" spellcheck="false" aria-describedby="typing-indicator-help" />
+                  <p hlmFieldDescription id="typing-indicator-help">One word, 1-20 lowercase letters. For example: venting.</p>
+                  @if (form.controls.typingIndicator.invalid && form.controls.typingIndicator.touched) {
+                    <hlm-field-error>Use 1-20 lowercase letters with no spaces.</hlm-field-error>
+                  }
+                </div>
+
+                <div hlmField [forceInvalid]="colorInvalid(form.controls.avatarBackgroundColor)">
+                  <label hlmFieldLabel for="avatar-background">Avatar background</label>
+                  <app-color-input inputId="avatar-background" pickerLabel="Choose avatar background color" [control]="form.controls.avatarBackgroundColor"
+                    [describedBy]="colorInvalid(form.controls.avatarBackgroundColor) ? 'avatar-background-error' : null" />
+                  @if (colorInvalid(form.controls.avatarBackgroundColor)) {
+                    <hlm-field-error id="avatar-background-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                  <p hlmFieldDescription>Used behind your initials when no profile picture is selected.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div [hidden]="activeTab() !== 'name-style'" class="settings-panel name-style-panel">
+            <section class="name-style-preview" aria-label="Display name style preview">
+              <div class="name-style-preview__canvas">
+                <span
+                  class="name-style-preview__name"
+                  [class.name-style-preview__name--styled]="!!previewDisplayNameStyleLayers()"
+                  [ngStyle]="previewDisplayNameStyleLayers()?.container ?? null"
+                >
+                  @if (previewDisplayNameStyleLayers()?.outline) {
+                    <span class="name-style-preview__outline" aria-hidden="true" [ngStyle]="previewDisplayNameStyleLayers()?.outline ?? null">{{ previewDisplayName() }}</span>
+                  }
+                  <span class="name-style-preview__fill" [ngStyle]="previewDisplayNameStyleLayers()?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ previewDisplayName() }}</span>
+                </span>
+              </div>
+              <div class="name-style-preview__actions">
+                <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Randomize style" hlmTooltip="Randomize style" [disabled]="saving()" (click)="randomizeNameStyle()"><ng-icon name="lucideDices" aria-hidden="true" /></button>
+                <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Copy style" [class.copied]="styleCopied()" [hlmTooltip]="styleCopied() ? 'Copied!' : 'Copy style'" [disabled]="saving()" (click)="copyNameStyle()">
+                  <span class="copy-icons" aria-hidden="true"><ng-icon class="copy-original" name="lucideCopy" /><ng-icon class="copy-check" name="lucideCheck" /></span>
+                  <span class="sr-only" role="status">{{ styleCopied() ? 'Style copied.' : '' }}</span>
+                </button>
+                <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Import style" hlmTooltip="Import style" [disabled]="saving()" aria-haspopup="dialog" (click)="styleCode.set(''); styleImportOpen.set(true)"><ng-icon name="lucideClipboardPaste" aria-hidden="true" /></button>
+              </div>
+            </section>
+
+            <section class="name-style-section" aria-labelledby="name-font-heading">
+              <div class="name-style-section__heading">
+                <h2 id="name-font-heading">Font</h2>
+              </div>
+              <div class="name-font-grid" role="radiogroup" aria-labelledby="name-font-heading">
+                @for (font of nameFonts; track font.id) {
+                  <label class="name-font-tile">
+                    <input class="sr-only" type="radio" name="nameFont" [value]="font.id"
+                      [formControl]="form.controls.nameFont" />
+                    <span class="name-font-sample" [style.font-family]="font.family"
+                      [style.font-weight]="font.weight ?? 600">{{ font.label }}</span>
+                  </label>
+                }
+              </div>
+            </section>
+
+            <section class="name-style-section" aria-labelledby="name-fill-heading">
+              <div class="name-style-section__heading">
+                <h2 id="name-fill-heading">Fill</h2>
+                <hlm-toggle-group type="single" variant="outline" aria-label="Name fill" [value]="form.controls.displayNameFill.value" (valueChange)="setChoice(form.controls.displayNameFill, $event)" class="choice-group">
+                  <button hlmToggleGroupItem type="button" value="default">Default</button>
+                  <button hlmToggleGroupItem type="button" value="solid">Solid</button>
+                  <button hlmToggleGroupItem type="button" value="gradient">Gradient</button>
+                </hlm-toggle-group>
+              </div>
+              @if (form.controls.displayNameFill.value === 'solid') {
+                <div hlmField [forceInvalid]="colorInvalid(form.controls.colorStop1)">
+                  <label hlmFieldLabel for="name-color">Name color</label>
+                  <app-color-input inputId="name-color" pickerLabel="Choose name color" [control]="form.controls.colorStop1"
+                    [describedBy]="colorInvalid(form.controls.colorStop1) ? 'name-color-error' : null" />
+                  @if (colorInvalid(form.controls.colorStop1)) {
+                    <hlm-field-error id="name-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                </div>
+              }
+
+              @if (form.controls.displayNameFill.value === 'gradient') {
+                <app-gradient-editor [layers]="form.controls.gradientLayers" [(hiddenLayers)]="hiddenNameGradientLayers" />
+              }
+            </section>
+
+              <section class="name-style-section" aria-labelledby="name-glow-heading">
+                <div class="name-style-section__heading">
+                  <h2 id="name-glow-heading"><label for="name-glow-enabled">Glow</label></h2>
+                  <hlm-switch inputId="name-glow-enabled" [checked]="form.controls.glowEnabled.value"
+                    (checkedChange)="setBooleanChoice(form.controls.glowEnabled, $event)" />
+                </div>
+                @if (form.controls.glowEnabled.value) {
+                  <div hlmField [forceInvalid]="colorInvalid(form.controls.glowColor)">
+                    <label hlmFieldLabel for="glow-color">Glow color</label>
+                    <app-color-input inputId="glow-color" pickerLabel="Choose glow color" [control]="form.controls.glowColor"
+                    [describedBy]="colorInvalid(form.controls.glowColor) ? 'glow-color-error' : null" />
+                    @if (colorInvalid(form.controls.glowColor)) {
+                      <hlm-field-error id="glow-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                    }
+                  </div>
+                  <div class="range-pair">
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="glow-radius">Glow size</label><output for="glow-radius">{{ form.controls.glowRadius.value }}</output></div>
+                      <hlm-slider id="glow-radius" aria-label="Glow size" [value]="[form.controls.glowRadius.value]" [min]="displayNameStyleLimits.glowRadius.min" [max]="displayNameStyleLimits.glowRadius.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowRadius, $event)" />
+                    </div>
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="glow-intensity">Glow intensity</label><output for="glow-intensity">{{ form.controls.glowIntensity.value }}%</output></div>
+                      <hlm-slider id="glow-intensity" aria-label="Glow intensity" [value]="[form.controls.glowIntensity.value]" [min]="displayNameStyleLimits.glowIntensity.min" [max]="displayNameStyleLimits.glowIntensity.max" [step]="5" (valueChange)="setSliderValue(form.controls.glowIntensity, $event)" />
+                    </div>
+                  </div>
+                  <div class="range-pair">
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="glow-offset-x">Horizontal offset</label><output for="glow-offset-x">{{ form.controls.glowOffsetX.value }}</output></div>
+                      <hlm-slider id="glow-offset-x" aria-label="Glow horizontal offset" [value]="[form.controls.glowOffsetX.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowOffsetX, $event)" />
+                    </div>
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="glow-offset-y">Vertical offset</label><output for="glow-offset-y">{{ form.controls.glowOffsetY.value }}</output></div>
+                      <hlm-slider id="glow-offset-y" aria-label="Glow vertical offset" [value]="[form.controls.glowOffsetY.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowOffsetY, $event)" />
+                    </div>
+                  </div>
+                  <p hlmFieldDescription>Positive offsets move right and down; negative offsets move left and up.</p>
+                }
+
+              </section>
+              <section class="name-style-section" aria-labelledby="name-outline-heading">
+                <div class="name-style-section__heading">
+                  <h2 id="name-outline-heading"><label for="name-outline-enabled">Outline</label></h2>
+                  <hlm-switch inputId="name-outline-enabled" [checked]="form.controls.outlineEnabled.value"
+                    (checkedChange)="setBooleanChoice(form.controls.outlineEnabled, $event)" />
+                </div>
+                @if (form.controls.outlineEnabled.value) {
+                  <div hlmField [forceInvalid]="colorInvalid(form.controls.outlineColor)">
+                    <label hlmFieldLabel for="outline-color">Outline color</label>
+                    <app-color-input inputId="outline-color" pickerLabel="Choose outline color" [control]="form.controls.outlineColor"
+                    [describedBy]="colorInvalid(form.controls.outlineColor) ? 'outline-color-error' : null" />
+                    @if (colorInvalid(form.controls.outlineColor)) {
+                      <hlm-field-error id="outline-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                    }
+                  </div>
+                  <div hlmField>
+                    <div class="range-control__heading"><label hlmFieldLabel for="outline-width">Outline width</label><output for="outline-width">{{ form.controls.outlineWidth.value }}</output></div>
+                    <hlm-slider id="outline-width" aria-label="Outline width" [value]="[form.controls.outlineWidth.value]" [min]="displayNameStyleLimits.outlineWidth.min" [max]="displayNameStyleLimits.outlineWidth.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineWidth, $event)" />
+                  </div>
+                  <div class="range-pair">
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="outline-offset-x">Horizontal offset</label><output for="outline-offset-x">{{ form.controls.outlineOffsetX.value }}</output></div>
+                      <hlm-slider id="outline-offset-x" aria-label="Outline horizontal offset" [value]="[form.controls.outlineOffsetX.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineOffsetX, $event)" />
+                    </div>
+                    <div hlmField>
+                      <div class="range-control__heading"><label hlmFieldLabel for="outline-offset-y">Vertical offset</label><output for="outline-offset-y">{{ form.controls.outlineOffsetY.value }}</output></div>
+                      <hlm-slider id="outline-offset-y" aria-label="Outline vertical offset" [value]="[form.controls.outlineOffsetY.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineOffsetY, $event)" />
+                    </div>
+                  </div>
+                  <p hlmFieldDescription>Positive offsets move right and down; negative offsets move left and up.</p>
+                }
+
+              </section>
+              <section class="name-style-section" aria-label="Letter spacing">
+                <div hlmField>
+                  <div class="range-control__heading"><label hlmFieldLabel for="letter-spacing">Letter spacing</label><output for="letter-spacing">{{ form.controls.letterSpacing.value }}</output></div>
+                  <hlm-slider id="letter-spacing" aria-label="Letter spacing" [value]="[form.controls.letterSpacing.value]" [min]="displayNameStyleLimits.letterSpacing.min" [max]="displayNameStyleLimits.letterSpacing.max" [step]="1" (valueChange)="setSliderValue(form.controls.letterSpacing, $event)" />
+                  <p hlmFieldDescription>Negative values tighten the letters; positive values spread them out.</p>
+                </div>
+              </section>
+          </div>
+
+          <div [hidden]="activeTab() !== 'theme'" class="settings-panel theme-panel">
+            <div class="theme-section">
+              <div class="theme-section-heading">
+                <h2>Colors</h2>
+                <button hlmBtn type="button" variant="outline" size="sm" (click)="resetTheme()"><ng-icon name="lucideRotateCcw" /> Reset theme</button>
+              </div>
+              <div class="color-pair">
+                <div hlmField [forceInvalid]="colorInvalid(form.controls.accentColor)">
+                  <label hlmFieldLabel for="accent-color">Accent</label>
+                  <app-color-input inputId="accent-color" pickerLabel="Choose profile accent color" [control]="form.controls.accentColor"
+                    [describedBy]="colorInvalid(form.controls.accentColor) ? 'accent-color-error' : null" />
+                  @if (colorInvalid(form.controls.accentColor)) {
+                    <hlm-field-error id="accent-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                  <p hlmFieldDescription class="accent-color-description">
+                    Buttons, selected tabs, and headings.
+                  </p>
+                </div>
+                <div hlmField [forceInvalid]="colorInvalid(form.controls.secondaryAccentColor)">
+                  <label hlmFieldLabel for="secondary-accent-color">Secondary accent</label>
+                  <app-color-input inputId="secondary-accent-color" pickerLabel="Choose secondary accent color" [control]="form.controls.secondaryAccentColor"
+                    [describedBy]="colorInvalid(form.controls.secondaryAccentColor) ? 'secondary-accent-color-error' : null" />
+                  @if (colorInvalid(form.controls.secondaryAccentColor)) {
+                    <hlm-field-error id="secondary-accent-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                  <p hlmFieldDescription class="secondary-accent-color-description">
+                    Badges, details, and helper text.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <hlm-separator />
+
+            <div class="theme-section">
+              <div class="theme-image-heading">
+                <div>
+                  <h2>Background image</h2>
+                  <p class="theme-description">{{ displayedBackgroundUrl() ? 'Previewing your image on this page.' : 'Using the default background.' }}</p>
+                </div>
+              <div class="background-file-editor">
+                <input #backgroundInput appNativeFileDialog class="sr-only" type="file" aria-label="Choose profile background image" [accept]="acceptedImageTypes" (change)="onBackgroundFileSelected($event)" />
+                <div class="file-actions">
+                  <button hlmBtn type="button" variant="outline" (click)="backgroundInput.click()"><ng-icon name="lucideImage" /> Choose image</button>
+                  @if (displayedBackgroundUrl()) { <button hlmBtn type="button" variant="destructive-ghost" (click)="clearBackgroundImage()"><ng-icon name="lucideTrash2" /> Remove</button> }
+                </div>
+              </div>
+              </div>
+              @if (displayedBackgroundUrl()) {
+              <div class="theme-image-options">
+              <div hlmField class="image-backing-color-control" [forceInvalid]="colorInvalid(form.controls.pageBackgroundColor)">
+                <label hlmFieldLabel for="page-background-color">Image backing color</label>
+                <app-color-input inputId="page-background-color" pickerLabel="Choose image backing color" [control]="form.controls.pageBackgroundColor"
+                    [describedBy]="colorInvalid(form.controls.pageBackgroundColor) ? 'page-background-color-error' : null" />
+                  @if (colorInvalid(form.controls.pageBackgroundColor)) {
+                    <hlm-field-error id="page-background-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                <p hlmFieldDescription>
+                  Visible behind transparent or uncovered areas.
+                </p>
+              </div>
+              <div hlmField class="background-fit-control">
+                <label hlmFieldLabel>Background fit</label>
+                <hlm-toggle-group type="single" variant="outline" [value]="form.controls.pageBackgroundSize.value" (valueChange)="setChoice(form.controls.pageBackgroundSize, $event)" class="choice-group">
+                  <button hlmToggleGroupItem type="button" value="cover">Cover</button>
+                  <button hlmToggleGroupItem type="button" value="contain">Contain</button>
+                  <button hlmToggleGroupItem type="button" value="auto">Original</button>
+                </hlm-toggle-group>
+              </div>
+              </div>
+              <div class="theme-preset-section" role="group" aria-labelledby="background-position-label">
+                <h2 id="background-position-label">Background position</h2>
+                <div class="theme-position-controls">
+                <hlm-toggle-group
+                  type="single"
+                  variant="outline"
+                  class="theme-preset-group background-position-presets"
+                  aria-label="Background position presets"
+                  [value]="form.controls.pageBackgroundPosition.value"
+                >
+                  <button hlmToggleGroupItem type="button" value="center center" (click)="setChoice(form.controls.pageBackgroundPosition, 'center center')">Center</button>
+                  <button hlmToggleGroupItem type="button" value="center top" (click)="setChoice(form.controls.pageBackgroundPosition, 'center top')">Top</button>
+                  <button hlmToggleGroupItem type="button" value="center bottom" (click)="setChoice(form.controls.pageBackgroundPosition, 'center bottom')">Bottom</button>
+                  <button hlmToggleGroupItem type="button" value="left center" (click)="setChoice(form.controls.pageBackgroundPosition, 'left center')">Left</button>
+                  <button hlmToggleGroupItem type="button" value="right center" (click)="setChoice(form.controls.pageBackgroundPosition, 'right center')">Right</button>
+                </hlm-toggle-group>
+                <details class="theme-custom">
+                  <summary>Custom position</summary>
+                <div hlmField>
+                  <label class="sr-only" for="background-position">Custom position</label>
+                  <input
+                    hlmInput
+                    id="background-position"
+                    formControlName="pageBackgroundPosition"
+                    placeholder="center center"
+                  />
+                  <p hlmFieldDescription>
+                    Use any CSS background-position value. Example: 35% 20%.
+                  </p>
+                </div>
+                </details>
+                </div>
+              </div>
+              }
+            </div>
+
+            <hlm-separator />
+
+            <div class="theme-section theme-surfaces">
+              <section class="theme-surface">
+                <div class="theme-setting-copy">
+                  <h2>Background overlay</h2>
+                  <p hlmFieldDescription>Shade or tint over your background.</p>
+                </div>
+
+                <app-surface-editor class="settings-layout" inputId="background-overlay" label="Background overlay" [control]="form.controls.pageBackgroundOverlay" />
+
+              </section>
+
+              <section class="theme-surface">
+                <div class="theme-setting-copy">
+                  <h2>Content backdrop</h2>
+                  <p hlmFieldDescription>The surface behind your profile content.</p>
+                </div>
+
+                <app-surface-editor class="settings-layout" inputId="content-background" label="Content backdrop" [control]="form.controls.contentBackground" />
+
+              </section>
+            </div>
+          </div>
+
+          
+
+          <div [hidden]="activeTab() !== 'privacy'" class="settings-panel">
+            <div class="permission-group permission-group--audience" role="group" aria-labelledby="dm-permission-label">
+              <div class="permission-copy">
+                <h3 id="dm-permission-label">Direct messages</h3>
+                <p hlmFieldDescription>Who can start a direct conversation with you?</p>
+              </div>
+              <hlm-toggle-group type="single" variant="outline" [value]="form.controls.dmPermission.value" (valueChange)="setChoice(form.controls.dmPermission, $event)" class="choice-group">
+                <button hlmToggleGroupItem type="button" value="anyone">Anyone</button><button hlmToggleGroupItem type="button" value="followers">Followers</button><button hlmToggleGroupItem type="button" value="nobody">Nobody</button>
+              </hlm-toggle-group>
+            </div>
+            <hlm-separator />
+            <div class="permission-group permission-group--audience" role="group" aria-labelledby="profile-chat-permission-label">
+              <div class="permission-copy">
+                <h3 id="profile-chat-permission-label">Profile chat</h3>
+                <p hlmFieldDescription>Who can send messages in the chat on your public profile?</p>
+              </div>
+              <hlm-toggle-group type="single" variant="outline" [value]="form.controls.profileChatPermission.value" (valueChange)="setChoice(form.controls.profileChatPermission, $event)" class="choice-group">
+                <button hlmToggleGroupItem type="button" value="anyone">Anyone</button><button hlmToggleGroupItem type="button" value="followers">Followers</button><button hlmToggleGroupItem type="button" value="nobody">Nobody</button>
+              </hlm-toggle-group>
+            </div>
+            <hlm-separator />
+            <div class="permission-group permission-group--audience" role="group" aria-labelledby="posts-permission-label">
+              <div class="permission-copy">
+                <h3 id="posts-permission-label">Posts</h3>
+                <p hlmFieldDescription>Choose the widest audience allowed for your posts. Individual posts can be followers-only.</p>
+              </div>
+              <hlm-toggle-group type="single" variant="outline" [value]="form.controls.postsPermission.value" (valueChange)="setChoice(form.controls.postsPermission, $event)" class="choice-group">
+                <button hlmToggleGroupItem type="button" value="anyone">Anyone</button><button hlmToggleGroupItem type="button" value="followers">Followers</button><button hlmToggleGroupItem type="button" value="nobody">Nobody</button>
+              </hlm-toggle-group>
+            </div>
+            <hlm-separator />
+
+            <div hlmField orientation="horizontal" class="permission-group">
+              <div>
+                <label hlmFieldLabel for="presence-visible">Share presence</label>
+                <p hlmFieldDescription>Let others see your activity status.</p>
+              </div>
+              <hlm-switch
+                inputId="presence-visible"
+                [checked]="form.controls.presenceVisible.value"
+                [disabled]="saving()"
+                (checkedChange)="setBooleanChoice(form.controls.presenceVisible, $event)"
+              />
+            </div>
+            <hlm-separator />
+
+            <div hlmField orientation="horizontal" class="permission-group">
+              <div>
+                <label hlmFieldLabel for="post-sharing-enabled">Allow post sharing</label>
+                <p hlmFieldDescription>
+                  Let your posts render as live previews in messages. Existing previews stop
+                  rendering while this is disabled.
+                </p>
+              </div>
+              <hlm-switch
+                inputId="post-sharing-enabled"
+                [checked]="form.controls.postSharingEnabled.value"
+                (checkedChange)="setBooleanChoice(
+                  form.controls.postSharingEnabled,
+                  $event
+                )"
+              />
+            </div>
+            <hlm-separator />
+
+            <div hlmField orientation="horizontal" class="permission-group">
+              <div>
+                <label hlmFieldLabel for="follow-approval-required">Approve new followers</label>
+                <p hlmFieldDescription>Review follow requests in Notifications before granting access to followers-only content.</p>
+              </div>
+              <hlm-switch inputId="follow-approval-required" [checked]="form.controls.followApprovalRequired.value"
+                (checkedChange)="setBooleanChoice(form.controls.followApprovalRequired, $event)" />
+            </div>
+            <hlm-separator />
+            <div hlmField orientation="horizontal" class="permission-group">
+              <div>
+                <label hlmFieldLabel for="post-view-counts-public">
+                  Show post view counts publicly
+                </label>
+                <p hlmFieldDescription>
+                  When disabled, only you can see view counts on your posts. Views are still
+                  counted.
+                </p>
+              </div>
+              <hlm-switch
+                inputId="post-view-counts-public"
+                [checked]="form.controls.postViewCountsPublic.value"
+                (checkedChange)="setBooleanChoice(
+                  form.controls.postViewCountsPublic,
+                  $event
+                )"
+              />
+            </div>
+            <hlm-separator />
+
+            <section class="blocked-users-section" aria-labelledby="blocked-users-heading">
+              <div class="blocked-users-heading">
+                <div>
+                  <h2 id="blocked-users-heading">Blocked users</h2>
+                  <p>Manage people you have blocked. Access returns only when neither person blocks the other.</p>
+                </div>
+              </div>
+
+              @if (blockedUsersError()) {
+                <div hlmAlert variant="destructive" role="alert">
+                  <ng-icon hlmAlertIcon name="lucideBan" />
+                  <h3 hlmAlertTitle>Couldn't update blocked users</h3>
+                  <p hlmAlertDescription>{{ blockedUsersError() }}</p>
+                </div>
+              }
+
+              @if (blockedUsersLoading() && blockedUsers().length === 0) {
+                <div class="blocked-users-list" role="status" aria-label="Loading blocked users">
+                  @for (placeholder of blockedUserLoadingPlaceholders; track placeholder) {
+                    <div class="blocked-user-skeleton" aria-hidden="true">
+                      <app-skeleton class="size-9" shape="circle" />
+                      <div class="blocked-user-skeleton-copy">
+                        <app-skeleton class="h-4 w-36" shape="text" />
+                        <app-skeleton class="h-3 w-24" shape="text" />
+                      </div>
+                      <app-skeleton class="h-8 w-20" />
+                    </div>
+                  }
+                </div>
+              } @else if (blockedUsers().length === 0) {
+                <div hlmEmpty class="blocked-users-empty">
+                  <div hlmEmptyHeader>
+                    <div hlmEmptyMedia variant="icon"><ng-icon name="lucideBan" /></div>
+                    <p hlmEmptyTitle>No blocked users</p>
+                    <p hlmEmptyDescription>People you block from their profile will appear here.</p>
+                  </div>
+                </div>
+              } @else {
+                <div hlmItemGroup class="blocked-users-list">
+                  @for (user of blockedUsers(); track user.userID) {
+                    <div hlmItem variant="outline">
+                      <div hlmItemContent>
+                        <user-display
+                          class="blocked-user-display"
+                          [userID]="user.userID"
+                          [userSnapshot]="user"
+                          [profilePictureSize]="36"
+                          [showActivityStatus]="false"
+                          [clickable]="false"
+                        ></user-display>
+                      </div>
+                      <div hlmItemActions>
+                        <button
+                          hlmBtn
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          (click)="openUnblockDialog(user)"
+                        >Unblock</button>
+                      </div>
+                    </div>
+                  }
+                  @if (blockedUsersLoading()) {
+                    @for (placeholder of blockedUserLoadMorePlaceholders; track placeholder) {
+                      <div class="blocked-user-skeleton" aria-hidden="true">
+                        <app-skeleton class="size-9" shape="circle" />
+                        <div class="blocked-user-skeleton-copy">
+                          <app-skeleton class="h-4 w-36" shape="text" />
+                          <app-skeleton class="h-3 w-24" shape="text" />
+                        </div>
+                        <app-skeleton class="h-8 w-20" />
+                      </div>
+                    }
+                  }
+                </div>
+
+                @if (blockedUsersCursor() && !blockedUsersLoading()) {
+                  <button
+                    hlmBtn
+                    type="button"
+                    variant="outline"
+                    [disabled]="blockedUsersLoading()"
+                    (click)="loadMoreBlockedUsers()"
+                  >
+                    Load more
+                  </button>
+                }
+              }
+            </section>
+          </div>
+        </div>
+
+      </form>
+    }
+  </div>
+  </section>
+    </section>
+  </hlm-sidebar-wrapper>
+</div>
+
+<hlm-alert-dialog
+  [state]="unblockDialogState()"
+  (stateChanged)="onUnblockDialogStateChanged($event)"
+>
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Unblock this user?</h2>
+      <p hlmAlertDialogDescription>
+        Your block on {{ selectedBlockedUser()?.displayName ?? selectedBlockedUser()?.username ?? 'this user' }}
+        will be removed. Access returns only if they have not blocked you.
+      </p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer>
+      <button hlmAlertDialogCancel type="button" [disabled]="unblockPending()">Cancel</button>
+      <button hlmAlertDialogAction type="button" [disabled]="unblockPending()" (click)="confirmUnblock()">
+        @if (unblockPending()) { <hlm-spinner /> }
+        Unblock
+      </button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+
+
+
+@if (styleImportOpen()) {
+  <hlm-dialog state="open" autoFocus="#name-style-code" (stateChanged)="styleImportOpen.set($event === 'open')">
+    <hlm-dialog-content *hlmDialogPortal class="name-style-import-dialog">
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>Import name style</h2>
+        <p hlmDialogDescription>Preview a shared style on your name before applying it.</p>
+      </hlm-dialog-header>
+      <div class="name-style-import">
+        <label for="name-style-code">Style code</label>
+        <textarea hlmTextarea id="name-style-code" rows="3" maxlength="16384" placeholder="Paste a Pulchra name style code" [value]="styleCode()" (input)="styleCode.set($any($event.target).value)" [attr.aria-invalid]="!!importedStyle().error" [attr.aria-describedby]="importedStyle().error ? 'name-style-sharing-feedback' : null"></textarea>
+        @if (importedStyle().error) { <p id="name-style-sharing-feedback" class="text-sm text-destructive" role="alert">{{ importedStyle().error }}</p> }
+        <div class="name-style-import-preview name-style-preview__canvas" aria-label="Imported name style preview">
+          @if (importedStyle().valid) {
+            <span class="name-style-preview__name" [class.name-style-preview__name--styled]="!!importedStyleLayers()" [ngStyle]="importedStyleLayers()?.container ?? null">
+              @if (importedStyleLayers()?.outline) { <span class="name-style-preview__outline" aria-hidden="true" [ngStyle]="importedStyleLayers()?.outline ?? null">{{ previewDisplayName() }}</span> }
+              <span class="name-style-preview__fill" [ngStyle]="importedStyleLayers()?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ previewDisplayName() }}</span>
+            </span>
+          } @else { <span class="text-sm text-muted-foreground">Paste a valid code to preview its style.</span> }
+        </div>
+      </div>
+      <hlm-dialog-footer>
+        <button hlmBtn type="button" variant="ghost" (click)="styleImportOpen.set(false); styleCode.set('')">Cancel</button>
+        <button hlmBtn type="button" [disabled]="saving() || !importedStyle().valid" (click)="importNameStyle()">Apply style</button>
+      </hlm-dialog-footer>
+    </hlm-dialog-content>
+  </hlm-dialog>
+}

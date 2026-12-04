@@ -1,0 +1,125 @@
+<hlm-dialog state="open" autoFocus="#punishment-user" [disableClose]="isPending() || hasUnsavedChanges()" (stateChanged)="$event === 'closed' ? close() : null">
+  <hlm-dialog-content *hlmDialogPortal [showCloseButton]="false" class="punishment-dialog">
+    <hlm-dialog-header>
+      <h3 hlmDialogTitle>Add punishment</h3>
+      <p hlmDialogDescription>Apply a configured or one-off punishment to a user.</p>
+    </hlm-dialog-header>
+    <form [formGroup]="form" (ngSubmit)="apply()">
+      <div class="dialog-body">
+        @if (error()) {<p class="error" role="alert">{{ error() }}</p>}
+        @if (stale()) {<p role="status">Community settings changed. Your draft is preserved.</p><button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="reloadAccess()">Reload access</button>}
+        @if (pending()) {<p role="status">The punishment is unconfirmed. Retry to check the same operation.</p><button hlmBtn type="button" [disabled]="busy()" (click)="retry()">Retry punishment</button>}
+        <fieldset class="form-grid" [disabled]="blocked()">
+          <legend class="sr-only">Punishment details</legend>
+          <div class="field full-width">
+            <label for="punishment-user">User</label>
+            <hlm-popover brnCombobox align="start" sideOffset="5" autoFocus="#punishment-user-search"
+              [value]="form.controls.member.value" (valueChange)="selectMember($event ?? '')"
+              [disabled]="blocked()" [itemToString]="memberLabel" [filter]="memberFilter"
+              (searchChange)="searchMembers($event)">
+              <button hlmBtn variant="outline" hlmPopoverTrigger brnComboboxTrigger brnComboboxAnchor id="punishment-user" class="user-trigger" [attr.aria-controls]="memberPicker()?.isExpanded() ? 'punishment-user-picker' : null">
+                @if (selectedMember(); as member) {
+                  <user-display [userSnapshot]="{userID: 'profile05_' + member.id, displayName: member.display_name || 'Unknown user', username: '', status: 'offline'}" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />
+                } @else {<span>Select a user</span>}
+                <ng-icon name="lucideChevronDown" aria-hidden="true" />
+              </button>
+              <hlm-popover-content *hlmPopoverPortal brnComboboxContent id="punishment-user-picker" role="dialog" aria-label="Choose a user" class="user-picker">
+                <input hlmInput brnComboboxInput id="punishment-user-search" aria-label="Search users" placeholder="Search by name or community identity" maxlength="128" [attr.aria-activedescendant]="memberPicker()?.keyManager?.activeItem?.id() ?? null" (keydown.enter)="finishMemberSelection()" />
+                @if (membersBusy()) {<app-skeleton-layout label="Loading users" layout="list" [rows]="3" />}
+                @if (memberError()) {
+                  <p class="error" role="alert">{{ memberError() }}</p>
+                  <button hlmBtn variant="outline" type="button" [disabled]="blocked()" (click)="loadMembers()">Retry users</button>
+                }
+                <div brnComboboxList aria-label="Users" class="user-options">
+                  @for (member of members(); track member.id) {
+                    <div brnComboboxItem [value]="member.id" [disabled]="blocked() || !!punishmentBlockMessage(member)" class="user-option">
+                      @if (punishmentBlockMessage(member); as reason) {<span class="hint">{{reason}}</span>}
+                      <user-display [userSnapshot]="{userID: 'profile05_' + member.id, displayName: member.display_name || 'Unknown user', username: '', status: 'offline'}" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />
+                      @if (member.id === selectedMember()?.id) {<ng-icon name="lucideCheck" aria-hidden="true" />}
+                    </div>
+                  }
+                </div>
+                @if (!membersBusy() && !members().length && !memberError()) {<span role="status">No users match your search.</span>}
+                @if (memberCursor()) {<button hlmBtn variant="outline" type="button" [disabled]="membersBusy() || blocked()" (click)="loadMembers(true)">More users</button>}
+              </hlm-popover-content>
+            </hlm-popover>
+          </div>
+          <div class="field">
+            <label for="punishment-mode">Punishment source</label>
+            <hlm-select formControlName="mode" [itemToString]="modeLabel">
+              <hlm-select-trigger buttonId="punishment-mode" class="w-full"><hlm-select-value /></hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal aria-label="Punishment">
+                <hlm-select-item value="default">Configured punishment</hlm-select-item>
+                <hlm-select-item value="custom">One-off punishment</hlm-select-item>
+              </hlm-select-content>
+            </hlm-select>
+          </div>
+          @if (form.controls.mode.value === 'default') {
+            <div class="field">
+              <label for="punishment-preset">Configured punishment</label>
+              <hlm-select [value]="selectedDefault()?.id ?? ''" (valueChange)="selectDefault($event ?? '')" [disabled]="blocked() || defaultsBusy()" [itemToString]="defaultLabel">
+                <hlm-select-trigger buttonId="punishment-preset" class="w-full"><hlm-select-value placeholder="Select a punishment" /></hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal aria-label="Configured punishment">
+                  @for (preset of defaults(); track preset.id) {<hlm-select-item [value]="preset.id" [disabled]="!supported(preset)">{{ preset.name }}{{ supported(preset) ? '' : ' (unavailable)' }}</hlm-select-item>}
+                </hlm-select-content>
+              </hlm-select>
+              @if (defaultsBusy()) {<app-skeleton-layout label="Loading configurations" layout="form" [rows]="1" />}
+              @if (!defaultsBusy() && !defaults().length && !defaultError()) {<small>No defaults enabled. Choose a one-off punishment.</small>}
+              @if (defaultCursor()) {<button hlmBtn variant="outline" type="button" [disabled]="defaultsBusy() || blocked()" (click)="loadDefaults(true)">More configurations</button>}
+            </div>
+            @if (defaultError()) {<div class="full-width"><p class="error" role="alert">{{ defaultError() }}</p><button hlmBtn variant="outline" type="button" [disabled]="defaultsBusy() || blocked()" (click)="loadDefaults()">Retry configurations</button></div>}
+            @if (selectedDefault(); as preset) {
+              <div class="preset-summary full-width">
+                <strong>{{ summary(preset) }}</strong>
+                @if (preset.description) {<p>{{ preset.description }}</p>}
+              </div>
+            }
+          } @else {
+            <div class="field">
+              <label for="new-punishment-kind">Action</label>
+              <hlm-select formControlName="action" [itemToString]="actionLabel">
+                <hlm-select-trigger buttonId="new-punishment-kind" class="w-full"><hlm-select-value /></hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal aria-label="Action">
+                  <hlm-select-item value="warning" [disabled]="!canUse('warning')">Warning</hlm-select-item>
+                  <hlm-select-item value="restriction" [disabled]="!canUse('restriction')">Capability restriction / timeout</hlm-select-item>
+                  <hlm-select-item value="channel_ban" [disabled]="!canUse('channel_ban')">Channel ban</hlm-select-item>
+                </hlm-select-content>
+              </hlm-select>
+            </div>
+            @if (form.controls.action.value !== 'warning') {
+              <div class="field"><label for="new-punishment-duration">Duration in seconds</label><input hlmInput id="new-punishment-duration" formControlName="duration" inputmode="numeric" /><small>60 to 31,536,000 seconds. Leave empty for no expiry.</small></div>
+              <div class="field">
+                <label for="new-punishment-channel">Channel</label>
+                <hlm-select formControlName="channel" [itemToString]="channelLabel">
+                  <hlm-select-trigger buttonId="new-punishment-channel" class="w-full"><hlm-select-value placeholder="Select a channel" /></hlm-select-trigger>
+                  <hlm-select-content *hlmSelectPortal aria-label="Channel">
+                    <hlm-select-item value="">{{ form.controls.action.value === 'channel_ban' ? 'Select a channel' : 'Entire community' }}</hlm-select-item>
+                    @for (channel of channels(); track channel.id) {<hlm-select-item [value]="channel.id">{{ channel.name }}</hlm-select-item>}
+                  </hlm-select-content>
+                </hlm-select>
+                <button hlmBtn variant="outline" type="button" [disabled]="channelsBusy() || blocked()" (click)="loadChannels()">Load channels</button>
+                @if (channelCursor()) {<button hlmBtn variant="outline" type="button" [disabled]="channelsBusy() || blocked()" (click)="loadChannels(true)">More channels</button>}
+              </div>
+            }
+            @if (form.controls.action.value === 'restriction') {
+              <details class="capability-options full-width">
+                <summary>Capabilities denied while active<span class="capability-summary">{{ deniedSummary() }}</span></summary>
+                <div class="capability-grid">
+                  @for (permission of permissions; track permission.index) {
+                    <label><hlm-checkbox [checked]="has(permission.bit)" [disabled]="blocked()" (checkedChange)="toggle(permission.bit, $event)" />{{ permission.label }}</label>
+                  }
+                </div>
+              </details>
+            }
+          }
+          <div class="field"><label for="new-punishment-reason">Reason shown to the user</label><textarea hlmTextarea id="new-punishment-reason" formControlName="reason" rows="2" maxlength="2048"></textarea></div>
+          <div class="field"><label for="new-punishment-note">Private moderator note <span class="optional">(optional)</span></label><textarea hlmTextarea id="new-punishment-note" formControlName="note" rows="2" maxlength="4096"></textarea></div>
+        </fieldset>
+      </div>
+      <div class="actions">
+        <button hlmBtn type="submit" [disabled]="blocked()">Apply punishment</button>
+        <button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="close()">Cancel</button>
+      </div>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>

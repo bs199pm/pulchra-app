@@ -1,0 +1,196 @@
+<hlm-sidebar-wrapper>
+    <hlm-sidebar collapsible="offcanvas" translucentBackground aria-label="Direct messages">
+        <div hlmSidebarHeader>
+            <div class="messages-sidebar-heading">
+                <div hlmSidebarGroupLabel class="messages-sidebar-label">
+                    Direct messages
+                </div>
+                <div class="messages-sidebar-actions">
+                    @if (
+                        hasUnreadDirectMessages()
+                        || markAllDirectMessagesReadPending()
+                    ) {
+                        <button
+                            hlmBtn
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            [disabled]="markAllDirectMessagesReadPending()"
+                            [attr.aria-label]="markAllDirectMessagesReadPending()
+                                ? 'Marking all direct messages as read'
+                                : 'Mark all direct messages as read'"
+                            [attr.title]="markAllDirectMessagesReadPending()
+                                ? 'Marking all as read'
+                                : 'Mark all as read'"
+                            (click)="markAllDirectMessagesRead()"
+                        >
+                            @if (markAllDirectMessagesReadPending()) {
+                                <hlm-spinner aria-hidden="true" />
+                            } @else {
+                                <ng-icon name="lucideCheckCheck" aria-hidden="true" />
+                            }
+                        </button>
+                    }
+                    <button
+                        hlmBtn
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Start a new direct message"
+                        title="Start a new direct message"
+                        (click)="openDirectMessageStarter()"
+                    >
+                        <ng-icon name="lucideMessageCirclePlus" />
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div hlmSidebarContent>
+            @if (inboxLoading()) { <p role="status" class="p-3 text-sm">Loading conversations…</p> }
+            @if (inboxError()) {
+                <div class="p-3">
+                    <p role="alert">Conversations could not be loaded.</p>
+                    <button hlmBtn type="button" variant="outline" (click)="loadInbox()">Try again</button>
+                </div>
+            }
+            <div hlmSidebarGroup>
+                <div hlmSidebarGroupContent>
+                    <channel-list
+                        kind="dm"
+                        (channelSelected)="handleChannelSelect($event)"
+                    ></channel-list>
+                </div>
+            </div>
+        </div>
+        <button hlmSidebarRail type="button"></button>
+    </hlm-sidebar>
+
+    <section aria-label="Direct messages" appSidebarSwipe hlmSidebarInset transparentBackground class="messages-main">
+        <h1 class="sr-only">Direct messages</h1>
+        @if (selectedDMChannel(); as selectedChannel) {
+            <channel-display
+                [channelID]="selectedChannel.channelID"
+                [channelTab]="channelTab()"
+                [selectedMessageID]="selectedMessageID()"
+                (channelTabChange)="handleChannelTabChange($event)"
+                (selectedMessageIDChange)="handleSelectedMessageIDChange($event)"
+                (directMessageIgnored)="handleDirectMessageIgnored($event)"
+                (groupDirectMessageLeft)="handleDirectMessageIgnored($event)"
+            >
+                <button
+                    channelLeadingAction
+                    hlmSidebarTrigger
+                    type="button"
+                    srOnlyText="Toggle direct-message sidebar"
+                ></button>
+            </channel-display>
+        }
+        @else {
+            <button
+                hlmSidebarTrigger
+                type="button"
+                class="messages-empty-sidebar-trigger"
+                srOnlyText="Toggle direct-message sidebar"
+            ></button>
+            <div hlmEmpty class="messages-new-dm-empty">
+                <div hlmEmptyHeader>
+                    <div hlmEmptyMedia variant="icon">
+                        <ng-icon name="lucideMessageCirclePlus" />
+                    </div>
+                    <p hlmEmptyTitle>Start a direct message</p>
+                    <p hlmEmptyDescription>
+                        Choose one person for a direct message or select several people
+                        to start a group conversation.
+                    </p>
+                </div>
+
+                <div hlmEmptyContent class="messages-new-dm-content">
+                    <div hlmField class="w-full text-left">
+                        <label hlmFieldLabel for="direct-message-user-search">
+                            Find people
+                        </label>
+                        <input
+                            hlmInput
+                            id="direct-message-user-search"
+                            type="search"
+                            autocomplete="off"
+                            placeholder="Search by username"
+                            [disabled]="directMessagePending()"
+                            [value]="userSearchQuery()"
+                            (input)="setUserSearchQuery($any($event.target).value)"
+                        >
+                        <p hlmFieldDescription>
+                            Selected people will be added when the conversation is created.
+                        </p>
+                    </div>
+
+                    @if (userSearchQuery().trim()) {
+                        <mention-user-search
+                            class="messages-new-dm-results"
+                            [query]="userSearchQuery()"
+                            [excludedUserIDs]="excludedUserIDs()"
+                            (userSelected)="selectUser($event)"
+                        ></mention-user-search>
+                    }
+
+                    @if (selectedUsers().length > 0) {
+                        <div class="messages-new-dm-selection">
+                            <span class="text-xs font-medium text-muted-foreground">
+                                Selected ({{ selectedUsers().length }})
+                            </span>
+                            <div class="messages-new-dm-selection-list">
+                                @for (user of selectedUsers(); track user.userID) {
+                                    <div class="messages-new-dm-selection-row">
+                                        <user-display
+                                            [userID]="user.userID"
+                                            [clickable]="false"
+                                            [showActivityStatus]="false"
+                                            [profilePictureSize]="36"
+                                        ></user-display>
+                                        @if (user.userID; as userID) {
+                                            <button
+                                                hlmBtn
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                [attr.aria-label]="'Remove '
+                                                    + (user.displayName || user.username || 'user')"
+                                                [disabled]="directMessagePending()"
+                                                (click)="removeSelectedUser(userID)"
+                                            >
+                                                <ng-icon name="lucideX" />
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    @if (directMessageError(); as error) {
+                        <div hlmAlert variant="destructive" class="text-left">
+                            <p hlmAlertDescription>{{ error }}</p>
+                        </div>
+                    }
+
+                    <button
+                        hlmBtn
+                        type="button"
+                        class="w-full"
+                        [disabled]="!canStartDirectMessage()"
+                        (click)="startDirectMessage()"
+                    >
+                        @if (directMessagePending()) {
+                            <hlm-spinner aria-label="Starting conversation" />
+                            Starting...
+                        } @else if (selectedUsers().length > 1) {
+                            Start group message
+                        } @else {
+                            Start direct message
+                        }
+                    </button>
+                </div>
+            </div>
+        }
+    </section>
+</hlm-sidebar-wrapper>

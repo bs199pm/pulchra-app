@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {mkdir, writeFile, cp} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {randomBytes, randomUUID} from 'node:crypto';
+import {startAccountHost} from '@pulchra/standard-library';
+import {chromium} from 'playwright-core';
+import {createBridge} from './fixtures/sdk-http-fixture.mjs';
+import {testDirectory, onCleanup} from './test-workspace.mjs';
+import {cleanupCredentials} from './cleanup-credentials.mjs';
+
+test('reported content renders audio-only and mixed message evidence', {timeout:180000}, async t => {
+  const root = await testDirectory(t, 'report-content-');
+  const service = `pulchra-account-acceptance-${randomUUID()}`;
+  let host, bridge, browser, page;
+  onCleanup(t, async attempt => {
+    if (!t.passed && page) await attempt(async () => {
+      t.diagnostic((await page.locator('body').innerText()).slice(0,5000));
+      await page.screenshot({path:'test-results/report-content-failure.png',fullPage:true});
+    });
+    await attempt(() => browser?.close());
+    await attempt(() => bridge?.stop());
+    await attempt(() => bridge?.server.closeAllConnections());
+    if (bridge?.server.listening) await attempt(() => new Promise(resolve => bridge.server.close(resolve)));
+    await attempt(() => host?.stop());
+    await attempt(() => cleanupCredentials(service));
+  });
+  host = await startAccountHost({consent:true}, {dataRoot:path.join(root,'account'),credentialService:service,
+    listenerPort:58951,binary:process.env.PULCHRA_TEST_HOST,signal:t.signal});
+  await host.request('account.enroll',{username:'ReportOwner',passphrase:'Acceptance!7'+randomBytes(24).toString('hex'),enable_mfa:false,enable_windows_hello:false,focus_pin:null});
+  await host.request('community.create',{display_name:'Report content acceptance'});
+  const community=(await host.request('community.list')).find(c=>c.active);
+  let session=await host.connectCommunity();
+  const query=async query=>(await (await host.connectCommunity()).client.message.query({contract:'app-api/0.5',message:{kind:'query_request',args:{value:{query}}}})).message.args.value.args.value;
+  const command=async command=>(await (await host.connectCommunity()).client.message.command({contract:'app-api/0.5',message:{kind:'command_request',args:{value:{command}}}}));
+  const channel=(await query({kind:'channels',args:{page:{cursor:null,limit:100}}})).rows.find(c=>!c.internal).channel_id;
+  const marker='Report media acceptance';
+  await command({kind:'create_post',args:{operation_id:'op05_'+randomBytes(32).toString('hex'),post_id:'post05_'+randomBytes(32).toString('hex'),channel_id:channel,reply_to_post_id:null,body:marker,content_warning:null,attachments:[],mention_profile_ids:[]}});
+  bridge=createBridge({origin:null,frontendRoot:path.resolve('.package-work/ui/browser'),launch:async()=>host,signal:t.signal});
+  await new Promise(resolve=>bridge.server.listen(0,'127.0.0.1',resolve));
+  const origin=`http://127.0.0.1:${bridge.server.address().port}`;
+  browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
+  page=await browser.newPage({viewport:{width:1400,height:1000}});page.setDefaultTimeout(20000);
+  await page.goto(origin+'/message-boards');
+  const open=page.getByRole('button',{name:'Open Report content acceptance',exact:true});
+  if(await open.isVisible())await open.click();
+  await page.getByText(marker,{exact:true}).waitFor();
+  session=await host.connectCommunity();
+  const ffmpeg=path.resolve('node_modules/@pulchra/standard-library/bin/media-tools/ffmpeg.exe');
+  const audio=path.join(root,'evidence.wav'),video=path.join(root,'evidence.mp4'),gif=path.join(root,'evidence.gif'),image=path.join(root,'evidence.png'),file=path.join(root,'evidence.pdf');
+  await promisify(execFile)(ffmpeg,['-nostdin','-f','lavfi','-i','sine=frequency=440:duration=2',audio],{windowsHide:true});
+  await promisify(execFile)(ffmpeg,['-nostdin','-f','lavfi','-i','testsrc2=s=320x180:r=10','-t','2','-c:v','libx264','-pix_fmt','yuv420p',video],{windowsHide:true});
+  await promisify(execFile)(ffmpeg,['-nostdin','-f','lavfi','-i','color=red:s=64x64:r=2','-t','1',gif],{windowsHide:true});
+  await cp('acceptance/fixtures/emoji.png',image);
+  await writeFile(file,'%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF');
+  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add files',exact:true}).click();
+  await (await chooser).setFiles([audio,video,gif,image,file]);
+  const body='**Captured bold** and ||secret|| 😄';
+  await page.getByRole('textbox',{name:'New message text',exact:true}).fill(body);
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  await page.locator('user-message').getByText('evidence.pdf',{exact:true}).waitFor();
+  const rows=(await query({kind:'posts',args:{channel_id:channel,page:{cursor:null,limit:100}}})).rows;
+  const mixed=rows.find(row=>row.body===body);assert.ok(mixed);assert.equal(mixed.attachments.length,5);
+  const administer=async operation=>{
+    session=await host.connectCommunity();
+    const wrapper=(await session.client.permission.administration({contract:'app-api/0.5',message:{kind:'administration_request',value:{community_id:community.community_id,operation}}})).message.value;
+    return wrapper.value??wrapper;
+  };
+  const offence=randomBytes(32).toString('hex');
+  const catalog=await administer({kind:'moderation',request:{kind:'list',definition_kind:'offence',enabled:null,cursor:null,limit:50}});
+  const saved=await administer({kind:'moderation',request:{kind:'save',operation_id:randomBytes(32).toString('hex'),expected_policy_revision:catalog.policy_revision,expected_catalog_revision:catalog.catalog_revision,expected_version:null,value:{id:offence,version:'1',name:'Media report',description:'',enabled:true,details:{kind:'offence',targets:['post'],default:null}}}});
+  assert.equal(saved.kind,'saved',JSON.stringify(saved));
+  async function report(post) {
+    const report_id=randomBytes(32).toString('hex');
+    const submitted=await administer({kind:'reports',request:{kind:'submit',operation_id:randomBytes(32).toString('hex'),report_id,offence:{id:offence,version:'1'},target:{kind:'post',id:post.post_id.replace('post05_',''),expected_revision:post.revision},information:'Media evidence',evidence:[],images:[]}});
+    assert.equal(submitted.kind,'saved',JSON.stringify(submitted));
+    const detail=await administer({kind:'reports',request:{kind:'detail',report_id}});
+    assert.equal(detail.sources[0].message.attachments.length,post.attachments.length);
+    await page.goto(`${origin}/community-management/${community.community_id}/reports/${report_id}`);
+    await page.locator('discord-message-format .evidence-attachments').waitFor();
+    return report_id;
+  }
+  const mixedReport=await report(mixed);
+  const evidence=page.locator('[aria-labelledby="report-evidence-heading"]');
+  await evidence.getByText('evidence.pdf',{exact:true}).waitFor();
+  assert.equal(await evidence.locator('markdown-renderer strong').innerText(),'Captured bold');
+  await page.waitForFunction(()=>document.querySelectorAll('.evidence-attachments media-display.media-visual').length===3);
+  await page.waitForFunction(()=>{
+    const images=[...document.querySelectorAll('.evidence-attachments img')];
+    return images.length===3 && images.every(image=>image.complete && image.naturalWidth>0);
+  });
+  const download=page.waitForEvent('download');
+  await evidence.getByRole('link',{name:'Download evidence.pdf',exact:true}).click();
+  assert.equal((await download).suggestedFilename(),'evidence.pdf');
+  await evidence.locator('.media-audio button').first().click();
+  await page.waitForFunction(()=>document.querySelector('.evidence-attachments audio')?.currentTime>0);
+  await evidence.locator('.media-audio button').first().click();
+  const videoTile=evidence.locator('media-display').filter({has:page.getByRole('button',{name:/video/i})});
+  await videoTile.getByRole('button',{name:/video/i}).click();
+  await page.locator('full-size-media-viewer video').waitFor();
+  await page.waitForFunction(()=>document.querySelector('full-size-media-viewer video')?.readyState>=2);
+  await page.keyboard.press('Escape');
+  const audioPost='post05_'+randomBytes(32).toString('hex');
+  await command({kind:'create_post',args:{operation_id:'op05_'+randomBytes(32).toString('hex'),post_id:audioPost,channel_id:channel,reply_to_post_id:null,body:'',content_warning:null,attachments:[mixed.attachments[0]],mention_profile_ids:[]}});
+  await report({post_id:audioPost,revision:'1',attachments:[mixed.attachments[0]]});
+  await evidence.locator('.media-audio').waitFor();
+  assert.ok(!(await evidence.innerText()).includes('No text was captured'));
+  // Editing the original must not replace the captured body or attachments.
+  await command({kind:'edit_post',args:{operation_id:'op05_'+randomBytes(32).toString('hex'),post_id:mixed.post_id,expected_revision:mixed.revision,body:'Edited after report',content_warning:null,attachments:mixed.attachments}});
+  const retained=await administer({kind:'reports',request:{kind:'detail',report_id:mixedReport}});
+  assert.equal(retained.sources[0].text,body);assert.equal(retained.sources[0].message.attachments.length,5);
+  await mkdir('test-results',{recursive:true});await page.screenshot({path:'test-results/report-content.png',fullPage:true});
+});

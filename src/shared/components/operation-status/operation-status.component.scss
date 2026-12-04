@@ -1,0 +1,4 @@
+.operation { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.2rem; border: 1px solid var(--border); border-radius: 0.85rem; background: var(--surface); }
+.eyebrow { margin: 0; color: var(--muted-foreground); font-size: 0.75rem; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
+.operation__phase { margin: 0.25rem 0; font-weight: 800; }
+p:last-child { margin-bottom: 0; }

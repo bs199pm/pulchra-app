@@ -1,0 +1,10 @@
+<discord-message-format
+  [message]="selectedMessage()"
+  [messageID]="selectedMessageID()"
+  [sameUserAbove]="sameUserAbove"
+  [sameUserBelow]="sameUserBelow"
+  [isHighlighted]="isHighlighted"
+  (replyClick)="emitReplyClick($event)"
+  (replyActionClick)="emitReplyActionClick($event)"
+  (localMessageDelete)="emitLocalMessageDelete($event)"
+></discord-message-format>

@@ -1,0 +1,329 @@
+<div class="page">
+  @if (channelSelected) {
+    <div class="channel-settings">
+      <div class="settings-shell">
+        <div class="settings-section-header">
+          <h2 class="text-lg font-semibold">Channel settings</h2>
+          <p class="text-sm text-muted-foreground">
+            Manage this channel's details, access, and behavior.
+          </p>
+        </div>
+
+        @if (settingsAvailable()) {
+          <hlm-tabs
+            class="settings-tabs"
+            [tab]="activeSection()"
+            (tabActivated)="activateSection($event)"
+          >
+            <hlm-tabs-list variant="line" aria-label="Channel settings sections">
+              @if (generalAvailable()) {
+                <button type="button" hlmTabsTrigger="general">General</button>
+              }
+              @if (accessAvailable()) {
+                <button type="button" hlmTabsTrigger="access">Access</button>
+              }
+              @if (conversationAvailable()) {
+                <button type="button" hlmTabsTrigger="conversation">Conversation</button>
+              }
+            </hlm-tabs-list>
+
+            @if (generalAvailable()) {
+              <form
+                hlmTabsContent="general"
+                class="settings-section settings-tab-panel"
+                (submit)="settingsSubmit.emit($event)"
+              >
+                @if (editable) {
+                  <div class="settings-section-header">
+                    <h3 class="text-base font-semibold">General settings</h3>
+                    <p class="text-sm text-muted-foreground">
+                      Update the channel's identity and available features.
+                    </p>
+                  </div>
+
+                  <div hlmField>
+                    <span hlmFieldLabel>Channel icon</span>
+                    <div class="channel-icon-setting">
+                      <div class="channel-icon-preview">
+                        @if (channelIconPreviewUrl) {
+                          <img [src]="channelIconPreviewUrl" alt="">
+                        } @else if (channelIconMediaID) {
+                          <media-display
+                            [mediaID]="channelIconMediaID"
+                            alt=""
+                            fallbackLabel=""
+                          >
+                            <google-icon mediaFallback [fill]="1">crown</google-icon>
+                          </media-display>
+                        } @else {
+                          <google-icon [fill]="1">crown</google-icon>
+                        }
+                      </div>
+
+                      <div class="channel-icon-controls">
+                        <button
+                          hlmBtn
+                          type="button"
+                          variant="outline"
+                          [disabled]="busy || !iconEditable"
+                          (click)="iconSelect.emit()"
+                        >
+                          Upload image
+                        </button>
+
+                        @if (hasChannelIcon) {
+                          <button
+                            hlmBtn
+                            type="button"
+                            variant="ghost"
+                            [disabled]="busy || !iconEditable"
+                            (click)="iconRemove.emit()"
+                          >
+                            Remove
+                          </button>
+                        }
+                      </div>
+                    </div>
+                    <p hlmFieldDescription>
+                      PNG, JPG, SVG, GIF, WebP, AVIF, BMP, TIFF, HEIC, HEIF, or ICO.
+                    </p>
+                  </div>
+
+                  <div hlmField>
+                    <label hlmFieldLabel for="channel-settings-name">Channel name</label>
+                    <input
+                      hlmInput
+                      #settingsNameInput
+                      id="channel-settings-name"
+                      type="text"
+                      autocomplete="off"
+                      [value]="name"
+                      [disabled]="busy || !nameEditable"
+                      (input)="nameChange.emit(settingsNameInput.value)"
+                    >
+                  </div>
+
+                  <div hlmField>
+                    <label hlmFieldLabel for="channel-settings-description">
+                      Channel description
+                    </label>
+                    <textarea
+                      hlmTextarea
+                      #settingsDescriptionInput
+                      id="channel-settings-description"
+                      rows="4"
+                      [maxLength]="descriptionMaxLength"
+                      aria-describedby="channel-description-character-count"
+                      [value]="description"
+                      [disabled]="busy || !descriptionEditable"
+                      (input)="descriptionChange.emit(settingsDescriptionInput.value)"
+                    ></textarea>
+                    <span
+                      id="channel-description-character-count"
+                      hlmFieldDescription
+                      class="settings-character-count"
+                      aria-live="polite"
+                    >
+                      {{ description.length }} / {{ descriptionMaxLength }} characters
+                    </span>
+                  </div>
+
+                  @if (anonymousModeEditable) {
+                    <fieldset hlmFieldSet>
+                      <legend hlmFieldLegend>Message identity</legend>
+
+                      <div hlmField orientation="horizontal">
+                        <hlm-switch
+                          inputId="channel-anonymous-mode"
+                          [checked]="anonymousMode"
+                          [disabled]="busy"
+                          (checkedChange)="anonymousModeChange.emit($event)"
+                        />
+                        <label
+                          hlmFieldLabel
+                          for="channel-anonymous-mode"
+                          class="flex flex-col items-start gap-1"
+                        >
+                          <span class="font-medium">Enable anonymous posting</span>
+                          <span class="text-sm text-muted-foreground">
+                            New messages hide their authors from other users. Authors can still edit
+                            and delete their own posts, and the real identity remains stored for
+                            moderation.
+                          </span>
+                        </label>
+                      </div>
+                    </fieldset>
+                  }
+
+                  @if (board && nsfwEditable) {
+                    <fieldset hlmFieldSet>
+                      <legend hlmFieldLegend>Sensitive content</legend>
+
+                      <div hlmField orientation="horizontal">
+                        <hlm-switch
+                          inputId="channel-nsfw"
+                          [checked]="nsfw"
+                          [disabled]="busy"
+                          (checkedChange)="nsfwChange.emit($event)"
+                        />
+                        <label
+                          hlmFieldLabel
+                          for="channel-nsfw"
+                          class="flex flex-col items-start gap-1"
+                        >
+                          <span class="font-medium">Mark as NSFW</span>
+                          <span class="text-sm text-muted-foreground">
+                            Show a sensitive-content warning before users enter this channel.
+                          </span>
+                        </label>
+                      </div>
+                    </fieldset>
+                  }
+
+                  <fieldset hlmFieldSet>
+                    <legend hlmFieldLegend>Calling</legend>
+
+                    <div hlmField orientation="horizontal">
+                      <hlm-switch
+                        inputId="channel-calling-enabled"
+                        [checked]="callingEnabled"
+                        [disabled]="busy || !callingEditable"
+                        (checkedChange)="callingEnabledChange.emit($event)"
+                      />
+                      <label
+                        hlmFieldLabel
+                        for="channel-calling-enabled"
+                        class="flex flex-col items-start gap-1"
+                      >
+                        <span class="font-medium">Enable calling</span>
+                        <span class="text-sm text-muted-foreground">
+                          Allow this channel to be used as a voice or video call room.
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  @if (error) {
+                    <div hlmAlert variant="destructive">
+                      <p hlmAlertDescription>{{ error }}</p>
+                    </div>
+                  }
+
+                  @if (notice) {
+                    <div hlmAlert variant="success">
+                      <p hlmAlertDescription>{{ notice }}</p>
+                    </div>
+                  }
+                }
+
+                <div class="settings-actions">
+                  @if (deletable) {
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="destructive"
+                      [disabled]="busy"
+                      (click)="channelDelete.emit()"
+                    >
+                      @if (deleting) {
+                        <hlm-spinner aria-label="Deleting channel" />
+                      }
+                      Delete channel
+                    </button>
+                  }
+
+                  @if (editable) {
+                    <button
+                      hlmBtn
+                      type="submit"
+                      [disabled]="!hasChanges || busy"
+                    >
+                      @if (saving) {
+                        <hlm-spinner aria-label="Saving channel settings" />
+                      }
+                      Save changes
+                    </button>
+                  }
+                </div>
+              </form>
+            }
+
+            @if (accessAvailable()) {
+              <div hlmTabsContent="access" class="settings-section settings-tab-panel">
+                <channel-permissions-editor
+                  [channelID]="channelID!"
+                  [editable]="permissionsEditable"
+                />
+              </div>
+            }
+
+            @if (conversationAvailable()) {
+              <div hlmTabsContent="conversation" class="settings-section settings-tab-panel">
+                <div class="direct-message-actions">
+                  <div class="settings-section-header">
+                    <h3 class="text-base font-semibold">
+                      {{ directMessageType === 'group'
+                        ? 'Group membership'
+                        : 'Direct message' }}
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      @if (directMessageType === 'group') {
+                        Leave this conversation and remove it from your direct messages.
+                      } @else {
+                        Hide this conversation until the other person sends another message
+                        or you start a conversation with them again.
+                      }
+                    </p>
+                  </div>
+
+                  @if (directMessageActionError) {
+                    <div hlmAlert variant="destructive">
+                      <p hlmAlertDescription>{{ directMessageActionError }}</p>
+                    </div>
+                  }
+
+                  <button
+                    hlmBtn
+                    type="button"
+                    variant="destructive"
+                    [disabled]="busy"
+                    (click)="directMessageType === 'group'
+                      ? groupDirectMessageLeave.emit()
+                      : directMessageIgnore.emit()"
+                  >
+                    @if (directMessageAction) {
+                      <hlm-spinner
+                        [attr.aria-label]="directMessageAction === 'leave'
+                          ? 'Leaving group'
+                          : 'Ignoring direct message'"
+                      />
+                    }
+                    {{ directMessageType === 'group'
+                      ? 'Leave group'
+                      : 'Ignore direct message' }}
+                  </button>
+                </div>
+              </div>
+            }
+          </hlm-tabs>
+        } @else {
+          <div hlmEmpty>
+            <div hlmEmptyHeader>
+              <p hlmEmptyTitle>No settings available</p>
+              <p hlmEmptyDescription>
+                You do not have permission to manage this channel.
+              </p>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  } @else {
+    <div hlmEmpty>
+      <div hlmEmptyHeader>
+        <p hlmEmptyTitle>No channel selected</p>
+        <p hlmEmptyDescription>Choose a channel to edit its settings.</p>
+      </div>
+    </div>
+  }
+</div>

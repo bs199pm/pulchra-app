@@ -1,0 +1,97 @@
+<section class="panel table-panel collapsible-table-section" [class.collapsed]="collapsed()" [attr.aria-busy]="loading()">
+<header class="emoji-heading section-toolbar">
+  <div class="flex items-center gap-2">
+    <h3 id="community-emojis-title"><button type="button" class="section-toggle" [attr.aria-expanded]="!collapsed()" aria-controls="emoji-table-content" (click)="collapsed.set(!collapsed())"><ng-icon class="section-chevron" [class.expanded]="!collapsed()" name="lucideChevronRight" size="18px" aria-hidden="true" />Community emojis</button></h3>
+    <button hlmBtn size="icon-sm" type="button" aria-label="Add emoji" title="Add emoji" [disabled]="busy() || !canManage() || !catalog.available()" (click)="openUpload()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+  </div>
+  @if (!collapsed()) {
+  <div hlmInputGroup class="w-full sm:w-80">
+    <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+    <input hlmInputGroupInput type="search" aria-label="Search emojis" placeholder="Search emojis..." [value]="search()" (input)="search.set($any($event.target).value)" />
+  </div>
+  }
+</header>
+<div class="table-section-body" id="emoji-table-content" [hidden]="collapsed()">
+@if (!canManage()) { <p role="status">Managing emojis requires community profile permission.</p> }
+@if (error() && !uploadOpen() && !review() && !renaming()) { <p class="error" role="alert">{{ error() }}</p> }
+@if (notice(); as message) { <p role="status">{{ message }}</p> }
+
+  @if (error() && !uploadOpen() && !review() && !renaming() && !catalog.entries().length) { <button hlmBtn variant="outline" type="button" (click)="load()" [disabled]="busy()">Try again</button> }
+  <div class="table-frame overflow-hidden rounded-md border">
+    <div hlmTableContainer class="table-viewport" role="region" aria-label="Community emojis">
+      <table hlmTable aria-labelledby="community-emojis-title">
+        <thead hlmTHead><tr hlmTr><th hlmTh scope="col">Emoji</th><th hlmTh scope="col">Name</th><th hlmTh scope="col">Actions</th></tr></thead>
+        <tbody hlmTBody>
+          @for (emoji of filtered().slice(emojiPages.startIndex(), emojiPages.endIndex()); track emoji.id) {
+            <tr hlmTr [attr.data-emoji-name]="emoji.name">
+              <td hlmTd><div class="table-emoji-preview">
+                @if (catalog.imageUrl(emoji.id); as image) { <img [src]="image" alt="" /> } @else { <span aria-hidden="true">&#9786;</span> }
+              </div></td>
+              <td hlmTd class="emoji-name">:{{ emoji.name }}:</td>
+              <td hlmTd><div class="emoji-actions"><button hlmBtn variant="outline" size="sm" type="button" [disabled]="busy() || !canManage()" [attr.aria-label]="'Rename ' + emoji.name" (click)="openRename(emoji)">Rename</button><button hlmBtn variant="destructive" size="icon-sm" type="button" [disabled]="busy() || !canManage()" [attr.aria-label]="'Remove ' + emoji.name" (click)="review.set(emoji); error.set('')"><google-icon aria-hidden="true" [size]="18">delete</google-icon></button></div></td>
+            </tr>
+          } @empty {
+            <tr hlmTr><td hlmTd colspan="3" class="h-24 text-center">@if (loading() || !catalog.available()) {<app-skeleton-layout label="Loading emojis" layout="table" />} @else {{{ error() ? 'Emojis could not be loaded.' : search().trim() ? 'No matching emojis.' : 'No community emojis yet.' }}}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+<app-table-pagination #emojiPages [total]="filtered().length" label="Emoji pages" [busy]="busy()" />
+</div>
+</section>
+<hlm-dialog [state]="uploadOpen() ? 'open' : 'closed'" [disableClose]="busy()" (stateChanged)="$event === 'closed' && closeUpload()">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-lg max-h-[90vh] overflow-y-auto" [showCloseButton]="!busy()">
+    <hlm-dialog-header><h2 hlmDialogTitle>Add emoji</h2>
+      <p hlmDialogDescription>Choose an image or animation and give it a name.</p>
+    </hlm-dialog-header>
+    <form (submit)="add($event)" aria-label="Add community emoji" [attr.aria-busy]="busy()">
+      <fieldset [disabled]="busy() || !canManage() || !catalog.available()">
+        <legend class="sr-only">New community emoji</legend>
+        <div class="image-field">
+          <div class="emoji-preview">@if (preview(); as image) { <img [src]="image" alt="Selected emoji preview" /> } @else { <span aria-hidden="true">&#9786;</span> }</div>
+          <button hlmBtn variant="outline" type="button" (click)="choose()">{{ selection() ? 'Change image' : 'Choose image' }}</button>
+        </div>
+        <div class="field"><label for="management-emoji-name">Emoji name</label>
+          <input hlmInput id="management-emoji-name" [value]="name()" (input)="name.set($any($event.target).value)" autocomplete="off" spellcheck="false" maxlength="32" pattern="[a-zA-Z0-9_]{1,32}" required aria-describedby="emoji-name-help" placeholder="e.g. happy_cat" />
+          <span id="emoji-name-help" class="hint">1&ndash;32 letters, numbers or underscores.</span>
+        </div>
+        <p class="hint">Images and animations up to 2 MB are cropped to a 40 &times; 40 square.</p>
+      </fieldset>
+      @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+      <hlm-dialog-footer class="mt-4"><button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="closeUpload()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="!canAdd()">{{ busy() ? 'Adding...' : 'Add emoji' }}</button></hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+<hlm-alert-dialog [state]="review() ? 'open' : 'closed'" [disableClose]="busy()" (stateChanged)="$event === 'closed' && review.set(null)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header><h2 hlmAlertDialogTitle>Remove {{ review()?.name }}?</h2>
+      <p hlmAlertDialogDescription>Its image will no longer appear in the picker or messages. Message history is kept. To add it again, use a different name or image.</p>
+    </hlm-alert-dialog-header>
+    @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+    <hlm-alert-dialog-footer><button hlmAlertDialogCancel type="button" [disabled]="busy()">Cancel</button>
+      <button hlmBtn variant="destructive-solid" type="button" [disabled]="busy() || !canManage()" (click)="remove()">{{ busy() ? 'Removing...' : 'Confirm remove' }}</button></hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+<hlm-dialog [state]="renaming() ? 'open' : 'closed'" [disableClose]="busy()" (stateChanged)="$event === 'closed' && closeRename()">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-lg max-h-[90vh] overflow-y-auto" [showCloseButton]="!busy()">
+    <hlm-dialog-header><h2 hlmDialogTitle>Rename emoji</h2>
+      <p hlmDialogDescription>Choose a new name for this community emoji.</p>
+    </hlm-dialog-header>
+    <form (submit)="rename($event)" aria-label="Rename community emoji" [attr.aria-busy]="busy()">
+      <fieldset [disabled]="busy() || !canManage() || !catalog.available()">
+        <legend class="sr-only">Emoji name</legend>
+        <div class="field"><label for="management-emoji-rename">Emoji name</label>
+          <input hlmInput id="management-emoji-rename" [value]="renameName()" (input)="renameName.set($any($event.target).value)" autocomplete="off" spellcheck="false" maxlength="32" pattern="[a-zA-Z0-9_]{1,32}" required aria-describedby="emoji-rename-help" />
+          <span id="emoji-rename-help" class="hint">1&ndash;32 letters, numbers or underscores.</span>
+        </div>
+      </fieldset>
+      @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+      <hlm-dialog-footer class="mt-4"><button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="closeRename()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="!canRename()">{{ busy() ? 'Saving...' : 'Save changes' }}</button></hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<app-soundboard [management]="true" [canManage]="canManage()" />

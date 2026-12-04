@@ -1,0 +1,90 @@
+@if (message(); as forwarded) {
+  <article class="forwarded-message-card">
+    @if (forwarded.communitySource !== undefined) {
+      <community-forward-attribution [source]="forwarded.communitySource" />
+    } @else {
+    <div class="forwarded-message-header">
+      <ng-icon class="forwarded-indicator" name="lucideForward" role="img" aria-label="Forwarded message" />
+      <div class="forwarded-message-author">
+        <div class="forwarded-message-identity">
+          @if (forwarded.originalIsBlocked) {
+            <span class="forwarded-blocked-author">Blocked user</span>
+          } @else if (forwarded.originalIsAnonymous) {
+            <span class="forwarded-anonymous-author font-semibold">Anonymous</span>
+            @if (forwarded.originalIsOwnMessage) {
+              <span class="forwarded-self-label text-xs text-muted-foreground">You</span>
+            }
+          } @else {
+            <user-display
+              [userID]="forwarded.originalUserID"
+              [profilePictureSize]="18" displayNameSize="text-sm" [showActivityStatus]="false"
+              [showUsername]="false"
+            ></user-display>
+          }
+        </div>
+      </div>
+
+      @if (sourceChannel(); as channel) {
+        @if (canJumpToSource()) {
+          <button
+            hlmBtn
+            type="button"
+            variant="ghost"
+            size="xs"
+            class="forwarded-source-link"
+            [attr.aria-label]="'Jump to #' + channel.name"
+            [tooltip]="'Open #' + channel.name"
+            position="top"
+            (click)="jumpToSource($event)"
+          >
+            <span class="forwarded-source-name">#{{ channel.name }}</span>
+          </button>
+        } @else {
+          <span class="forwarded-source-name text-xs text-muted-foreground">
+            #{{ channel.name }}
+          </span>
+        }
+      } @else {
+        <span class="forwarded-source-name text-xs text-muted-foreground">Private channel</span>
+      }
+      <span class="forwarded-message-timestamp text-xs text-muted-foreground">
+        {{ forwarded.originalTimestamp | formatDate:'M/d/yyyy h:mm a':'local' }}
+      </span>
+    </div>
+
+    }
+    @if (sourceError()) {
+      <p class="text-xs text-muted-foreground" role="status">{{ sourceError() }}</p>
+    }
+
+    @if (forwarded.originalIsBlocked) {
+      <p class="forwarded-message-text text-muted-foreground">Message blocked</p>
+    } @else if (forwarded.message) {
+      <markdown-renderer
+        class="forwarded-message-text"
+        [markdown]="forwarded.message"
+      ></markdown-renderer>
+    }
+
+    @if (!forwarded.originalIsBlocked && forwarded.linkPreview; as preview) {
+      <link-preview-card [preview]="preview">
+        @if (preview.image_attachment_index !== null) {
+          <media-display [mediaID]="forwarded.attachmentIDs![preview.image_attachment_index]" />
+        }
+      </link-preview-card>
+    }
+    @if (attachmentIDs().length > 0) {
+      <div class="forwarded-attachment-grid">
+        @for (attachmentID of attachmentIDs(); track attachmentID) {
+          <div class="forwarded-attachment">
+            <media-display
+              [mediaID]="attachmentID"
+              [galleryMediaIDs]="attachmentIDs()"
+              enableFullSizeOverlay
+            ></media-display>
+          </div>
+        }
+      </div>
+    }
+  </article>
+}

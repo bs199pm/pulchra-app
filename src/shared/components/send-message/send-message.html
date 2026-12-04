@@ -1,0 +1,61 @@
+<message-composer [linkPreviewsEnabled]="true"
+  [value]="messageText()" [canCreateMessage]="canCreateMessage()" [canSend]="canSend()"
+  [restrictionDescription]="restrictionDescription()"
+  [silentMentionsEnabled]="true" [silentMentions]="silentMentions()" (silentMentionsChange)="setSilentMentions($event)"
+  [canAddAttachments]="canAddAttachments()" [canSetSpoiler]="canSetSpoiler()"
+  [attachmentLimitReached]="attachments().length >= maxMessageAttachmentCount"
+  [attachments]="composerAttachments()" [hasReply]="!!replyToMessage()"
+  [mentionUsers]="userService.users()" [mentionChannels]="channelService.boardChannels()" [mentionRoles]="roleCatalog.roles()"
+  (valueChange)="onMessageTextChange($event)" (messageSubmit)="submitMessage($event)"
+  (replyCancelled)="clearReplyTarget()" (editorSelectionChange)="onMessageEditorSelectionChange($event)"
+  (editorBlur)="onTextareaBlur()" (editorPaste)="onPaste($event)"
+  (attachmentRequested)="addAttachments()" (attachmentRemoved)="removeComposerAttachment($event)"
+  (attachmentSpoilerChanged)="setComposerAttachmentSpoiler($event)"
+>
+  <ng-container ngProjectAs="[composer-suggestions]">
+    @if (mentionQuery(); as query) {
+        @if (permissions.can('message.user_mention.create')) {
+        <mention-user-search
+            [query]="query"
+            [autoResolveExactMatch]="true"
+            (userSelected)="selectMentionUser($event)"
+        ></mention-user-search>
+        }
+        @if (permissions.can('message.role_mention.create')) {
+        <mention-role-search
+            [query]="query"
+            [autoResolveExactMatch]="true"
+            (roleSelected)="selectMentionRole($event)"
+        ></mention-role-search>
+        }
+    }
+    @if (channelMentionQuery(); as query) {
+        <mention-channel-search
+            [query]="query"
+            [autoResolveExactMatch]="true"
+            (channelSelected)="selectMentionChannel($event)"
+        ></mention-channel-search>
+    }
+  </ng-container>
+  <span composer-reply>
+    @if (replyToMessage(); as replyMessage) {
+                @if (replyMessage.isAnonymous) {
+                    <span class="text-sm font-semibold">Anonymous</span>
+                } @else {
+                    <user-display
+                        [userID]="replyMessage.userID"
+                        [profilePictureSize]="18"
+                        [animateDisplayName]="true"
+                        [showUsername]="false"
+                        [showActivityStatus]="false"
+                        [clickable]="false"
+                        [displayNameSize]="'text-sm'"
+                        [contentGap]="0.25"
+                    ></user-display>
+                }
+    }
+  </span>
+  <ng-container ngProjectAs="[composer-extra-actions]">
+    @if (canUseGifPicker()) { <gif-search (gifSelected)="submitGifMessage($event)" /> }
+  </ng-container>
+</message-composer>

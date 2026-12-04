@@ -1,0 +1,46 @@
+:host { display: block; }
+.forward-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+.forward-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.forward-dialog-header h2 { font-size: 1rem; font-weight: 500; line-height: 1; }
+.forward-dialog-body { display: grid; gap: 1rem; min-height: 0; overflow-y: auto; padding: 1rem; }
+.field-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.message-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-left: 3px solid var(--border);
+  border-radius: 0 8px 8px 0;
+  background: var(--card);
+}
+.message-preview-copy { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.post-preview-media { display: block; width: 4.5rem; height: 4.5rem; overflow: hidden; border-radius: 8px; }
+.message-preview p { max-height: 3.2em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.field-heading label { font-weight: 600; }
+.channel-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; max-height: min(240px, 30vh); overflow: auto; padding: 0.25rem; border: 1px solid var(--border); border-radius: 8px; background: var(--input); }
+.channel-option { justify-content: flex-start; gap: 0.5rem; min-width: 0; padding: 0.6rem; text-align: left; }
+.channel-option channel-name { flex: 1 1 auto; min-width: 0; }
+.selected-icon { margin-left: auto; color: var(--primary); }
+.empty-channels { padding: 0.75rem; text-align: center; }
+.forward-dialog-actions { margin: 0; flex-shrink: 0; border-radius: 0; }
+@media (max-width: 639px) {
+  :host { height: 100%; min-height: 0; }
+  .forward-dialog { height: 100%; max-height: 100%; }
+  .forward-dialog-body { flex: 1; }
+  .forward-dialog-actions { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .channel-options { max-height: min(18rem, 32dvh); }
+}

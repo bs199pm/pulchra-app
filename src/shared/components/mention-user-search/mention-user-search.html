@@ -1,0 +1,34 @@
+<div class="user-list" (scroll)="onUserListScroll($event)">
+  @let userList = displayedUsers();
+  @for (user of userList; track $index) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="content"
+      class="user-button"
+      [disabled]="!user.userID"
+      (click)="selectUser(user)"
+    >
+      <user-display
+        [userID]="user.userID"
+        [clickable]="false"
+        [showActivityStatus]="false"
+        [animateDisplayName]="true"
+        [showUsername]="false"
+        [profilePictureSize]="20"
+      ></user-display>
+    </button>
+  }
+  @if (loadingUsers()) {
+    @for (placeholder of loadingPlaceholders; track placeholder) {
+      <div class="user-search-skeleton" aria-hidden="true">
+        <app-skeleton class="size-5" shape="circle" />
+        <app-skeleton class="h-4 w-32" shape="text" />
+      </div>
+    }
+  }
+  @if (!loadingUsers() && userList.length === 0) {
+    <p class="empty-message">No users found</p>
+  }
+</div>

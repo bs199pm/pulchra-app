@@ -1,0 +1,118 @@
+import {TestBed} from '@angular/core/testing';
+import {Subject} from 'rxjs';
+import {describe, expect, it, vi} from 'vitest';
+const host={file:{contentPiece:vi.fn()}};
+import {ApiService} from '../api.service';
+import {MediaService} from '../media.service';
+import {PostDraftService, type PostDraft} from './post-draft.service';
+import {ProtocolMediaTransferService} from '../protocol-media-transfer.service';
+
+describe('Account-scoped profile uploads', () => {
+  afterEach(()=>{window.dispatchEvent(new Event('pagehide'));delete window.pulchraDesktop;vi.unstubAllGlobals();});
+  function setup() {
+    let session = 'account-a:1';
+    const api = {sessionToken: () => session, sessionChanged: new Subject<void>(),
+      put: vi.fn(async () => undefined), get: vi.fn(async (): Promise<unknown> => null), delete: vi.fn(async () => undefined)};
+    const upload = vi.fn<MediaService['uploadCentralFile']>();
+    host.file.contentPiece.mockReset();
+    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
+    vi.stubGlobal('fetch',vi.fn(async(url:unknown,options?:RequestInit)=>{
+      const route=new URL(String(url)).pathname;
+      const body=route==='/v1/posts/prepare'?{requestId:JSON.parse(String(options?.body)).requestId,scopeId:'scope_'+ 'a'.repeat(52)}:await host.file.contentPiece();
+      return new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json'}});
+    }));
+    TestBed.configureTestingModule({providers: [
+      {provide: ApiService, useValue: api}, {provide: MediaService, useValue: {uploadCentralFile: upload}},
+    ]});
+    return {api, upload, switchAccount: () => {session = 'account-b:2'; api.sessionChanged.next();}};
+  }
+
+  function draft(): PostDraft {
+    return {id: 'draft', description: 'Private account A text', audience: 'followers', createdAt: 1, updatedAt: 1,
+      media: [{id: 'photo', name: 'photo.png', type: 'image/png', blob: Object.assign(new Blob(['photo'], {type: 'image/png'}),{arrayBuffer:async()=>new TextEncoder().encode('photo').buffer})}]};
+  }
+
+  it('preserves both content warnings when saving and restoring a draft', async () => {
+    const {api} = setup();
+    const service = TestBed.inject(PostDraftService);
+    const saved = {...draft(), media: [], nsfw: true, spoilered: true};
+    await service.save(saved);
+    expect(api.put).toHaveBeenCalledWith('/users/me/preferences/post-draft', saved);
+    api.get.mockResolvedValue(saved);
+    expect(await service.load()).toEqual(saved);
+  });
+
+  it('never saves a draft into the next account when an attachment finishes after switching', async () => {
+    const {api, upload, switchAccount} = setup();
+    type Asset = string;
+    let resolve!: (asset: Asset) => void;
+    upload.mockReturnValue(new Promise<Asset>(complete => {resolve = complete;}));
+    const saving = TestBed.inject(PostDraftService).save(draft());
+    await vi.waitFor(()=>expect(upload).toHaveBeenCalledOnce());
+    switchAccount();
+    resolve('blob_'+ 'a'.repeat(52));
+    await expect(saving).rejects.toThrow('session changed');
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
+  it('rejects a queued draft deletion after switching without deleting the next account draft', async () => {
+    const {api, switchAccount} = setup();
+    const clearing = TestBed.inject(PostDraftService).clear();
+    switchAccount();
+    await expect(clearing).rejects.toThrow('session changed');
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('uploads a fresh reservation when a removed or cleared draft image is added again', async () => {
+    const {upload} = setup();
+    type Asset = string;
+    upload.mockResolvedValue('blob_'+ 'a'.repeat(52));
+    const service = TestBed.inject(PostDraftService);
+    const original = draft();
+    await service.save(original);
+    await service.save({...original, description: 'Updated text'});
+    expect(upload).toHaveBeenCalledTimes(1);
+    await service.save({...original, media: []});
+    await service.save(original);
+    expect(upload).toHaveBeenCalledTimes(2);
+    await service.clear();
+    await service.save(original);
+    expect(upload).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads draft identity without downloading its saved images', async () => {
+    const {api} = setup();
+    const stored = {...draft(), media: [{mediaID: '1d746a5b-cacd-4c1f-9e7b-02c6ca93d087'}]};
+    api.get.mockResolvedValue(stored);
+    expect(await TestBed.inject(PostDraftService).loadMetadata()).toEqual({id: stored.id, createdAt: stored.createdAt});
+    expect(api.get).toHaveBeenCalledExactlyOnceWith('/users/me/preferences/post-draft');
+  });
+
+  it('restores converted draft bytes with their actual MIME type for later publication', async () => {
+    const {api, upload} = setup();
+    const original = draft();
+    const mediaID = 'blob_'+ 'a'.repeat(52);
+    api.get.mockResolvedValueOnce({...original, media: [{id: 'photo', name: 'photo.png', type: 'image/png', mediaID}]});
+    host.file.contentPiece.mockResolvedValue({fileId:mediaID,filename:'photo.webp',index:0,totalPieces:1,contentBase64:btoa('converted'),plaintextBytes:9,mimeType:'image/webp'});
+    const service = TestBed.inject(PostDraftService);
+    const restored = await service.load();
+    expect(restored?.media[0].type).toBe('image/webp');
+    expect(restored?.media[0].blob.type).toBe('image/webp');
+    await service.save({...restored!, media:restored!.media.map(item=>({...item,blob:service.restoredFile(item)}))});
+    expect(upload).not.toHaveBeenCalled();
+    expect(api.put).toHaveBeenCalledWith('/users/me/preferences/post-draft', expect.objectContaining({
+      media: [expect.objectContaining({mediaID, type: 'image/webp'})],
+    }));
+  });
+
+  it('stops a multi-chunk transfer after an account switch', async () => {
+    const {api, switchAccount} = setup();
+    api.put.mockImplementationOnce(async () => {switchAccount();});
+    const file = new Blob([new Uint8Array(100_000)]);
+    // JSDOM's Blob lacks arrayBuffer; model only the browser read boundary.
+    vi.spyOn(file, 'slice').mockImplementation((start = 0, end = file.size) =>
+      Object.assign(new Blob(), {arrayBuffer: async () => new ArrayBuffer(Math.min(end, file.size) - start)}));
+    await expect(TestBed.inject(ProtocolMediaTransferService).upload('owned-media', file)).rejects.toThrow('session changed');
+    expect(api.put).toHaveBeenCalledOnce();
+  });
+});

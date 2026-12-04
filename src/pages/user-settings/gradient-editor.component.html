@@ -1,0 +1,148 @@
+<section aria-label="Gradient editor" class="gradient-editor" [class.gradient-editor--compact]="compact()">
+  @if (!compact()) {
+  <div class="gradient-preview checkerboard" role="img" aria-label="Combined gradient preview"><div [style]="preview()" (animationstart)="synchronizeDisplayNameAnimation($event)"></div></div>
+  <div class="gradient-toolbar">
+    <strong>Gradient layers · {{ layers().length }} / {{ maxLayers }}</strong>
+    <button hlmBtn variant="outline" size="sm" type="button" (click)="addLayer()" [disabled]="layers().length >= maxLayers">Add layer</button>
+  </div>
+  }
+  @for (layer of layers().controls; track layer; let i = $index) {
+    <details class="gradient-layer" open [attr.aria-labelledby]="idPrefix() + '-layer-heading-' + i">
+      <summary class="gradient-layer-heading" [hidden]="compact()">
+      <h3 [id]="idPrefix() + '-layer-heading-' + i">Layer {{ i + 1 }}{{ i === 0 ? ' · top' : '' }}</h3>
+        <div class="gradient-layer-actions">
+          <button hlmBtn variant="ghost" size="icon-sm" type="button"
+            title="Toggle layer visibility in previews only; saved and copied styles include all layers"
+            [attr.aria-label]="'Layer ' + (i + 1) + ' preview visibility'"
+            [attr.aria-pressed]="!hiddenLayers().has(layer)" (click)="toggleVisibility(layer, $event)">
+            <ng-icon [name]="hiddenLayers().has(layer) ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />
+          </button>
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" title="Move layer up" [attr.aria-label]="'Move layer ' + (i + 1) + ' up'" [disabled]="i === 0" (click)="moveLayer(i, -1)"><ng-icon name="lucideArrowUp" aria-hidden="true" /></button>
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" title="Move layer down" [attr.aria-label]="'Move layer ' + (i + 1) + ' down'" [disabled]="i === layers().length - 1" (click)="moveLayer(i, 1)"><ng-icon name="lucideArrowDown" aria-hidden="true" /></button>
+          <button hlmBtn variant="destructive-ghost" size="icon-sm" type="button" title="Remove layer" [attr.aria-label]="'Remove layer ' + (i + 1)" [disabled]="layers().length === 1" (click)="removeLayer(i)"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
+        </div>
+      </summary>
+      <div class="gradient-fields">
+        @if (!compact()) {
+        <div class="gradient-type">
+          <label [for]="idPrefix() + '-type-' + i">Type</label>
+          <hlm-select [formControl]="layer.controls.type" [itemToString]="typeLabel">
+            <hlm-select-trigger [buttonId]="idPrefix() + '-type-' + i" class="w-full"><hlm-select-value /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal [aria-label]="'Layer ' + (i + 1) + ' gradient type'">
+              <hlm-select-item value="linear">Linear</hlm-select-item>
+              <hlm-select-item value="radial">Radial</hlm-select-item>
+              <hlm-select-item value="conic">Conic</hlm-select-item>
+            </hlm-select-content>
+          </hlm-select>
+        </div>
+        }
+        @if (layer.controls.type.value !== 'radial') {
+          <div class="gradient-angle">
+            <label [for]="idPrefix() + '-angle-' + i">Angle (°)</label>
+            <div class="gradient-angle-controls">
+              <div class="gradient-angle-dial" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="360"
+                [attr.aria-label]="'Layer ' + (i + 1) + ' angle'" [attr.aria-valuenow]="layer.controls.angle.value"
+                [attr.aria-valuetext]="layer.controls.angle.value + ' degrees'"
+                (pointerdown)="startAngleDrag($event, layer.controls.angle)" (pointermove)="movePointer($event)"
+                (pointerup)="endPointer($event)" (pointercancel)="endPointer($event)" (lostpointercapture)="endPointer($event)"
+                (keydown)="adjustNumber($event, layer.controls.angle, 360)">
+                <span class="gradient-angle-needle" [style.transform]="'rotate(' + layer.controls.angle.value + 'deg)'" aria-hidden="true"></span>
+              </div>
+              <input hlmInput type="number" min="0" max="360" step="any" [id]="idPrefix() + '-angle-' + i" [formControl]="layer.controls.angle" />
+            </div>
+          </div>
+        }
+        @if (!compact()) {
+        <div class="gradient-check">
+          <hlm-checkbox [inputId]="idPrefix() + '-repeat-' + i" [formControl]="layer.controls.repeating" />
+          <label [for]="idPrefix() + '-repeat-' + i">Repeat</label>
+        </div>        }
+
+
+      </div>
+      <div class="gradient-stop-editor">
+        <div #ramp class="gradient-ramp">
+          <button type="button" class="gradient-ramp-add checkerboard" [attr.aria-label]="'Add color stop to layer ' + (i + 1)"
+            [attr.aria-disabled]="layer.controls.stops.length >= maxStops"
+            (pointerdown)="startStopDrag($event, i, ramp)" (pointermove)="movePointer($event)"
+            (pointerup)="endPointer($event)" (pointercancel)="endPointer($event)" (lostpointercapture)="endPointer($event)"
+            (click)="$event.detail === 0 && addStop(i)">
+            <span [style.background-image]="layerImage(layer)"></span>
+          </button>
+          @for (stop of layer.controls.stops.controls; track stop; let j = $index) {
+            <div class="gradient-stop-handle" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"
+              [id]="idPrefix() + '-handle-' + i + '-' + j" [class.gradient-stop-handle--selected]="activeStop(layer) === stop"
+              [class.gradient-stop-handle--invalid]="stop.invalid" [style.left.%]="stopPosition(stop)"
+              [attr.aria-label]="'Layer ' + (i + 1) + ' stop ' + (j + 1) + ' position'"
+              [attr.aria-valuenow]="stopPosition(stop)" [attr.aria-valuetext]="stopPosition(stop) + '%'"
+              [attr.aria-invalid]="stop.invalid" [attr.title]="'Stop ' + (j + 1) + ': ' + stopPosition(stop) + '%'"
+              (focus)="selectedStop.set(stop)" (click)="selectedStop.set(stop)"
+              (pointerdown)="startStopDrag($event, i, ramp, stop)" (pointermove)="movePointer($event)"
+              (pointerup)="endPointer($event)" (pointercancel)="endPointer($event)" (lostpointercapture)="endPointer($event)"
+              (keydown)="adjustNumber($event, stop.controls.position, 100)">
+              <span class="gradient-stop-swatch checkerboard"><span [style.background]="stopColor(stop)"></span></span>
+            </div>
+          }
+        </div>
+        <div class="gradient-ramp-scale" aria-hidden="true"><span>0%</span><span>100%</span></div>
+      </div>
+      @let stop = activeStop(layer);
+      @let j = layer.controls.stops.controls.indexOf(stop);
+        <div class="gradient-stop">
+          <div class="gradient-stop-color">
+            <label [for]="idPrefix() + '-color-' + i + '-' + j">Stop {{ j + 1 }} color</label>
+            <app-color-input [inputId]="idPrefix() + '-color-' + i + '-' + j" [pickerLabel]="'Choose layer ' + (i + 1) + ' stop ' + (j + 1) + ' color'" [control]="stop.controls.color"
+              [describedBy]="stop.controls.color.invalid && (stop.controls.color.dirty || stop.controls.color.touched) ? idPrefix() + '-color-' + i + '-' + j + '-error' : null" />
+          </div>
+          <label class="gradient-position">Position (%)<input hlmInput type="number" min="0" max="100" step="any" [id]="idPrefix() + '-position-' + i + '-' + j" [formControl]="stop.controls.position" /></label>
+          <button hlmBtn variant="outline" size="sm" type="button" [disabled]="layer.controls.stops.length <= 2" [attr.aria-label]="'Remove layer ' + (i + 1) + ' stop ' + (j + 1)" (click)="removeStop(i, j)">Remove</button>
+          @if (stop.controls.color.invalid && (stop.controls.color.dirty || stop.controls.color.touched)) {
+            <p class="gradient-error" [id]="idPrefix() + '-color-' + i + '-' + j + '-error'">{{ colorError }}</p>
+          }
+          @if (stop.controls.position.invalid) { <p class="gradient-error">Position must be between 0 and 100%.</p> }
+        </div>
+      @if (compact()) {
+        <div class="gradient-opacity">
+          <label [for]="idPrefix() + '-opacity-' + i">Opacity <output>{{ opacity(stop.controls.color.value) }}%</output></label>
+          <hlm-slider [id]="idPrefix() + '-opacity-' + i" aria-label="Stop opacity" [value]="[opacity(stop.controls.color.value)]" [min]="0" [max]="100" [step]="1" (valueChange)="setOpacity(stop.controls.color, $event)" />
+        </div>
+      }
+      <span class="gradient-help">{{ layer.controls.stops.length }} / {{ maxStops }} stops</span>
+      @if (!compact()) {
+      <details class="gradient-advanced">
+        <summary>Advanced</summary>
+        <div class="gradient-advanced-fields">
+        <div class="gradient-blend">
+          <label [for]="idPrefix() + '-blend-' + i">Blend</label>
+          <hlm-select [formControl]="layer.controls.blendMode" [itemToString]="blendLabel">
+            <hlm-select-trigger [buttonId]="idPrefix() + '-blend-' + i" class="w-full" title="Blend with the layers below"><hlm-select-value /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal [aria-label]="'Layer ' + (i + 1) + ' blend mode'">
+              @for (mode of blendModes; track mode) {
+                <hlm-select-item [value]="mode">{{ blendLabel(mode) }}</hlm-select-item>
+              }
+            </hlm-select-content>
+          </hlm-select>
+        </div>
+        <label>Tile size (px)<input hlmInput type="number" min="0" max="256" [formControl]="layer.controls.size" /></label>
+        <label>Offset X (px)<input hlmInput type="number" min="-256" max="256" [formControl]="layer.controls.x" /></label>
+        <label>Offset Y (px)<input hlmInput type="number" min="-256" max="256" [formControl]="layer.controls.y" /></label>
+        <label [for]="idPrefix() + '-speed-' + i">Animation speed<input hlmInput type="number" min="-10" max="10" step="1" [id]="idPrefix() + '-speed-' + i" [attr.aria-label]="'Layer ' + (i + 1) + ' animation speed (0 is static)'" title="0 is static; negative reverses direction; magnitude 1 is slow, 10 is fast" [formControl]="layer.controls.animationSpeed" /></label>
+        <div class="gradient-motion">
+          <label [for]="idPrefix() + '-motion-' + i">Motion</label>
+          <hlm-select [formControl]="layer.controls.motion" [itemToString]="motionLabel">
+            <hlm-select-trigger [buttonId]="idPrefix() + '-motion-' + i" class="w-full"><hlm-select-value /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal [aria-label]="'Layer ' + (i + 1) + ' motion'">
+              <hlm-select-item value="continuous">Continuous</hlm-select-item>
+              <hlm-select-item value="bounce">Bounce</hlm-select-item>
+            </hlm-select-content>
+          </hlm-select>
+        </div>
+        </div>
+      </details>      }
+
+    </details>
+  }
+  @if (layers().invalid) {
+    <p class="gradient-error" role="alert">Check colors and positions, angles (0–360°), speeds (-10 to 10), tile sizes (0–256 px), and offsets (−256–256 px). A repeating gradient needs two different stop positions.</p>
+  }
+</section>

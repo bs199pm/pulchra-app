@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "sha256": "1534a8df491ca2a7b6e35fdedf1d0e93d972b9ce2bee867e9b4a0432276eb189",
+  "bytes": 874869,
+  "dependencies": [
+    {
+      "name": "quickjs-emscripten-core",
+      "version": "0.32.0",
+      "license": "quickjs-emscripten-core.LICENSE"
+    },
+    {
+      "name": "@jitl/quickjs-singlefile-browser-release-sync",
+      "version": "0.32.0",
+      "license": "jitl-quickjs-singlefile-browser-release-sync.LICENSE"
+    },
+    {
+      "name": "@jitl/quickjs-ffi-types",
+      "version": "0.32.0",
+      "license": "jitl-quickjs-ffi-types.LICENSE"
+    }
+  ]
+}

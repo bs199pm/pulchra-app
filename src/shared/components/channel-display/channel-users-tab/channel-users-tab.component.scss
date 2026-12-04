@@ -1,0 +1,77 @@
+:host,
+.users-tab {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+:host {
+  overflow: hidden;
+}
+
+.users-tab {
+  gap: 0.75rem;
+  overflow: hidden;
+  padding: 1rem;
+}
+
+.channel-user-search {
+  flex: 0 0 auto;
+}
+
+.user-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border-top: 1px solid var(--border);
+}
+
+.user-list-item {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.user-list-item:last-child {
+  border-bottom: 0;
+}
+
+.user-row {
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.user-row [hlmItemContent] {
+  align-items: center;
+  flex-direction: row;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.user-row user-display {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 34rem) {
+  .users-tab {
+    padding: 0.75rem;
+  }
+
+  .user-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .user-row [hlmItemContent] {
+    flex-basis: 100%;
+  }
+}

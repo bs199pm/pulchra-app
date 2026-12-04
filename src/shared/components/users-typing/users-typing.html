@@ -1,0 +1,6 @@
+@if (usersTyping().length > 0 || anonymousTypingCount() > 0) {
+  <div class="users-typing">
+    <typing-indicator></typing-indicator>
+    <p class="text-sm">{{ typingLabel() }}</p>
+  </div>
+}

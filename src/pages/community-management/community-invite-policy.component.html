@@ -1,0 +1,82 @@
+<header class="invite-management-header">
+  <h2>Invite Management</h2>
+  <button hlmBtn variant="outline" type="button" (click)="openSettings()">Invite settings</button>
+</header>
+<hlm-dialog [state]="settingsOpen() ? 'open' : 'closed'" (stateChanged)="settingsOpen.set($event === 'open')" [disableClose]="busy()">
+<hlm-dialog-content *hlmDialogPortal class="policy-dialog" [showCloseButton]="!busy()">
+  <hlm-dialog-header><h2 hlmDialogTitle id="invite-policy-heading">Community invite settings</h2></hlm-dialog-header>
+<section aria-labelledby="invite-policy-heading" [attr.aria-busy]="busy()">
+  @if (stale() && !busy()) {
+    <p role="status">Community settings changed. Your draft is preserved. Discard your draft to review the current settings.</p>
+  }
+  <p class="policy-description">These limits apply to new codes and future joins using existing codes. Loosening a limit does not restore revoked, expired or exhausted codes.</p>
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (notice()) { <p role="status">{{ notice() }}</p> }
+  @if (state(); as s) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <fieldset class="policy-fields" [disabled]="!s.can_manage || busy() || !!pending() || stale()">
+        <legend class="sr-only">Invite policy</legend>
+        <div class="policy-grid">
+          <fieldset class="policy-section">
+            <legend>Join modes and limits</legend>
+            <label class="toggle"><hlm-checkbox formControlName="enabled" /> Enable invites</label>
+            <label class="toggle"><hlm-checkbox formControlName="manual" /> Allow invites that require approval</label>
+            <label class="toggle"><hlm-checkbox formControlName="automatic" /> Allow auto-join</label>
+            <div class="limit-field">
+              <label class="toggle"><hlm-checkbox formControlName="noExpiry" /> Allow codes without expiry</label>
+              @if (!form.controls.noExpiry.value) {
+                <div class="number-field">
+                  <label for="invite-max-hours">Maximum lifetime (hours)</label>
+                  <input hlmInput type="number" id="invite-max-hours" formControlName="maxHours" min="0.001" step="any" />
+                </div>
+              }
+            </div>
+            <div class="limit-field">
+              <label class="toggle"><hlm-checkbox formControlName="unlimited" /> Allow unlimited joins per code</label>
+              @if (!form.controls.unlimited.value) {
+                <div class="number-field">
+                  <label for="invite-max-uses">Maximum joins per code</label>
+                  <input hlmInput type="number" id="invite-max-uses" formControlName="maxUses" min="1" step="1" />
+                </div>
+              }
+            </div>
+          </fieldset>
+          <fieldset class="policy-section">
+            <legend>New code defaults</legend>
+            <div class="limit-field">
+              <label class="toggle"><hlm-checkbox formControlName="defaultNever" /> No expiry by default</label>
+              @if (!form.controls.defaultNever.value) {
+                <div class="number-field">
+                  <label for="invite-default-hours">Default lifetime (hours)</label>
+                  <input hlmInput type="number" id="invite-default-hours" formControlName="defaultHours" min="0.001" step="any" />
+                </div>
+              }
+            </div>
+            <div class="limit-field">
+              <label class="toggle"><hlm-checkbox formControlName="defaultUnlimited" /> Unlimited joins by default</label>
+              @if (!form.controls.defaultUnlimited.value) {
+                <div class="number-field">
+                  <label for="invite-default-uses">Default joins per code</label>
+                  <input hlmInput type="number" id="invite-default-uses" formControlName="defaultUses" min="1" step="1" />
+                </div>
+              }
+            </div>
+          </fieldset>
+        </div>
+      </fieldset>
+      <p class="policy-impact">{{ affected() }} currently active links would be blocked.</p>
+      @if (s.can_manage) {
+        <div class="actions">
+          <button hlmBtn type="submit" [disabled]="!form.dirty || busy() || !!pending() || stale()">Save invite settings</button>
+          <button hlmBtn variant="outline" type="button" [disabled]="busy() || !!pending()" (click)="discard()">Discard changes</button>
+        </div>
+      }
+    </form>
+  }
+  @if (pending()) { <button hlmBtn variant="outline" type="button" (click)="retry()" [disabled]="busy()">Retry same save</button> }
+</section>
+<hlm-dialog-footer>
+  <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="settingsOpen.set(false)">Close</button>
+</hlm-dialog-footer>
+</hlm-dialog-content>
+</hlm-dialog>

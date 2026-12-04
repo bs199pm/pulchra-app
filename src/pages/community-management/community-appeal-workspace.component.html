@@ -1,0 +1,46 @@
+<header class="section-header">@if (!reviewMode()) {<h2>Your community notices</h2>}
+  <p>{{reviewMode() ? 'Review the original case and the member\'s appeal before deciding. An independent reviewer must make the decision.' : 'View actions affecting you and submit an appeal. Private case notes and reporter information remain confidential.'}}</p>
+</header>
+<div class="actions"><button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending()" (click)="load()">Refresh</button>
+  @if (reviewMode()) {<button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending()" [attr.aria-pressed]="pendingOnly()" (click)="load(false, !pendingOnly())">{{pendingOnly() ? 'Show history' : 'Show pending'}}</button>}
+</div>
+@if (error()) {<p class="error" role="alert">{{error()}}</p>}
+@if (stale()) {<p role="status">Community information changed. Refresh before starting another action. Your unsaved text and pending retries are preserved.</p>}
+@if (notice()) {<p role="status">{{notice()}}</p>}
+@if (busy() && !(reviewMode() ? appeals().length : notices().length)) {<app-skeleton-layout label="Loading appeals and notices" layout="form" />}
+@if (pending()) {<div class="panel"><p>This action is unconfirmed. Retry the same operation to check its result.</p><button hlmBtn type="button" [disabled]="busy()" (click)="retry()">Retry</button></div>}
+@if (reviewMode()) {
+  @for (appeal of appeals(); track appeal.id) {
+    <article class="panel"><h3>Appeal {{appeal.id.slice(0, 10)}} <span class="badge">{{appeal.state}}</span></h3>
+      <user-display [userID]="appeal.subject" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />
+      <p class="hint">Submitted {{appeal.submitted_ms | date:'medium'}}</p>
+      <h4>Action reason</h4><p class="preserved">{{appeal.action_reason}}</p><h4>Member appeal</h4><p class="preserved">{{appeal.information}}</p>
+      @if (appeal.reason) {<h4>Appeal decision</h4><p class="preserved">{{appeal.reason}}</p>}
+      <div class="actions">@if (appeal.report_id) {<a hlmBtn variant="outline" [routerLink]="['/a/c', scope().id, 'community-management', 'reports', appeal.report_id]">Open original case</a>}
+        @if (appeal.can_decide) {<button hlmBtn type="button" [disabled]="busy() || !!pending()" (click)="select(appeal)">Review appeal</button>}
+        @else if (appeal.state === 'pending') {<p>Awaiting an eligible independent reviewer.</p>}
+      </div>
+    </article>
+  } @empty {@if (!busy() && !error()) {<p>No appeals match this page.</p>}}
+} @else {
+  @for (row of notices(); track row.action_id) {
+    <article class="panel" [notificationSeen]="{kinds: ['community_punishment'], resourceId: row.action_id, communityId: scope().id}"><h3>{{row.action.kind.replace('_', ' ')}} <span class="badge">{{row.state}}</span>@if (!row.received) { <span class="badge">Unread</span>}</h3>
+      <p class="preserved">{{row.reason}}</p><p class="hint">{{row.starts_ms | date:'medium'}} &middot; {{row.expires_ms ? ('Ends ' + (row.expires_ms | date:'medium')) : 'No expiry'}}</p>
+      @if (row.reversal_reason) {<p class="preserved">Reversal: {{row.reversal_reason}}</p>}
+      @if (row.appeal; as appeal) {<h4>Appeal: {{appeal.state}}</h4><p class="preserved">{{appeal.information}}</p>@if (appeal.reason) {<p class="preserved">Decision: {{appeal.reason}}</p>}}
+      <div class="actions">
+        @if (!row.received) {<button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending() || hasUnsavedChanges()" (click)="acknowledge(row)">Mark read</button>}
+        @if (row.can_appeal) {<button hlmBtn type="button" [disabled]="busy() || !!pending()" (click)="select(row)">Appeal action</button>}
+      </div>
+    </article>
+  } @empty {@if (!busy() && !error()) {<p>You have no community notices on this page.</p>}}
+}
+@if (next()) {<button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending()" (click)="load(true)">Load more</button>}
+@if (selectedNotice() || selectedAppeal()) {
+  <section class="panel" aria-labelledby="appeal-editor-title"><h3 id="appeal-editor-title">{{selectedNotice() ? 'Submit an appeal' : 'Decide appeal'}}</h3>
+    <div class="field"><label for="appeal-information">{{selectedNotice() ? 'Explain why this action should be reviewed' : 'Decision reason'}}</label><textarea hlmTextarea id="appeal-information" [formControl]="text" [readOnly]="busy() || !!pending()" aria-describedby="appeal-text-limit"></textarea><small id="appeal-text-limit">{{selectedNotice() ? 'Up to 4,096 bytes. One appeal per sustained report (or direct action), within 30 days of acknowledging its notice.' : 'Required, up to 2,048 bytes. Overturning reverses only the linked action.'}}</small></div>
+    <div class="actions">@if (selectedNotice()) {<button hlmBtn type="button" [disabled]="busy() || !!pending() || stale()" (click)="submit()">Submit appeal</button>}
+      @else {<button hlmBtn type="button" [disabled]="busy() || !!pending() || stale()" (click)="decide(false)">Uphold action</button><button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending() || stale()" (click)="decide(true)">Overturn action</button>}
+    </div>
+  </section>
+}

@@ -1,0 +1,79 @@
+<section aria-label="Anonymous messages" class="page channel-messages-page">
+  <div class="channel-message-area" role="region" aria-label="Channel messages" tabindex="0">
+    <div class="channel-message-content">
+      @if (namedHistory().length) {
+        <details>
+          <summary>Earlier named messages</summary>
+          <p>These messages were published with their authors before anonymous posting was enabled.</p>
+          @for (message of namedHistory(); track message.messageID) {
+            <discord-message-format [message]="message" />
+          }
+        </details>
+      }
+      <ol class="anonymous-posts">
+        @for (item of displayItems(); track item.message.id) {
+          @let post = item.message;
+          @if (item.dateChangeEventName; as dateLabel) {
+            <li class="anonymous-date-divider"><channel-event [eventName]="dateLabel" [showDivider]="true" /></li>
+          }
+          <li messageSurface [attr.id]="post.id" tabindex="0">
+            <ng-template #avatar>
+              @if (boards.currentUser(); as user) {
+                <user-display [userID]="user.userID" [userSnapshot]="user" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
+              }
+            </ng-template>
+            <ng-template #author>
+              @if (boards.currentUser(); as user) {
+                <user-display [userID]="user.userID" [userSnapshot]="user" [showProfilePicture]="false" [showUsername]="false" [showActivityStatus]="false" />
+              }
+            </ng-template>
+            <div messageRow [timestampMs]="post.createdAtMs" [authorKind]="post.own && boards.currentUser() ? 'user' : 'anonymous'" [avatar]="avatar" [author]="author">
+              @if (post.pending) { <span message-state class="text-muted-foreground text-xs">Saved locally &middot; Awaiting delivery</span> }
+              @if (post.reply_to) { <a [href]="'#' + post.reply_to">In reply to an anonymous message</a> }
+              <div class="post-text message-body" [class.awaiting-replication]="post.pending"><markdown-renderer [markdown]="post.text ?? 'Message deleted'" [renderLinks]="false" [enlargeEmojiOnly]="true" /></div>
+            </div>
+            @if (post.text !== null && !post.pending && maySend()) {
+              <ng-template #unusedEmojiPicker />
+              <message-actions [emojiPicker]="unusedEmojiPicker" [canReply]="true" [canEdit]="post.own" [canDelete]="post.own" [disabled]="pending()"
+                (replyRequested)="beginReply(post)" (editRequested)="beginEdit(post)" (deleteRequested)="remove(post)" />
+            }
+          </li>
+        }
+      </ol>
+      @if (!anonymous.state()?.posts?.length) {
+        <div hlmEmpty class="channel-empty-state" role="status">
+          <div hlmEmptyHeader>
+            <div hlmEmptyMedia>
+              <div class="channel-empty-icon" aria-hidden="true">
+                @if (channel()?.mediaID ?? channel()?.stillMediaID; as icon) {
+                  <media-display [mediaID]="icon" [channelID]="channel()!.channelID"
+                    [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+                } @else {
+                  <ng-icon name="lucideHash" size="30px" class="text-muted-foreground" />
+                }
+              </div>
+            </div>
+            <h2 hlmEmptyTitle>Start the conversation in {{ channel()?.name }}</h2>
+            <p hlmEmptyDescription>Share the first update and give everyone something to talk about.</p>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+  <div class="send-message-area">
+    @if (error()) { <p class="composer-feedback" role="alert">{{ error() }}</p> }
+    @if (anonymous.state()?.can_post) {
+      <message-composer
+        [value]="text()" (valueChange)="text.set($event)"
+        [editing]="!!editing()" [disabled]="pending()"
+        [maxTextLength]="8192"
+        [canSend]="!!maySend() && !!text().trim() && text().length <= 8192"
+        [canAddAttachments]="false"
+        [hasReply]="!!reply()"
+        (messageSubmit)="send()" (editCancelled)="cancel()" (replyCancelled)="reply.set(null)"
+      >
+        <span composer-reply>Anonymous</span>
+      </message-composer>
+    }
+  </div>
+</section>

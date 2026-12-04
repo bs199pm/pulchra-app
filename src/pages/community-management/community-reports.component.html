@@ -1,0 +1,118 @@
+<section class="panel table-panel" aria-labelledby="reports-heading">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h3 id="reports-heading">Reports</h3>
+    <div hlmInputGroup class="w-full sm:w-80">
+      <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+      <input hlmInputGroupInput id="report-search" [formControl]="filters.controls.search" type="search" maxlength="128"
+      aria-label="Search reports" placeholder="Search reports..." title="Search reports, statuses, offences, or subjects" />
+    </div>
+  </div>
+  @if (tableError()) {<p class="error" role="alert">{{ tableError() }}</p>}
+
+  <div class="table-frame overflow-hidden rounded-md border">
+    <div hlmTableContainer class="table-viewport" role="region" aria-label="Reports">
+      <table hlmTable aria-labelledby="reports-heading" [attr.aria-busy]="loading()">
+        <thead hlmTHead>
+          @for (group of table.getHeaderGroups(); track group.id) {
+            <tr hlmTr>@for (header of group.headers; track header.id) {
+              <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                [attr.aria-sort]="header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'">
+                <div class="flex items-center gap-1">
+                  <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                    [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                    (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                    {{ header.column.columnDef.header }}
+                    <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                  </button>
+                  @if (header.column.id === 'state' || header.column.id === 'offence' || header.column.id === 'subject' || header.column.id === 'appeal') {
+                    <hlm-popover align="start" sideOffset="5">
+                      <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                        <ng-icon name="lucideListFilter" aria-hidden="true" />
+                      </button>
+                      <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                        @switch (header.column.id) {
+                          @case ('state') {
+                            <label for="report-state">Status</label>
+                            <hlm-select [formControl]="filters.controls.state" [itemToString]="reportStateLabel">
+                              <hlm-select-trigger buttonId="report-state" class="w-full" aria-label="Filter report status"><hlm-select-value placeholder="All statuses" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Status">
+                                <hlm-select-item value="">All statuses</hlm-select-item>
+                                @for (state of states; track state[0]) {<hlm-select-item [value]="state[0]">{{ state[1] }}</hlm-select-item>}
+                              </hlm-select-content>
+                            </hlm-select>
+                          }
+                          @case ('offence') {
+                            <label for="report-type-search">Report type</label>
+                            <input hlmInput id="report-type-search" type="search" placeholder="Search report types..."
+                              [value]="typeSearch()" (input)="typeSearch.set($any($event.target).value)" />
+                            <div class="report-type-options" role="radiogroup" aria-label="Report type">
+                              <label><input type="radio" name="report-type" value="" [formControl]="filters.controls.offence" />All report types</label>
+                              @for (type of typeOptions(); track type.id) {
+                                <label><input type="radio" name="report-type" [value]="type.id" [formControl]="filters.controls.offence" /><span>{{ type.name }}</span></label>
+                              } @empty {<p class="text-muted-foreground text-sm">No matching report types.</p>}
+                            </div>
+                            @if (typeError()) {<p role="status" class="text-sm">{{ typeError() }}</p>}
+                          }
+                          @case ('appeal') {
+                            <label for="report-appeal">Appeal status</label>
+                            <hlm-select [formControl]="filters.controls.appeal" [itemToString]="appealStatusLabel">
+                              <hlm-select-trigger buttonId="report-appeal" class="w-full" aria-label="Filter appeal status"><hlm-select-value placeholder="All appeal statuses" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Appeal status">
+                                <hlm-select-item value="">All appeal statuses</hlm-select-item>
+                                @for (status of appealStatuses; track status[0]) {<hlm-select-item [value]="status[0]">{{ status[1] }}</hlm-select-item>}
+                              </hlm-select-content>
+                            </hlm-select>
+                          }
+                          @case ('subject') {<label for="report-subject">Subject identity</label><input hlmInput id="report-subject" [formControl]="filters.controls.subject" placeholder="All subjects" />}
+                        }
+                      </hlm-popover-content>
+                    </hlm-popover>
+                  }
+                </div>
+              </th>
+            }</tr>
+          }
+        </thead>
+        <tbody hlmTBody>
+          @for (row of visible(); track row.id) {
+            <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+              <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+            }</tr>
+          } @empty {
+            @if (loading() && !loaded()) {<tr hlmTr><td hlmTd colspan="5"><app-skeleton-layout label="Loading reports" layout="table" [columns]="5" /></td></tr>}
+            @else if (loaded() && !tableError()) {<tr hlmTr><td hlmTd colspan="5" class="h-24 text-center">{{ rows().length ? 'No reports match these filters.' : 'No reports submitted yet.' }}</td></tr>}
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="table-pagination">
+    <nav hlmPagination aria-label="Report pages" class="ml-auto mr-0 w-auto justify-end">
+      <ul hlmPaginationContent>
+        <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+          [disabled]="currentPage() === 0" (click)="page.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+        <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+        <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+          [disabled]="currentPage() + 1 >= pages()" (click)="page.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+      </ul>
+    </nav>
+  </div>
+</section>
+
+<ng-template #statusCell let-cell>
+  @let state = cell.row.original.state;
+  <span class="list-status" [attr.data-tone]="state === 'sustained' ? 'danger' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ reportStateLabel(state) }}</span>
+</ng-template>
+<ng-template #submittedCell let-cell><span [title]="cell.row.original.submitted_ms | date:'medium'">{{ cell.row.original.submitted_ms | date:'short' }}</span></ng-template>
+<ng-template #offenceCell let-cell>
+  <a hlmBtn variant="link" class="case-row h-auto p-0" title="View report"
+    [notificationSeen]="context.scope() ? {kinds: ['community_report'], resourceId: cell.row.original.id, communityId: context.scope()!.id} : null"
+    [attr.data-report-id]="cell.row.original.id" [attr.aria-label]="'View report: ' + cell.row.original.offence_name"
+    [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'reports', cell.row.original.id]"
+    [queryParams]="queueQuery()">{{ cell.row.original.offence_name }}</a>
+</ng-template>
+<ng-template #appealCell let-cell>
+  @let status = cell.row.original.appeal_status;
+  <span class="list-status" [attr.data-tone]="status === 'pending' ? 'warning' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ appealStatusLabel(status) }}</span>
+</ng-template>
+<ng-template #subjectCell let-cell>@if (cell.row.original.subject; as member) {<user-display [userID]="member" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" />} @else {<span>Not disclosed or not a member</span>}</ng-template>

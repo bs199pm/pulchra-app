@@ -1,0 +1,222 @@
+import {resolveLinkPreview} from './link-preview.mjs';
+import {channelSelections} from './channel-selection.mjs';
+import {createDesktopNotifications} from './notifications.mjs';
+import {randomUUID} from 'node:crypto';
+import {uiOrigin} from './origin.mjs';
+import {installDesktopPermissions} from './permissions.mjs';
+import {installScreenSharing} from './screen-share.mjs';
+import {installDesktopFocus} from './focus.mjs';
+import {app,BrowserWindow,ipcMain,shell,nativeImage,desktopCapturer,screen,protocol,net,Tray,Menu,powerMonitor,dialog,safeStorage} from 'electron';
+// The local server installer advertises loopback media. Include that interface
+// in ICE instead of trying to reach it from a LAN-bound UDP socket on Windows.
+app.commandLine.appendSwitch('allow-loopback-in-peer-connection');
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {mkdirSync} from 'node:fs';
+import {createDebugLog,debugAction,debugRoute,recordRendererConsole} from './debug-log.mjs';
+import {validateUpdate} from './update-release.mjs';
+import {ensureHost,superviseHost} from './host-lifecycle.mjs';
+import {installUiProtocol} from './ui-protocol.mjs';
+import {createUpdateMonitor} from './update-monitor.mjs';
+import {loadLatestRelease} from './update-release.mjs';
+import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
+protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const uiRoot=app.isPackaged?path.join(process.resourcesPath,'host','ui'):path.join(root,'ui');
+const dataRoot=path.resolve(process.env.PULCHRA_DESKTOP_DATA_ROOT ?? path.join(app.getPath('userData'),'central-v2'));
+// Browser development has its own per-user profile. Never import or move it here.
+mkdirSync(path.dirname(dataRoot),{recursive:true});
+app.setPath('userData',path.dirname(dataRoot));
+const validLink=value=>typeof value==='string' && (value.length<=12288 && /^https:\/\/pulchra\.mors\/join\/(?:central-v1\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]{21}[AQgw]|[a-z0-9-]{3,32})$/.test(value)
+  || value.length<=8192 && /^https:\/\/pulchra\.mors\/a\/u\/[a-z0-9_]{3,32}(?:\?tab=(?:posts|chat))?$/.test(value)
+  || /^pulchra:\/\/notification\/[0-9a-f-]{36}$/.test(value));
+const pending=[];
+const backgroundHost=process.argv.includes('--background-host');
+let window,origin,updates,tray,notifications,linksReady=false,quitting=false;
+let hostOrigin=process.env.PULCHRA_HOST_ORIGIN??'http://127.0.0.1:4318';
+function acceptLinks(args) {
+  for(const value of args) if(validLink(value)) {
+    if(linksReady && window && !window.isDestroyed()) window.webContents.send('desktop:open-link',value);
+    else if(pending.length<16) pending.push(value);
+  }
+  if(window) {if(window.isMinimized()) window.restore();window.show();window.focus();}
+}
+if(!app.requestSingleInstanceLock({dataRoot})) app.quit();
+else {
+  const log=createDebugLog(path.join(app.getPath('userData'),'debug.log'));
+  process.on('uncaughtExceptionMonitor',error=>log.fatal('desktop_uncaught_exception',error));
+  process.on('unhandledRejection',error=>log.error('desktop_unhandled_rejection',error));
+  log.event('application_start',{version:app.getVersion()});
+  acceptLinks(process.argv);
+  app.on('second-instance',(_event,args)=>{if(!args.includes('--background-host'))acceptLinks(args);});
+  app.on('open-url',(event,url)=>{event.preventDefault();acceptLinks([url]);});
+  void app.whenReady().then(async()=>{
+  app.setAppUserModelId('org.pulchra.desktop');
+  const hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(dataRoot,'host.json'));
+  const hostCompatibility=JSON.parse(await readFile(path.join(app.isPackaged?process.resourcesPath:root,'node_modules','@pulchra','standard-library','SDK_COMPATIBILITY.json'),'utf8'));
+  try{await readFile(hostConfig);}catch(error){
+    if(error.code!=='ENOENT'||process.env.PULCHRA_V2_CONFIG)throw error;
+    await mkdir(dataRoot,{recursive:true});
+    const local=new URL(hostOrigin);
+    if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
+    const settings={bind:local.host,data_dir:path.join(dataRoot,'vault'),local_token_stdin:true,browser_origins:['pulchra-ui://app']};
+    if(process.platform==='win32' && process.env.LOCALAPPDATA && !process.env.PULCHRA_SERVER_URL){
+      const addressFile=path.join(process.env.LOCALAPPDATA,'PulchraServer','Server address.txt');
+      const address=await readFile(addressFile,'utf8').then(text=>text.trim()).catch(error=>{
+        if(error.code==='ENOENT')return null;
+        throw error;
+      });
+      if(address!==null){
+        const port=/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(address)?.[1];
+        if(!port || Number(port)>65535)throw Error('Invalid local Pulchra Server installer address.');
+        settings.default_server_url=address;
+        settings.allow_loopback_server_http=true;
+      }
+    }
+    await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
+  }
+  const hostOptions={
+    binary:process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host','pulchra-host-v2.exe'),
+    sha256:process.env.PULCHRA_V2_SHA256??hostCompatibility.hostSha256,
+    config:hostConfig,stateFile:path.join(dataRoot,'host-session.json'),safeStorage,
+    onStarted:pid=>log.event('host_started',{pid})};
+  const hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
+  if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
+  window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',frame:false,
+    show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
+      contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
+  origin='pulchra-ui://app';
+  installUiProtocol({protocol,root:uiRoot,hostOrigin});
+  const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
+  updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:validateUpdate,
+    loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
+    readRemembered:async()=>JSON.parse(await readFile(cache,'utf8')),
+    remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
+    onChange:state=>{if(!window.isDestroyed())window.webContents.send('desktop:update-state',state);}});
+  await updates.start();
+  powerMonitor.on('resume',()=>void updates.check());
+  const unreadIcon=nativeImage.createFromPath(path.join(root,'desktop','taskbar-unread.png'));
+  let unread=false;
+  const applyBadge=()=>{if(process.platform==='win32'&&!window.isDestroyed())window.setOverlayIcon(unread?unreadIcon:null,unread?'Unread notifications':'');};
+  const updateBadge=value=>{const next=value===true;if(next!==unread){unread=next;applyBadge();}};
+
+  window.on('show',applyBadge);
+  const trusted=event=>event.sender===window.webContents && event.senderFrame===window.webContents.mainFrame
+    && uiOrigin(event.senderFrame.url)===origin;
+  ipcMain.on('desktop:debug-action',(event,value)=>{
+    if(!trusted(event))return;
+    const action=debugAction(value);if(action)log.event('action',{...action,route:debugRoute(event.senderFrame.url)});
+  });
+  const invoke=(name,handler)=>ipcMain.handle(name,async(event,...args)=>{
+    if(!trusted(event)) throw new Error('Unavailable desktop operation');
+    if(!['desktop:state','desktop:update-state'].includes(name))log.event('desktop_action',{action:name});
+    try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
+  });
+  ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
+  ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});
+  ipcMain.on('desktop:host-token',event=>{event.returnValue=trusted(event)?hostConnection.token:null;});
+  const selectedChannels=channelSelections(path.join(app.getPath('userData'),'channel-selections.json'));
+  ipcMain.on('desktop:channel-selection-read',(event,key)=>{event.returnValue=trusted(event)?selectedChannels.read(key):null;});
+  ipcMain.on('desktop:channel-selection-save',(event,key,value)=>{
+    try{event.returnValue=trusted(event)&&selectedChannels.save(key,value);}
+    catch(error){log.error('channel_selection_save',error);event.returnValue=false;}
+  });
+  ipcMain.on('desktop:parent-window-handle',event=>{
+    if(!trusted(event)||process.platform!=='win32'){event.returnValue=null;return;}
+    const bytes=window.getNativeWindowHandle();
+    const handle=bytes.length===8?Number(bytes.readBigUInt64LE()):bytes.readUInt32LE();
+    event.returnValue=Number.isSafeInteger(handle)&&handle>0?handle:null;
+  });
+  ipcMain.on('desktop:unread', (event,value)=>{if(trusted(event))updateBadge(value===true);});
+  let previewRequests=0;
+  invoke('desktop:link-preview',async url=>{
+    if(typeof url!=='string'||url.length>2048||previewRequests>=4)return null;
+    previewRequests++;
+    try{return await resolveLinkPreview(url);}catch{return null;}finally{previewRequests--;}
+  });
+  invoke('desktop:state',()=>({decorated:false,maximized:window.isMaximized()}));
+  invoke('desktop:minimize',()=>window.minimize());
+  invoke('desktop:maximize',()=>window.isMaximized()?window.unmaximize():window.maximize());
+  invoke('desktop:close',()=>{if(updates.state().required)app.quit();else window.close();});
+  const refreshUpdates=async()=>({...updates.state(),downloadUrl:updates.downloadUrl()});
+  invoke('desktop:update-state',refreshUpdates);
+  invoke('desktop:update-download',async()=>{
+    const state=await refreshUpdates();
+    if(!state.required)throw new Error('No required update.');
+    await shell.openExternal(validateUpdate({version:state.latestVersion,downloadUrl:state.downloadUrl}).downloadUrl);
+  });
+  const pendingPresentation=new Map(),closing=new Map();
+  const askRenderer=(method,request)=>new Promise((resolve,reject)=>{
+    const id=randomUUID();
+    const timer=setTimeout(()=>{pendingPresentation.delete(id);reject(new Error('Notification presentation timed out'));},15000);
+    pendingPresentation.set(id,value=>{clearTimeout(timer);resolve(value);});
+    window.webContents.send('desktop:notification-request',{id,method,request});
+  });
+  ipcMain.on('desktop:notification-reply',(event,id,value)=>{
+    if(!trusted(event))return;const resolve=pendingPresentation.get(id);pendingPresentation.delete(id);resolve?.(value);
+  });
+  notifications=createDesktopNotifications({openDesktop:uri=>acceptLinks([uri]),log,url:()=>origin+'/__notifications',
+    installProtocol:protocol=>installUiProtocol({protocol,root:uiRoot,hostOrigin}),
+    mute:request=>askRenderer('mute',request)});
+  const clearPresentation=()=>{
+    notifications.clear();closing.clear();unread=false;applyBadge();
+    for(const resolve of pendingPresentation.values())resolve(null);
+    pendingPresentation.clear();
+  };
+  ipcMain.on('desktop:notification-reset',event=>{if(trusted(event))clearPresentation();});
+  window.webContents.on('render-process-gone',clearPresentation);
+  window.webContents.on('did-start-navigation',details=>{if(details.isMainFrame&&!details.isSameDocument)clearPresentation();});
+  ipcMain.on('desktop:notification-show',(event,value)=>{
+    if(!trusted(event)||typeof value?.id!=='string')return;
+    closing.get(value.id)?.();
+    closing.set(value.id,notifications.show(value,async function*(signal){
+      const images=await askRenderer('artwork',{id:value.id});if(!signal.aborted&&images)yield images;
+    }));
+    if(closing.size>128){const id=closing.keys().next().value;closing.get(id)?.();closing.delete(id);}
+  });
+  ipcMain.on('desktop:notification-close',(event,id)=>{if(trusted(event)){closing.get(id)?.();closing.delete(id);}});
+  tray=new Tray(path.join(uiRoot,'favicon.ico'));
+  tray.setToolTip('Pulchra');
+  tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Pulchra',click:()=>{window.show();window.focus();}},
+    {label:'Quit Pulchra',click:()=>app.quit()}]));
+  tray.on('double-click',()=>{window.show();window.focus();});
+  window.on('close',event=>{if(!quitting){event.preventDefault();window.hide();}});
+  ipcMain.on('desktop:links-ready',event=>{
+    if(!trusted(event)) return;linksReady=true;
+    for(const uri of pending.splice(0)) window.webContents.send('desktop:open-link',uri);
+  });
+  window.on('resize',()=>window.webContents.send('desktop:resized'));
+  window.webContents.on('did-start-navigation',(_event,_url,inPlace,main)=>{if(main&&!inPlace)linksReady=false;});
+  window.webContents.on('did-navigate',(_event,url)=>log.event('navigation',{route:debugRoute(url)}));
+  window.webContents.on('did-navigate-in-page',(_event,url,main)=>{if(main)log.event('navigation',{route:debugRoute(url)});});
+  window.webContents.on('console-message',details=>recordRendererConsole(log,details));
+  window.webContents.on('preload-error',(_event,_path,error)=>log.error('preload',error));
+  window.webContents.on('did-fail-load',(_event,code,description)=>log.error('renderer_load',Object.assign(new Error(description),{code})));
+  window.webContents.on('render-process-gone',(_event,details)=>log.event('renderer_stopped',{reason:details.reason,exitCode:details.exitCode}));
+  window.webContents.on('will-navigate',(event,url)=>{if(uiOrigin(url)!==origin) event.preventDefault();});
+  window.webContents.setWindowOpenHandler(({url})=>{
+    if(/^https?:\/\//.test(url)) void shell.openExternal(url).catch(error=>log.error('open_external',error));
+    return {action:'deny'};
+  });
+  installDesktopPermissions(window, origin);
+  installScreenSharing(window, origin, {desktopCapturer, ipcMain, log, BrowserWindow, screen});
+  installDesktopFocus(window);
+  window.once('ready-to-show',()=>{window.show();window.maximize();});
+  await window.loadURL(origin);
+  app.on('before-quit',event=>{
+    if(quitting)return;event.preventDefault();quitting=true;
+    stopSupervision();updates?.stop();tray?.destroy();notifications?.dispose();
+    log.event('application_stop');void log.close().finally(()=>app.quit());
+  });
+  app.on('window-all-closed',()=>app.quit());
+  }).catch(async error=>{
+    log.error('startup_failed',error);await log.close();console.error('Desktop startup failed:',error);
+    if(!backgroundHost)dialog.showErrorBox('Pulchra could not start',
+      error?.cause?.cause?.code==='ECONNREFUSED'
+        ? `Pulchra could not start or reach its host at ${hostOrigin}. Check the host installation and try opening Pulchra Desktop again.`
+        : `Desktop startup failed: ${error.message}\n\nDetails: ${path.join(app.getPath('userData'),'debug.log')}`);
+    app.exit(1);
+  });
+}

@@ -1,0 +1,829 @@
+<ng-template #profileLinkSearch>
+  <form role="search" [attr.aria-busy]="openingLink()" (submit)="openPulchraLink(); $event.preventDefault()">
+    <div hlmInputGroup>
+      <span hlmInputGroupAddon>
+        @if (openingLink()) { <hlm-spinner aria-label="Opening Pulchra link" /> }
+        @else { <ng-icon name="lucideSearch" aria-hidden="true" size="20" /> }
+      </span>
+      <input hlmInputGroupInput type="text" autocomplete="off" maxlength="12288"
+        aria-label="Open a Pulchra link" placeholder="Paste a pulchra link"
+        [value]="linkQuery()" [disabled]="openingLink()"
+        (input)="linkQuery.set($any($event.target).value)" />
+    </div>
+  </form>
+</ng-template>
+<div
+  class="profile-page"
+  #profileScroller
+  [class.profile-page--posts]="activeProfileTab() === 'posts'"
+  [class.profile-page--scrolled]="postsHeaderCollapsed()"
+  (scroll)="onProfileScroll()"
+  [class.profile-page--has-background]="!!profileBackgroundUrl()"
+  [style.--profile-accent]="profileTheme().accentColor"
+  [style.--profile-secondary-accent]="profileTheme().secondaryAccentColor"
+>
+  @if (profileBackgroundImage(); as backgroundImage) {
+    <div
+      class="profile-page-background"
+      aria-hidden="true"
+      [style.background-color]="profileTheme().pageBackgroundColor"
+      [style.background-image]="backgroundImage"
+      [style.background-position]="profileTheme().pageBackgroundPosition"
+      [style.background-size]="profileTheme().pageBackgroundSize"
+    ></div>
+  }
+  <div
+    class="profile-page-overlay"
+    aria-hidden="true"
+    [style.background]="profileTheme().pageBackgroundOverlay"
+  ></div>
+  <div
+    class="profile-content-backdrop"
+    aria-hidden="true"
+    [style.background]="profileTheme().contentBackground"
+  ></div>
+
+  @if (profileLoading()) {
+    <profile-skeleton [tab]="activeProfileTab()" />
+  } @else if (profileUnavailable()) {
+    <div hlmEmpty class="private-profile-state" role="status">
+      <div hlmEmptyHeader>
+        <h1 hlmEmptyTitle>Profile unavailable</h1>
+        <p hlmEmptyDescription>Unable to reach this profile. Try again when the connection is available.</p>
+      </div>
+      <div hlmEmptyContent>
+        <button hlmBtn type="button" variant="outline" aria-label="Retry profile" (click)="retryProfile()">Try again</button>
+      </div>
+    </div>
+  } @else if (profilePrivate()) {
+    <div hlmEmpty class="private-profile-state">
+      <div hlmEmptyHeader>
+        <div hlmEmptyMedia variant="icon"><ng-icon name="lucideBan" /></div>
+        <h1 hlmEmptyTitle>This profile is private</h1>
+        <p hlmEmptyDescription>
+          @if (blockedByMe()) {
+            You blocked this user. Their profile and activity are hidden from you.
+          } @else {
+            You cannot view this user's profile.
+          }
+        </p>
+      </div>
+      @if (blockedByMe()) {
+        <div hlmEmptyContent>
+          <button hlmBtn type="button" variant="outline" [disabled]="blockMutationPending()" (click)="unblockUser()">
+            @if (blockMutationPending()) { <hlm-spinner aria-label="Unblocking user" /> }
+            Unblock user
+          </button>
+        </div>
+      }
+    </div>
+  } @else {
+  <header #expandedProfileHeader class="profile-header" [notificationSeen]="validUserID() ? {kinds: ['follow', 'follow_request'], actorId: validUserID()!} : null">
+    <div class="profile-content">
+      <div class="profile-topline" [class.profile-topline--compact-actions]="isOwnProfile() && !postReordering()">
+        <div class="profile-person">
+          <user-display
+            class="profile-avatar"
+            [userID]="validUserID()"
+            [showDisplayName]="false"
+            [showUsername]="false"
+            [clickable]="false"
+            [profilePictureSize]="profileAvatarSize()"
+          ></user-display>
+
+          <div class="profile-identity">
+            <div class="name-row" role="heading" aria-level="1">
+              <user-display
+                [userID]="validUserID()"
+                [showProfilePicture]="false"
+                [showUsername]="false"
+                [clickable]="false"
+                [displayNameSize]="profileDisplayNameSize()"
+                [animateDisplayName]="true"
+              ></user-display>
+
+            </div>
+
+            @if (description()) {
+              <p class="profile-description">{{ description() }}</p>
+            }
+
+            @if (roles().length) {
+              <div class="profile-roles" role="list" aria-label="User roles">
+                @for (role of roles(); track role.role) {
+                  <span hlmBadge variant="outline" role="listitem">{{ role.displayName }}</span>
+                }
+              </div>
+            }
+
+            <div class="profile-meta-row">
+              @if (joinDate(); as joinDate) {
+                <p class="profile-joined">
+                  <ng-icon name="lucideCalendarDays" aria-hidden="true" />
+                  <span
+                    >Joined <time [attr.datetime]="joinDate.iso">{{ joinDate.display }}</time></span
+                  >
+                </p>
+              }
+            </div>
+
+            <div class="profile-stats" role="group" aria-label="Profile statistics">
+              <button
+                hlmBtn
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="stat-item profile-stat-trigger"
+                aria-label="View following"
+                (click)="openFollowList('following')"
+              >
+                <span class="stat-value">{{ profileDetails().following | number: '1.0-0' }}</span>
+                <span class="stat-label">Following</span>
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="stat-item profile-stat-trigger"
+                aria-label="View followers"
+                (click)="openFollowList('followers')"
+              >
+                <span class="stat-value">{{ profileDetails().followers | number: '1.0-0' }}</span>
+                <span class="stat-label">Followers</span>
+              </button>
+              <button hlmBtn type="button" variant="ghost" size="sm" class="stat-item stat-item--contributions profile-stat-trigger"
+                aria-label="View contributions" (click)="contributionDialogState.set('open')">
+                <span class="stat-value">{{ contributionSummary() ? (contributionSummary()!.total | number: '1.0-0') : '—' }}</span>
+                <span class="stat-label">Contributions</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div
+          class="profile-actions"
+          role="group"
+          [class.profile-actions--own-profile]="isOwnProfile()"
+          aria-label="Profile actions"
+        >
+          @if (!isOwnProfile()) {
+            <button
+              hlmBtn
+              type="button"
+              size="sm"
+              [variant]="followSummary()?.isFollowing ? 'secondary' : 'default'"
+              [disabled]="followMutationPending()"
+              [attr.aria-pressed]="followSummary()?.isFollowing ?? false"
+              (click)="toggleFollow()"
+            >
+              @if (followMutationPending()) {
+                <hlm-spinner aria-label="Updating follow" />
+              } @else if (followSummary()?.isFollowing) {
+                <ng-icon name="lucideUserCheck" />
+              } @else {
+                <ng-icon name="lucideUserPlus" />
+              }
+              {{ followSummary()?.requestPending ? 'Cancel request' : followSummary()?.isFollowing ? 'Following' : 'Follow' }}
+            </button>
+            <button
+              hlmBtn
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label="Send a direct message"
+              (click)="openDirectMessages()"
+            >
+              <ng-icon name="lucideMessageCircle" />
+              DM
+            </button>
+          }
+          @if (isOwnProfile()) {
+            @if (postReordering()) {
+              <button
+                hlmBtn
+                type="button"
+                variant="outline"
+                size="sm"
+                [disabled]="savingPostOrder()"
+                (click)="cancelPostOrder()"
+              >
+                <ng-icon name="lucideX" />
+                Cancel
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                size="sm"
+                [disabled]="savingPostOrder() || preparingPostOrder()"
+                (click)="savePostOrder()"
+              >
+                @if (savingPostOrder() || preparingPostOrder()) {
+                  <hlm-spinner [attr.aria-label]="savingPostOrder() ? 'Saving post order' : 'Loading curated posts'" />
+                } @else {
+                  <ng-icon name="lucideSave" />
+                }
+                Save
+              </button>
+            } @else {
+              <button
+                hlmBtn
+                type="button"
+                size="icon-sm"
+                hlmTooltip="New post"
+                position="bottom"
+                [disabled]="postUploadActive()"
+                aria-label="Create a new post"
+                (click)="openPostComposer()"
+              >
+                <ng-icon name="lucidePlus" />
+              </button>
+              <button hlmBtn type="button" variant="ghost" size="icon-sm"
+                hlmTooltip="Copy profile link" position="bottom" aria-label="Copy profile link"
+                [attr.aria-busy]="copyingProfileLink()"
+                [disabled]="copyingProfileLink()" (click)="copyProfileLink()">
+                <ng-icon name="lucideLink" aria-hidden="true" />
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                hlmTooltip="Edit profile"
+                position="bottom"
+                aria-label="Edit profile and appearance"
+                [routerLink]="['/a/u', user()?.username, 'settings']"
+              >
+                <ng-icon name="lucideSettings2" />
+              </button>
+            }
+          }
+          @if (!isOwnProfile()) {
+            <button
+              hlmBtn
+              type="button"
+              variant="destructive"
+              size="icon-sm"
+              [attr.aria-label]="blockedByMe() ? 'Unblock user' : 'Block user'"
+              [hlmTooltip]="blockedByMe() ? 'Unblock user' : 'Block user'"
+              position="bottom"
+              [disabled]="blockMutationPending()"
+              (click)="blockedByMe() ? unblockUser() : openBlockDialog()"
+            >
+              @if (blockMutationPending()) { <hlm-spinner aria-label="Updating block" /> }
+              @else { <ng-icon name="lucideBan" /> }
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="profile-tabs-section" aria-label="Profile content">
+    <div
+      hlmTabs
+      [tab]="activeProfileTab()"
+      class="profile-tabs"
+      [class.profile-tabs--animate]="profileTabTransitionEnabled()"
+      (tabActivated)="onProfileTabActivated($event)"
+    >
+      <div #profileTabsBar class="profile-tabs-bar">
+        <div class="profile-compact-identity" [attr.aria-hidden]="!postsHeaderCollapsed()">
+          <user-display [userID]="validUserID()" [showUsername]="false" [clickable]="false" [profilePictureSize]="28" displayNameSize="text-sm" />
+        </div>
+        <div class="profile-tab-controls">
+        <div hlmTabsList variant="line" class="profile-tabs-list" aria-label="Profile views">
+          <button
+            hlmTabsTrigger="chat"
+            type="button"
+            [attr.aria-label]="profileChatTabAriaLabel()"
+            [disabled]="postReordering()"
+          >
+            <span class="profile-chat-tab-icon">
+              <ng-icon name="lucideMessageCircle" [size]="profileTabIconSize()" />
+              @if (profileChatUnreadCount() > 0) {
+                <span class="profile-chat-unread-dot" aria-hidden="true"></span>
+              }
+            </span>
+            <span class="profile-tab-label">Chat</span>
+          </button>
+          <button
+            hlmTabsTrigger="posts"
+            type="button"
+            aria-label="Posts"
+          >
+            <ng-icon name="lucideImages" [size]="profileTabIconSize()" />
+            <span class="profile-tab-label">Posts</span>
+            <span class="tab-count">{{ postCount() }}</span>
+          </button>
+        </div>
+
+        @if (activeProfileTab() === 'posts' && !postReordering()) {
+          <button
+            hlmBtn
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            class="post-sort-trigger"
+            [attr.aria-label]="'Sort posts: ' + postSortLabel()"
+            [attr.title]="'Sort posts: ' + postSortLabel()"
+            [hlmDropdownMenuTrigger]="postSortMenu"
+            align="end"
+          >
+            <ng-icon [name]="postSortIcon()" [size]="profileTabIconSize()" />
+          </button>
+
+          <ng-template #postSortMenu>
+            <div hlmDropdownMenu aria-label="Sort posts">
+              <button
+                hlmDropdownMenuRadio
+                type="button"
+                [checked]="postSortOption() === 'curated'"
+                [keepOpen]="false"
+                (triggered)="setPostSortOption('curated')"
+              >
+                <ng-icon name="lucideListOrdered" />
+                Curated
+                <hlm-dropdown-menu-radio-indicator />
+              </button>
+              <button
+                hlmDropdownMenuRadio
+                type="button"
+                [checked]="postSortOption() === 'newest'"
+                [keepOpen]="false"
+                (triggered)="setPostSortOption('newest')"
+              >
+                <ng-icon name="lucideCalendarArrowDown" />
+                Newest
+                <hlm-dropdown-menu-radio-indicator />
+              </button>
+              <button
+                hlmDropdownMenuRadio
+                type="button"
+                [checked]="postSortOption() === 'oldest'"
+                [keepOpen]="false"
+                (triggered)="setPostSortOption('oldest')"
+              >
+                <ng-icon name="lucideCalendarArrowUp" />
+                Oldest
+                <hlm-dropdown-menu-radio-indicator />
+              </button>
+              <button
+                hlmDropdownMenuRadio
+                type="button"
+                [checked]="postSortOption() === 'most-reactions'"
+                [keepOpen]="false"
+                (triggered)="setPostSortOption('most-reactions')"
+              >
+                <ng-icon name="lucideTrendingUp" />
+                Most Reactions
+                <hlm-dropdown-menu-radio-indicator />
+              </button>
+              <button
+                hlmDropdownMenuRadio
+                type="button"
+                [checked]="postSortOption() === 'least-reactions'"
+                [keepOpen]="false"
+                (triggered)="setPostSortOption('least-reactions')"
+              >
+                <ng-icon name="lucideTrendingDown" />
+                Least Reactions
+                <hlm-dropdown-menu-radio-indicator />
+              </button>
+            </div>
+          </ng-template>
+        }
+
+        @if (profileChatUnreadCount() > 0 || markProfileChatReadPending()) {
+          <button
+            hlmBtn
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="profile-chat-mark-read-trigger"
+            [disabled]="markProfileChatReadPending()"
+            [attr.aria-label]="markProfileChatReadPending()
+              ? 'Marking all profile chat messages as read'
+              : 'Mark all profile chat messages as read'"
+            [attr.title]="markProfileChatReadPending()
+              ? 'Marking all as read'
+              : 'Mark all as read'"
+            (click)="markProfileChatRead()"
+          >
+            @if (markProfileChatReadPending()) {
+              <hlm-spinner aria-hidden="true" />
+            } @else {
+              <ng-icon name="lucideCheckCheck" aria-hidden="true" />
+            }
+          </button>
+        }
+      </div>
+
+      </div>
+      <div hlmTabsContent="chat" class="profile-tab-panel chat-tab-panel">
+        @if (activeProfileChat(); as channel) {
+          <channel-display
+            [channelID]="channel.channelID"
+            [selectedMessageID]="selectedProfileMessageID()"
+            (selectedMessageIDChange)="onProfileMessageSelected($event)"
+            channelTab="messages"
+            [showHeader]="false"
+          ></channel-display>
+        }
+        @else {
+          <div hlmEmpty class="chat-coming-soon" role="status">
+            <div hlmEmptyHeader>
+              <div hlmEmptyMedia variant="icon">
+                <ng-icon name="lucideMessageCircle" />
+              </div>
+              <p hlmEmptyTitle>Profile chat unavailable</p>
+              <p hlmEmptyDescription>
+                This chat is still provisioning. Try again shortly.
+              </p>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div hlmTabsContent="posts" class="profile-tab-panel posts-tab-panel">
+        @if (validUserID(); as profileUserID) {
+          <profile-posts
+            [userID]="profileUserID"
+            [ownProfile]="isOwnProfile()"
+            [canReorder]="canReorderPosts()"
+            (postCountChanged)="postCount.set($event)"
+          />
+        }
+      </div>
+    </div>
+  </section>
+  }
+
+  <hlm-alert-dialog
+    [state]="blockDialogState()"
+    (stateChanged)="onBlockDialogStateChanged($event)"
+  >
+    <hlm-alert-dialog-content *hlmAlertDialogPortal>
+      <div hlmAlertDialogHeader>
+        <h2 hlmAlertDialogTitle>Block this user?</h2>
+        <p hlmAlertDialogDescription>
+          You will no longer see each other's profiles or non-anonymous messages. You also
+          cannot share a non-anonymous call.
+        </p>
+      </div>
+      <div hlmAlertDialogFooter>
+        <button hlmAlertDialogCancel type="button" [disabled]="blockMutationPending()">Cancel</button>
+        <button
+          hlmAlertDialogAction
+          type="button"
+          variant="destructive"
+          [disabled]="blockMutationPending()"
+          (click)="blockUser()"
+        >
+          @if (blockMutationPending()) { <hlm-spinner aria-label="Blocking user" /> }
+          Block user
+        </button>
+      </div>
+    </hlm-alert-dialog-content>
+  </hlm-alert-dialog>
+
+  <hlm-alert-dialog
+    [state]="navigationWarningState()"
+    (stateChanged)="onNavigationWarningStateChanged($event)"
+  >
+    <hlm-alert-dialog-content *hlmAlertDialogPortal>
+      <hlm-alert-dialog-header>
+        <h2 hlmAlertDialogTitle>Save your post order?</h2>
+        <p hlmAlertDialogDescription>
+          Leaving this page ends reorder mode. Save your changes, discard them, or stay here.
+        </p>
+      </hlm-alert-dialog-header>
+      <hlm-alert-dialog-footer>
+        <button
+          hlmAlertDialogCancel
+          type="button"
+          [disabled]="savingPostOrder()"
+          (click)="keepReordering()"
+        >
+          Stay here
+        </button>
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          [disabled]="savingPostOrder()"
+          (click)="discardPostOrderAndLeave()"
+        >
+          Discard and leave
+        </button>
+        <button
+          hlmBtn
+          type="button"
+          [disabled]="savingPostOrder()"
+          (click)="savePostOrderAndLeave()"
+        >
+          @if (savingPostOrder()) { <hlm-spinner aria-label="Saving post order" /> }
+          Save and leave
+        </button>
+      </hlm-alert-dialog-footer>
+    </hlm-alert-dialog-content>
+  </hlm-alert-dialog>
+
+  <hlm-dialog [state]="contributionDialogState()" (stateChanged)="setContributionDialogState($event)">
+    <hlm-dialog-content *hlmDialogPortal class="w-[min(28rem,calc(100vw-2rem))]">
+      <header class="flex items-center gap-2 pr-8">
+        @if (contributionCategory()) {
+          <button #contributionBack hlmBtn type="button" variant="ghost" size="icon-sm"
+            aria-label="Back to contributions" (click)="backToContributions()">
+            <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+          </button>
+        }
+        <h2 hlmDialogTitle>{{ contributionCategoryLabel() }}</h2>
+      </header>
+      <p hlmDialogDescription>
+        @if (contributionCategory() && isOwnProfile()) {
+          Activity by current community. Other includes former communities and activity outside communities.
+        } @else if (isOwnProfile()) {
+          Lifetime activity, including private and anonymous contributions. Only you can see these totals.
+        } @else {
+          Lifetime public activity.
+        }
+      </p>
+      @if (contributionCategory(); as category) {
+        @if (contributionBreakdownLoading()) {
+          <p role="status">Loading breakdown&hellip;</p>
+        } @else if (contributionBreakdownError()) {
+          <p role="alert">The community breakdown could not be loaded.</p>
+          <button hlmBtn type="button" variant="outline" (click)="retryContributions()">Try again</button>
+        } @else if (contributionDetail(); as detail) {
+          <dl class="grid gap-3 max-h-[50dvh] overflow-y-auto" aria-label="Community contribution breakdown">
+            @for (community of detail.communities; track community.communityId) {
+              <div class="flex items-center justify-between gap-6 px-2.5">
+                <dt class="flex min-w-0 items-center gap-2.5">
+                  @let avatar = contributionCommunityAvatar(community.communityId);
+                  <span class="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-semibold"
+                    [class.bg-muted]="!avatar" aria-hidden="true">
+                    @if (avatar) {
+                      <img class="size-full object-cover" [src]="avatar" alt="" (error)="contributionAvatarFailed(avatar)" />
+                    } @else {
+                      {{ community.name.charAt(0).toUpperCase() }}
+                    }
+                  </span>
+                  <span class="min-w-0 break-words">{{ community.name }}</span>
+                </dt><dd class="shrink-0 tabular-nums">{{ community.counts[category] | number: '1.0-0' }}</dd>
+              </div>
+            }
+            <div class="flex justify-between gap-6 px-2.5"><dt>Other</dt><dd class="tabular-nums">{{ detail.other[category] | number: '1.0-0' }}</dd></div>
+            <div class="flex justify-between gap-6 border-t pt-3 px-2.5 font-semibold"><dt>{{ category === 'total' ? 'Total contributions' : 'Total ' + contributionCategoryLabel().toLowerCase() }}</dt><dd class="tabular-nums">{{ detail.total[category] | number: '1.0-0' }}</dd></div>
+          </dl>
+        }
+      } @else if (contributionLoading()) {
+        <p role="status">Loading contributions&hellip;</p>
+      } @else if (contributionError()) {
+        <p role="alert">Contributions could not be loaded.</p>
+        <button hlmBtn type="button" variant="outline" (click)="retryContributions()">Try again</button>
+      } @else if (contributionSummary(); as summary) {
+        <div #contributionRows class="grid gap-1" aria-label="Contribution breakdown">
+          @for (category of contributionCategories; track category.id) {
+            <div [class.border-t]="category.id === 'total'" [class.mt-2]="category.id === 'total'" [class.pt-2]="category.id === 'total'">
+              <button hlmBtn type="button" variant="ghost" size="default" class="w-full justify-between gap-6"
+                [class.font-semibold]="category.id === 'total'" [attr.data-contribution-category]="category.id"
+                (click)="openContributionCategory(category.id)">
+                <span>{{ category.label }}</span><span class="tabular-nums">{{ summary[category.id] | number: '1.0-0' }}</span>
+              </button>
+            </div>
+          }
+        </div>
+      }
+    </hlm-dialog-content>
+  </hlm-dialog>
+
+  <hlm-dialog
+    [state]="followDialogState()"
+    (stateChanged)="onFollowDialogStateChanged($event)"
+  >
+    <hlm-dialog-content
+      *hlmDialogPortal
+      class="follow-dialog-content"
+      [showCloseButton]="false"
+    >
+      <div class="follow-dialog-header">
+        <button
+          hlmBtn
+          hlmDialogClose
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="follow-dialog-back"
+          aria-label="Back to profile"
+        >
+          <ng-icon name="lucideArrowLeft" />
+        </button>
+        <div class="follow-dialog-heading">
+          <h2 hlmDialogTitle>People</h2>
+          <p hlmDialogDescription class="sr-only">
+            Browse this profile's followers and the people they follow.
+          </p>
+        </div>
+        <button
+          hlmBtn
+          hlmDialogClose
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="follow-dialog-close"
+          aria-label="Close people list"
+        >
+          <ng-icon name="lucideX" />
+        </button>
+      </div>
+
+      <div
+        hlmTabs
+        [tab]="activeFollowTab()"
+        class="follow-dialog-tabs"
+        (tabActivated)="onFollowTabActivated($event)"
+      >
+        <div hlmTabsList variant="line" class="follow-dialog-tabs-list" aria-label="People lists">
+          <button
+            hlmTabsTrigger="followers"
+            type="button"
+          >
+            Followers
+            <span class="follow-tab-count">{{ profileDetails().followers | number: '1.0-0' }}</span>
+          </button>
+          <button
+            hlmTabsTrigger="following"
+            type="button"
+          >
+            Following
+            <span class="follow-tab-count">{{ profileDetails().following | number: '1.0-0' }}</span>
+          </button>
+        </div>
+
+        <div hlmTabsContent="followers" class="follow-list-panel">
+          @let followersList = followList('followers');
+          @if (followersList.loading) {
+            <div class="follow-list" role="status" aria-label="Loading followers">
+              @for (placeholder of followLoadingPlaceholders; track placeholder) {
+                <div class="follow-list-skeleton">
+                  <app-skeleton class="size-11" shape="circle" />
+                  <div class="follow-list-skeleton-copy">
+                    <app-skeleton class="h-4 w-36" shape="text" />
+                    <app-skeleton class="h-3 w-24" shape="text" />
+                  </div>
+                </div>
+              }
+            </div>
+          } @else if (followersList.error && followersList.items.length === 0) {
+            <div hlmEmpty class="follow-list-empty">
+              <div hlmEmptyHeader>
+                <p hlmEmptyTitle>Couldn't load followers</p>
+                <p hlmEmptyDescription>Please check your connection and try again.</p>
+              </div>
+              <div hlmEmptyContent>
+                <button hlmBtn type="button" variant="outline" (click)="retryFollowList('followers')">
+                  Try again
+                </button>
+              </div>
+            </div>
+          } @else if (followersList.loaded && followersList.items.length === 0) {
+            <div hlmEmpty class="follow-list-empty">
+              <div hlmEmptyHeader>
+                <p hlmEmptyTitle>No followers yet</p>
+                <p hlmEmptyDescription>People who follow this profile will appear here.</p>
+              </div>
+            </div>
+          } @else {
+            <div class="follow-list">
+              @for (item of followersList.items; track item.userID) {
+                <div class="follow-list-row">
+                  <user-display
+                    [userID]="item.userID"
+                    [profilePictureSize]="44"
+                    [showActivityStatus]="false"
+                  ></user-display>
+                  @if (isOwnProfile()) {
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="remove-follower-button"
+                      [attr.aria-label]="'Remove follower ' + item.userID"
+                      [disabled]="isFollowerRemovalPending(item.userID)"
+                      (click)="removeFollower(item.userID)"
+                    >
+                      @if (isFollowerRemovalPending(item.userID)) {
+                        <hlm-spinner aria-label="Removing follower" />
+                      }
+                      Remove
+                    </button>
+                  }
+                </div>
+              }
+              @if (followersList.error) {
+                <button hlmBtn type="button" variant="outline" (click)="loadMoreFollows('followers')">
+                  Try loading more again
+                </button>
+              } @else if (followersList.loadingMore) {
+                @for (placeholder of followLoadingMorePlaceholders; track placeholder) {
+                  <div class="follow-list-skeleton">
+                    <app-skeleton class="size-11" shape="circle" />
+                    <div class="follow-list-skeleton-copy">
+                      <app-skeleton class="h-4 w-36" shape="text" />
+                      <app-skeleton class="h-3 w-24" shape="text" />
+                    </div>
+                  </div>
+                }
+              } @else if (followersList.cursor) {
+                <button
+                  hlmBtn
+                  type="button"
+                  variant="outline"
+                  [disabled]="followersList.loadingMore"
+                  (click)="loadMoreFollows('followers')"
+                >
+                  Load more
+                </button>
+              }
+            </div>
+          }
+        </div>
+
+        <div hlmTabsContent="following" class="follow-list-panel">
+          @let followingList = followList('following');
+          @if (followingList.loading) {
+            <div class="follow-list" role="status" aria-label="Loading following">
+              @for (placeholder of followLoadingPlaceholders; track placeholder) {
+                <div class="follow-list-skeleton">
+                  <app-skeleton class="size-11" shape="circle" />
+                  <div class="follow-list-skeleton-copy">
+                    <app-skeleton class="h-4 w-36" shape="text" />
+                    <app-skeleton class="h-3 w-24" shape="text" />
+                  </div>
+                </div>
+              }
+            </div>
+          } @else if (followingList.error && followingList.items.length === 0) {
+            <div hlmEmpty class="follow-list-empty">
+              <div hlmEmptyHeader>
+                <p hlmEmptyTitle>Couldn't load following</p>
+                <p hlmEmptyDescription>Please check your connection and try again.</p>
+              </div>
+              <div hlmEmptyContent>
+                <button hlmBtn type="button" variant="outline" (click)="retryFollowList('following')">
+                  Try again
+                </button>
+              </div>
+            </div>
+          } @else if (followingList.loaded && followingList.items.length === 0) {
+            <div hlmEmpty class="follow-list-empty">
+              <div hlmEmptyHeader>
+                <p hlmEmptyTitle>Not following anyone yet</p>
+                <p hlmEmptyDescription>People this profile follows will appear here.</p>
+              </div>
+            </div>
+          } @else {
+            <div class="follow-list">
+              @for (item of followingList.items; track item.userID) {
+                <div class="follow-list-row">
+                  <user-display
+                    [userID]="item.userID"
+                    [profilePictureSize]="44"
+                    [showActivityStatus]="false"
+                  ></user-display>
+                </div>
+              }
+              @if (followingList.error) {
+                <button hlmBtn type="button" variant="outline" (click)="loadMoreFollows('following')">
+                  Try loading more again
+                </button>
+              } @else if (followingList.loadingMore) {
+                @for (placeholder of followLoadingMorePlaceholders; track placeholder) {
+                  <div class="follow-list-skeleton">
+                    <app-skeleton class="size-11" shape="circle" />
+                    <div class="follow-list-skeleton-copy">
+                      <app-skeleton class="h-4 w-36" shape="text" />
+                      <app-skeleton class="h-3 w-24" shape="text" />
+                    </div>
+                  </div>
+                }
+              } @else if (followingList.cursor) {
+                <button
+                  hlmBtn
+                  type="button"
+                  variant="outline"
+                  [disabled]="followingList.loadingMore"
+                  (click)="loadMoreFollows('following')"
+                >
+                  Load more
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </hlm-dialog-content>
+  </hlm-dialog>
+</div>

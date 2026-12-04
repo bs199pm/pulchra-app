@@ -1,0 +1,340 @@
+.message-container {
+    --parent-pfp-size: 18px;
+    --msg-container-gap: 0.25rem;
+    --msg-main-row-gap: 0.75rem;
+}
+
+.reply-row {
+    margin-left: calc(var(--pfp-size) + var(--msg-main-row-gap));
+    position: relative;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.reply-row:not(.deleted):hover .connector {
+    --connector-color: var(--foreground);
+}
+
+.reply-row:not(.deleted):hover .reply-message-text {
+    color: var(--foreground);
+}
+
+.reply-row.deleted {
+    cursor: default;
+}
+
+.reply-preview {
+    min-width: 0;
+    max-width: 100%;
+    line-height: 1.2;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    line-clamp: 2;
+}
+
+.reply-user-display {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-right: 0.35rem;
+}
+
+.reply-message-text {
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.reply-preview > markdown-renderer.reply-message-text {
+    display: inline;
+}
+
+.connector {
+    --connector-color: var(--border);
+    --border-w: 2px;
+    --w: calc((var(--pfp-size) / 2) + var(--msg-main-row-gap) - (var(--border-w) / 2));
+
+    position: absolute;
+    width: var(--w);
+    top: calc((var(--parent-pfp-size) / 2) - (var(--border-w) / 2));
+    height: calc(100% - (var(--parent-pfp-size) / 2) + var(--msg-container-gap));
+    left: calc((var(--w) * -1) - var(--border-w));
+    background-color: transparent;
+    border-top-left-radius: 6px;
+    border-left: var(--border-w) solid var(--connector-color);
+    border-top: var(--border-w) solid var(--connector-color);
+}
+
+.message-text-row {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.message-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.message-markdown {
+    display: inline;
+}
+
+.message-edited-label {
+    margin-left: 0.35rem;
+    white-space: nowrap;
+}
+
+.message-edit-area {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    width: 100%;
+}
+
+.message-edit-error {
+    color: var(--destructive);
+}
+
+.message-expand-toggle {
+    background: none;
+    border: 0;
+    padding: 0;
+    margin-left: 0.35rem;
+    cursor: pointer;
+    vertical-align: baseline;
+    color: var(--primary);
+}
+
+.message-text-measurer {
+    position: absolute;
+    inset: 0 auto auto 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: -1;
+}
+
+.reaction-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.reaction-add-button {
+    --emoji-selector-border: var(--border);
+    --emoji-selector-background: transparent;
+    --emoji-selector-hover-background: var(--card);
+    align-self: center;
+}
+
+.reaction-details-popover {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+    padding: 0.75rem;
+}
+
+.reaction-details-heading,
+.reaction-details-drawer-header,
+.reaction-user-row {
+    display: flex;
+    align-items: center;
+}
+
+.reaction-details-heading {
+    gap: 0.625rem;
+    min-width: 0;
+}
+
+.reaction-details-drawer-header {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: left;
+}
+
+.reaction-details-drawer-body {
+    min-height: 0;
+    padding: 0 1rem max(1rem, env(safe-area-inset-bottom));
+    overflow-y: auto;
+}
+
+.reaction-details-drawer-body .reaction-user-list {
+    max-height: min(60dvh, 420px);
+}
+
+.reaction-user-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.reaction-user-row {
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 44px;
+    padding: 0.375rem 0.25rem;
+}
+
+.reaction-user-row user-display {
+    min-width: 0;
+}
+
+/* Attachments */
+
+.attachment-grid {
+    --max-h: 40dvh;
+    --gap: 0.25rem;
+
+    display: grid;
+    gap: var(--gap);
+    width: min(100%, 800px);
+    height: var(--max-h);
+    overflow: hidden;
+    border-radius: 8px;
+    grid-auto-flow: dense;
+}
+
+.attachment {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--muted);
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.attachment media-display {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* 1 attachment */
+.attachment-grid.count-1 {
+    width: min(100%, 420px);
+    height: clamp(180px, 30dvh, 360px);
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
+}
+
+/* 2 attachments */
+.attachment-grid.count-2 {
+    height: clamp(160px, 24dvh, 280px);
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: 1fr;
+}
+
+/* 3 attachments */
+.attachment-grid.count-3 {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+.attachment-grid.count-3 .attachment:first-child {
+    grid-row: span 2;
+}
+
+/* 4 attachments */
+.attachment-grid.count-4 {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+/* 5 attachments */
+.attachment-grid.count-5 {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+.attachment-grid.count-5 .attachment:first-child {
+    grid-row: span 2;
+}
+
+/* 6 attachments */
+.attachment-grid.count-6 {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+/* 7 attachments */
+.attachment-grid.count-7 {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+.attachment-grid.count-7 .attachment:first-child {
+    grid-row: span 2;
+}
+
+/* 8 attachments */
+.attachment-grid.count-8 {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+/* 9 attachments */
+.attachment-grid.count-9 {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+}
+
+/* 10 attachments */
+.attachment-grid.count-10 {
+    grid-template-columns: repeat(5, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+}
+
+.local-attachment-preview {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.local-spoiler-concealed .local-attachment-preview {
+    filter: blur(24px);
+    transform: scale(1.12);
+}
+
+.local-spoiler-reveal {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    flex-direction: column;
+    gap: 0.125rem;
+    cursor: pointer;
+}
+
+.message-failure {
+    display: flex;
+    flex-direction: row;
+    align-self: center;
+    gap: 0.25rem;
+}
+
+.message-failure p,
+.message-failure google-icon {
+    color: var(--destructive);
+}
+.anonymous-name {
+    color: var(--foreground);
+}
+
+.blocked-user-name,
+.blocked-message {
+  color: var(--muted-foreground);
+}

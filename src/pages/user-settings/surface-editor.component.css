@@ -1,0 +1,28 @@
+:host { display: grid; gap: 1rem; min-width: 0; }
+hlm-toggle-group { width: fit-content; }
+.solid-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; align-items: center; }
+label { display: flex; justify-content: space-between; gap: 1rem; font-size: .875rem; margin-bottom: .5rem; }
+.opacity-field { display: grid; gap: .5rem; }
+output, p, summary { color: var(--muted-foreground); font-size: .875rem; }
+summary { cursor: pointer; width: fit-content; }
+summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.custom-field { margin-top: 1rem; }
+p { margin-top: .75rem; }
+
+:host(.settings-layout),
+:host(.settings-layout) .solid-fields,
+:host(.settings-layout) .solid-fields > div { display: contents; }
+:host(.settings-layout) > hlm-toggle-group { grid-column: 2; justify-self: end; }
+:host(.settings-layout) .solid-fields label { grid-column: 1; align-self: center; margin: 0; }
+:host(.settings-layout) .solid-fields app-color-input,
+:host(.settings-layout) .solid-fields hlm-slider { grid-column: 2; align-self: center; min-width: 0; }
+:host(.settings-layout) > details,
+:host(.settings-layout) > app-gradient-editor { grid-column: 1 / -1; }
+:host(.settings-layout) .custom-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 24rem); align-items: center; gap: 1rem 2rem; }
+:host(.settings-layout) .custom-field label { margin: 0; }
+@container (max-width: 40rem) {
+  :host(.settings-layout) > hlm-toggle-group { grid-column: 1; justify-self: start; }
+  :host(.settings-layout) .solid-fields app-color-input,
+  :host(.settings-layout) .solid-fields hlm-slider { grid-column: 1; }
+  :host(.settings-layout) .custom-field { grid-template-columns: minmax(0, 1fr); }
+}

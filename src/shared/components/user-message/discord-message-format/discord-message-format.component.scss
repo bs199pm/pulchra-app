@@ -1,0 +1,107 @@
+:host {
+    display: block;
+    --pfp-size: 40px;
+    --parent-pfp-size: 18px;
+    --msg-container-gap: 0.25rem;
+    --msg-main-row-gap: 0.75rem;
+}
+
+.reply-row {
+    margin-left: calc(var(--pfp-size) + var(--msg-main-row-gap));
+    position: relative;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.reply-jump {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.reply-jump:focus-visible {
+    outline: 1px solid var(--ring);
+
+    outline-offset: -1px;
+
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+.reply-row:is(:hover, :focus-within) .connector {
+    --connector-color: var(--foreground);
+}
+
+.reply-row:is(:hover, :focus-within) .reply-message-text {
+    color: var(--foreground);
+}
+
+.reply-preview {
+    position: relative;
+    pointer-events: none;
+    min-width: 0;
+    max-width: 100%;
+    line-height: 1.2;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+
+    line-clamp: 2;
+}
+
+.reply-user-display {
+    pointer-events: auto;
+    display: inline-flex;
+    vertical-align: middle;
+    margin-right: 0.35rem;
+}
+
+.reply-message-text {
+    pointer-events: auto;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.reply-preview > markdown-renderer.reply-message-text {
+    display: inline;
+}
+
+.connector {
+    --connector-color: var(--border);
+    --border-w: 2px;
+    --w: calc((var(--pfp-size) / 2) + var(--msg-main-row-gap) - (var(--border-w) / 2));
+
+    position: absolute;
+    width: var(--w);
+    top: calc((var(--parent-pfp-size) / 2) - (var(--border-w) / 2));
+    height: calc(100% - (var(--parent-pfp-size) / 2) + var(--msg-container-gap));
+    left: calc((var(--w) * -1) - var(--border-w));
+    background-color: transparent;
+    border-top-left-radius: 6px;
+    border-left: var(--border-w) solid var(--connector-color);
+    border-top: var(--border-w) solid var(--connector-color);
+}
+
+.message-state { color: var(--muted-foreground); font-size: .7rem; text-transform: capitalize; }.message-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-body { display: flex; flex-direction: column; gap: .125rem; min-width: 0; }
+.bot-command-status { color: var(--muted-foreground); font-style: italic; }
+.forwarded-message-card {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 800px);
+  min-width: 0;
+  padding: .25rem 0 .25rem .75rem;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+:host(.compact-message-preview) .message-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-height: 3em; overflow: hidden; }

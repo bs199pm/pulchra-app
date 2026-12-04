@@ -1,0 +1,317 @@
+:host {
+  // Constrain the scrolling editor, not its non-scrolling frame.
+  --message-editor-max-height: min(15lh, calc(40dvh - 1.125rem));
+  position: relative;
+  container-name: send-message;
+  container-type: inline-size;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message-send-restricted {
+  min-height: 3rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.625rem 1rem;
+  overflow: hidden;
+  border-color: color-mix(in oklch, var(--warning) 48%, var(--border));
+}
+
+:host(.fill-height) {
+  display: flex;
+  flex-direction: column;
+  --message-editor-height: 100%;
+  --message-editor-max-height: none;
+}
+:host(.fill-height) .markdown-selection-toolbar { flex: none; }
+:host(.fill-height) .send-message-container { flex: 1; min-height: 0; max-height: none; }
+:host(.fill-height) .main-message-area { flex: 1; min-height: 0; align-items: start; grid-template-rows: minmax(0, 1fr); }
+:host(.fill-height) .message-content { height: 100%; min-height: 0; }
+:host(.fill-height) message-text-editor { height: 100%; min-height: 0; }
+
+.message-send-restricted [hlmAlertIcon] {
+  color: var(--warning);
+}
+
+.message-send-restricted [hlmAlertTitle],
+.message-send-restricted [hlmAlertDescription] {
+  overflow-wrap: anywhere;
+}
+
+.markdown-selection-toolbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.125rem;
+  padding: 0.25rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--popover);
+  box-shadow: 0 -0.5rem 1.5rem var(--shadow-medium);
+  scrollbar-width: none;
+}
+
+.markdown-selection-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.markdown-toolbar-separator {
+  flex: 0 0 1px;
+  height: 0.875rem;
+  margin-inline: 0.25rem;
+  background: var(--border);
+}
+
+.markdown-toolbar-page-title {
+  flex: 0 0 auto;
+  margin-inline: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.markdown-color-tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: min(var(--radius-md), 10px);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.markdown-color-tool:hover {
+  background-color: var(--muted);
+}
+
+.markdown-color-tool:has(input:focus-visible) {
+  border-color: var(--ring);
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+}
+
+.markdown-color-tool input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.markdown-color-indicator {
+  position: absolute;
+  right: 0.2rem;
+  bottom: 0.15rem;
+  left: 0.2rem;
+  height: 0.125rem;
+  border-radius: 999px;
+  background-color: var(--format-color);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 22%, transparent);
+  pointer-events: none;
+}
+
+.send-message-container {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 3rem;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  background: color-mix(in oklch, var(--background) 58%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+}
+
+.send-message-container.markdown-toolbar-open {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+// The toolbar sits above the input group. Join their focus rings at the seam
+// without changing the toolbar's height or covering its controls.
+:host:has(message-text-editor:focus-within) .markdown-selection-toolbar {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  clip-path: inset(-3px -3px 0 -3px);
+}
+
+.send-message-container.markdown-toolbar-open:has(message-text-editor:focus-within) {
+  border-top-color: var(--border);
+  clip-path: inset(0 -3px -3px -3px);
+}
+
+.reply-to-area {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background-color: color-mix(in oklch, var(--card) 36%, transparent);
+}
+
+.reply-to-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.reply-to-copy p {
+  margin: 0;
+}
+
+.main-message-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.message-content {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+
+message-text-editor {
+  width: 100%;
+}
+
+.action-buttons {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.action-buttons-top-aligned {
+  align-self: flex-start;
+}
+
+@container send-message (max-width: 22rem) {
+  .action-buttons {
+    flex-direction: column;
+  }
+}
+
+.attachment-list {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 22rem));
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.attachment {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  padding: .6875rem .75rem;
+  gap: .75rem;
+  min-height: 4rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+}
+
+.attachment-info {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+}
+
+.attachment-remove { color: var(--destructive); }
+
+.thumbnail {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: var(--card);
+}
+
+.attachment p {
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+
+.markdown-toolbar-toggle[aria-pressed='true'] {
+  color: var(--primary);
+  background-color: var(--accent);
+}
+
+.markdown-color-tool:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.attachment-preview { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.composer-secondary-action {
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.composer-secondary-action:hover,
+.composer-secondary-action:focus-visible {
+  color: var(--foreground);
+}
+.attachment-actions { display: flex; align-items: center; flex: 0 0 auto; gap: .125rem; }
+.attachment-spoiler-toggle { color: var(--muted-foreground); }
+.attachment-spoiler-toggle[aria-pressed='true'] { color: var(--foreground); }
+.spoiler-thumbnail { filter: blur(6px); opacity: .6; }
+.composer-link-preview {
+  position: relative;
+  max-width: 34rem;
+  --link-preview-copy-end-padding: 2.5rem;
+}
+
+.link-preview-remove {
+  position: absolute;
+  top: .375rem;
+  right: .375rem;
+  background: var(--card);
+}
+.emoji-suggestions { width: 100%; padding: .5rem; border-bottom: 1px solid var(--border); }
+.emoji-suggestions [role="option"] { display: flex; justify-content: flex-start; gap: .5rem; width: 100%; }
+.emoji-suggestions [aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
+.emoji-suggestions img { flex: 0 0 24px; object-fit: contain; }
+.emoji-suggestions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.attachment-type { font-size: .75rem; color: var(--muted-foreground); }
+.attachment p { font-weight: 500; }

@@ -1,0 +1,34 @@
+:host {
+    display: block;
+    width: 100%;
+    border-bottom: 1px solid var(--border);
+    background-color: color-mix(in oklch, var(--card) 36%, transparent);
+}
+
+.user-list {
+    width: 100%;
+    /* Three 2rem content-sized buttons plus the list's vertical padding. */
+    max-height: 6.5rem;
+    overflow-y: auto;
+    padding: 0.25rem 0.5rem;
+}
+
+.user-button {
+    width: 100%;
+    justify-content: flex-start;
+}
+
+.user-search-skeleton {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding-inline: 0.75rem;
+}
+
+.empty-message {
+    margin: 0;
+    padding: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+}

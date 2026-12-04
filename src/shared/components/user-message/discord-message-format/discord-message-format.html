@@ -1,0 +1,354 @@
+@let shouldCollapse = sameUserAbove && !parentMessageID();
+
+<div
+    #messageContainer
+    messageSurface
+    [grouped]="shouldCollapse"
+    [highlighted]="isHighlighted"
+    class="message-container {{ message()?.deliveryStatus ?? '' }}"
+    [class.long-press-active]="longPressActionsOpen()"
+    (pointerdown)="onMessagePointerDown($event)"
+    (pointermove)="onMessagePointerMove($event)"
+    (pointerup)="onMessagePointerEnd($event)"
+    (pointercancel)="onMessagePointerEnd($event)"
+    (contextmenu)="onMessageContextMenu($event)"
+>
+    @if (parentMessageID()) {
+        @if (parentMessage(); as parent) {
+            <div class="reply-row" (click)="onReplyClick($event)">
+                <div class="connector"></div>
+
+                <div class="reply-preview text-sm">
+                    @if (parent.isBlocked) {
+                        <span class="reply-user-display blocked-user-name">Blocked user</span>
+                    } @else if (parent.isAnonymous) {
+                        <span class="reply-user-display anonymous-name">Anonymous</span>
+                    } @else {
+                        <user-display
+                            class="reply-user-display"
+                            style="--user-role-icon-size: 14px"
+                            [userID]="parent.userID"
+                            [showUsername]="false"
+                            [showActivityStatus]="false"
+                            [profilePictureSize]="18"
+                            [displayNameSize]="'text-sm'"
+                            [contentGap]="0.25"
+                        ></user-display>
+                    }
+
+                    @if (parent.isBlocked) {
+                        <span class="reply-message-text text-muted-foreground">Message blocked</span>
+                    } @else if (parent.message.trim()) {
+                        <markdown-renderer
+                            class="reply-message-text text-muted-foreground"
+                            [markdown]="parent.message"
+                        ></markdown-renderer>
+                    } @else {
+                        @let count = parent.attachmentIDs?.length ?? 0;
+                        <span class="reply-message-text text-muted-foreground">[{{ count }} {{ count === 1 ? 'attachment' : 'attachments' }}]</span>
+                    }
+                </div>
+            </div>
+        }
+        @else {
+            <div class="reply-row deleted">
+                <div class="connector"></div>
+
+                <div class="reply-preview text-sm">
+                    <span class="reply-user-display">[deleted]</span>
+                    <span class="reply-message-text text-muted-foreground">[deleted message]</span>
+                </div>
+            </div>
+        }
+    }
+
+    <ng-template #avatar>
+        <user-display [userID]="message()?.userID" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
+    </ng-template>
+    <ng-template #author>
+        <user-display [userID]="message()?.userID" [showProfilePicture]="false" [showUsername]="false" />
+    </ng-template>
+    <div messageRow [grouped]="shouldCollapse" [timestampMs]="messageTimestampMs()"
+        [authorKind]="message()?.isBlocked ? 'blocked' : message()?.isAnonymous ? 'anonymous' : 'user'"
+        [own]="isOwnMessage()" [avatar]="avatar" [author]="author">
+            @if (message()?.isBlocked || message()?.message || message()?.deliveryStatus === 'failed' || isEditing()) {
+            <div class="message-text-row">
+                @if (message()?.isBlocked) {
+                    <p class="blocked-message text-sm text-muted-foreground">Message blocked</p>
+                } @else if (isEditing()) {
+                    <div class="message-edit-area">
+                        <message-composer [editing]="true" [autofocus]="true"
+                            [allowEmptyEdit]="!!message()?.attachmentIDs?.length || !!message()?.forwardedMessage || !!message()?.sharedPostID"
+                            [value]="editingMessageText()" [disabled]="editActionPending()"
+                            [mentionUsers]="userService.users()" [mentionRoles]="roleCatalog.roles()"
+                            [mentionChannels]="channelService.boardChannels()"
+                            (valueChange)="onEditingMessageTextChange($event)"
+                            (messageSubmit)="submitMessageEdit($event)" (editCancelled)="cancelEditing()" />
+
+                        @if (editError(); as error) {
+                            <p class="message-edit-error text-xs">{{ error }}</p>
+                        }
+                    </div>
+                } @else {
+                    <div #messageText class="message-text">
+                        <markdown-renderer
+                            class="message-markdown"
+                            [markdown]="displayedMessageText()"
+                            [enlargeEmojiOnly]="true"
+                        ></markdown-renderer>
+
+                        @if (message()?.isEdited) {
+                            <span
+                                class="message-edited-label text-xs text-muted-foreground"
+                                [title]="'Edited ' + displayedEditedTimestamp()"
+                            >(edited)</span>
+                        }
+
+                        @if (isMessageOverflowing()) {
+                            <button
+                                hlmBtn
+                                type="button"
+                                variant="link"
+                                size="xs"
+                                class="message-expand-toggle text-sm font-semibold"
+                                [attr.aria-expanded]="isMessageExpanded()"
+                                (click)="toggleMessageExpansion()"
+                            >
+                                {{ isMessageExpanded() ? 'Read less' : 'Read more' }}
+                            </button>
+                        }
+                    </div>
+
+                    <p
+                        #messageTextMeasurer
+                        class="message-text message-text-measurer"
+                        aria-hidden="true"
+                    >
+                        <span #messageTextMeasureValue></span>
+                        <button
+                            hlmBtn
+                            #messageTextMeasureButton
+                            type="button"
+                            variant="link"
+                            size="xs"
+                            class="message-expand-toggle text-sm font-semibold"
+                            tabindex="-1"
+                        >Read more</button>
+                    </p>
+
+                    @if (message()?.deliveryStatus === 'failed') {
+                        <div class="message-failure">
+                            <google-icon [size]="14" [fill]="1">error</google-icon>
+                            <p class="text-xs">Failed to deliver</p>
+                        </div>
+                    }
+                }
+            </div>
+            }
+
+            @if (forwardedMessage(); as forwarded) {
+                <forwarded-message-card
+                    [forwardedMessage]="forwarded"
+                ></forwarded-message-card>
+            }
+
+            @if (sharedPostID(); as postID) {
+                <post-embed-card [postID]="postID" [ownerID]="message()?.sharedPostOwnerID" />
+            }
+
+            @if (message()?.linkPreview; as preview) {
+              <link-preview-card [preview]="preview">
+                @if (preview.image_attachment_index !== null) {
+                  <media-display [mediaID]="message()?.attachmentIDs?.[preview.image_attachment_index]" [alt]="preview.title" />
+                }
+              </link-preview-card>
+            }
+            @if (attachmentIDs().length > 0) {
+                <div [class]="attachmentGridClass(attachmentIDs())">
+                    @for (attachmentID of attachmentIDs(); track attachmentID) {
+                        <div class="attachment">
+                            <media-display
+                                [mediaID]="attachmentID"
+                                [galleryMediaIDs]="attachmentIDs()"
+                                enableFullSizeOverlay
+                            ></media-display>
+                        </div>
+                    }
+                </div>
+            } @else if (localAttachmentPreviews().length > 0) {
+                <div [class]="attachmentGridClass(localAttachmentPreviews())">
+                    @for (preview of localAttachmentPreviews(); track preview.url) {
+                        <div
+                            class="attachment"
+                            [class.local-spoiler-concealed]="isLocalAttachmentSpoilerConcealed(preview)"
+                        >
+                            @if (isImageAttachmentPreview(preview.mimeType)) {
+                                <img
+                                    class="local-attachment-preview"
+                                    [src]="preview.url"
+                                    [attr.aria-hidden]="isLocalAttachmentSpoilerConcealed(preview) ? 'true' : null"
+                                    [alt]="preview.fileName">
+                            } @else {
+                                <video
+                                    class="local-attachment-preview"
+                                    [src]="preview.url"
+                                    [attr.aria-hidden]="isLocalAttachmentSpoilerConcealed(preview) ? 'true' : null"
+                                    controls
+                                    preload="metadata"></video>
+                            }
+                            @if (isLocalAttachmentSpoilerConcealed(preview)) {
+                                <button
+                                    hlmBtn
+                                    type="button"
+                                    variant="ghost"
+                                    class="local-spoiler-reveal"
+                                    aria-label="Reveal spoilered media"
+                                    (click)="revealLocalAttachmentSpoiler($event, preview.url)"
+                                >
+                                    <span>Spoiler</span>
+                                    <small class="text-muted-foreground">Click to reveal</small>
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            
+            @if (displayedReactions().length > 0) {
+                <div class="reaction-row">
+                    @for (reaction of displayedReactions(); track reaction.emoji) {
+                        <button
+                            hlmBtn
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            class="reaction-button"
+                            messageReaction [emoji]="reaction.emoji" [count]="reaction.count" [selected]="reaction.isMine"
+                            [disabled]="reactionActionPending() || !canToggleReaction(reaction)"
+                            [label]="reaction.emoji + ', ' + reaction.count + ' reactions' + (reaction.identitiesVisible ? '. Long press to see who reacted' : '')"
+                            (pointerdown)="onReactionPointerDown($event, reaction.emoji)"
+                            (pointermove)="onReactionPointerMove($event)"
+                            (pointerup)="onReactionPointerEnd($event)"
+                            (pointercancel)="onReactionPointerEnd($event)"
+                            (contextmenu)="onReactionContextMenu($event)"
+                            (click)="onReactionClick($event, reaction.emoji)"
+                        >
+
+                        </button>
+                    }
+
+                    @if (canAddReaction()) {
+                        <emoji-selector
+                            class="reaction-add-button"
+                            [emojiSize]="16"
+                            (emojiSelected)="addReaction($event)"
+                        ></emoji-selector>
+                    }
+                </div>
+            }
+    </div>
+    @if (!longPressActionsOpen()) {
+      <ng-container [ngTemplateOutlet]="messageActionsPopover" />
+    }
+</div>
+
+<hlm-drawer
+    #reactionDetailsDrawer="hlmDrawer"
+    direction="bottom"
+    (closed)="onReactionDetailsDrawerClosed()"
+>
+    <hlm-drawer-content *hlmDrawerPortal>
+        <hlm-drawer-header class="reaction-details-drawer-header">
+            <div class="reaction-details-heading">
+                @if (selectedReactionEmoji(); as emoji) {
+                    <emoji-display [emojiIdentifier]="emoji" [size]="24"></emoji-display>
+                }
+                <div>
+                    <h3 hlmDrawerTitle>Reactions</h3>
+                    <p hlmDrawerDescription>
+                        {{ selectedReactionUserIDs().length }}
+                        {{ selectedReactionUserIDs().length === 1 ? 'person' : 'people' }} reacted
+                    </p>
+                </div>
+            </div>
+
+            <button
+                hlmBtn
+                hlmDrawerClose
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close reaction details"
+            >
+                <google-icon>close</google-icon>
+            </button>
+        </hlm-drawer-header>
+
+        <div class="reaction-details-drawer-body">
+            <ng-container [ngTemplateOutlet]="reactionUsersList"></ng-container>
+        </div>
+    </hlm-drawer-content>
+</hlm-drawer>
+
+<mobile-forward-message-drawer
+    #mobileForwardDrawer
+    [content]="shareableMessage()"
+></mobile-forward-message-drawer>
+
+<ng-template #reactionDetailsPopover>
+    <div class="reaction-details-popover">
+        <div class="reaction-details-heading">
+            @if (selectedReactionEmoji(); as emoji) {
+                <emoji-display [emojiIdentifier]="emoji" [size]="24"></emoji-display>
+            }
+            <div>
+                <p class="font-semibold">Reactions</p>
+                <p class="text-xs text-muted-foreground">
+                    {{ selectedReactionUserIDs().length }}
+                    {{ selectedReactionUserIDs().length === 1 ? 'person' : 'people' }} reacted
+                </p>
+            </div>
+        </div>
+
+        <ng-container [ngTemplateOutlet]="reactionUsersList"></ng-container>
+    </div>
+</ng-template>
+
+<ng-template #reactionUsersList>
+    <div class="reaction-user-list">
+        @for (userID of selectedReactionUserIDs(); track userID) {
+            <div class="reaction-user-row">
+                <user-display
+                    [userID]="userID"
+                    [showUsername]="false"
+                    [showActivityStatus]="false"
+                    [showDisplayNameStyles]="false"
+                    [profilePictureSize]="32"
+                    [displayNameSize]="'text-sm'"
+                    [clickable]="false"
+                ></user-display>
+
+                @if (isMyReactionUser(userID)) {
+                    <span class="text-xs text-muted-foreground">You</span>
+                }
+            </div>
+        }
+    </div>
+</ng-template>
+
+<ng-template #messageActionsPopover let-overlayRef="overlayRef" let-close="close">
+  @if (!message()?.isBlocked && !isEditing()) {
+    <message-actions [floating]="!!overlayRef" [overlayParent]="overlayRef" [emojiPicker]="messageEmojiPicker"
+      [canReact]="canAddReaction()" [canEdit]="canEditMessage()" [canReply]="canReplyToMessage()"
+      [canForward]="canForwardMessage()" [canPin]="canTogglePinnedState()" [pinned]="message()?.isPinned ?? false"
+      [canDelete]="canDeleteMessage()" [canReport]="canReportMessage()" [canCopy]="!!message()?.message"
+      [disabled]="editActionPending()" [pinDisabled]="pinActionPending()" [deleteDisabled]="deleteActionPending()"
+      (editRequested)="startEditing(); close?.()" (replyRequested)="onReplyActionClick($event); close?.()"
+      (forwardRequested)="openForwardDialog(); close?.()" (copyRequested)="copyMessageText(); close?.()"
+      (pinRequested)="toggleMessagePinnedState()" (deleteRequested)="deleteMessage(); close?.()"
+      (reportRequested)="close?.(); reportMessage()" />
+  }
+</ng-template>
+<ng-template #messageEmojiPicker let-overlayRef="overlayRef" let-close="close">
+  <emoji-panel [overlayParentRef]="overlayRef" (emojiSelected)="addReaction($event); close()" />
+</ng-template>

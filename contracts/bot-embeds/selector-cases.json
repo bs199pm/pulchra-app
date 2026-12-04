@@ -1,0 +1,106 @@
+[
+  [
+    "button, .primary:hover, #save:focus-visible",
+    true
+  ],
+  [
+    "input[type=\"checkbox\"]:checked + .thumb",
+    true
+  ],
+  [
+    ".group:has(> input:checked) .label",
+    true
+  ],
+  [
+    ":is(button, input):not(:disabled)",
+    true
+  ],
+  [
+    "[data-state^=\"open\"] ~ span::before",
+    true
+  ],
+  [
+    "[aria-disabled=\"true\"]",
+    true
+  ],
+  [
+    "*:where(:first-child, :last-child)",
+    true
+  ],
+  [
+    "li:nth-child(2n + 1)",
+    true
+  ],
+  [
+    "input::placeholder",
+    true
+  ],
+  [
+    "::selection",
+    true
+  ],
+  [
+    "details[open] > summary",
+    true
+  ],
+  [
+    ":host",
+    false
+  ],
+  [
+    ":host-context(body)",
+    false
+  ],
+  [
+    "::slotted(*)",
+    false
+  ],
+  [
+    ":visited",
+    false
+  ],
+  [
+    "[href^=\"https\"]",
+    false
+  ],
+  [
+    "[data-embed-root]",
+    false
+  ],
+  [
+    "button,",
+    false
+  ],
+  [
+    "button >",
+    false
+  ],
+  [
+    ":has(:has(input))",
+    false
+  ],
+  [
+    ".a; color:red",
+    false
+  ],
+  [
+    ":nth-child(x)",
+    false
+  ],
+  [
+    "[class~=\"hover:bg-blue-500\"]",
+    true
+  ],
+  [
+    "[class~=\"!h-4.5\"]",
+    true
+  ],
+  [
+    ":has(::before)",
+    false
+  ],
+  [
+    ":is(::selection)",
+    false
+  ]
+]

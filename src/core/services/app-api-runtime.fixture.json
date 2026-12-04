@@ -1,0 +1,405 @@
+{
+  "api_info": {
+    "api_major": 0,
+    "api_minor": 5,
+    "schema_sha256": "ef85b057b76ebd4d69f42c9bae8cd3f4e0d7d26a47ddf569df8ed0181d056fb4",
+    "core_build_id": "mock-core-0.2",
+    "protocol_profile": "0.5.0",
+    "wire_registry_revision": 12,
+    "supported_features": [
+      "deterministic_mock",
+      "explicit_cancellation",
+      "bounded_events",
+      "truthful_f5_status"
+    ],
+    "platform_capabilities": [
+      "read_status",
+      "read_content",
+      "lock"
+    ],
+    "core_instance_id": "core_mock-golden",
+    "lock_status": {
+      "phase": "locked",
+      "inactivity_deadline_ms": null,
+      "absolute_deadline_ms": null,
+      "degraded_reason": null
+    },
+    "state_revision": "0"
+  },
+  "command_outcomes": [
+    {
+      "kind": "accepted",
+      "args": {
+        "receipt": {
+          "operation_id": "op_mock-golden",
+          "phase": "queued",
+          "accepted_revision": "1"
+        }
+      }
+    },
+    {
+      "kind": "confirmation_required",
+      "args": {
+        "challenge": {
+          "confirmation_id": "confirmation_mock-golden",
+          "action": {
+            "kind": "begin_recovery"
+          },
+          "bound_revision": "1",
+          "expires_at_tick": "5"
+        }
+      }
+    }
+  ],
+  "query_results": [
+    {
+      "kind": "api_info",
+      "args": {
+        "value": {
+          "api_major": 0,
+          "api_minor": 5,
+          "schema_sha256": "ef85b057b76ebd4d69f42c9bae8cd3f4e0d7d26a47ddf569df8ed0181d056fb4",
+          "core_build_id": "mock-core-0.2",
+          "protocol_profile": "0.5.0",
+          "wire_registry_revision": 12,
+          "supported_features": [
+            "deterministic_mock",
+            "explicit_cancellation",
+            "bounded_events",
+            "truthful_f5_status"
+          ],
+          "platform_capabilities": [
+            "read_status",
+            "read_content",
+            "lock"
+          ],
+          "core_instance_id": "core_mock-golden",
+          "lock_status": {
+            "phase": "locked",
+            "inactivity_deadline_ms": null,
+            "absolute_deadline_ms": null,
+            "degraded_reason": null
+          },
+          "state_revision": "0"
+        }
+      }
+    },
+    {
+      "kind": "lock_status",
+      "args": {
+        "value": {
+          "phase": "locked",
+          "inactivity_deadline_ms": null,
+          "absolute_deadline_ms": null,
+          "degraded_reason": null
+        }
+      }
+    },
+    {
+      "kind": "operation_status",
+      "args": {
+        "value": {
+          "operation_id": "op_mock-golden",
+          "phase": "succeeded",
+          "accepted_revision": "1",
+          "completed_revision": "2",
+          "terminal_message": null,
+          "result": {
+            "kind": "sync_requested"
+          }
+        }
+      }
+    },
+    {
+      "kind": "summary",
+      "args": {
+        "value": {
+          "rows": [
+            {
+              "resource_id": "resource_mock-golden",
+              "title": "Golden row",
+              "state": "decryptable",
+              "validation_state": "decryptable"
+            }
+          ],
+          "next_cursor": null,
+          "revision": "2"
+        }
+      }
+    },
+    {
+      "kind": "node_status",
+      "args": {
+        "value": {
+          "rows": [],
+          "revision": "7"
+        }
+      }
+    },
+    {
+      "kind": "ratchet_statuses",
+      "args": {
+        "value": {
+          "rows": [
+            {
+              "resource_id": "resource_mock-ratchet",
+              "progress": {
+                "kind": "post_quantum_output_observed",
+                "args": {
+                  "epoch": "18446744073709551615"
+                }
+              }
+            }
+          ],
+          "next_cursor": null,
+          "revision": "7"
+        }
+      }
+    },
+    {
+      "kind": "replica_health",
+      "args": {
+        "value": {
+          "rows": [
+            {
+              "resource_id": "resource_mock-replica",
+              "state": "only_one_copy_observed",
+              "local_complete_copy": true,
+              "distinct_remote_observations": 0,
+              "observed_copy_count": 1,
+              "newest_observation_age_ms": null,
+              "warning": "only_one_observed_copy_not_guaranteed_backup"
+            }
+          ],
+          "next_cursor": null,
+          "revision": "7"
+        }
+      }
+    },
+    {
+      "kind": "archive_statuses",
+      "args": {
+        "value": {
+          "rows": [
+            {
+              "resource_id": "resource_mock-archive",
+              "policy": {
+                "kind": "no_local_history"
+              },
+              "state": "disabled"
+            }
+          ],
+          "next_cursor": null,
+          "revision": "7"
+        }
+      }
+    }
+  ],
+  "subscription_receipt": {
+    "subscription_id": "subscription_mock-golden",
+    "core_instance_id": "core_mock-golden",
+    "next_cursor": {
+      "core_instance_id": "core_mock-golden",
+      "revision": "0"
+    }
+  },
+  "event_batch": {
+    "subscription_id": "subscription_mock-golden",
+    "events": [
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "1",
+        "event": {
+          "kind": "lock_state_changed",
+          "args": {
+            "status": {
+              "phase": "locked",
+              "inactivity_deadline_ms": null,
+              "absolute_deadline_ms": null,
+              "degraded_reason": null
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "2",
+        "event": {
+          "kind": "confirmation_required",
+          "args": {
+            "challenge": {
+              "confirmation_id": "confirmation_mock-golden",
+              "action": {
+                "kind": "begin_recovery"
+              },
+              "bound_revision": "1",
+              "expires_at_tick": "5"
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "3",
+        "event": {
+          "kind": "operation_completed",
+          "args": {
+            "status": {
+              "operation_id": "op_mock-golden",
+              "phase": "succeeded",
+              "accepted_revision": "1",
+              "completed_revision": "3",
+              "terminal_message": null,
+              "result": {
+                "kind": "sync_requested"
+              }
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "4",
+        "event": {
+          "kind": "state_revision_advanced"
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "5",
+        "event": {
+          "kind": "view_invalidated",
+          "args": {
+            "resource_ids": [
+              "resource_mock-golden"
+            ]
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "6",
+        "event": {
+          "kind": "conflict_state_changed",
+          "args": {
+            "resource_id": "resource_mock-golden",
+            "state": "conflict"
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "7",
+        "event": {
+          "kind": "connectivity_changed",
+          "args": {
+            "online": false
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "8",
+        "event": {
+          "kind": "sync_progress_changed",
+          "args": {
+            "completed": "1",
+            "total": "2"
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "9",
+        "event": {
+          "kind": "ratchet_progress_changed",
+          "args": {
+            "resource_id": "resource_mock-ratchet",
+            "progress": {
+              "kind": "stalled"
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "10",
+        "event": {
+          "kind": "replica_health_changed",
+          "args": {
+            "health": {
+              "resource_id": "resource_mock-replica",
+              "state": "below_target_observed",
+              "local_complete_copy": true,
+              "distinct_remote_observations": 1,
+              "observed_copy_count": 2,
+              "newest_observation_age_ms": "5",
+              "warning": null
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "11",
+        "event": {
+          "kind": "archive_status_changed",
+          "args": {
+            "status": {
+              "resource_id": "resource_mock-archive",
+              "policy": {
+                "kind": "bounded",
+                "args": {
+                  "maximum_entries": 10
+                }
+              },
+              "state": "protected_entry_observed"
+            }
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "12",
+        "event": {
+          "kind": "quota_warning",
+          "args": {
+            "used": "1",
+            "maximum": "2"
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "13",
+        "event": {
+          "kind": "resync_required",
+          "args": {
+            "earliest_available": "4"
+          }
+        }
+      },
+      {
+        "core_instance_id": "core_mock-golden",
+        "revision": "14",
+        "event": {
+          "kind": "subscription_closed",
+          "args": {
+            "reason": "locked"
+          }
+        }
+      }
+    ],
+    "next_cursor": {
+      "core_instance_id": "core_mock-golden",
+      "revision": "14"
+    }
+  },
+  "cancellation_outcomes": [
+    "cancelled",
+    "cancellation_requested",
+    "too_late_to_cancel",
+    "subscription_cancelled",
+    "confirmation_cancelled"
+  ]
+}

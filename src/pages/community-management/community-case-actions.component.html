@@ -1,0 +1,92 @@
+<section [attr.aria-labelledby]="showHeading() ? 'case-actions-heading' : null" [attr.aria-label]="showHeading() ? null : 'Punishment history'">
+  @if (showHeading()) {<h3 id="case-actions-heading" [class.sr-only]="!!externalFormId()">Punishments</h3>}
+  @if (error()) {<p class="error" role="alert">{{error()}}</p>}
+  @if (loadError()) {<p role="status">{{loadError()}}</p>}
+  @if (busy() && !page()) {<app-skeleton-layout label="Loading punishments" layout="form" />}
+  @if (page(); as p) {
+    @if (!prepareOnly()) {
+    @for (row of p.rows; track row.id) {
+      <article class="action-record"><h4>{{punishmentKindLabel(row.action.kind) || row.action.kind.replaceAll('_', ' ')}} <span class="badge">{{row.state}}</span></h4>
+        <p>{{row.reason}}</p><p class="hint">{{row.starts_ms | date:'short'}} &middot; {{row.expires_ms ? ('Ends ' + (row.expires_ms | date:'short')) : 'No expiry'}}</p>
+        @if (row.private_note) {<p class="private-note">Private note: {{row.private_note}}</p>}
+        @if (row.reversal_reason) {<p>Revocation reason: {{row.reversal_reason}}</p>}
+        @if (row.state === 'active' && report().can_review && p.can_revoke) {
+          @if (revoking() === row.id) {
+            <label for="reversal-reason">Revocation reason</label>
+            <textarea hlmTextarea id="reversal-reason" [formControl]="reversalReason" [readOnly]="busy() || !!retryReversal()" maxlength="4096"></textarea>
+            <button hlmBtn type="button" [disabled]="busy() || accessStale() || !reversalReason.value.trim()" (click)="revoke()">{{retryReversal() ? 'Retry revocation' : 'Confirm revocation'}}</button>
+            @if (!retryReversal()) {<button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="editReversal(null)">Cancel</button>}
+          } @else {
+            <button hlmBtn variant="outline" type="button" [disabled]="busy() || accessStale() || !!revoking()" (click)="editReversal(row.id)">Revoke</button>
+          }
+        }
+      </article>
+    }
+    @if (!p.rows.length) {<p>No punishment has been applied to this case.</p>}
+    }
+    @if (prepareOnly() && punishmentBlock(); as reason) {<p role="status">{{reason}}</p>}
+    @if (prepareOnly() && report().can_review && report().row.subject && !punishmentBlock()) {
+      <form [attr.id]="externalFormId()" [formGroup]="form" (ngSubmit)="apply()"><fieldset [disabled]="isPending() || accessStale()"><legend [class.sr-only]="!!externalFormId()">Apply punishment</legend>
+        @if (configurationMode() === 'saved' && defaultsLoaded()) {
+          <div class="field"><label for="punishment-default">Saved punishment default</label><hlm-select [value]="selectedDefaultChanged() ? '' : (selectedDefault()?.id ?? '')" (valueChange)="selectDefault($event ?? '')" [disabled]="(isPending() || accessStale())" [itemToString]="punishmentDefaultLabel">
+            <hlm-select-trigger buttonId="punishment-default" class="w-full"><hlm-select-value [placeholder]="punishmentDefaultLabel('')" /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Saved punishment default">
+            <hlm-select-item value="" [disabled]="true">Choose a saved default</hlm-select-item>
+            @for (item of defaults(); track item.id) {<hlm-select-item [value]="item.id" [disabled]="!supportedDefault(item)">{{item.name}} (v{{item.version}}){{supportedDefault(item) ? '' : ' - not available yet'}}</hlm-select-item>}
+          </hlm-select-content>
+          </hlm-select></div>
+          @if (!defaults().length) {<p>No enabled punishment defaults.</p>}
+        }
+        @if (selectedDefault(); as selected) {
+          <p role="status">Using {{selected.name}}, version {{selected.version}}. Its action and duration will be retained with this case.</p>
+          @if (selectedDefaultChanged()) {<p role="status">This saved punishment changed. Choose it again before continuing.</p>}
+          <p>Action: {{punishmentKindLabel(form.controls.action.value)}}</p>
+          @if (form.controls.action.value === 'restriction' || form.controls.action.value === 'channel_ban') {
+            <p>Duration: {{form.controls.duration.value ? form.controls.duration.value + ' seconds' : 'No expiry'}}</p>
+            <p>Scope: {{punishmentChannelLabel(form.controls.channel.value)}}</p>
+          }
+        }
+        @if (configurationMode() === 'custom') {
+        <fieldset><legend class="sr-only">Action settings</legend>
+        <div class="field"><label for="punishment-kind">Action</label><hlm-select formControlName="action" [itemToString]="punishmentKindLabel">
+            <hlm-select-trigger buttonId="punishment-kind" class="w-full"><hlm-select-value [placeholder]="punishmentKindLabel('')" /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Action"><hlm-select-item value="warning">Warning</hlm-select-item>@if(canHideContent()){<hlm-select-item value="hide_content">Hide reported content</hlm-select-item>}<hlm-select-item value="restriction">Capability restriction / timeout</hlm-select-item><hlm-select-item value="channel_ban">Channel ban</hlm-select-item></hlm-select-content>
+          </hlm-select></div>
+        @if (form.controls.action.value === 'restriction' || form.controls.action.value === 'channel_ban') {
+          <div class="field"><label for="punishment-duration">Duration in seconds</label><input hlmInput id="punishment-duration" formControlName="duration" inputmode="numeric"><small>60 to 31,536,000 seconds. Leave empty for no expiry.</small></div>
+          <div class="field"><label for="punishment-channel">Scope</label><hlm-select formControlName="channel" [itemToString]="punishmentChannelLabel">
+            <hlm-select-trigger buttonId="punishment-channel" class="w-full">
+              @if (selectedChannel(); as channel) {<ng-container *ngTemplateOutlet="scopeChannel; context: {$implicit: channel}" />}
+              @else {<hlm-select-value [placeholder]="punishmentChannelLabel('')" />}
+            </hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Scope"><hlm-select-item value="">{{form.controls.action.value === 'channel_ban' ? 'Choose a channel' : 'Entire community'}}</hlm-select-item>@for (channel of channels(); track channel.id) {<hlm-select-item [value]="channel.id"><ng-container *ngTemplateOutlet="scopeChannel; context: {$implicit: channel}" /></hlm-select-item>}</hlm-select-content>
+          </hlm-select></div>
+        }
+        @if (form.controls.action.value === 'restriction') {
+          <fieldset><legend>Capabilities denied while active</legend>
+            @for (group of permissionGroups; track group.name) {
+              <fieldset class="permission-group"><legend>{{group.name}}</legend>
+                <div class="permission-grid">
+                  @for (permission of group.permissions; track permission.index) {
+                    <label><hlm-checkbox [checked]="has(permission.bit)" (checkedChange)="toggle(permission.bit, $event)"
+                      [disabled]="isPending() || accessStale() || !!selectedDefault()" />{{permission.label}}</label>
+                  }
+                </div>
+              </fieldset>
+            }
+          </fieldset>
+        }
+        </fieldset>
+        }
+        <div class="field"><label for="punishment-reason">Reason shown to the member</label><textarea hlmTextarea id="punishment-reason" formControlName="reason"></textarea><small>Required.</small></div>
+        @if (!externalFormId()) {<button hlmBtn type="submit" [disabled]="!canSubmit()">{{submitLabel()}}</button>}
+      </fieldset></form>
+    }
+  }
+</section>
+<ng-template #scopeChannel let-channel>
+  <div channelPresentation [name]="channel.name" [compact]="true" [showDescription]="false" [hasImage]="!!channel.icon">
+    @if (channel.icon) {<media-display [mediaID]="channel.icon" [channelID]="channel.channelID" [interactive]="false" alt="Channel icon" fallbackLabel="" />}
+    @else {<google-icon [size]="18" aria-hidden="true">crown</google-icon>}
+  </div>
+</ng-template>

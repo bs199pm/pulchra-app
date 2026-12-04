@@ -1,0 +1,231 @@
+import {centralHost} from './central-host.mjs';
+
+// One account watcher is shared by all UI consumers. A failed lifecycle
+// observation invalidates protected UI immediately.
+const listeners = new Set();
+let observation, latest, refresh;
+let revision = 0;
+let sessionWork = new AbortController();
+const targets = new Map();
+let observedState, notificationView, notificationWatch;
+let presenceAudience;
+function invalidate() {
+  observedState=undefined;
+  presenceAudience=undefined;
+  sessionWork.abort(); sessionWork = new AbortController(); notificationView=undefined; notificationWatch=undefined;
+  window.pulchraDesktop?.notifications?.reset?.();
+  targets.clear();
+}
+function publish(frame) {
+  if(frame.event==='session-unavailable')invalidate();
+  if(frame.event==='account-state'){
+    const state=frame.state;
+    if(observedState?.generation!==state.generation || observedState.phase!==state.phase){
+      invalidate();
+      if(state.phase==='authenticated')void observeInbox(state.generation,sessionWork.signal);
+    }
+    observedState=state;
+  }
+  for (const receive of listeners) receive(frame);
+}
+async function observeInbox(generation,signal){
+  try{
+    for await(const _ of centralHost().inbox.changes({signal})){
+      if(signal.aborted)return;
+      publish({event:'inbox-changed',generation});
+    }
+  }catch{if(!signal.aborted)console.error("Follow inbox observation ended unexpectedly");}
+}
+function observe() {
+  if (observation || refresh || !listeners.size) return;
+  const controller = new AbortController(); observation = controller;
+  void (async () => {
+    try {
+      for await (const state of centralHost().account.watch({signal: controller.signal})) {
+        if (controller.signal.aborted) break;
+        if (latest?.state.generation === state.generation && latest.state.phase === state.phase) continue;
+        latest = {event: 'account-state', state}; publish(latest);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {latest = undefined; publish({event: 'session-unavailable'}); setTimeout(observe,1000);}
+    } finally {if (observation === controller) observation = undefined;}
+  })();
+}
+export function runtime() {return {host: centralHost()};}
+export function subscribeFrames(receive) {
+  listeners.add(receive);
+  if (latest) receive(latest);
+  observe();
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) {invalidate(); revision++; refresh = undefined; observation?.abort(); observation = undefined; latest = undefined;}
+  };
+}
+async function observedTransition(operation) {
+  const current = ++revision;
+  observation?.abort(); observation = undefined; refresh = current;
+  let value, failure, failed = false;
+  try {
+    try {value = await operation();} catch (error) {failure = error; failed = true;}
+    const state = await centralHost().account.session();
+    if (current === revision) {latest = {event: 'account-state', state}; publish(latest);}
+    return {value, state, failure, failed};
+  } catch (error) {
+    if (current === revision) {latest = undefined; publish({event: 'session-unavailable'}); setTimeout(observe,1000);}
+    throw error;
+  } finally {
+    if (current === revision) {refresh = undefined; observe();}
+  }
+}
+export async function refreshSession() {
+  return (await observedTransition(async () => undefined)).state;
+}
+export async function observeAccountTransition(operation) {
+  const result = await observedTransition(operation);
+  if (result.failed) throw result.failure;
+  return result.value;
+}
+
+// These remaining consumers still require their FE package adaptation. Fail
+// explicitly rather than recreating the removed generic protocol, fabricating
+// successful results, or forwarding a local credential to the public server.
+function pending(operation) {
+  throw Object.assign(new Error('Frontend SDK integration is pending: ' + operation), {code:'integration_missing'});
+}
+export async function invoke(command) {return pending(command);}
+export async function communityConnection() {return pending('community view');}
+export async function updateCommunityPresence({generation,communityID,audience,presence}) {
+  if(latest?.state.generation!==generation || latest.state.phase!=='authenticated')return;
+  const host=centralHost(), options={signal:sessionWork.signal};
+  if(presenceAudience?.presence===presence && Date.now()<presenceAudience.until)return presenceAudience.until;
+  const {identityId}=await host.server.session(options);
+  options.signal.throwIfAborted();
+  const receipt=await host.signals.publish({scopeId:identityId,kind:'presence',active:presence!=='offline',...(presence==='offline'?{}:{presence})},options);
+  options.signal.throwIfAborted();
+  const until=presence==='offline'?Infinity:Number(receipt.expiresAt)*1000;
+  presenceAudience={presence,until};
+  return until;
+}
+
+async function* notificationScopes(host,options) {
+  const catalog=await host.community.list(options);
+  for(const community of catalog.communities){
+    if(community.kind!=='community'||community.status!=='accepted'||community.name==null)continue;
+    yield {id:community.scopeId,name:community.name,community:community.scopeId,direct:false};
+    let after=0;
+    for(;;){
+      const page=await host.channel.list({parentScopeId:community.scopeId,after},options);
+      for(const channel of page.channels){
+        if(channel.keyStatus==='available')yield {id:channel.scopeId,name:channel.name??community.name,community:community.scopeId,direct:false};
+      }
+      if(!page.hasMore)break;
+      if(page.next<=after)throw Error('Invalid channel cursor');
+      after=page.next;
+    }
+  }
+  const {identityId}=await host.server.session(options);
+  let after='';
+  do{
+    const page=await host.conversation.list({after},options);
+    for(const item of page.items)if(item.state.members.some(m=>m.identityId===identityId&&m.accepted))yield {id:item.scopeId,name:item.name??'Direct message',direct:true};
+    if(!page.next)break;
+    if(page.next===after)throw Error('Repeated conversation cursor');
+    after=page.next;
+  }while(true);
+}
+// The SDK supplies an initial catch-up and coalesces changes during delivery.
+async function observeNotifications(host,signal){
+  const options={signal};
+  let delay=500;
+  while(!signal.aborted){
+    try{
+      let scopes=new Map();
+      for await(const changed of host.notification.scopeChanges(options)){
+        const requested=new Set(changed);
+        if(changed===null || changed.some(id=>!scopes.has(id))){
+          const catalog=new Map();
+          for await(const scope of notificationScopes(host,options)){
+            catalog.set(scope.id,scope);
+            if(changed===null || !scopes.has(scope.id))requested.add(scope.id);
+          }
+          scopes=catalog;
+        }
+        for(const id of requested){
+          const scope=scopes.get(id);
+          if(!scope)continue;
+          try{
+            while(await deliverScopeNotifications(host,scope,notificationView,options))signal.throwIfAborted();
+          }catch(error){
+            if(error?.status!==403 && !['scope_deleted','history_unavailable'].includes(error?.code))throw error;
+          }
+        }
+        delay=500;
+      }
+    }catch(error){
+      if(signal.aborted)return;
+      console.warn('Notification delivery interrupted',error?.code??error?.name);
+    }
+    if(signal.aborted)return;
+    await new Promise(resolve=>{
+      const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+      const timer=setTimeout(done,delay);
+      signal.addEventListener('abort',done,{once:true});
+    });
+    delay=Math.min(30000,delay*2);
+  }
+}
+export async function updateNotificationPresence(view) {
+  if(latest?.state.generation!==view.generation || latest.state.phase!=='authenticated')return;
+  notificationView=view;
+  const signal=sessionWork.signal;
+  if(notificationWatch===signal)return;
+  notificationWatch=signal;
+  void observeNotifications(centralHost(),signal);
+}
+async function deliverScopeNotifications(host,scope,view,options){
+  const scopeId=scope.id;
+  const result=await host.message.sync(scopeId,options);
+  options.signal.throwIfAborted();
+  const page=await host.notification.list({scopeId,after:0},options);
+  options.signal.throwIfAborted();
+  const more=result.hasMore || page.hasMoreCached;
+  if(!page.requiresAcknowledgment || Number(page.nextAfter)===0)return result.hasMore;
+  const {mutes}=await host.preferences.notifications(options);
+  const muted=id=>mutes[id]===0 || mutes[id]>Date.now();
+  const messages=[];
+  if(!muted(scopeId) && !muted(scope.community) && !(view.focused && view.channelID===scopeId)){
+    for(const item of page.items){
+      // Recheck the current visible object before presenting a cached notification preview.
+      const {message}=await host.message.get(scopeId,item.id,options);
+      if(message)messages.push({item,anonymous:message.anonymous,preview:item.body==null?'New message':Array.from(message.text).slice(0,160).join('')});
+    }
+  }
+  const session=await host.account.session(options);
+  if(session.phase!=='authenticated'||session.generation!==view.generation)return;
+  if(!view.isCurrent() || view!==notificationView)return view!==notificationView;
+  await host.notification.ack({scopeId,through:Number(page.nextAfter)},options);
+  options.signal.throwIfAborted();
+  if(!view.isCurrent())return;
+  for(const {item,preview,anonymous} of messages){
+    const id=crypto.randomUUID(),data={displayName:item.title,channelName:scope.name,direct:scope.direct,anonymous,preview};
+    targets.set(id,{direct:scope.direct,channelID:scopeId,messageID:item.id,community:scope.community});
+    if(targets.size>128)targets.delete(targets.keys().next().value);
+    if(!view.focused && window.pulchraDesktop?.notifications)window.pulchraDesktop.notifications.show({id,data});
+    else publish({event:'notification',notification:{id,data,generation:view.generation}});
+  }
+  return more;
+}
+export async function activateNotification(id) {
+  const target=targets.get(id);
+  if(!target||latest?.state.phase!=='authenticated')return null;
+  const options={signal:sessionWork.signal},session=await centralHost().account.session(options);
+  if(session.phase!=='authenticated'||session.generation!==latest?.state.generation)return null;
+  const {message}=await centralHost().message.get(target.channelID,target.messageID,options);
+  return message?target:null;
+}
+export function notificationDestination(id){return latest?.state.phase==='authenticated'?targets.get(id):undefined;}
+export async function notificationArtwork(){return {};}
+export function mediaUrl() {return pending('media presentation');}
+export async function* readMedia() {pending('media read');}
+export async function linkPreview(url,signal) {signal?.throwIfAborted();const value=await window.pulchraDesktop?.linkPreview?.(url);signal?.throwIfAborted();return value??null;}
+export async function gifBytes() {return pending('GIF resource');}

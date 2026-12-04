@@ -1,0 +1,268 @@
+@mixin message-formatting {
+// Shared token palette for every grammar and both editing/display surfaces.
+.code-token-comment { color: var(--muted-foreground); }
+.code-token-keyword { color: var(--syntax-keyword); }
+.code-token-string { color: var(--syntax-string); }
+.code-token-number { color: var(--syntax-number); }
+.code-token-function { color: var(--syntax-function); }
+.code-token-type { color: var(--syntax-type); }
+.code-token-property { color: var(--syntax-property); }
+.code-token-operator { color: var(--syntax-operator); }
+.code-token-punctuation { color: var(--muted-foreground); }
+/* PM original message formatting, mentions, spoilers and effects. */
+@layer components {
+  .markdown-subtext {font-size: .8em; color: var(--muted-foreground);}
+  .markdown-list {padding-inline-start: 1.5em; margin: .25em 0;}
+  ul.markdown-list {list-style-type: disc;}
+  ol.markdown-list {list-style-type: decimal;}
+  .markdown-link {color: var(--info); text-decoration: underline; overflow-wrap:anywhere;}
+  .markdown-code, .markdown-code-block {font-family: var(--font-bundled-mono); background:var(--muted); border-radius:4px;}
+  .markdown-code {padding:0.1em 0.25em;}
+  .markdown-code-block {padding:8px; margin:8px 0; max-width:100%; overflow:auto; white-space:pre;}
+  .markdown-mention,
+  .editor-mention {
+    padding: 0.0625em 0.25em;
+    border-radius: 0.25em;
+    background-color: var(--channel-mention-background, color-mix(in oklch, var(--info) 14%, transparent));
+    color: var(--channel-mention-color, var(--info));
+    font-weight: 500;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    // Live mention refreshes replace chips under a stationary pointer. A
+    // transition would restart from the dim color on every replacement.
+    transition: none;
+  }
+
+  .markdown-mention[role='link'] {
+    cursor: pointer;
+  }
+
+  .editor-role-icon {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-inline: .25rem;
+    vertical-align: -0.125em;
+    object-fit: contain;
+  }
+
+  .markdown-mention[role='link']:hover,
+  .editor-mention:hover {
+    background-color: var(--channel-mention-hover-background, color-mix(in oklch, var(--info) 24%, transparent));
+  }
+
+  .markdown-mention[data-user-id],
+  .editor-mention[data-mention-source^='<@']:not([data-mention-source^='<@&']) {
+    background-color: color-mix(in oklch, var(--muted-foreground) 16%, transparent);
+    color: var(--muted-foreground);
+    font-weight: 400;
+
+    &:hover {
+      background-color: color-mix(in oklch, var(--muted-foreground) 24%, transparent);
+    }
+  }
+
+  .markdown-channel-mention-private {
+    cursor: default;
+  }
+
+  .markdown-channel-mention-private:hover {
+    background-color: color-mix(in oklch, var(--info) 14%, transparent);
+  }
+
+  .markdown-role-mention {
+    --role-mention-color: var(--info);
+
+    background-color: var(--channel-mention-background, color-mix(
+      in srgb,
+      var(--role-mention-color) 18%,
+      transparent
+    ));
+    color: var(--channel-mention-color, color-mix(
+      in srgb,
+      var(--role-mention-color) 72%,
+      var(--foreground)
+    ));
+    cursor: default;
+  }
+
+  .markdown-role-mention:hover {
+    background-color: var(--channel-mention-hover-background, color-mix(
+      in srgb,
+      var(--role-mention-color) 26%,
+      transparent
+    ));
+  }
+
+  .message-editor-mention {
+    padding: 0.0625em 0.25em;
+    border-radius: 0.25em;
+    background-color: color-mix(in oklch, var(--info) 14%, transparent);
+    color: var(--info);
+    font-weight: 500;
+    cursor: default;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    user-select: all;
+  }
+
+  .message-editor-mention[data-role-id] {
+    --role-mention-color: var(--info);
+
+    background-color: color-mix(
+      in srgb,
+      var(--role-mention-color) 18%,
+      transparent
+    );
+    color: color-mix(
+      in srgb,
+      var(--role-mention-color) 72%,
+      var(--foreground)
+    );
+  }
+
+  .markdown-color-background {
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .markdown-spoiler {
+    padding: 0.0625em 0.35em;
+    border: 0;
+    border-radius: 0.25em;
+    background-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
+    cursor: pointer;
+    transition: background-color 120ms ease-out;
+  }
+
+  .markdown-spoiler:hover {
+    background-color: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
+  }
+
+  .markdown-spoiler:focus-visible {
+    outline: 1px solid var(--ring);
+
+    outline-offset: -1px;
+
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+
+  .markdown-spoiler-content {
+    opacity: 0;
+    user-select: none;
+    transition: opacity 120ms ease-out;
+  }
+
+  .markdown-spoiler.is-revealed {
+    background-color: color-mix(in oklch, var(--muted-foreground) 18%, transparent);
+  }
+
+  .markdown-spoiler.is-revealed .markdown-spoiler-content {
+    opacity: 1;
+    user-select: text;
+  }
+
+  .markdown-effect-shake {
+    display: inline-block;
+    transform-origin: center;
+    animation: markdown-effect-shake 550ms ease-out 1 both;
+  }
+
+  .markdown-effect-wave-character,
+  .markdown-effect-explode-character,
+  .markdown-effect-bloom-character {
+    display: inline-block;
+  }
+
+  .markdown-effect-wave-character {
+    animation: markdown-effect-wave 1.2s ease-in-out infinite;
+    animation-delay: var(--markdown-effect-delay);
+  }
+
+  .markdown-effect-explode-character {
+    animation: markdown-effect-explode 700ms cubic-bezier(0.2, 0.8, 0.2, 1) 1 both;
+    animation-delay: var(--markdown-effect-delay);
+  }
+
+  .markdown-effect-bloom-character {
+    animation: markdown-effect-bloom 650ms ease-out 1 both;
+    animation-delay: var(--markdown-effect-delay);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .markdown-effect-shake,
+    .markdown-effect-wave-character,
+    .markdown-effect-explode-character,
+    .markdown-effect-bloom-character {
+      animation: none;
+    }
+  }
+}
+
+@keyframes markdown-effect-shake {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+
+  20%,
+  60% {
+    transform: translateX(-0.1em) rotate(-1deg);
+  }
+
+  40%,
+  80% {
+    transform: translateX(0.1em) rotate(1deg);
+  }
+}
+
+@keyframes markdown-effect-wave {
+  0%,
+  100% {
+    transform: translateY(-0.2em);
+  }
+
+  50% {
+    transform: translateY(0.12em);
+  }
+}
+
+@keyframes markdown-effect-explode {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(0);
+  }
+
+  38% {
+    opacity: 0.25;
+    transform:
+      translate(var(--markdown-explode-x), var(--markdown-explode-y))
+      scale(1.35)
+      rotate(var(--markdown-explode-rotation));
+  }
+}
+
+@keyframes markdown-effect-bloom {
+  0% {
+    opacity: 0.15;
+    filter: blur(0.08em);
+    transform: translateY(0.15em) scale(0.35);
+  }
+
+  65% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1.18);
+  }
+
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+  }
+}
+}

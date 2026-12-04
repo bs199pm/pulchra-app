@@ -1,0 +1,67 @@
+:host {
+  display: block;
+}
+
+.channel-member-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-height: min(42rem, calc(100vh - 2rem));
+  padding: 1.25rem;
+  overflow-y: auto;
+}
+
+.channel-member-dialog-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.channel-member-dialog-header h2,
+.channel-member-dialog-header p {
+  margin: 0;
+}
+
+mention-user-search {
+  min-height: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.channel-member-dialog-selection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.channel-member-dialog-selection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.channel-member-dialog-selection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.channel-member-dialog-selection-row user-display {
+  min-width: 0;
+}
+
+.channel-member-dialog-actions {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

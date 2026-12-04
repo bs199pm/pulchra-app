@@ -1,0 +1,26 @@
+<figure aria-labelledby="capacity-trend-heading">
+  <figcaption>
+    <h3 id="capacity-trend-heading">Consumed capacity trend</h3>
+    <button hlmBtn variant="ghost" size="icon-xs" type="button" aria-label="About consumed capacity trend" [hlmTooltip]="help"><ng-icon name="lucideInfo" aria-hidden="true" /></button>
+  </figcaption>
+  <div class="legend" aria-hidden="true"><span>History</span><span>Estimate</span></div>
+  <div class="plot-shell">
+    <div class="plot" role="group" aria-label="Consumed capacity: seven days of history and a seven-day estimate">
+      <svg viewBox="0 0 560 160" preserveAspectRatio="none" aria-hidden="true">
+        <path class="baseline" d="M0,160 H560" />
+        <path class="divider" d="M280,0 V160" />
+        <path class="actual" [attr.d]="chart().actual" />
+        <path class="forecast" [attr.d]="chart().forecast" />
+      </svg>
+      @for (point of chart().points; track point.day) {
+        @if (point.bytes !== null) {
+          <button type="button" class="point" [class.estimated]="point.day > 0" [attr.data-day]="point.day"
+            [style.left.%]="point.x / 560 * 100" [style.top.%]="point.y / 160 * 100"
+            [attr.aria-label]="point.description" [hlmTooltip]="point.description"></button>
+        }
+      }
+    </div>
+    <div class="time-labels" aria-hidden="true"><span>7 days ago</span><span>Now</span><span>In 7 days</span></div>
+  </div>
+</figure>
+<ng-template #help><span class="block max-w-72">Current contributors’ consumed capacity at daily checkpoints over the past seven days. The dashed estimate extends their average daily net change, including deletions, into the next seven days and stops at zero. It needs a current report and at least one earlier daily checkpoint. Missing or stale reports leave gaps. Hover or focus a point for its value.</span></ng-template>

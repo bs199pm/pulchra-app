@@ -1,0 +1,34 @@
+<div class="user-pfp">
+  @if (!grouped()) {
+    @if (authorKind() === 'user') {
+      <ng-container [ngTemplateOutlet]="avatar()" />
+    } @else {
+      <div class="message-identity-avatar" aria-hidden="true">
+        @if (authorKind() === 'blocked') {
+          <google-icon [fill]="1">close</google-icon>
+        } @else {
+          <ng-icon name="lucideHatGlasses" size="24px" />
+        }
+      </div>
+    }
+  } @else if (timestamp(); as posted) {
+    <time class="hover-date" [attr.datetime]="posted.iso"><span aria-hidden="true">{{ posted.time }}</span><span class="sr-only">{{ posted.full }}</span></time>
+  }
+</div>
+<div class="message-content">
+  @if (!grouped()) {
+    <div class="content-top-row">
+      @if (authorKind() === 'user') {
+        <ng-container [ngTemplateOutlet]="author()" />
+      } @else {
+        <span class="message-identity-label">{{ authorKind() === 'blocked' ? 'Blocked user' : 'Anonymous' }}</span>
+        @if (authorKind() === 'anonymous' && own()) { <span class="message-self-label">You</span> }
+      }
+      @if (timestamp(); as posted) {
+        <time class="message-timestamp" [attr.datetime]="posted.iso"><span aria-hidden="true">{{ posted.label }}</span><span class="sr-only">{{ posted.full }}</span></time>
+      }
+      <ng-content select="[message-state]" />
+    </div>
+  }
+  <ng-content />
+</div>

@@ -1,0 +1,121 @@
+import {LOCAL_DELETION_CHANGES} from './message-board-native-changes';
+import {signal} from '@angular/core';
+import {TestBed} from '@angular/core/testing';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {SDK_REQUEST} from './standard-library-bridge';
+
+import {ApiService,LOCAL_PREFERENCES} from './api.service';
+import {LoginService} from './login.service';
+import {RealtimeService} from './realtime.service';
+
+function fixture(accountName: string | null) {
+  const account = signal(accountName);
+  const authenticated = signal(true);
+  const sessionActive = signal(true);
+  const invoke = vi.fn();
+  const publish = vi.fn();
+  const preferences={notifications:vi.fn().mockResolvedValue({mutes:{}}),setNotifications:vi.fn(async value=>value),pinnedChannels:vi.fn().mockResolvedValue({channelIDs:[]}),setPinnedChannels:vi.fn(async value=>value)};
+  TestBed.configureTestingModule({providers: [
+    {provide: SDK_REQUEST, useValue: invoke},
+    {provide: LOCAL_PREFERENCES, useValue:()=>preferences},
+    {provide: LoginService, useValue: {account, authenticated, sessionActive}},
+    {provide: RealtimeService, useValue: {setTypingTransport: vi.fn(), setTransport: vi.fn(), setSession: vi.fn(), publish}},
+  ]});
+  const api = TestBed.inject(ApiService);
+  TestBed.tick();
+  return {api, invoke, account, authenticated, sessionActive, publish,preferences};
+}
+
+describe('Profile IPC account expectation', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('rejects an unmapped route locally, including after an unlocked renderer reload',async()=>{
+    const {api,invoke}=fixture(null);
+    await expect(api.get('/users/retired-profile-route')).rejects.toMatchObject({status:503});
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('rejects a pending authenticated read after the account changes',async()=>{
+    const {api,account,preferences,publish}=fixture('alice');
+    let finish!:(value:{channelIDs:string[]})=>void;
+    preferences.pinnedChannels.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const pending=api.get('/users/me/preferences/pinned-channels');
+    account.set('bob');TestBed.tick();finish({channelIDs:[]});
+    await expect(pending).rejects.toThrow('superseded');
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('discards pre-deletion replies and clears account caches without signing out', async () => {
+    const {api, invoke, publish, sessionActive,preferences} = fixture('alice');
+    const cleared = vi.fn();
+    api.sessionChanged.subscribe(cleared);
+    let finish!: (value: unknown) => void;
+    preferences.pinnedChannels.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+    const pending = api.get('/users/me/preferences/pinned-channels');
+    TestBed.inject(LOCAL_DELETION_CHANGES).next();
+    finish({channelIDs:['deleted']});
+    await expect(pending).rejects.toThrow('Conversation read superseded');
+    expect(cleared).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    expect(sessionActive()).toBe(true);
+    await expect(api.get('/users/me/preferences/pinned-channels')).resolves.toEqual({channelIDs:[]});
+  });
+
+  it('routes pinned preferences through typed SDK methods without legacy transport',async()=>{
+    const {api,invoke,preferences}=fixture('alice');const value={channelIDs:['scope_'+'a'.repeat(52)]};
+    await expect(api.get('/users/me/preferences/pinned-channels')).resolves.toEqual({channelIDs:[]});
+    await expect(api.put('/users/me/preferences/pinned-channels',value)).resolves.toEqual(value);
+    expect(preferences.setPinnedChannels).toHaveBeenCalledWith(value,{signal:undefined});expect(invoke).not.toHaveBeenCalled();
+    await expect(api.put('/users/me/preferences/pinned-channels',{...value,privateKey:'no'})).rejects.toThrow('Invalid pinned');
+  });
+
+  it('does not invoke native profile operations while locked with no account label', async () => {
+    const {api, invoke, authenticated} = fixture(null);
+    authenticated.set(false);
+    await expect(api.get('/channels')).rejects.toThrow('Unlock your account');
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('retains the profile session and in-flight reads through focus shielding but revokes them on sign-out', async () => {
+    const {api,preferences,authenticated,sessionActive}=fixture('alice');
+    const changed = vi.fn();
+    api.sessionChanged.subscribe(changed);
+    const token = api.sessionToken();
+    let finish!:(value:{channelIDs:string[]})=>void;
+    preferences.pinnedChannels.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const pending=api.get('/users/me/preferences/pinned-channels');
+    authenticated.set(false);
+    TestBed.tick();
+    expect(api.sessionToken()).toBe(token);
+    expect(changed).not.toHaveBeenCalled();
+    finish({channelIDs:[]});
+    await expect(pending).resolves.toEqual({channelIDs:[]});
+    await expect(api.get('/users/me')).rejects.toThrow('Unlock your account');
+    authenticated.set(true);
+    TestBed.tick();
+    expect(api.sessionToken()).toBe(token);
+    expect(changed).not.toHaveBeenCalled();
+    sessionActive.set(false);
+    authenticated.set(false);
+    TestBed.tick();
+    expect(api.sessionToken()).not.toBe(token);
+    expect(changed).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe('Central notification preferences',()=>{
+ it('uses typed preferences and never the removed social request',async()=>{
+  const {api,preferences,invoke}=fixture('alice');const path='/users/me/preferences/channel-notifications';
+  expect(await api.get(path)).toEqual({mutes:{}});
+  const value={mutes:{['scope_'+'a'.repeat(52)]:0}};expect(await api.put(path,value)).toEqual(value);
+  expect(preferences.setNotifications).toHaveBeenCalledWith(value,{signal:undefined});expect(invoke).not.toHaveBeenCalled();
+  await expect(api.put(path,{...value,communityMutes:{}})).rejects.toThrow('Invalid notification preferences');
+ });
+ it('does not return mute state after the account changes',async()=>{
+  const {api,preferences,account}=fixture('alice');let finish!:(value:{mutes:Record<string,number>})=>void;
+  preferences.notifications.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  const pending=api.get('/users/me/preferences/channel-notifications');account.set('bob');TestBed.tick();finish({mutes:{}});
+  await expect(pending).rejects.toThrow();
+ });
+});

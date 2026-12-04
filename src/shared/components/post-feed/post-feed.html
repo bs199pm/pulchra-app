@@ -1,0 +1,251 @@
+<div
+  #feed
+  class="post-feed"
+  (scroll)="onFeedScroll($event)"
+  (scrollend)="onFeedScrollEnd($event)"
+>
+  @for (post of posts(); track post.postID; let postIndex = $index) {
+    <article
+      [notificationSeen]="{kinds: ['reaction_milestone'], resourceId: post.postID}"
+      postViewTracker
+      class="post-card"
+      [id]="'post-' + post.postID"
+      [attr.data-post-id]="post.postID"
+      (postViewed)="recordView(post)"
+    >
+      <hlm-carousel
+        #mediaCarousel
+        class="post-media-carousel"
+        tabindex="0"
+        [attr.aria-label]="'Media for post from ' + ((post.postedAt || post.createdAt) * 1000 | date: 'mediumDate')"
+      >
+        <div hlmCarouselContent class="post-media-carousel__content">
+          @if (warningHidden(post)) {
+            <spoiler-cover class="post-warning-cover" [label]="postContentWarning(post)" (reveal)="revealPost(post)" />
+          } @else {
+          @for (media of post.media; track media.mediaID; let mediaIndex = $index) {
+            <figure
+              hlmCarouselItem
+              class="post-media-slide"
+              [attr.aria-label]="'Media ' + (mediaIndex + 1) + ' of ' + post.media.length"
+            >
+              <media-display
+                [customVideoControls]="true"
+                [playbackActive]="mediaIndex === mediaCarousel.currentSlide()"
+                [mediaID]="media.mediaID"
+                [alt]="mediaLabel(post, mediaIndex)"
+                [loadImmediately]="mediaIndex === 0
+                  && (post.postID === selectedPostID() || (!selectedPostID() && postIndex === 0))"
+              />
+              @if (post.media.length > 1) {
+                <div class="post-media-navigation"
+                  [class.post-media-navigation--video]="media.mimeType.startsWith('video/')">
+                  <button type="button" class="post-media-nav post-media-nav--previous"
+                    [attr.aria-disabled]="!mediaCarousel.canScrollPrev()"
+                    [tabIndex]="mediaIndex === mediaCarousel.currentSlide() && mediaCarousel.canScrollPrev() ? 0 : -1"
+                    aria-label="Previous media"
+                    (click)="mediaCarousel.canScrollPrev() && mediaCarousel.scrollPrev()"></button>
+                  <button type="button" class="post-media-nav post-media-nav--next"
+                    [attr.aria-disabled]="!mediaCarousel.canScrollNext()"
+                    [tabIndex]="mediaIndex === mediaCarousel.currentSlide() && mediaCarousel.canScrollNext() ? 0 : -1"
+                    aria-label="Next media"
+                    (click)="mediaCarousel.canScrollNext() && mediaCarousel.scrollNext()"></button>
+                </div>
+              }
+            </figure>
+          }
+          }
+        </div>
+
+        <user-display
+          class="post-media-user"
+          [userID]="post.userID"
+          [animateDisplayName]="true"
+          [showProfilePicture]="true"
+          [showDisplayName]="true"
+          [showUsername]="false"
+          [showActivityStatus]="false"
+          [profilePictureSize]="32"
+          displayNameSize="text-sm"
+        />
+
+        <div class="post-media-actions">
+          @if (post.media.length > 1) {
+            <hlm-carousel-slide-display
+              label="Media"
+              slideClass="rounded-full bg-background/80 px-2 py-1 text-xs text-foreground shadow-sm"
+            />
+          }
+
+          <button
+            hlmBtn
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Post actions"
+            [disabled]="ownProfile() && !!mutatingPostID()"
+            [hlmDropdownMenuTrigger]="postActionsMenu"
+            align="end"
+          >
+            <ng-icon name="lucideMenu" />
+          </button>
+
+          <ng-template #postActionsMenu>
+            <div hlmDropdownMenu aria-label="Post actions">
+              @if (post.sharingEnabled && sharingAllowed()) {
+                <button hlmDropdownMenuItem type="button" (click)="shareRequested.emit(post)">
+                  <ng-icon name="lucideShare2" />
+                  Share
+                </button>
+              }
+              @if (ownProfile()) {
+                <button hlmDropdownMenuItem type="button" [disabled]="!!mutatingPostID()" (click)="editRequested.emit(post)">
+                  <ng-icon name="lucidePencil" /> Edit post
+                </button>
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  [disabled]="!!mutatingPostID()"
+                  (click)="togglePinRequested.emit(post)"
+                >
+                  <ng-icon name="lucidePin" />
+                  {{ post.pinned ? 'Unpin' : 'Pin' }}
+                </button>
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  [disabled]="!!mutatingPostID() || globalPostsPermission() !== 'anyone'"
+                  [attr.title]="globalPostsPermission() === 'anyone'
+                    ? null
+                    : 'Limited by your account-level posts setting'"
+                  (click)="requestAudienceChange(
+                    post,
+                    post.audience === 'anyone' ? 'followers' : 'anyone'
+                  )"
+                >
+                  <ng-icon
+                    [name]="globalPostsPermission() === 'anyone' && post.audience === 'anyone'
+                      ? 'lucideGlobe2'
+                      : 'lucideUsers'"
+                  />
+                  {{ globalPostsPermission() === 'anyone' && post.audience === 'anyone'
+                    ? 'Anyone'
+                    : 'Followers' }}
+                </button>
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  class="post-actions-menu__reorder"
+                  [disabled]="postUploadActive()"
+                  (click)="requestReorder()"
+                >
+                  <ng-icon name="lucideGripVertical" />
+                  Reorder posts
+                </button>
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  variant="destructive"
+                  [disabled]="!!mutatingPostID()"
+                  (click)="deleteRequested.emit(post)"
+                >
+                  <ng-icon name="lucideTrash2" />
+                  Delete
+                </button>
+              } @else {
+                <button hlmDropdownMenuItem type="button" (click)="report(post)">
+                  <ng-icon name="lucideFlag" />
+                  Report
+                </button>
+              }
+            </div>
+          </ng-template>
+
+          @if (showCloseButton()) {
+            <button
+              hlmBtn
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close posts"
+              (click)="closeRequested.emit()"
+            >
+              <ng-icon name="lucideX" />
+            </button>
+          }
+        </div>
+      </hlm-carousel>
+
+      <div class="post-card__body">
+        @if (!warningHidden(post) && post.description) { <markdown-renderer [markdown]="post.description" [enlargeEmojiOnly]="true" /> }
+        <div class="post-card__metadata">
+          <time>{{ (post.postedAt || post.createdAt) * 1000 | date: 'mediumDate' }}</time>
+          @if (post.viewCount !== null) {
+            <span
+              class="post-card__view-count"
+              [attr.aria-label]="post.viewCount + (post.viewCount === 1 ? ' view' : ' views')"
+              [attr.title]="post.viewCount + (post.viewCount === 1 ? ' view' : ' views')"
+            >
+              <ng-icon name="lucideEye" aria-hidden="true" />
+              {{ post.viewCount }}
+            </span>
+          }
+          <span
+            class="post-card__share-count"
+            [attr.aria-label]="post.shareCount + (post.shareCount === 1 ? ' share' : ' shares')"
+            [attr.title]="post.shareCount + (post.shareCount === 1 ? ' share' : ' shares')"
+          >
+            <ng-icon name="lucideShare2" aria-hidden="true" />
+            {{ post.shareCount }}
+          </span>
+          @if (post.audience === 'followers') {
+            <span
+              class="post-card__audience"
+              role="img"
+              aria-label="Followers-only post"
+              title="Followers only"
+            >
+              <ng-icon name="lucideUsers" aria-hidden="true" />
+            </span>
+          }
+        </div>
+        <div class="reaction-row" aria-label="Post reactions">
+          @for (reaction of reactionsFor(post); track reaction.emoji) {
+            <button hlmBtn type="button" variant="outline" size="xs"
+              messageReaction [emoji]="reaction.emoji" [count]="reaction.count"
+              [selected]="post.viewerReactions.includes(reaction.emoji)"
+              [label]="reaction.emoji + ': ' + reaction.count + ' reactions'"
+              [feedback]="reactionFeedback().postID === post.postID && reactionFeedback().emoji === reaction.emoji
+                ? reactionFeedback().revision : 0"
+              animate.leave="reaction-leave"
+              (click)="toggleReaction(post, reaction.emoji)"
+            ></button>
+          }
+          <emoji-selector
+            class="reaction-add-button"
+            [reaction]="true"
+            [emojiSize]="18"
+            (emojiSelected)="addReaction(post, $event)"
+          />
+        </div>
+      </div>
+    </article>
+  }
+
+  @if (loadingMore()) {
+    <article class="post-card post-card--loading" role="status" aria-label="Loading more posts">
+      <app-skeleton class="post-card-loading-media" />
+      <div class="post-card-loading-body" aria-hidden="true">
+        <div class="post-card-loading-author">
+          <app-skeleton class="size-10" shape="circle" />
+          <div class="post-card-loading-author-copy">
+            <app-skeleton class="h-4 w-32" shape="text" />
+            <app-skeleton class="h-3 w-20" shape="text" />
+          </div>
+        </div>
+        <app-skeleton class="h-4 w-full" shape="text" />
+        <app-skeleton class="h-4 w-3/4" shape="text" />
+      </div>
+    </article>
+  }
+</div>

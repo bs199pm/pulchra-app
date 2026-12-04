@@ -1,0 +1,61 @@
+import {TestBed} from '@angular/core/testing';
+import {COMMUNITY_CATALOG_HOST, SdkPrototypeClient} from './sdk-prototype-client';
+import {CommunityImageCropService} from './community-image-crop';
+import {invalidateAccountWork} from './standard-library-bridge';
+import type {CommunitySummary} from '@core/interfaces/prototype-api';
+
+const scope = 'scope_' + 'a'.repeat(52);
+describe('central community departure', () => {
+  function setup() {
+    const host = {
+      message: {sync: vi.fn().mockResolvedValue({hasMore: false})},
+      community: {
+        ownership: vi.fn().mockResolvedValue({revision: '8'}),
+        leave: vi.fn().mockResolvedValue({revision: '9'}),
+      },
+    };
+    TestBed.configureTestingModule({providers: [SdkPrototypeClient,
+      {provide: COMMUNITY_CATALOG_HOST, useValue: () => host},
+      {provide: CommunityImageCropService, useValue: {}},
+    ]});
+    const client = TestBed.inject(SdkPrototypeClient);
+    const catalog = vi.spyOn(client, 'listCommunities').mockResolvedValue([]);
+    return {client, host, catalog};
+  }
+  it('retains the exact request through an uncertain acknowledgment and unfinished local cleanup', async () => {
+    const {client, host, catalog} = setup();
+    host.community.leave.mockRejectedValueOnce(Error('lost acknowledgment'));
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    catalog.mockResolvedValueOnce([{community_id: scope} as CommunitySummary]);
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    expect(await client.leaveCommunity(scope)).toEqual([]);
+    expect(host.community.leave.mock.calls[0]).toEqual(host.community.leave.mock.calls[1]);
+    expect(host.community.leave.mock.calls[1]).toEqual(host.community.leave.mock.calls[2]);
+    expect(host.community.ownership).toHaveBeenCalledOnce();
+  });
+  it('bounds pending sync and never submits against an incomplete authority view', async () => {
+    const {client, host} = setup();
+    host.message.sync.mockResolvedValue({hasMore: true});
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    expect(host.message.sync).toHaveBeenCalledTimes(16);
+    expect(host.community.leave).not.toHaveBeenCalled();
+  });
+  it('rejects stale account results before submission and after catalog refresh', async () => {
+    const {client, host, catalog} = setup();
+    host.community.ownership.mockImplementationOnce(async () => {
+      invalidateAccountWork(); return {revision: '8'};
+    });
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    expect(host.community.leave).not.toHaveBeenCalled();
+    catalog.mockImplementationOnce(async () => {invalidateAccountWork(); return [];});
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+  });
+  it('rejects invalid scope and mismatched receipt without claiming cleanup', async () => {
+    const {client, host, catalog} = setup();
+    await expect(client.leaveCommunity('legacy_community')).rejects.toThrow();
+    expect(host.message.sync).not.toHaveBeenCalled();
+    host.community.leave.mockResolvedValue({revision: '10'});
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    expect(catalog).not.toHaveBeenCalled();
+  });
+});

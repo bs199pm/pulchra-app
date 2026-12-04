@@ -1,0 +1,16 @@
+.lock-panel {
+  display: grid;
+  grid-template-columns: minmax(10rem, 0.4fr) 1fr;
+  gap: 1.5rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+
+.eyebrow { margin: 0; color: var(--muted-foreground); font-size: 0.75rem; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; }
+.lock-panel__status { margin: 0.25rem 0 0; font-size: 1.2rem; font-weight: 800; }
+.lock-panel__note, .lock-panel__warning { margin: 0; align-self: center; }
+.lock-panel__warning { color: var(--danger); font-weight: 700; }
+
+@media (max-width: 42rem) { .lock-panel { grid-template-columns: 1fr; gap: 0.75rem; } }

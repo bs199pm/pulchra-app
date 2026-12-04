@@ -1,0 +1,147 @@
+<section class="report-dialog" aria-labelledby="report-dialog-title">
+  <header class="report-dialog-header">
+    <h2 id="report-dialog-title">Report {{ data.contentType }}</h2>
+    <p class="text-sm text-muted-foreground">
+      {{ subjectDescription() }} Your report will be sent to the moderation team.
+    </p>
+  </header>
+
+  @if (reportTypesError(); as error) {
+    <div hlmAlert variant="destructive" role="alert">
+      <h3 hlmAlertTitle>Report reasons unavailable</h3>
+      <p hlmAlertDescription>{{ error }}</p>
+    </div>
+    <button
+      hlmBtn
+      type="button"
+      variant="outline"
+      [disabled]="reportTypesLoading()"
+      (click)="loadReportTypes()"
+    >
+      @if (reportTypesLoading()) {
+        <hlm-spinner aria-label="Retrying report reasons" />
+      }
+      Try again
+    </button>
+  } @else if (reportTypesLoading()) {
+    <div class="report-dialog-loading" role="status" aria-label="Loading report reasons">
+      <div class="report-dialog-skeleton-field" aria-hidden="true">
+        <app-skeleton class="h-4 w-28" shape="text" />
+        <app-skeleton class="h-10 w-full" />
+        <app-skeleton class="h-3 w-4/5" shape="text" />
+      </div>
+      <div class="report-dialog-skeleton-field" aria-hidden="true">
+        <app-skeleton class="h-4 w-36" shape="text" />
+        <app-skeleton class="h-24 w-full" />
+      </div>
+    </div>
+  } @else if (reportTypes().length === 0) {
+    <div hlmEmpty class="report-dialog-empty">
+      <div hlmEmptyHeader>
+        <h3 hlmEmptyTitle>No report reasons available</h3>
+        <p hlmEmptyDescription>
+          The moderation team has not enabled a reason for this type of content.
+        </p>
+      </div>
+    </div>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <div hlmField>
+        <label hlmFieldLabel for="report-dialog-type">Reason</label>
+        <hlm-select
+          [disabled]="submitPending()"
+          [itemToString]="reportTypeName"
+          [value]="form.controls.reportTypeID.value"
+          (valueChange)="setReportType($event)"
+        >
+          <hlm-select-trigger buttonId="report-dialog-type" class="w-full">
+            <hlm-select-value placeholder="Select a reason" />
+          </hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-group>
+              @for (reportType of reportTypes(); track reportType.reportTypeID) {
+                <hlm-select-item [value]="reportType.reportTypeID">
+                  {{ reportType.name }}
+                </hlm-select-item>
+              }
+            </hlm-select-group>
+          </hlm-select-content>
+        </hlm-select>
+        @if (selectedReportType()?.description; as description) {
+          <p hlmFieldDescription>{{ description }}</p>
+        }
+        @if (
+          form.controls.reportTypeID.invalid
+          && form.controls.reportTypeID.touched
+        ) {
+          <hlm-field-error>Select a reason for this report.</hlm-field-error>
+        }
+      </div>
+
+      <div hlmField>
+        <label hlmFieldLabel for="report-dialog-additional-info">
+          Additional information
+          <span class="text-muted-foreground">(optional)</span>
+        </label>
+        <textarea
+          hlmTextarea
+          id="report-dialog-additional-info"
+          formControlName="additionalInfo"
+          maxlength="2000"
+          rows="5"
+          placeholder="Add any context that could help the moderation team."
+        ></textarea>
+        <p hlmFieldDescription>
+          {{ form.controls.additionalInfo.value.length }} / 2,000 characters
+        </p>
+        @if (
+          form.controls.additionalInfo.invalid
+          && form.controls.additionalInfo.touched
+        ) {
+          <hlm-field-error>
+            Additional information must be 2,000 characters or fewer.
+          </hlm-field-error>
+        }
+      </div>
+
+      @if (submitError(); as error) {
+        <div hlmAlert variant="destructive" role="alert">
+          <h3 hlmAlertTitle>Report not submitted</h3>
+          <p hlmAlertDescription>{{ error }}</p>
+        </div>
+      }
+
+      <footer class="report-dialog-actions">
+        <button
+          hlmBtn
+          type="button"
+          variant="ghost"
+          [disabled]="submitPending()"
+          (click)="cancel()"
+        >
+          Cancel
+        </button>
+        <button
+          hlmBtn
+          type="submit"
+          [disabled]="form.invalid || submitPending()"
+        >
+          @if (submitPending()) {
+            <hlm-spinner aria-label="Submitting report" />
+            Submitting&hellip;
+          } @else {
+            Submit report
+          }
+        </button>
+      </footer>
+    </form>
+  }
+
+  @if (reportTypesLoading() || reportTypes().length === 0) {
+    <footer class="report-dialog-actions">
+      <button hlmBtn type="button" variant="ghost" (click)="cancel()">
+        Close
+      </button>
+    </footer>
+  }
+</section>

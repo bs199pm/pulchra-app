@@ -1,0 +1,24 @@
+:host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+
+.emoji-loading {
+  position: absolute;
+  inset: 0;
+}
+
+.emoji-image-loading {
+  opacity: 0;
+}
+
+img {
+  display: block;
+  max-width: none;
+  object-fit: contain;
+  user-select: none;
+}

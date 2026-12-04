@@ -1,0 +1,68 @@
+<section class="invite-preview-page" aria-labelledby="invite-preview-title">
+  @if (preview(); as community) {
+    <div class="invite-preview-content">
+      <header>
+        <h1 id="invite-preview-title">{{ joinedCommunity() ? 'You’re already a member' : requestPending() ? 'Request pending' : 'You’ve been invited to join' }}</h1>
+      </header>
+
+      <community-card
+        [headingLevel]="2"
+        [communityName]="community.community_name"
+        [description]="community.description"
+        [avatarUrl]="community.avatar_data_url"
+        [bannerUrl]="community.banner_data_url"
+        [memberCount]="community.approximate_member_count"
+        [createdAtUnixMs]="community.created_at_unix_ms"
+      />
+
+      @if (prototype.joinRequestSubmission() === 'failed') {
+        <p class="join-request-error" role="alert">
+          Pulchra could not confirm that your request was delivered. Check your connection and try again.
+        </p>
+      }
+
+      <div class="invite-actions">
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          [disabled]="prototype.busy() || (requestPending() && !pendingRequest())"
+          (click)="cancel()"
+        >
+          {{ requestPending() ? 'Cancel request' : 'Cancel' }}
+        </button>
+        <button
+          hlmBtn
+          type="button"
+          [disabled]="prototype.busy() || prototype.joinRequestSubmission() === 'sending'"
+          (click)="requestToJoin()"
+        >
+          @if (joinedCommunity()) {
+            Open community
+          } @else if (requestPending()) {
+            View request
+          } @else if (prototype.joinRequestSubmission() === 'sending') {
+            <hlm-spinner />
+            {{ community.approval_required ? 'Sending request…' : 'Joining…' }}
+          } @else {
+            {{ community.approval_required ? 'Request to join' : 'Join community' }}
+          }
+        </button>
+      </div>
+    </div>
+  } @else if (unavailable()) {
+    <div class="invite-preview-content invite-unavailable">
+      <ng-icon name="lucideUnlink" size="56" aria-hidden="true" />
+      <header>
+        <h1 id="invite-preview-title">Invite Unavailable</h1>
+        <p>This invite can’t be opened. It may have expired or reached its use limit.</p>
+      </header>
+      <button hlmBtn type="button" [disabled]="prototype.busy()" (click)="back()">Back</button>
+    </div>
+  } @else {
+    <div class="invite-preview-content invite-preview-loading" role="status" aria-live="polite">
+      <hlm-spinner />
+      <p>{{ loading() ? 'Loading invitation…' : 'Returning to the Community Hub…' }}</p>
+    </div>
+  }
+</section>

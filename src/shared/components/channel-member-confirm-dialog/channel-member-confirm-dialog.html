@@ -1,0 +1,49 @@
+<section class="channel-member-confirm-dialog" aria-labelledby="channel-member-confirm-title">
+  <header>
+    <h2 id="channel-member-confirm-title">{{ title() }}</h2>
+    <p class="text-sm text-muted-foreground">{{ description() }}</p>
+  </header>
+
+  <div class="channel-member-confirm-user">
+    <user-display
+      [userID]="data.userID"
+      [clickable]="false"
+      [showActivityStatus]="false"
+      [profilePictureSize]="40"
+    ></user-display>
+  </div>
+
+  @if (data.action === 'transfer') {
+    <div hlmAlert variant="warning">
+      <p hlmAlertDescription>
+        Only the new owner will be able to invite, kick, or promote channel members.
+        Any history limit on their membership will be removed.
+      </p>
+    </div>
+  }
+
+  @if (data.action === 'transfer') {
+    <fieldset class="grid gap-3" [disabled]="busy()">
+      <label class="grid gap-2">Current password
+        <input hlmInput type="password" autocomplete="current-password" [formControl]="password" />
+      </label>
+      @if (mfa()) {
+        <label class="grid gap-2">Current authentication code
+          <input hlmInput inputmode="numeric" autocomplete="one-time-code" [formControl]="code" />
+        </label>
+      }
+    </fieldset>
+    @if (error()) {<p class="text-destructive" role="alert">{{ error() }}</p>}
+  }
+  <footer>
+    <button hlmBtn type="button" variant="ghost" [disabled]="busy()" (click)="cancel()">Cancel</button>
+    <button
+      hlmBtn
+      type="button"
+      [variant]="data.action === 'kick' ? 'destructive' : 'default'"
+      [disabled]="!canConfirm()" (click)="confirm()"
+    >
+      {{ confirmLabel() }}
+    </button>
+  </footer>
+</section>

@@ -1,0 +1,21 @@
+<figure aria-labelledby="online-nodes-pattern-heading">
+  <figcaption>
+    <h3 id="online-nodes-pattern-heading">Average online nodes by time</h3>
+    <button hlmBtn variant="ghost" size="icon-xs" type="button" aria-label="About average online nodes by time" [hlmTooltip]="help"><ng-icon name="lucideInfo" aria-hidden="true" /></button>
+  </figcaption>
+  <div class="chart-scroll">
+    <div class="chart">
+      <ol aria-label="Average online nodes in three-hour UTC windows">
+        @for (bar of bars(); track bar.label) {
+          <li>
+            <button type="button" class="bar-track" [class.missing]="bar.missing" [attr.aria-label]="bar.description" [hlmTooltip]="bar.description">
+              <span class="bar" [style.height.%]="bar.height" aria-hidden="true"></span>
+            </button>
+            <span class="time" aria-hidden="true">{{bar.label}}</span>
+          </li>
+        }
+      </ol>
+    </div>
+  </div>
+</figure>
+<ng-template #help><span class="block max-w-72">Average community nodes online in each three-hour UTC window over the last 30 days, sampled every 30 seconds from recent community reports. History builds while this app is running; unobserved time is excluded. Hover or focus a bar for its value. Dashed outlines indicate missing history.</span></ng-template>

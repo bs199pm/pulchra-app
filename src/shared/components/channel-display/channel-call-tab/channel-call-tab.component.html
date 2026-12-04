@@ -1,0 +1,266 @@
+<section class="call-page" aria-label="Voice call">
+  @if (joinedHere() && active()) {
+    <div class="call-reactions" aria-hidden="true">
+      @for (reaction of calls.reactions(); track reaction.id) {
+        <span class="call-reaction" [style.left.%]="reaction.left"
+          [style.--reaction-height]="reaction.height + '%'" [style.--reaction-rise]="reaction.rise + 'ms'"
+          [style.--reaction-fade]="reaction.fade + 'ms'" [style.--reaction-delay]="(reaction.rise + reaction.hold) + 'ms'"
+          [style.--reaction-life]="(reaction.rise + reaction.hold + reaction.fade) + 'ms'"
+          [style.--reaction-drift]="reaction.drift + 'px'" [style.--reaction-tilt]="reaction.tilt + 'deg'" [style.--reaction-scale]="reaction.scale" [attr.data-emoji]="reaction.emoji">
+          <emoji-display [emojiIdentifier]="reaction.emoji" [size]="48" [independentAnimation]="true" />
+        </span>
+      }
+    </div>
+  }
+  @if (calls.connectionPoor() && joinedHere()) {
+    <div hlmAlert class="call-alert" role="status"><ng-icon name="lucideWifiOff" size="16px" aria-hidden="true" /><span hlmAlertDescription>Connection unstable</span></div>
+  }
+  @if (!canViewRoster() && !joinedHere()) {
+    <div class="call-empty">
+      <div hlmAlert class="call-permission" role="status">
+        <ng-icon hlmAlertIcon name="lucideTriangleAlert" />
+        <p hlmAlertTitle>You can't view this call's roster</p>
+        <p hlmAlertDescription>You don't have permission to view the call roster in this channel.</p>
+      </div>
+    </div>
+  } @else if (!callingEnabled() && !joinedHere()) {
+    <div hlmEmpty class="call-empty" role="status">
+      <h3 hlmEmptyTitle>Calls are disabled</h3>
+      <p hlmEmptyDescription>A channel manager can enable calling in message board settings.</p>
+    </div>
+  } @else if (calls.phase() === 'unavailable') {
+    <div hlmEmpty class="call-empty" role="status">
+      <hlm-spinner aria-hidden="true" />
+      <h3 hlmEmptyTitle>Connecting to calls</h3>
+      <p hlmEmptyDescription>{{ calls.initializationFailure() ?? 'Waiting for the call service.' }}</p>
+      <p hlmEmptyDescription>Retrying automatically.</p>
+    </div>
+  } @else if (joinedHere() && !joining()) {
+    <div class="call-stage">
+      <div class="call-grid">
+        @for (tile of tileLayout(); track tile.key) {
+          <article #tileElement class="call-tile" [style.--voice-level]="tile.peer ? (tile.peer.audioLevel ?? 0) : calls.localAudioLevel()" [style.left]="tile.left" [style.top]="tile.top" [style.width]="tile.width" [style.height]="tile.height" animate.enter="call-tile-enter" [class.call-tile--activity]="!!tile.peer?.activity?.page" [class.call-tile--local]="tile.peer === null" [class.call-tile--primary]="focusedTile() !== null" [class.call-tile--speaking]="tile.peer ? tile.peer.speaking : calls.localSpeaking()" [class.call-tile--poor]="tile.peer?.connectionPoor">
+            @if (tile.peer; as peer) {
+              @if (peer.activity?.page) {
+                @for (activity of [peer.activity!]; track activity) {
+                  @if (active()) { <call-activity-panel [activity]="activity" [stream]="peer.remoteStream" /> }
+                }
+              } @else if (peer.remoteStream && (peer.cameraEnabled || peer.screenSharing) && hasVideo(peer.remoteStream)) {
+                <video [srcObject]="peer.remoteStream" autoplay playsinline [muted]="true" [attr.aria-label]="participantName(peer.participant.identityID) + ' video'"></video>
+              } @else {
+                <user-display [userID]="peer.participant.identityID" class="call-avatar" [profilePictureSize]="96" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+              }
+              <div class="call-nameplate">
+                <user-display [userID]="peer.participant.identityID" [showProfilePicture]="false" [showUsername]="false" [clickable]="false" displayNameSize="text-sm" />
+                @if (!peer.microphoneEnabled) { <ng-icon name="lucideMicOff" size="16px" aria-label="Muted" hlmTooltip="Microphone off" role="img" aria-hidden="false" /> }
+                @if (participantState(peer.participant.identityID, peer.participant.deviceID)?.activity; as activity) {
+                  <img [src]="activity.icon" [alt]="activity.name" [hlmTooltip]="activity.name" width="16" height="16" class="shrink-0 object-contain" tabindex="0" />
+                } @else if (peer.screenSharing) { <ng-icon name="lucideScreenShare" size="16px" aria-label="Sharing screen" hlmTooltip="Sharing screen" role="img" aria-hidden="false" /> }
+              </div>
+            } @else {
+              @if (calls.localScreenStream(); as screen) {
+                <video [srcObject]="screen" autoplay playsinline [muted]="true" aria-label="Your screen share preview"></video>
+              } @else if (calls.localStream(); as stream) {
+                @if (calls.cameraEnabled() && hasVideo(stream)) {
+                  <video [srcObject]="stream" autoplay playsinline [muted]="true" class="camera-preview" aria-label="Your camera preview"></video>
+                } @else {
+                  <user-display [userSnapshot]="boards.currentUser()" class="call-avatar" [profilePictureSize]="96" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+                }
+              } @else {
+                <user-display [userSnapshot]="boards.currentUser()" class="call-avatar" [profilePictureSize]="96" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+              }
+              <div class="call-nameplate">
+                <span class="call-connection-bars" [attr.data-tone]="connectionStatus().tone" role="img" [attr.aria-label]="connectionStatus().label" [hlmTooltip]="connectionStatus().label" tabindex="0">
+                  @for (bar of [1, 2, 3]; track bar) { <span aria-hidden="true" [class.lit]="bar <= connectionStatus().bars"></span> }
+                </span>
+                <user-display [userSnapshot]="boards.currentUser()" [showProfilePicture]="false" [showUsername]="false" [clickable]="false" displayNameSize="text-sm" />
+                @if (!calls.microphoneEnabled()) { <ng-icon name="lucideMicOff" size="16px" aria-label="Muted" hlmTooltip="Microphone off" role="img" aria-hidden="false" /> }
+                @if (calls.screenSharing()) { <ng-icon name="lucideScreenShare" size="16px" aria-label="Sharing screen" hlmTooltip="Sharing screen" role="img" aria-hidden="false" /> }
+              </div>
+            }
+            <div class="call-tile-actions">
+              @if (focusedTile()) {
+                <button hlmBtn variant="secondary" size="icon-sm" type="button" aria-label="Return to participant grid" hlmTooltip="Show everyone" (click)="focusedPeerKey.set(null)"><ng-icon name="lucideGrid2X2" size="16px" aria-hidden="true" /></button>
+              } @else if (tiles().length > 1) {
+                <button hlmBtn variant="secondary" size="icon-sm" type="button" [attr.aria-label]="tile.peer ? 'Focus ' + participantName(tile.peer.participant.identityID) : 'Focus your preview'" hlmTooltip="Focus participant" (click)="focusedPeerKey.set(tile.key)"><ng-icon name="lucideFocus" size="16px" aria-hidden="true" /></button>
+              }
+              <button hlmBtn variant="secondary" size="icon-sm" type="button" aria-label="View participant fullscreen" hlmTooltip="Full screen" (click)="toggleFullscreen(tileElement)"><ng-icon name="lucideMaximize" size="16px" aria-hidden="true" /></button>
+              @if (tile.peer; as peer) {
+                <call-participant-volume #volumeControls class="call-volume-controls" [showButton]="false" [listenerID]="boards.currentUser()?.userID ?? null" [participantID]="peer.participant.identityID" [participantName]="participantName(peer.participant.identityID)" />
+                  <button hlmBtn variant="secondary" size="icon-sm" type="button" [attr.aria-label]="'Manage ' + participantName(peer.participant.identityID)" hlmTooltip="Participant controls" [hlmDropdownMenuTrigger]="participantMenu" align="end"><ng-icon name="lucideEllipsis" size="16px" aria-hidden="true" /></button>
+                  <ng-template #participantMenu>
+                    <div hlmDropdownMenu aria-label="Participant controls">
+                      <button hlmDropdownMenuItem type="button" (click)="volumeControls.show()"><ng-icon name="lucideVolume2" size="16px" aria-hidden="true" />Volume for you</button>
+                      @if (calls.canModerate()) {
+                      <div hlmDropdownMenuSeparator></div>
+                      <button hlmDropdownMenuItem type="button" [disabled]="pending() || !peer.microphoneEnabled" (click)="moderate(peer, 'mute')"><ng-icon name="lucideMicOff" size="16px" aria-hidden="true" />Mute microphone</button>
+                      <button hlmDropdownMenuItem type="button" [disabled]="pending() || !peer.cameraEnabled" (click)="moderate(peer, 'disable_camera')"><ng-icon name="lucideVideoOff" size="16px" aria-hidden="true" />Turn camera off</button>
+                      <div hlmDropdownMenuSeparator></div>
+                      <button hlmDropdownMenuItem type="button" [disabled]="pending()" (click)="moderate(peer, 'remove')"><ng-icon name="lucideUserMinus" size="16px" aria-hidden="true" />Remove from call</button>
+                      }
+                    </div>
+                  </ng-template>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+
+  } @else {
+    <div class="call-stage call-lobby" [attr.aria-busy]="joining()">
+      <div class="call-grid" aria-label="People in the call">
+        @for (person of lobbyTiles(); track person.identityID + ':' + person.deviceID) {
+          @let state = participantState(person.identityID, person.deviceID);
+          <article class="call-tile" [style.left]="person.left" [style.top]="person.top" [style.width]="person.width" [style.height]="person.height">
+            <user-display [userID]="person.identityID" class="call-avatar" [profilePictureSize]="96" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+            <div class="call-nameplate">
+              <user-display [userID]="person.identityID" [showProfilePicture]="false" [showUsername]="false" [clickable]="false" displayNameSize="text-sm" />
+              @if (state?.microphoneEnabled === false) { <ng-icon name="lucideMicOff" size="16px" aria-label="Microphone off" hlmTooltip="Microphone off" role="img" aria-hidden="false" /> }
+              @if (state?.cameraEnabled) { <ng-icon name="lucideVideo" size="16px" aria-label="Camera on" hlmTooltip="Camera on" role="img" aria-hidden="false" /> }
+              @if (state?.screenSharing) { <ng-icon name="lucideScreenShare" size="16px" aria-label="Sharing screen" hlmTooltip="Sharing screen" role="img" aria-hidden="false" /> }
+            </div>
+          </article>
+        }
+      </div>
+      <div class="call-lobby-overlay">
+        <div class="call-lobby-summary">
+          <h3>{{ lobbyReady() ? (lobby() ? 'In this call' : 'No one is here yet') : 'Checking the call...' }}</h3>
+          @if (lobbyDuration(); as duration) { <span class="call-duration">{{ formatDuration(duration) }}</span> }
+          @if (canJoin()) {
+          <button hlmBtn type="button" class="call-join" [disabled]="joining() || pending() || !lobbyReady() || !calls.canStart()" (click)="join()">
+            @if (joining()) { <hlm-spinner aria-hidden="true" /> } @else { <ng-icon name="lucidePhone" size="16px" aria-hidden="true" /> }
+            <span aria-live="polite">{{ joining() ? 'Connecting...' : 'Join call' }}</span>
+          </button>
+          } @else {
+            <p role="status">You can view the roster, but don't have permission to join this call.</p>
+          }
+          @if (calls.inCall() && !joinedHere()) { <p role="status">Leave your other call to join this one.</p> }
+        </div>
+      </div>
+      @if (lobbyPageCount() > 1) {
+        <nav class="call-pagination call-lobby-pagination" aria-label="Lobby participant pages">
+          <button hlmBtn variant="secondary" size="icon-sm" type="button" aria-label="Previous participants" [disabled]="lobbyPage() === 0" (click)="lobbyPageIndex.set(lobbyPage() - 1)"><ng-icon name="lucideChevronLeft" size="16px" aria-hidden="true" /></button>
+          <span aria-live="polite">{{ lobbyPage() + 1 }} / {{ lobbyPageCount() }}</span>
+          <button hlmBtn variant="secondary" size="icon-sm" type="button" aria-label="Next participants" [disabled]="lobbyPage() + 1 === lobbyPageCount()" (click)="lobbyPageIndex.set(lobbyPage() + 1)"><ng-icon name="lucideChevronRight" size="16px" aria-hidden="true" /></button>
+        </nav>
+      }
+    </div>
+  }
+</section>
+
+<ng-template #controls>
+    <div class="call-controls" aria-label="Call controls">
+      <div class="call-control-buttons">
+        <button hlmBtn variant="secondary" size="icon" type="button" aria-label="Open emoji picker" [disabled]="!calls.canReact()" hlmTooltip="Send a reaction"
+          #reactionPicker="clickPopover" [clickPopover]="reactionPanel" clickPopoverPlacement="bottom" clickPopoverAlignment="start"
+          clickPopoverWidth="352px" clickPopoverMaxWidth="calc(100vw - 32px)" clickPopoverMaxHeight="calc(100vh - 32px)"
+          clickPopoverAriaLabel="Emoji picker" aria-haspopup="dialog" [attr.aria-expanded]="reactionPicker.isOpen">
+          <ng-icon name="lucideSmilePlus" size="16px" aria-hidden="true" />
+        </button>
+        <ng-template #reactionPanel let-overlayRef="overlayRef">
+          <emoji-panel [communityEmojisEnabled]="true" [overlayParentRef]="overlayRef" (emojiSelected)="calls.sendReaction($event.emoji)" />
+        </ng-template>
+        <button hlmBtn variant="secondary" size="icon" type="button" aria-label="Open soundboard" [disabled]="!calls.canUseSoundboard()" hlmTooltip="Soundboard"
+          #soundboardPicker="clickPopover" [clickPopover]="soundboardPanel" clickPopoverPlacement="bottom" clickPopoverAlignment="start"
+          clickPopoverWidth="352px" clickPopoverMaxWidth="calc(100vw - 32px)" clickPopoverMaxHeight="calc(100vh - 32px)"
+          clickPopoverAriaLabel="Soundboard" aria-haspopup="dialog" [attr.aria-expanded]="soundboardPicker.isOpen">
+          <ng-icon name="lucideMusic" size="16px" aria-hidden="true" />
+        </button>
+        <ng-template #soundboardPanel><app-soundboard role="dialog" aria-label="Soundboard" (play)="calls.playSoundbite($event)" /></ng-template>
+        <span class="call-controls-divider" aria-hidden="true"></span>
+        <div class="call-split-button">
+        <button hlmBtn variant="secondary" size="icon" type="button" [disabled]="calls.devicePending()" [class.control-off]="!calls.microphoneEnabled()" [attr.aria-label]="calls.microphoneEnabled() ? 'Mute microphone' : 'Unmute microphone'" [hlmTooltip]="calls.microphoneEnabled() ? 'Mute microphone' : 'Unmute microphone'" [attr.aria-pressed]="calls.microphoneEnabled()" (click)="calls.setMicrophoneEnabled(!calls.microphoneEnabled())"><ng-icon [name]="calls.microphoneEnabled() ? 'lucideMic' : 'lucideMicOff'" size="16px" aria-hidden="true" /></button>
+          <button hlmBtn variant="secondary" type="button" class="device-trigger" aria-label="Audio devices" hlmTooltip="Audio devices" [hlmDropdownMenuTrigger]="deviceMenu" (click)="refreshDevices()" (hlmDropdownMenuClosed)="closeAudioPreview()"><ng-icon name="lucideChevronDown" size="12px" aria-hidden="true" /></button>
+        </div>
+        <div class="call-split-button">
+        <button hlmBtn variant="secondary" size="icon" type="button" [disabled]="mediaPending() || calls.devicePending()" [class.control-off]="!calls.cameraEnabled()" [attr.aria-label]="calls.cameraEnabled() ? 'Turn camera off' : 'Turn camera on'" [hlmTooltip]="calls.cameraEnabled() ? 'Turn camera off' : 'Turn camera on'" [attr.aria-pressed]="calls.cameraEnabled()" (click)="toggleCamera()"><ng-icon [name]="calls.cameraEnabled() ? 'lucideVideo' : 'lucideVideoOff'" size="16px" aria-hidden="true" /></button>
+          <button hlmBtn variant="secondary" type="button" class="device-trigger" aria-label="Camera devices" hlmTooltip="Camera devices" [hlmDropdownMenuTrigger]="cameraMenu" (hlmDropdownMenuOpened)="refreshDevices()" (hlmDropdownMenuClosed)="closeCameraPreview()"><ng-icon name="lucideChevronDown" size="12px" aria-hidden="true" /></button>
+        </div>
+        <div class="call-split-button">
+        <button hlmBtn variant="secondary" size="icon" type="button" [disabled]="mediaPending() || calls.devicePending()" [class.control-off]="!calls.screenSharing()" [class.control-active]="calls.screenSharing()" [attr.aria-label]="calls.screenSharing() ? 'Stop sharing' : 'Share screen'" [hlmTooltip]="calls.screenSharing() ? 'Stop sharing' : 'Share screen'" [attr.aria-pressed]="calls.screenSharing()" (click)="toggleScreen()"><ng-icon [name]="calls.screenSharing() ? 'lucideScreenShareOff' : 'lucideScreenShare'" size="16px" aria-hidden="true" /></button>
+          <button hlmBtn variant="secondary" type="button" class="device-trigger" aria-label="Screen sharing options" hlmTooltip="Screen sharing options" [disabled]="mediaPending() || calls.devicePending()" [hlmDropdownMenuTrigger]="screenMenu"><ng-icon name="lucideChevronDown" size="12px" aria-hidden="true" /></button>
+        </div>
+        <button hlmBtn variant="destructive" size="icon" type="button" aria-label="Leave call" hlmTooltip="Leave call" (click)="calls.leaveCall()"><ng-icon name="lucidePhoneOff" size="16px" aria-hidden="true" /></button>
+      </div>
+      <nav class="call-pagination" aria-label="Participant pages">
+        @if (pageCount() > 1 && !focusedTile()) {
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Previous participants" hlmTooltip="Previous participants" [disabled]="currentPage() === 0" (click)="changePage(-1)"><ng-icon name="lucideChevronLeft" size="16px" aria-hidden="true" /></button>
+          <span aria-live="polite">{{ currentPage() + 1 }} / {{ pageCount() }}</span>
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Next participants" hlmTooltip="Next participants" [disabled]="currentPage() + 1 === pageCount()" (click)="changePage(1)"><ng-icon name="lucideChevronRight" size="16px" aria-hidden="true" /></button>
+        }
+      </nav>
+    </div>
+</ng-template>
+
+<ng-template #deviceMenu>
+  <div hlmDropdownMenu class="call-device-menu">
+    @for (group of deviceGroups; track group.kind) {
+        <div hlmDropdownMenuGroup [attr.aria-label]="group.label">
+          <div hlmDropdownMenuLabel>{{ group.label }}</div>
+          <button hlmDropdownMenuRadio class="device-option" [checked]="selectedDevice(group.kind) === ''" [disabled]="calls.devicePending()" (triggered)="calls.selectDevice(group.kind, '')"><span class="device-radio" aria-hidden="true"></span><span class="device-label">System default</span></button>
+          @for (device of devicesFor(group.kind); track device.deviceId; let i = $index) {
+            <button hlmDropdownMenuRadio class="device-option" [checked]="selectedDevice(group.kind) === device.deviceId" [disabled]="calls.devicePending()" [title]="device.label || group.label + ' ' + (i + 1)" (triggered)="calls.selectDevice(group.kind, device.deviceId)"><span class="device-radio" aria-hidden="true"></span><span class="device-label">{{ device.label || group.label + ' ' + (i + 1) }}</span></button>
+          }
+        </div>
+    }
+    @if (devicesLoading()) { <div role="status" class="device-loading">Loading devices...</div> }
+    <div hlmDropdownMenuSeparator></div>
+    <div class="noise-suppression-setting">
+      <label for="call-noise-suppression">Noise suppression</label>
+      <hlm-switch #noiseSuppressionControl inputId="call-noise-suppression" [checked]="calls.noiseSuppression()" [disabled]="calls.devicePending() || !calls.noiseSuppressionSupported()" (checkedChange)="changeNoiseSuppression($event, noiseSuppressionControl)" />
+    </div>
+    @if (!calls.noiseSuppressionSupported()) { <p class="device-loading">Noise suppression is unavailable in this browser.</p> }
+    <div class="microphone-preview">
+      <div class="microphone-preview-header">
+        <span>Microphone level</span>
+        <button hlmBtn variant="secondary" size="sm" type="button" (click)="audioPreviewOpen() ? closeAudioPreview() : openAudioPreview()">{{ audioPreviewOpen() ? 'Stop preview' : 'Preview microphone' }}</button>
+      </div>
+      <div class="microphone-level" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="audioPreviewLevel() * 100" [attr.aria-valuetext]="audioLevelDescription()">
+        @for (segment of audioLevelSegments; track segment) {
+          <span aria-hidden="true" class="microphone-level-segment" [class.level-yellow]="segment >= 22 && segment < 28" [class.level-red]="segment >= 28" [class.is-lit]="audioPreviewLevel() * 32 > segment" [class.is-peak]="audioPreviewPeak() * 32 > segment && audioPreviewPeak() * 32 <= segment + 1"></span>
+        }
+      </div>
+      @if (audioPreviewError() && audioPreviewOpen()) { <p role="alert">{{ audioPreviewError() }}</p> }
+      @else if (audioPreviewOpen() && !audioPreviewReady()) { <p role="status">Opening microphone...</p> }
+    </div>
+  </div>
+</ng-template>
+
+<ng-template #cameraMenu>
+  <div #cameraMenuPanel hlmDropdownMenu class="call-device-menu camera-device-panel">
+    <div hlmDropdownMenuGroup aria-label="Camera">
+      <div hlmDropdownMenuLabel>Camera</div>
+      <button hlmDropdownMenuRadio class="device-option" [checked]="calls.cameraDevice() === ''" [disabled]="calls.devicePending()" (triggered)="calls.selectDevice('videoinput', '')"><span class="device-radio" aria-hidden="true"></span><span class="device-label">System default</span></button>
+      @for (device of devicesFor('videoinput'); track device.deviceId; let i = $index) {
+        <button hlmDropdownMenuRadio class="device-option" [checked]="calls.cameraDevice() === device.deviceId" [disabled]="calls.devicePending()" [title]="device.label || 'Camera ' + (i + 1)" (triggered)="calls.selectDevice('videoinput', device.deviceId)"><span class="device-radio" aria-hidden="true"></span><span class="device-label">{{ device.label || 'Camera ' + (i + 1) }}</span></button>
+      }
+    </div>
+    @if (devicesLoading()) { <div role="status" class="device-loading">Loading devices...</div> }
+    @if (!calls.cameraEnabled()) {
+      <div class="private-camera-video">
+        @if (previewStream(); as stream) {
+          <video [srcObject]="stream" autoplay playsinline [muted]="true" aria-label="Private camera preview"></video>
+        } @else if (previewError() && previewOpen()) {
+          <p role="alert">{{ previewError() }}</p>
+        } @else if (previewOpen()) {
+          <p role="status">Opening camera...</p>
+        } @else {
+          <button hlmBtn variant="secondary" type="button" (click)="cameraMenuPanel.focus(); openCameraPreview()">Preview camera</button>
+        }
+        @if (previewOpen()) {
+          <button hlmBtn variant="secondary" size="sm" type="button" class="camera-preview-stop" (click)="cameraMenuPanel.focus(); closeCameraPreview()">Stop preview</button>
+        }
+      </div>
+    }
+  </div>
+</ng-template>
+
+<ng-template #screenMenu>
+  <div hlmDropdownMenu class="call-screen-menu">
+    <div class="noise-suppression-setting">
+      <label for="call-screen-audio">Share computer audio</label>
+      <hlm-switch #screenAudioControl inputId="call-screen-audio" [checked]="calls.screenAudioEnabled()" [disabled]="mediaPending() || calls.devicePending()" (checkedChange)="setScreenAudio($event, screenAudioControl)" />
+    </div>
+  </div>
+</ng-template>

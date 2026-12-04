@@ -1,0 +1,92 @@
+<div class="page channel-media-page">
+  @if (mediaLoading && !mediaLoaded) {
+    <div class="channel-media-mosaic" role="status" aria-label="Loading media">
+      @for (placeholder of initialLoadingPlaceholders; track placeholder) {
+        <app-skeleton class="channel-media-skeleton" />
+      }
+    </div>
+  } @else if (mediaLoadError; as mediaError) {
+    @if (!mediaLoaded) {
+      <div hlmEmpty>
+        <div hlmAlert variant="destructive">
+          <p hlmAlertDescription>{{ mediaError }}</p>
+        </div>
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          (click)="retryLoad.emit()"
+        >
+          Retry
+        </button>
+      </div>
+    }
+  } @else if (mediaLoaded && mediaItems.length === 0) {
+    <div hlmEmpty>
+      <div hlmEmptyHeader>
+        <p hlmEmptyTitle>No media yet</p>
+        <p hlmEmptyDescription>Photos and videos sent in this channel will appear here.</p>
+      </div>
+    </div>
+  }
+
+  @if (mediaItems.length > 0) {
+    <div class="channel-media-mosaic">
+      @for (media of mediaItems; track media.messageID + ':' + media.mediaID) {
+        <div
+          class="channel-media-tile"
+          [style.aspect-ratio]="aspectRatio(media)"
+        >
+          <media-display
+            [mediaID]="media.mediaID"
+            [mediaDetails]="media"
+            showMediaActions
+            [canDeleteMedia]="canDelete(media)"
+            enableFullSizeOverlay
+            (messageJump)="messageJump.emit($event)"
+            (mediaDelete)="mediaDelete.emit(media)"
+            (mediaReport)="mediaReport.emit(media)"
+          ></media-display>
+        </div>
+      }
+      @if (mediaLoading && mediaLoaded) {
+        @for (placeholder of paginationLoadingPlaceholders; track placeholder) {
+          <app-skeleton class="channel-media-skeleton" />
+        }
+      }
+    </div>
+  }
+
+  @if (
+    mediaLoaded
+    && (
+      mediaLoadError
+      || (mediaHasMore && !mediaLoading)
+    )
+  ) {
+    <div class="channel-media-pagination">
+      @if (mediaLoadError; as mediaError) {
+        <div hlmAlert variant="destructive">
+          <p hlmAlertDescription>{{ mediaError }}</p>
+        </div>
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          (click)="retryLoad.emit()"
+        >
+          Retry
+        </button>
+      } @else if (mediaHasMore) {
+        <button
+          hlmBtn
+          type="button"
+          variant="outline"
+          (click)="loadMore.emit()"
+        >
+          Load more
+        </button>
+      }
+    </div>
+  }
+</div>

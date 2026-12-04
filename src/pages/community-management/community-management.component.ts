@@ -1,0 +1,228 @@
+import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
+import {CommunityListPresence} from '@core/services/community-list-presence.service';
+import {CommunityRulesService} from '@core/services/community-rules.service';
+import {canOpenManagementSection} from '@core/services/community-management-access';
+import {CommunityRulesGateComponent} from '@shared/components/community-rules-gate.component';
+import {CommunityCard} from '@shared/components/community-card/community-card.component';
+import {HlmSidebarImports, HlmSidebarService} from '@spartan-ng/helm/sidebar';
+import {SidebarSwipe} from '@core/directives/sidebar-swipe.directive';
+import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, viewChild, ElementRef} from '@angular/core';
+import {ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet} from '@angular/router';
+import {takeUntilDestroyed, toSignal} from '@angular/core/rxjs-interop';
+import {CommunityAccessEvents} from '@core/services/community-access-events';
+import {MessageBoardService} from '@core/services/message-board.service';
+import {filter} from 'rxjs';
+import {CommunityCapabilitiesClient} from '@core/services/community-capabilities-client';
+import {HlmButtonImports} from '@spartan-ng/helm/button';
+import {NgIcon, provideIcons} from '@ng-icons/core';
+import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideDatabase, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
+import {CommunityManagementContext, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
+
+@Component({
+  selector: 'app-community-management',
+  imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
+  providers: [CommunityManagementContext],
+  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideDatabase, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
+  templateUrl: './community-management.component.html',
+  styleUrl: './community-management.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class CommunityManagementComponent {
+  readonly rulesContentVisible = linkedSignal<{community: string | undefined; blocked: boolean}, boolean>({
+    source: () => ({community: this.context.community()?.community_id, blocked: this.rulesGate.blocked()}),
+    computation: (current, previous) => !current.blocked || (!!current.community && current.community === previous?.source.community && previous.value),
+  });
+  readonly rulesGate = inject(CommunityRulesService);
+  protected readonly context = inject(CommunityManagementContext);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly client = inject(CommunityCapabilitiesClient);
+  protected readonly boards = inject(MessageBoardService);
+  protected readonly communityPresence = inject(CommunityListPresence);
+  private readonly destroy = inject(DestroyRef);
+  private readonly navigation = toSignal(this.router.events.pipe(filter(event => event instanceof NavigationEnd)));
+  protected readonly capabilities = this.context.capabilities;
+  protected readonly accessBusy = signal(false);
+  protected readonly reportSettingsOpen = signal(false);
+  protected readonly roleSettingsOpen = signal(false);
+  protected readonly roleSubmenu = computed(() => {
+    const value = this.capabilities();
+    return value?.kind === 'capabilities' && (BigInt(value.effective_permissions) & (1n << 21n)) !== 0n ? [
+      {path: 'channels', label: 'Channel access', icon: 'lucideHash'},
+      {path: 'categories', label: 'Category access', icon: 'lucideFolder'},
+    ] : [];
+  });
+  protected readonly roleSettingsActive = computed(() => {
+    this.navigation();
+    const path = this.route.snapshot.firstChild?.url.map(segment => segment.path).join('/') ?? '';
+    return path === 'roles/channels' || path.startsWith('roles/channels/') || path === 'roles/categories' || path.startsWith('roles/categories/');
+  });
+  protected readonly reportSubmenu = computed(() => {
+    const value = this.capabilities();
+    if (value?.kind !== 'capabilities') return [];
+    const bits = BigInt(value.effective_permissions), has = (bit: number) => (bits & (1n << BigInt(bit))) !== 0n;
+    return [
+      {path: 'definitions', label: 'Punishment configurations', icon: 'lucideSlidersHorizontal', allowed: has(33)},
+      {path: 'types', label: 'Report Types', icon: 'lucideListChecks', allowed: has(27)},
+      {path: 'punishments', label: 'Punishments', icon: 'lucideGavel', allowed: has(25) && has(28)},
+    ].filter(item => item.allowed);
+  });
+  protected readonly reportSettingsActive = computed(() => {
+    this.navigation();
+    const path = this.route.snapshot.firstChild?.url.map(segment => segment.path).join('/') ?? '';
+    return ['reports/definitions', 'reports/types', 'reports/punishments', 'reports/appeals'].includes(path);
+  });
+  private activeScope: ReturnType<CommunityManagementContext['scope']> = null;
+  private generation = 0;
+  private accessEpoch = 0;
+  private sectionEpoch = 0;
+  private refreshRequested = false;
+  protected readonly sidebar = inject(HlmSidebarService);
+  protected readonly content = viewChild<ElementRef<HTMLElement>>('content');
+  private readonly allSections = [
+    {path: 'invites', label: 'Invite Management', icon: 'lucideTicket'},
+    {path: 'rules', label: 'Rules & Terms', icon: 'lucideListChecks'},
+    {path: 'display', label: 'Display & Accessibility', icon: 'lucidePalette'},
+    {path: 'emojis', label: 'Emojis & soundbites', icon: 'lucideSmile'},
+    {path: 'roles', label: 'Roles & Access', icon: 'lucideShield'},
+    {path: 'audit', label: 'Community History', icon: 'lucideHistory'},
+    {path: 'reports', label: 'Reports & Punishments', icon: 'lucideFlag'},
+    {path: 'members', label: 'User Management', icon: 'lucideUsers'},
+    {path: 'storage', label: 'Storage & Networking', icon: 'lucideDatabase'},
+    {path: 'insights', label: 'Community Insights', icon: 'lucideChartNoAxesCombined'},
+  ];
+  protected readonly sections = computed(() => {
+    const value=this.capabilities();if(value?.kind!=='capabilities')return [];
+    const bits=BigInt(value.effective_permissions);
+    const has=(position:number)=>(bits&(1n<<BigInt(position)))!==0n;
+    return this.allSections.filter(section => canOpenManagementSection(section.path, has)).map(section => {
+      let destination=section.path;
+      if(section.path==='reports'&&!has(25)){
+        if(has(34))destination='reports/appeals';
+        else if(has(27))destination='reports/types';
+        else if(has(33))destination='reports/definitions';
+      }
+      return {...section,destination,commands:['/a/c', this.context.scope()?.id, 'community-management',...destination.split('/')]};
+    });
+  });
+  protected readonly contentAllowed = computed(() => {
+    this.navigation();
+    const value=this.capabilities();if(!value)return false;
+    const path=this.route.snapshot.firstChild?.url.map(segment=>segment.path).join('/')??'';
+    if(!this.sections().some(section=>section.path===path.split('/')[0]))return false;
+    if(value.kind!=='capabilities')return true;
+    const has=(position:number)=>(BigInt(value.effective_permissions)&(1n<<BigInt(position)))!==0n;
+    if(path==='roles/channels'||path.startsWith('roles/channels/')||path==='roles/categories'||path.startsWith('roles/categories/'))return has(18)&&has(21);
+    if(path==='reports/punishments')return has(28)&&has(25);
+    if(path==='reports/appeals')return has(34);
+    if(path==='reports/definitions')return has(33);
+    if(path==='reports/types')return has(27);
+    if(path==='reports'||path.startsWith('reports/'))return has(25);
+    return true;
+  });
+  constructor() {
+    effect(() => {
+      if (this.reportSettingsActive()) this.reportSettingsOpen.set(true);
+      if (this.roleSettingsActive()) this.roleSettingsOpen.set(true);
+    });
+    effect(onCleanup => {
+      if (this.context.scope()) untracked(() => onCleanup(this.boards.watchManagementAccess()));
+    });
+    let retryDelay = 1000;
+    effect(onCleanup => {
+      const scope = this.context.scope();
+      const result = this.capabilities();
+      if (!scope || result?.kind !== 'error' || result.code !== 'unavailable') retryDelay = 1000;
+      if (!scope || !result) return;
+      const unavailable = result.kind === 'error' && result.code === 'unavailable';
+      const delay = unavailable ? retryDelay : 30_000;
+      const timer = window.setTimeout(() => {
+        if (scope !== this.context.scope()) return;
+        if (unavailable) retryDelay = Math.min(delay * 2, 30_000);
+        void this.refreshAccess();
+      }, delay);
+      onCleanup(() => window.clearTimeout(timer));
+    });
+    inject(CommunityAccessEvents).changes.pipe(takeUntilDestroyed()).subscribe(change => {
+      const scope = this.context.scope();
+      const profile = this.context.prototype.profile();
+      if (!scope || !profile || profile.identity_id !== change.identity ||
+          profile.device_id !== change.device || profile.network_id !== change.network) return;
+      ++this.accessEpoch;
+      if (change.reason !== 'resync') {
+        ++this.generation;
+        this.refreshRequested = false;
+        this.accessBusy.set(false);
+        this.capabilities.set({kind: 'error', code: 'unauthorized'});
+        this.redirectToAllowedSection(scope.id);
+      } else void this.refreshAccess();
+    });
+    effect(() => {
+      const community = this.context.prototype.activeCommunity();
+      if (!this.context.requestedId() && community && this.context.ui.unlocked()) {
+        void this.router.navigate(['/a/c', community.community_id, 'community-management',
+          community.can_edit_branding ? 'display' : 'invites'], {replaceUrl: true});
+      }
+    });
+    effect(() => {
+      const scope=this.context.scope();this.navigation();
+      untracked(() => {
+        if(scope!==this.activeScope){this.activeScope=scope;this.sectionEpoch=this.accessEpoch;++this.generation;this.refreshRequested=false;this.capabilities.set(null);this.accessBusy.set(false);}
+        if(scope)void this.refreshAccess();
+      });
+    });
+  }
+  protected async refreshAccess():Promise<void>{
+    const scope=this.context.scope();if(!scope)return;
+    if(this.accessBusy()){this.refreshRequested=true;return;}
+    const generation=this.generation;
+    const epoch=this.accessEpoch;
+    this.refreshRequested=false;
+    this.accessBusy.set(true);
+    const value=await this.client.read(scope.id);
+    if(this.destroy.destroyed||scope!==this.context.scope()||generation!==this.generation)return;
+    this.accessBusy.set(false);
+    // A hint received during this read may represent newer native state.
+    if(epoch===this.accessEpoch){
+      const previous = this.capabilities();
+      this.capabilities.set(value);
+      this.redirectToAllowedSection(scope.id);
+      if (this.contentAllowed() && previous?.kind === 'capabilities' && value.kind === 'capabilities' &&
+          (previous.policy_revision !== value.policy_revision)) {
+        this.context.notifyPolicyChange();
+      }
+      if (this.contentAllowed() && value.kind === 'capabilities' && this.sectionEpoch !== epoch) {
+        this.sectionEpoch = epoch;
+        this.context.notifyResync();
+      }
+    }
+    if(this.refreshRequested)void this.refreshAccess();
+  }
+  private redirectToAllowedSection(communityId:string):void {
+    // A late access read must not replace an in-flight user navigation.
+    // NavigationEnd already refreshes authority for the destination.
+    if(this.destroy.destroyed||this.router.currentNavigation())return;
+    const path=this.route.snapshot.firstChild?.url.map(segment=>segment.path).join('/')??'';
+    const selected=this.sections().find(section=>section.path===path.split('/')[0]);
+    const target=selected??this.sections()[0];
+    if(!target){
+      if(this.capabilities()?.kind==='capabilities')void this.router.navigate(['/message-boards'],{replaceUrl:true,info:MANAGEMENT_ACCESS_REDIRECT});
+      return;
+    }
+    const query=this.router.parseUrl(this.router.url).queryParams;
+    if(!this.contentAllowed()||!selected||path===selected.path&&selected.destination!==path){
+      void this.router.navigate(['/a/c', communityId, 'community-management',...target.destination.split('/')],{replaceUrl:true,info:!this.contentAllowed()?MANAGEMENT_ACCESS_REDIRECT:undefined,queryParams:query});
+    }
+  }
+  protected sectionOpened(): void {
+    this.sidebar.setOpenMobile(false);
+    this.content()?.nativeElement.focus();
+  }
+  protected toggleReportSettings(): void {
+    this.reportSettingsOpen.update(open => !open);
+  }
+  protected skipToContent(event: Event): void {
+    event.preventDefault();
+    this.content()?.nativeElement.focus();
+  }
+}

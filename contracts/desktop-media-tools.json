@@ -1,0 +1,15 @@
+{
+  "platform": "win32-x64",
+  "source": {
+    "project": "FFmpeg",
+    "version": "8.1.2",
+    "distributor": "BtbN/FFmpeg-Builds",
+    "releaseTag": "autobuild-2026-08-31-13-27",
+    "archive": "ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-8.1.zip",
+    "archiveSha256": "273abb45f3f9f76c303e35ff39f5bb6c23c163ae65f6244a32b7d4a7f6cf0616",
+    "sourceUrl": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-8.1.zip",
+    "ffmpegSha256": "19121c4a9dece4780f33e6cfc2ba58e36347d4c64f0df4efc05a6959a8191aa6",
+    "ffprobeSha256": "c15d9b03d44bd494edcea86a6503b22b97c09dbe291d6133285f0348dad876c6"
+  },
+  "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+}

@@ -1,0 +1,165 @@
+<header class="page-heading">
+  <h1 class="page-title-with-back">
+    <button hlmBtn type="button" variant="ghost" class="title-back-button"
+      aria-label="Back to Community Hub" title="Back to Community Hub"
+      [disabled]="initializing() || prototype.busy() || ui.retainingCreationForm()" (click)="backToHub()">
+      <google-icon aria-hidden="true" [size]="32" [weight]="500">chevron_left</google-icon>
+    </button>
+    <span>Create a Community</span>
+  </h1>
+  <button hlmBtn type="submit" form="create-community-form" class="create-community-action"
+    [disabled]="initializing() || prototypeForm.displayName().invalid() || prototypeForm.description().invalid()
+      || prototype.busy() || ui.retainingCreationForm() || prototype.branding.picking() || !prototype.canCreateOffer()">
+    @if (ui.retainingCreationForm()) { <hlm-spinner aria-hidden="true" /> }
+    {{ ui.retainingCreationForm() ? 'Creating…' : 'Create community' }}
+  </button>
+</header>
+<div class="onboarding-content">
+  <form id="create-community-form" class="simple-setup-form create-community-form" [attr.inert]="initializing() || ui.retainingCreationForm() ? '' : null" [attr.aria-busy]="initializing() || ui.retainingCreationForm()" (submit)="createProfile(); $event.preventDefault()">
+    <div class="create-community-details">
+    <div class="setup-field">
+      <label for="prototype-display-name">Community name</label>
+      <input hlmInput
+        id="prototype-display-name"
+        [formField]="prototypeForm.displayName"
+        autocomplete="off"
+        placeholder="Friends and family"
+      />
+    </div>
+
+    <div class="setup-field">
+      <label for="prototype-description">Description <span>Optional</span></label>
+      <textarea
+        hlmTextarea
+        id="prototype-description"
+        [formField]="prototypeForm.description"
+        rows="3"
+        placeholder="What is this community about?"
+      ></textarea>
+    </div>
+
+    <fieldset class="visibility-control">
+      <legend>Visibility</legend>
+      <div class="visibility-options">
+        <button hlmBtn type="button" variant="outline" class="visibility-option" [class.visibility-option--active]="model().visibility === 'private'"
+          [attr.aria-pressed]="model().visibility === 'private'" [disabled]="prototype.busy()" (click)="setCommunityVisibility('private')">
+          <strong class="visibility-option__title">
+            <google-icon aria-hidden="true" [fill]="1" [size]="20">lock</google-icon>
+            Private
+          </strong>
+          <span>Invite only.</span>
+        </button>
+        <button hlmBtn type="button" variant="outline" class="visibility-option" [class.visibility-option--active]="model().visibility === 'public'"
+          [attr.aria-pressed]="model().visibility === 'public'" [disabled]="prototype.busy()" (click)="setCommunityVisibility('public')">
+          <strong class="visibility-option__title">
+            <google-icon aria-hidden="true" [size]="20">public</google-icon>
+            Public
+          </strong>
+          <span>Discoverable. Joining requires approval.</span>
+        </button>
+      </div>
+    </fieldset>
+
+
+      <section class="community-images" aria-labelledby="community-images-title">
+        <div>
+          <h2 id="community-images-title">Community images <span>Optional</span></h2>
+        </div>
+        <div class="image-options">
+          <div class="image-option">
+            <community-avatar class="image-option__avatar" [communityName]="communityName()"
+              [avatarUrl]="avatar()?.preview_data_url ?? null"
+              (imageLoadError)="communityImagePreviewFailed('avatar')" />
+            <div class="image-option__copy">
+              <strong>Profile picture</strong>
+              @if (avatarProgress().phase === 'processing') {
+                <span class="image-status image-status--processing" role="status" aria-live="polite">
+                  <hlm-spinner aria-hidden="true" />
+                  {{ avatarProgress().message }}
+                </span>
+                <span class="image-progress" aria-hidden="true"><i></i></span>
+              } @else {
+                <span class="image-status" [attr.data-state]="avatarProgress().phase" aria-live="polite">
+                  {{ avatarProgress().message || (avatar() === null ? 'Square image' : 'Image selected') }}
+                </span>
+              }
+            </div>
+            <button hlmBtn type="button" variant="outline" [disabled]="prototype.busy() || prototype.branding.picking()" (click)="chooseCommunityImage('avatar')">
+              {{ avatarProgress().phase === 'processing' ? 'Preparing…' : (avatar() === null ? 'Choose' : 'Change') }}
+            </button>
+            @if (avatar() !== null) {
+              <button
+                hlmBtn
+                type="button"
+                variant="destructive"
+                size="icon-sm"
+                class="remove-image-button"
+                aria-label="Remove profile picture"
+                title="Remove profile picture"
+                [disabled]="prototype.busy() || prototype.branding.picking()"
+                (click)="clearCommunityImage('avatar')"
+              >
+                <google-icon aria-hidden="true" [size]="18">delete</google-icon>
+              </button>
+            }
+          </div>
+          <div class="image-option">
+            <div class="image-placeholder image-placeholder--banner" [class.image-placeholder--selected]="banner() !== null" aria-hidden="true">
+              @if (banner(); as selectedBanner) {
+                <img [src]="selectedBanner.preview_data_url" alt="" (error)="communityImagePreviewFailed('banner')" />
+              } @else {
+                <google-icon aria-hidden="true" [size]="22">panorama</google-icon>
+              }
+            </div>
+            <div class="image-option__copy">
+              <strong>Banner</strong>
+              @if (bannerProgress().phase === 'processing') {
+                <span class="image-status image-status--processing" role="status" aria-live="polite">
+                  <hlm-spinner aria-hidden="true" />
+                  {{ bannerProgress().message }}
+                </span>
+                <span class="image-progress" aria-hidden="true"><i></i></span>
+              } @else {
+                <span class="image-status" [attr.data-state]="bannerProgress().phase" aria-live="polite">
+                  {{ bannerProgress().message || (banner() === null ? 'Wide image' : 'Image selected') }}
+                </span>
+              }
+            </div>
+            <button hlmBtn type="button" variant="outline" [disabled]="prototype.busy() || prototype.branding.picking()" (click)="chooseCommunityImage('banner')">
+              {{ bannerProgress().phase === 'processing' ? 'Preparing…' : (banner() === null ? 'Choose' : 'Change') }}
+            </button>
+            @if (banner() !== null) {
+              <button
+                hlmBtn
+                type="button"
+                variant="destructive"
+                size="icon-sm"
+                class="remove-image-button"
+                aria-label="Remove banner"
+                title="Remove banner"
+                [disabled]="prototype.busy() || prototype.branding.picking()"
+                (click)="clearCommunityImage('banner')"
+              >
+                <google-icon aria-hidden="true" [size]="18">delete</google-icon>
+              </button>
+            }
+          </div>
+        </div>
+      </section>
+
+    </div>
+      <section class="community-preview" aria-labelledby="community-preview-title">
+        <div>
+          <h2 id="community-preview-title">Preview</h2>
+        </div>
+        <community-card
+          [communityName]="communityName()"
+          [description]="model().description"
+        [avatarUrl]="avatar()?.preview_data_url ?? null"
+        [bannerUrl]="banner()?.preview_data_url ?? null"
+        [createdAtUnixMs]="draftCreatedAtUnixMs"
+        (imageLoadError)="communityImagePreviewFailed($event)"
+      />
+      </section>
+  </form>
+</div>

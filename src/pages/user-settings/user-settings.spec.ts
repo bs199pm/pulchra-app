@@ -1,0 +1,510 @@
+import {AccountSecurityService} from '@core/services/account-security.service';
+import {PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
+import {HeaderContent} from '@shared/layout/header/header-content.service';
+import {SETTINGS_SEARCH} from './settings-search';
+import {signal} from '@angular/core';
+import {TestBed} from '@angular/core/testing';
+import {ActivatedRoute, Router, convertToParamMap, provideRouter} from '@angular/router';
+import {of} from 'rxjs';
+import {toast} from '@spartan-ng/brain/sonner';
+import {ApiService} from '@core/services/api.service';
+import {BlockService} from '@core/services/block.service';
+import {MediaService} from '@core/services/media.service';
+import {UserService, type User} from '@core/services/user.service';
+import {UserSettingsService} from '@core/services/user-settings.service';
+import {UserSettingsComponent} from './user-settings';
+import {GradientEditorComponent, gradientLayerForm} from './gradient-editor.component';
+import {defaultNameGradient} from '@core/utils/name-gradient';
+import {By} from '@angular/platform-browser';
+
+describe('profile settings session isolation', () => {
+  beforeEach(() => { vi.spyOn(toast, 'success').mockReturnValue('settings-saved'); });
+  afterEach(() => { vi.restoreAllMocks(); });
+  function setup(tab = 'profile') {
+    const session = signal('account-a:1');
+    const updateProfile = vi.fn().mockResolvedValue({});
+    const updateSettings = vi.fn().mockResolvedValue({});
+    let finishUpload!: (asset: {mediaID: string}) => void;
+    const upload = vi.fn(() => new Promise<{mediaID: string}>(resolve => { finishUpload = resolve; }));
+    TestBed.configureTestingModule({providers: [
+      {provide: ApiService, useValue: {sessionToken: session}},
+      {provide: UserService, useValue: {myUser: signal(null), updateOwnUserProfile: updateProfile}},
+      {provide: UserSettingsService, useValue: {updateOwnUserSettings: updateSettings}},
+      {provide: MediaService, useValue: {APIUploadMediaFile: upload, getMediaAssetByID: () => undefined}},
+      {provide: BlockService, useValue: {blockedUsers: signal([])}},
+      {provide: ActivatedRoute, useValue: {queryParamMap: of(convertToParamMap({tab}))}},
+      {provide: Router, useValue: {navigate: vi.fn()}},
+    ]});
+    const component = TestBed.runInInjectionContext(() => new UserSettingsComponent());
+    component.loading.set(false);
+    component.form.controls.displayName.setValue('My edited profile');
+    component.avatarFile.set(new File(['image'], 'avatar.png', {type: 'image/png'}));
+    return {component, session, updateProfile, updateSettings, finish: () => finishUpload({mediaID: '00000000-0000-4000-8000-000000000001'})};
+  }
+
+  it('opens Profile for a retired Storage link and removes Storage from navigation and search', () => {
+    const {component} = setup('storage');
+    expect(component.activeTab()).toBe('profile');
+    expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], expect.objectContaining({
+      queryParams: {tab: 'profile'}, replaceUrl: true
+    }));
+    expect(component.sections.map(section => section.label)).not.toContain('Storage');
+    expect(SETTINGS_SEARCH.some(item => item.tab.toString() === 'storage')).toBe(false);
+  });
+
+  it('validates the typing indicator word', () => {
+    const {component} = setup();
+    const word = component.form.controls.typingIndicator;
+    expect(word.value).toBe('typing');
+    for (const value of ['', 'Venting', 'two words', 'word1', 'a'.repeat(21)]) {word.setValue(value); expect(word.invalid).toBe(true);}
+    for (const value of ['venting', 'a'.repeat(20)]) {word.setValue(value); expect(word.valid).toBe(true);}
+  });
+
+  it('does not apply an old edit after its image upload crosses account sessions', async () => {
+    const test = setup();
+    const save = test.component.save();
+    test.session.set('account-b:2');
+    test.finish();
+    await save;
+    expect(test.updateProfile).not.toHaveBeenCalled();
+    expect(test.updateSettings).not.toHaveBeenCalled();
+    expect(test.component.saveSuccess()).toBe(false);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('does not apply an abandoned editor after the component is destroyed', async () => {
+    const test = setup();
+    const save = test.component.save();
+    test.component.ngOnDestroy();
+    test.finish();
+    await save;
+    expect(test.updateProfile).not.toHaveBeenCalled();
+    expect(test.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('saves only supported profile preferences from the copied editor', async () => {
+    const test = setup();
+    test.component.avatarFile.set(null);
+    test.component.form.controls.postsPermission.setValue('followers');
+    test.component.form.controls.postSharingEnabled.setValue(false);
+    test.component.form.controls.followApprovalRequired.setValue(true);
+    test.component.form.controls.presenceVisible.setValue(false);
+    await test.component.save();
+    expect(test.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      dmPermission: 'anyone', profileChatPermission: 'followers', postsPermission: 'followers',
+      postSharingEnabled: false, postViewCountsPublic: true, followApprovalRequired: true,
+    });
+    expect(test.component.saveSuccess()).toBe(true);
+    expect(test.updateProfile).toHaveBeenCalledWith(expect.objectContaining({presenceVisible:false}));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Settings saved', {
+      description: 'Your public profile and preferences are up to date.',
+    });
+  });
+
+  it('uses parsed colors in previews, swatches, and saved profile fields without losing alpha', async () => {
+    const {component, updateProfile} = setup();
+    component.avatarFile.set(null);
+    component.form.patchValue({displayNameFill: 'gradient', avatarBackgroundColor: 'rebeccapurple',
+      glowEnabled: true, glowColor: 'rgba(255, 0, 0, 0.5)', outlineEnabled: true,
+      outlineColor: 'hwb(0 0% 0%)', accentColor: 'oklch(1 0 0)',
+      secondaryAccentColor: 'transparent', pageBackgroundColor: 'rgb(0 0 0 / 50%)'});
+    component.form.controls.gradientLayers.at(0).controls.stops.patchValue([
+      {color: 'rgb(236, 72, 153)'}, {color: 'hsl(120 100% 50%)'}, {color: '#abcd'}]);
+    expect(component.form.valid).toBe(true);
+    expect(component.previewDisplayNameStyleLayers()?.fill['background-image'].match(/#[0-9a-f]+/g))
+      .toEqual(['#ec4899', '#00ff00', '#aabbccdd']);
+    await component.save();
+    expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({
+      profilePicture: {backgroundColor: '#663399'},
+      displayNameStyle: expect.objectContaining({colorStop1: '#ec4899', colorStop2: '#00ff00',
+        layers: [expect.objectContaining({stops: [
+          {color:'#ec4899',position:0}, {color:'#00ff00',position:57}, {color:'#aabbccdd',position:100}]} )], glowColor: '#ff000080', outlineColor: '#ff0000'}),
+      profileTheme: expect.objectContaining({accentColor: '#ffffff', secondaryAccentColor: '#00000000',
+        pageBackgroundColor: '#00000080'}),
+    }));
+  });
+
+  it('reports an invalid color while editing and blocks save until it is corrected', async () => {
+    const {component, updateProfile} = setup();
+    component.avatarFile.set(null);
+    component.form.controls.displayNameFill.setValue('gradient');
+    const control = component.form.controls.gradientLayers.at(0).controls.stops.at(1).controls.color;
+    control.setValue('rgb(not a color)');
+    control.markAsDirty();
+    expect(component.colorInvalid(control)).toBe(true);
+    await component.save();
+    expect(updateProfile).not.toHaveBeenCalled();
+    control.setValue('hsl(120 100% 50%)');
+    expect(component.colorInvalid(control)).toBe(false);
+    await component.save();
+    expect(updateProfile).toHaveBeenCalledOnce();
+  });
+
+  it('uses zero for static and signed speeds for animation in preview and saved settings', async () => {
+    const {component, updateProfile} = setup();
+    component.avatarFile.set(null);
+    component.form.controls.displayNameFill.setValue('gradient');
+    for (const speed of [-10, -1, 0, 1, 10]) {
+      component.form.controls.gradientLayers.at(0).controls.animationSpeed.setValue(speed);
+      expect(component.form.valid).toBe(true);
+      expect(component.previewDisplayNameStyleLayers()?.fill['animation']).toBe(speed === 0
+        ? 'none' : `display-name-gradient-loop-0 ${12 - Math.abs(speed)}s linear infinite${speed < 0 ? ' reverse' : ''}`);
+      await component.save();
+      expect(updateProfile).toHaveBeenLastCalledWith(expect.objectContaining({displayNameStyle:
+        expect.objectContaining({layers: [expect.objectContaining({animationSpeed: speed})]})}));
+    }
+  });
+
+  it('saves independent speeds and blend modes and blocks out-of-range speeds', async () => {
+    const {component, updateProfile} = setup();
+    component.avatarFile.set(null);
+    component.form.controls.displayNameFill.setValue('gradient');
+    const layers = component.form.controls.gradientLayers;
+    layers.at(0).controls.animationSpeed.setValue(10);
+    layers.at(0).controls.blendMode.setValue('multiply');
+    layers.push(gradientLayerForm({...defaultNameGradient(), animationSpeed: 2, blendMode: 'screen'}));
+    layers.push(gradientLayerForm({...defaultNameGradient(), animationSpeed: 0}));
+    await component.save();
+    expect(updateProfile.mock.lastCall?.[0].displayNameStyle.layers.map((layer: {animationSpeed: number}) => layer.animationSpeed)).toEqual([10, 2, 0]);
+    expect(updateProfile.mock.lastCall?.[0].displayNameStyle.layers.map((layer: {blendMode: string}) => layer.blendMode)).toEqual(['multiply', 'screen', 'normal']);
+    updateProfile.mockClear();
+    layers.at(1).controls.animationSpeed.setValue(11);
+    await component.save();
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('profile settings loading', () => {
+  const profile = (displayName: string) => ({userID: 'a'.repeat(64), username: 'alice',
+    displayName, creationTimestamp: 1700000000, profilePicture: {backgroundColor: '#9333ea'}} as User);
+  const settings = {dmPermission: 'anyone', profileChatPermission: 'followers',
+    postsPermission: 'anyone', postSharingEnabled: true, postViewCountsPublic: true};
+
+  function setup(fullTemplate = false) {
+    const session = signal('restoring:1');
+    const user = signal<User | null>(null);
+    const reads: {resolve: (user: User | null) => void; reject: (error: Error) => void}[] = [];
+    const loadMyUser = vi.fn(() => new Promise<User | null>((resolve, reject) => reads.push({resolve, reject})));
+    const update = vi.fn();
+    TestBed.configureTestingModule({providers: [
+      {provide: ApiService, useValue: {sessionToken: session}},
+      {provide: UserService, useValue: {myUser: user, loadMyUser, updateOwnUserProfile: update}},
+      {provide: UserSettingsService, useValue: {getOwnUserSettings: async () => settings, updateOwnUserSettings: vi.fn().mockResolvedValue({})}},
+      {provide: MediaService, useValue: {getMediaAssetByID: () => undefined}},
+      {provide: BlockService, useValue: {blockedUsers: signal([]), listBlockedUsers: async () => ({cursor: null})}},
+      {provide: AccountSecurityService, useValue: {status: async () => ({mfa_enabled:false, windows_hello:false, pin:false, lock_on_blur:true})}},
+      {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {windowsHelloAvailability: async () => ({kind:'unavailable'})}},
+      ...(fullTemplate ? [provideRouter([])] : [
+        {provide: ActivatedRoute, useValue: {queryParamMap: of(convertToParamMap({tab: 'profile'}))}},
+        {provide: Router, useValue: {navigate: vi.fn()}},
+      ]),
+    ]});
+    if (!fullTemplate) TestBed.overrideComponent(UserSettingsComponent, {set: {template: '{{ loading() }} {{ previewInitials() }}', imports: []}});
+    const fixture = TestBed.createComponent(UserSettingsComponent);
+    return {fixture, component: fixture.componentInstance, session, user, reads, update};
+  }
+
+  it('searches from the action bar and highlights settings including account deletion without losing edits', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.form.controls.displayName.setValue('Unsaved name');
+    const template = TestBed.inject(HeaderContent).search()!;
+    const view = template.createEmbeddedView({});
+    view.detectChanges();
+    const search = view.rootNodes.find(node => node instanceof HTMLElement) as HTMLElement;
+    document.body.append(search);
+    try {
+      const input = search.querySelector('input')!;
+      input.value = 'online'; input.dispatchEvent(new Event('input'));
+      view.detectChanges();
+      expect(search.querySelector('[role="option"]')?.textContent).toContain('Share presence');
+      (search.querySelector('[role="option"]') as HTMLButtonElement).click();
+      await test.fixture.whenStable();
+      expect(test.component.activeTab()).toBe('privacy');
+      expect(test.fixture.nativeElement.querySelector('[data-settings-search-highlight]')?.textContent).toContain('Share presence');
+      expect(test.component.form.controls.displayName.value).toBe('Unsaved name');
+      expect(test.update).not.toHaveBeenCalled();
+      input.value = 'zzzzzz'; input.dispatchEvent(new Event('input')); view.detectChanges();
+      expect(search.textContent).toContain('No matching settings');
+      input.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'})); view.detectChanges();
+      expect(input.getAttribute('aria-expanded')).toBe('false');
+      input.value = 'font'; input.dispatchEvent(new Event('input')); view.detectChanges();
+      input.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', cancelable:true}));
+      input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', cancelable:true}));
+      await test.fixture.whenStable();
+      expect(test.component.activeTab()).toBe('name-style');
+      expect(test.fixture.nativeElement.querySelector('[data-settings-search-highlight] #name-font-heading')).not.toBeNull();
+      for (const query of ['security', 'delete', 'remove account']) {
+        input.value = query; input.dispatchEvent(new Event('input')); view.detectChanges();
+        expect(search.textContent).toContain('Delete account');
+      }
+      const deletion = [...search.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        .find(option => option.textContent?.includes('Delete account'))!;
+      deletion.click();
+      await test.fixture.whenStable();
+      expect(test.component.activeTab()).toBe('security');
+      const highlighted = test.fixture.nativeElement.querySelector('[data-settings-search-highlight]');
+      expect(highlighted?.querySelector('#security-delete-label')?.textContent).toBe('Delete account');
+      expect(highlighted?.querySelector('button')?.textContent).toBe('Delete account');
+      expect(test.fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+
+    } finally { view.destroy(); search.remove(); test.fixture.destroy(); vi.unstubAllGlobals(); }
+    expect(TestBed.inject(HeaderContent).search()).toBeNull();
+  });
+
+  it('every profile, name, theme and privacy search result resolves to a mounted control', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    for (const result of SETTINGS_SEARCH.filter(result => ['profile','name-style','theme','privacy'].includes(result.tab))) {
+      test.component.activeTab.set(result.tab);
+      await test.fixture.whenStable();
+      expect(test.fixture.nativeElement.querySelector(result.selector), result.label).not.toBeNull();
+    }
+  });
+
+  it('randomizes through the icon, previews default-fill effects, and saves only on request', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    test.component.form.controls.nameFont.setValue('press-start-2p');
+    await test.fixture.whenStable();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const button = test.fixture.nativeElement.querySelector('[aria-label="Randomize style"]') as HTMLButtonElement;
+      expect(button).not.toBeNull();
+      button.click();
+      await test.fixture.whenStable();
+      expect(test.component.form.controls.displayNameFill.value).toBe('default');
+      expect(test.component.form.dirty).toBe(true);
+      expect(test.component.form.controls.nameFont.value).toBe('default');
+      expect(test.fixture.nativeElement.querySelector('input[name="nameFont"]:checked').closest('label').textContent.trim()).toBe('Default');
+      expect(test.component.previewDisplayNameStyleLayers()?.container['filter']).toContain('drop-shadow');
+      expect(test.component.previewDisplayNameStyleLayers()?.outline).not.toBeNull();
+      expect(test.update).not.toHaveBeenCalled();
+      expect(test.fixture.nativeElement.querySelector('#glow-radius')).not.toBeNull();
+      await test.component.save();
+      expect(test.component.saveSuccess()).toBe(true);
+      expect(test.update).toHaveBeenCalledWith(expect.objectContaining({displayNameStyle: expect.objectContaining({
+        effect: 'solid', colorStop1: 'var(--foreground)', letterSpacing: -2, glowRadius: 2, outlineWidth: 1,
+      })}));
+      random.mockReturnValue(0.999999);
+      button.click();
+      await test.fixture.whenStable();
+      expect(test.component.form.controls.nameFont.value).toBe('press-start-2p');
+      expect(test.fixture.nativeElement.querySelector('input[name="nameFont"]:checked').closest('label').textContent.trim()).toBe('Arcade');
+      expect(test.component.previewDisplayNameStyleLayers()?.container['font-family']).toContain('Pulchra Press Start 2P');
+    } finally { random.mockRestore(); }
+  });
+
+  it('hides layers in both previews but saves every layer unchanged', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    test.component.form.controls.displayNameFill.setValue('gradient');
+    const layers = test.component.form.controls.gradientLayers;
+    layers.push(gradientLayerForm({...defaultNameGradient(), angle: 17}));
+    test.component.form.markAsPristine();
+    const original = layers.getRawValue();
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('[aria-label="Layer 1 preview visibility"]')!.click();
+    await test.fixture.whenStable();
+    const preview = test.component.previewDisplayNameStyleLayers()!.fill['background-image'];
+    expect(preview).toContain('17deg');
+    expect(preview).not.toContain('90deg');
+    expect(test.component.form.pristine).toBe(true);
+    root.querySelector<HTMLButtonElement>('[aria-label="Layer 2 preview visibility"]')!.click();
+    await test.fixture.whenStable();
+    expect(test.component.previewDisplayNameStyleLayers()!.fill['background-image']).toBe('none');
+    const editor = test.fixture.debugElement.query(By.directive(GradientEditorComponent)).componentInstance as GradientEditorComponent;
+    expect(editor.preview()['background-image']).toBe('none');
+    await test.component.save();
+    expect(test.component.saveSuccess()).toBe(true);
+    expect(test.update).toHaveBeenCalledWith(expect.objectContaining({displayNameStyle: expect.objectContaining({layers: original})}));
+  });
+
+  it.each(['permanent-marker', 'unifrakturcook', 'press-start-2p'] as const)('previews, saves and reloads the %s font with default fill', async font => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    await test.fixture.whenStable();
+    const label = test.component.nameFonts.find(item => item.id === font)!.label;
+    const tile = Array.from(test.fixture.nativeElement.querySelectorAll('.name-font-tile') as NodeListOf<HTMLLabelElement>)
+      .find(element => element.textContent?.trim() === label)!;
+    const radio = tile.querySelector('input')!;
+    radio.click();
+    await test.fixture.whenStable();
+    expect(radio.checked).toBe(true);
+    expect(test.component.form.dirty).toBe(true);
+
+    expect(test.component.previewDisplayNameStyleLayers()!.container['font-family']).toContain('var(--font-sans)');
+    expect(test.fixture.nativeElement.querySelectorAll('.name-font-tile')).toHaveLength(4);
+    await test.component.save();
+    expect(test.component.saveSuccess()).toBe(true);
+    expect(test.update).toHaveBeenCalledWith(expect.objectContaining({displayNameStyle: expect.objectContaining({font})}));
+    test.component.importedStyle.set({valid: true, style: test.update.mock.lastCall![0].displayNameStyle, error: ''});
+    test.component.form.controls.nameFont.setValue('default');
+    test.component.importNameStyle();
+    expect(test.component.form.controls.nameFont.value).toBe(font);
+  });
+
+  it.each([false, true, undefined])('loads the saved presence preference: %s', async presenceVisible => {
+    const test = setup();
+    await test.fixture.whenStable();
+    test.reads[0].resolve({...profile('Alice Example'), presenceVisible});
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    expect(test.component.form.controls.presenceVisible.value).toBe(presenceVisible !== false);
+  });
+
+  it.each([false, true])('loads layer speed from the legacy animation state: %s', async animated => {
+    const test = setup();
+    await test.fixture.whenStable();
+    test.reads[0].resolve({...profile('Alice Example'), displayNameStyle: {
+      effect: 'gradient', type: 'horizontal', animated, animationSpeed: 7,
+      colorStop1: '#eeaeca', colorStop2: '#94bbe9', letterSpacing: 0,
+    }});
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    expect(test.component.form.controls.gradientLayers.at(0).controls.animationSpeed.value).toBe(animated ? 7 : 0);
+  });
+
+  it('loads explicit speeds and inherits the shared speed only for older layers', async () => {
+    const test = setup();
+    await test.fixture.whenStable();
+    test.reads[0].resolve({...profile('Alice Example'), displayNameStyle: {
+      effect: 'gradient', type: 'horizontal', animated: true, animationSpeed: 7,
+      colorStop1: '#eeaeca', colorStop2: '#94bbe9', letterSpacing: 0,
+      layers: [defaultNameGradient(), ...[10, 2, 0].map(animationSpeed => ({...defaultNameGradient(), animationSpeed}))],
+    }});
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    expect(test.component.form.controls.gradientLayers.getRawValue().map(layer => layer.animationSpeed)).toEqual([7, 10, 2, 0]);
+  });
+
+  it('renders a linked error below each invalid name color and clears it after correction', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    test.component.form.patchValue({displayNameFill: 'gradient', glowEnabled: true, outlineEnabled: true});
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    for (const id of ['gradient-color-0-0', 'gradient-color-0-1', 'gradient-color-0-2', 'glow-color', 'outline-color']) {
+      if (id.startsWith('gradient-color-')) {
+        root.querySelector<HTMLElement>(`#${id.replace('color', 'handle')}`)!.click();
+        await test.fixture.whenStable();
+      }
+      const input = root.querySelector<HTMLInputElement>(`#${id}`)!;
+      input.value = 'not a color';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      await test.fixture.whenStable();
+      const error = root.querySelector<HTMLElement>(`#${id}-error`)!;
+      expect(error?.textContent).toContain('Enter a valid color');
+      expect(error.hidden).toBe(false);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
+      input.value = 'hsl(120 100% 50%)';
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      await test.fixture.whenStable();
+      expect(root.querySelector(`#${id}-error`)).toBeNull();
+      expect(input.getAttribute('aria-invalid')).not.toBe('true');
+      expect(input.parentElement?.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe('#00ff00');
+    }
+  });
+
+  it('offers positioned gradient stops and an angle in the real settings template', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    test.component.form.controls.displayNameFill.setValue('gradient');
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#gradient-angle-0')).not.toBeNull();
+    expect(root.querySelector('#gradient-speed-0')?.getAttribute('min')).toBe('-10');
+    root.querySelector<HTMLElement>('#gradient-handle-0-1')!.click();
+    await test.fixture.whenStable();
+    expect(root.querySelector('#gradient-position-0-1')).not.toBeNull();
+    const editor = test.fixture.debugElement.query(By.directive(GradientEditorComponent)).componentInstance as GradientEditorComponent;
+    for (let i = 0; i < 12; i++) editor.addStop(0);
+    expect(test.component.form.controls.gradientLayers.at(0).controls.stops.length).toBe(10);
+    editor.addLayer();
+    const layers = test.component.form.controls.gradientLayers;
+    layers.at(0).controls.angle.setValue(17);
+    layers.at(0).controls.stops.at(1).controls.position.setValue(57);
+    editor.moveLayer(1, -1);
+    expect(layers.at(1).controls.angle.value).toBe(17);
+    editor.moveLayer(0, 1);
+    await test.fixture.whenStable();
+    expect(test.component.previewDisplayNameStyleLayers()?.fill['background-image']).toContain('17deg');
+    expect(layers.valid).toBe(true);
+    layers.at(0).controls.stops.at(0).controls.position.setValue(101);
+    expect(test.component.form.invalid).toBe(true);
+    test.component.form.controls.displayNameFill.setValue('solid');
+    expect(test.component.form.valid).toBe(true);
+  });
+
+  it('keeps defaults hidden when an obsolete load finishes and populates the restored session', async () => {
+    const test = setup();
+    await test.fixture.whenStable();
+    expect(test.reads).toHaveLength(1);
+    test.session.set('restored:2');
+    await test.fixture.whenStable();
+    expect(test.reads).toHaveLength(2);
+    test.reads[0].resolve(profile('Obsolete profile'));
+    await test.fixture.whenStable();
+    expect(test.component.loading()).toBe(true);
+    await test.component.save();
+    expect(test.update).not.toHaveBeenCalled();
+    test.reads[1].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    await test.fixture.whenStable();
+    expect(test.component.loading()).toBe(false);
+    expect(test.component.form.controls.displayName.value).toBe('Alice Example');
+    expect(test.component.form.controls.avatarBackgroundColor.value).toBe('#9333ea');
+    expect(test.component.previewInitials()).toBe('AE');
+    test.component.form.controls.displayName.setValue('Unsaved name');
+    test.user.set(profile('Remote refresh'));
+    await test.fixture.whenStable();
+    expect(test.component.form.controls.displayName.value).toBe('Unsaved name');
+    expect(test.reads).toHaveLength(2);
+  });
+
+  it('does not let a late old response overwrite a populated current-session form', async () => {
+    const test = setup();
+    await test.fixture.whenStable();
+    test.session.set('restored:2');
+    await test.fixture.whenStable();
+    test.reads[1].resolve(profile('Current profile'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Old profile'));
+    await test.fixture.whenStable();
+    expect(test.component.form.controls.displayName.value).toBe('Current profile');
+    expect(test.component.loading()).toBe(false);
+    expect(test.component.loadError()).toBeNull();
+  });
+
+  it('shows a load error instead of saving empty defaults when the current load fails', async () => {
+    const test = setup();
+    await test.fixture.whenStable();
+    test.reads[0].reject(new Error('Profile unavailable'));
+    await vi.waitFor(() => expect(test.component.loadError()).toBe('Profile unavailable'));
+    await test.fixture.whenStable();
+    expect(test.component.loadError()).toBe('Profile unavailable');
+    expect(test.component.loading()).toBe(false);
+    await test.component.save();
+    expect(test.update).not.toHaveBeenCalled();
+  });
+});

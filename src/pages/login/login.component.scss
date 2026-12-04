@@ -1,0 +1,366 @@
+:host {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.account-backdrop {
+  position: relative;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: transparent;
+  color: var(--foreground);
+  color-scheme: dark;
+}
+
+.account-backdrop--scrollable {
+  overflow-y: hidden;
+}
+
+.account-page {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: min(25rem, calc(100% - 2rem));
+  min-height: min(40rem, calc(100dvh - 2.5rem));
+  margin-inline: auto;
+  padding-block: 2rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.account-page--wide {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0.75rem clamp(1rem, 2vw, 1.5rem) 1rem;
+  justify-content: flex-start;
+  gap: 0.35rem;
+}
+
+.account-page--wide.account-page--edge {
+  width: 100%;
+  padding: 0;
+  gap: 0;
+}
+
+.account-brand {
+  display: grid;
+  place-items: center;
+}
+
+.account-logo {
+  display: block;
+  width: clamp(5rem, 14dvh, 7rem);
+  height: auto;
+}
+
+.account-page--wide .account-logo {
+  width: 2.75rem;
+}
+
+.account-page--wide .account-brand {
+  display: none;
+}
+
+.account-version {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.account-surface {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.account-heading {
+  display: flex;
+  margin-bottom: 1.1rem;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.account-heading h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 1.3rem;
+  font-weight: 650;
+}
+
+.account-heading p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.account-mode-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font: inherit;
+}
+
+.account-mode-link:hover:not(:disabled),
+.account-mode-link:focus-visible {
+  text-decoration: underline;
+}
+
+.account-mode-link:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.account-mode-link--standalone {
+  width: auto !important;
+  min-height: auto !important;
+  margin: 0.25rem auto 0 !important;
+  box-shadow: none !important;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.account-form--enrollment {
+  position: relative;
+}
+
+.account-steps {
+  display: grid;
+  margin: 0 0 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  color: var(--muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 650;
+  list-style: none;
+}
+
+.account-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.account-steps li::after {
+  height: 1px;
+  min-width: 0.5rem;
+  flex: 1 1 auto;
+  margin-inline: 0.2rem;
+  background: var(--border);
+  content: '';
+}
+
+.account-steps li:last-child::after {
+  display: none;
+}
+
+.account-steps span {
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-steps .active,
+.account-steps .complete {
+  color: var(--foreground);
+}
+
+.account-steps .active span,
+.account-steps .complete span {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.wizard-copy {
+  display: grid;
+  gap: 0.3rem;
+  margin-bottom: 0.35rem;
+}
+
+.wizard-copy h2,
+.wizard-copy p {
+  margin: 0;
+}
+
+.wizard-copy h2 {
+  font-size: 1rem;
+}
+
+.wizard-copy p {
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.wizard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+}
+
+.wizard-actions > button:last-child {
+  min-width: 9rem;
+}
+
+.account-form > button {
+  width: 100%;
+  min-height: 2.9rem;
+  margin-top: 0.25rem;
+}
+
+.authentication-check {
+  align-items: flex-start;
+  padding-block: 0.35rem;
+}
+
+.authentication-check hlm-checkbox {
+  margin-top: 0.15rem;
+}
+
+.authentication-check [hlmFieldLabel] {
+  font-size: 0.82rem;
+}
+
+.authentication-check [hlmFieldDescription] {
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.focus-unlock-options {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+
+.focus-unlock-heading {
+  display: grid;
+  gap: 0.15rem;
+  margin-bottom: 0.15rem;
+}
+
+.focus-unlock-heading h2,
+.focus-unlock-heading p {
+  margin: 0;
+}
+
+.focus-unlock-heading h2 {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.focus-unlock-heading p {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.focus-pin-fields {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.account-otp-control {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.authentication-secret {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.authentication-secret code {
+  overflow-wrap: anywhere;
+  padding: 0.7rem;
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+  background: var(--shadow-medium);
+  color: var(--foreground);
+  user-select: all;
+}
+
+.account-onboarding {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border-style: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--card-foreground);
+  color-scheme: dark;
+}
+
+@media (max-width: 36rem) {
+  .account-page {
+    width: min(100% - 1rem, 25rem);
+    padding-block: 1rem;
+  }
+
+  .account-logo {
+    width: 4.75rem;
+  }
+
+  .focus-pin-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+app-about-pulchra {
+  width: min(80rem, calc(100% - 4rem));
+  margin-inline: auto;
+  padding-bottom: 3rem;
+}
+
+@media (max-width: 36rem) {
+  app-about-pulchra { width: calc(100% - 2rem); }
+}

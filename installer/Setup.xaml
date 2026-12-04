@@ -1,0 +1,120 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Pulchra Desktop Setup" Width="860" Height="590" WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+ WindowStyle="None" AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI" FontSize="14" Foreground="#F2EDF9">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="#F2EDF9"/><Setter Property="Background" Value="#251736"/>
+   <Setter Property="BorderBrush" Value="#49305F"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="20,11"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border><ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#BC8BFF"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+ </Window.Resources>
+ <Border BorderBrush="#49305F" BorderThickness="1" CornerRadius="16" Background="#100B19">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="86"/></Grid.RowDefinitions>
+   <Border x:Name="TitleBar" CornerRadius="16,16,0,0" Background="#110B1C">
+    <Grid Margin="22,0,12,0"><TextBlock x:Name="TitleLabel" Text="PULCHRA  /  DESKTOP SETUP" FontSize="11" Foreground="#BEB0CE" VerticalAlignment="Center"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button x:Name="Minimize" Content="−" AutomationProperties.Name="Minimize" Background="Transparent" BorderThickness="0" Padding="14,0"/>
+      <Button x:Name="Close" Content="×" AutomationProperties.Name="Close setup" Background="Transparent" BorderThickness="0" Padding="14,0"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+   <Grid Grid.Row="1" Grid.RowSpan="2"><Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border Margin="24,24,0,24" Padding="24" CornerRadius="12">
+     <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#291044"/><GradientStop Color="#140D21" Offset="1"/></LinearGradientBrush></Border.Background>
+     <Grid><Grid.RowDefinitions><RowDefinition Height="130"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Image x:Name="Logo" Width="130" Height="130" HorizontalAlignment="Center"/>
+      <StackPanel Grid.Row="1" Margin="0,16,0,0"><TextBlock Text="PULCHRA" FontSize="28" FontWeight="SemiBold"/><TextBlock x:Name="SidebarDescription" Text="Desktop setup" Foreground="#C9B5E0" Margin="0,8,0,0"/></StackPanel>
+      <StackPanel Grid.Row="2" VerticalAlignment="Top" Margin="0,36,0,0"><TextBlock x:Name="Step1" Text="01   Welcome" Margin="0,0,0,16"/><TextBlock x:Name="Step2" Text="02   Options" Margin="0,0,0,16"/><TextBlock x:Name="Step3" Text="03   Installation"/></StackPanel>
+      <TextBlock x:Name="Version" Grid.Row="3" FontSize="11" Foreground="#AB92C6"/>
+     </Grid>
+    </Border>
+    <Grid Grid.Column="1" Margin="24,28,36,98">
+     <StackPanel x:Name="Welcome">
+      <TextBlock x:Name="WelcomeHeading" Text="Install Pulchra" FontSize="32" FontWeight="SemiBold" Margin="0,0,0,16"/>
+      <TextBlock x:Name="WelcomeDescription" Text="Set up the desktop app with optional browser access on this PC." Foreground="#C5BBD1" FontSize="16" LineHeight="25"/>
+      <Border Background="#1D142A" CornerRadius="10" Padding="20" Margin="0,30,0,0"><StackPanel>
+       <TextBlock Text="Optional browser access" FontWeight="SemiBold"/><TextBlock Text="Enable https://pulchra.mors to use Pulchra in your browser, even with the desktop app closed." Foreground="#B8ADC6" Margin="0,6,0,0"/>
+      </StackPanel></Border>
+      <Border x:Name="UninstallCard" Visibility="Collapsed" Background="#1D142A" CornerRadius="10" Padding="20" Margin="0,16,0,0">
+       <StackPanel>
+        <TextBlock Text="Remove Pulchra" FontWeight="SemiBold"/>
+        <TextBlock Text="Choose whether to keep your account data before removing the app." Foreground="#B8ADC6" Margin="0,6,0,14"/>
+        <Button x:Name="Uninstall" Visibility="Collapsed" Content="Uninstall Pulchra" HorizontalAlignment="Left"/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel x:Name="Options" Visibility="Collapsed">
+      <TextBlock Text="Installation options" FontSize="30" FontWeight="SemiBold"/><TextBlock Text="Install for your Windows account." Foreground="#B8ADC6" Margin="0,8,0,23"/>
+      <TextBlock Text="Installation folder" FontWeight="SemiBold" Margin="0,0,0,8"/>
+      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <TextBox x:Name="Location" AutomationProperties.Name="Installation folder" Background="#08060E" Foreground="#F2EDF9" CaretBrush="White" BorderBrush="#49305F" Padding="10" VerticalContentAlignment="Center"/>
+       <Button x:Name="Browse" Grid.Column="1" Content="Browse" Margin="8,0,0,0" Padding="12,10"/>
+      </Grid>
+      <CheckBox x:Name="Shortcut" Content="Create a desktop shortcut" Foreground="#F2EDF9" IsChecked="True" Margin="0,18,0,14"/>
+      <CheckBox x:Name="BrowserAccess" Content="Enable browser access at pulchra.mors" Foreground="#F2EDF9" IsChecked="True"/>
+      <TextBlock Text="Windows asks for permission to configure this local address when browser access is enabled or removed." Foreground="#B8ADC6" FontSize="12" Margin="22,6,0,16"/>
+      <Border CornerRadius="10" Background="#1D142A" Padding="16"><StackPanel>
+       <TextBlock Text="Background access" FontWeight="SemiBold"/>
+       <TextBlock Text="Pulchra starts when you sign in to keep messages and notifications available, even without browser access." Foreground="#B8ADC6" Margin="0,6,0,0"/>
+      </StackPanel></Border>
+     </StackPanel>
+     <StackPanel x:Name="UninstallOptions" Visibility="Collapsed">
+      <TextBlock Text="Uninstall Pulchra" FontSize="30" FontWeight="SemiBold"/>
+      <TextBlock Text="Remove the desktop app and local browser access from this PC." Foreground="#C5BBD1" FontSize="16" Margin="0,10,0,20"/>
+      <Border Background="#1D142A" CornerRadius="10" Padding="16">
+       <StackPanel>
+        <RadioButton x:Name="KeepData" GroupName="UninstallData" IsChecked="True" Foreground="#F2EDF9" Content="Keep my account data" FontWeight="SemiBold"/>
+        <TextBlock Text="Recommended. Keeps accounts, messages, settings, and saved sign-in credentials for reinstalling." Foreground="#B8ADC6" Margin="22,6,0,0"/>
+       </StackPanel>
+      </Border>
+      <Border Background="#1D142A" CornerRadius="10" Padding="16" Margin="0,12,0,0">
+       <StackPanel>
+        <RadioButton x:Name="RemoveData" GroupName="UninstallData" Foreground="#F2EDF9" Content="Remove all local account data" FontWeight="SemiBold"/>
+        <TextBlock Text="Permanently deletes local accounts, keys, saved credentials, settings, and logs. You may permanently lose access to your account." Foreground="#D8A9BA" Margin="22,6,0,0"/>
+        <CheckBox x:Name="Acknowledge" IsEnabled="False" Foreground="#F2EDF9" Margin="22,12,0,0">
+         <TextBlock Text="I understand that I may permanently lose access to my account."/>
+        </CheckBox>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+     <StackPanel x:Name="Progress" Visibility="Collapsed" VerticalAlignment="Center">
+      <TextBlock x:Name="ProgressHeading" Text="Installing Pulchra" FontSize="30" FontWeight="SemiBold"/>
+      <TextBlock x:Name="Status" Text="Checking your installer…" TextWrapping="NoWrap" ClipToBounds="True" FontSize="16" Foreground="#C5BBD1" Margin="0,18,0,26"/>
+      <ProgressBar x:Name="ProgressBar" Height="6" IsIndeterminate="False" Minimum="0" Maximum="100" Foreground="#A45BFF" Background="#2A1C3D" BorderThickness="0"/>
+      <TextBlock x:Name="ProgressDetail" TextAlignment="Right" Foreground="#C5BBD1" Margin="0,10,0,0"/>
+      <TextBlock Text="This may take a few minutes. Please keep setup open and approve any Windows prompts for your chosen options." Foreground="#B8ADC6" Margin="0,22,0,0"/>
+     </StackPanel>
+     <StackPanel x:Name="Finished" Visibility="Collapsed" VerticalAlignment="Center">
+      <TextBlock x:Name="FinishedHeading" Text="Installation complete" FontSize="30" FontWeight="SemiBold"/><TextBlock x:Name="FinishedDescription" Text="Open Pulchra on your desktop or in your browser." FontSize="16" Foreground="#C5BBD1" Margin="0,18,0,28"/>
+      <StackPanel Orientation="Horizontal">
+       <Button x:Name="OpenDesktop" Content="Desktop" MinWidth="120" Background="#7535BC"/>
+       <Button x:Name="OpenBrowser" Content="Browser" MinWidth="120" Margin="12,0,0,0"/>
+      </StackPanel>
+      <TextBlock x:Name="FinishedNote" Text="The background host will stay available when you close the desktop app." Foreground="#B8ADC6" Margin="0,28,0,0"/>
+     </StackPanel>
+     <StackPanel x:Name="Failure" Visibility="Collapsed" VerticalAlignment="Center">
+      <TextBlock x:Name="FailureHeading" Text="Installation failed" FontSize="30" FontWeight="SemiBold"/>
+      <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0"><TextBlock x:Name="FailureText" Foreground="#D2C5DF"/></ScrollViewer>
+      <TextBlock x:Name="FailureNote" Text="Your existing account data is kept." Foreground="#B8ADC6" Margin="0,20,0,0"/>
+     </StackPanel>
+    </Grid>
+   </Grid>
+   <Grid Grid.Row="2" Margin="274,16,36,24"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <TextBlock x:Name="Hint" VerticalAlignment="Center" Foreground="#B8ADC6" FontSize="12" Margin="0,0,20,0"/>
+    <Button x:Name="Back" Grid.Column="1" Content="Back" Visibility="Collapsed" Margin="0,0,10,0"/>
+    <Button x:Name="Next" Grid.Column="2" Content="Get started  →" Background="#7535BC" BorderBrush="#A45BFF" MinWidth="135" IsDefault="True"/>
+   </Grid>
+  </Grid>
+ </Border>
+</Window>

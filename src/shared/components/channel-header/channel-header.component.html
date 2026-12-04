@@ -1,0 +1,61 @@
+  <header class="channel-banner-area" [class.channel-banner-area--center]="center() !== null">
+    <div class="channel-header-main">
+      <ng-content />
+    </div>
+
+    @if (center(); as content) {
+      <div class="channel-header-center"><ng-container [ngTemplateOutlet]="content" /></div>
+    }
+
+    <div class="channel-header-actions">
+    <div hlmTabsList variant="line" class="channel-actions" aria-label="Channel views">
+      @for (page of enabledPages(); track page.id) {
+        <button
+          [hlmTabsTrigger]="page.id"
+          [disabled]="loading()"
+          (keydown)="onViewKeydown($event)"
+          [hlmTooltip]="page.label"
+          position="bottom"
+          type="button"
+          [attr.aria-label]="page.label"
+          (click)="pageChange.emit(page.id)"
+        >
+          <ng-icon [name]="page.icon" size="20px" strokeWidth="2" aria-hidden="true" />
+        </button>
+      }
+    </div>
+
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="icon"
+      class="channel-actions-menu-trigger"
+      [disabled]="loading()"
+      aria-label="Open channel views menu"
+      [hlmDropdownMenuTrigger]="channelViewsMenu"
+      align="end"
+    >
+      <ng-icon name="lucideMenu" aria-hidden="true" />
+    </button>
+    <ng-content select="[channelTrailingAction]" />
+    </div>
+    <ng-template #channelViewsMenu>
+      <div hlmDropdownMenu aria-label="Channel views">
+        @for (page of enabledPages(); track page.id) {
+          <button
+            hlmDropdownMenuItem
+            type="button"
+            [attr.aria-current]="activePage() === page.id ? 'page' : null"
+            (click)="pageChange.emit(page.id)"
+          >
+            <ng-icon [name]="page.icon" size="20px" strokeWidth="2" aria-hidden="true" />
+            <span>{{ page.label }}</span>
+            @if (activePage() === page.id) {
+              <ng-icon name="lucideCheck" class="ml-auto" aria-hidden="true" />
+            }
+          </button>
+        }
+      </div>
+    </ng-template>
+  </header>

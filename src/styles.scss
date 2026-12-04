@@ -1,0 +1,345 @@
+@use "./member-name-presentation";
+@use "./message-formatting";
+@use "./bundled-fonts";
+@use "./name-fonts";
+@use "./community-theme-transitions";
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' source(none);
+@import '@spartan-ng/brain/hlm-tailwind-preset.css';
+@import './spartan-code-block.css';
+@source './pages';
+@source './shared';
+@source './core';
+@source '../libs/ui';
+
+html.desktop-notifications, html.desktop-notifications body { background: transparent !important; margin: 0; min-height: 0; height: auto; overflow: hidden; }
+html.desktop-notifications .preview pre { max-height: 80px; overflow: hidden; white-space: pre-wrap; }
+
+/* Native window chrome is outside the modal workspace. Keep connected-overlay
+   coordinates viewport-relative; only global dialogs and backdrops are inset. */
+html .cdk-overlay-backdrop {
+  clip-path: inset(var(--desktop-titlebar-height, 0px) 0 0);
+}
+
+html .cdk-global-overlay-wrapper {
+  top: var(--desktop-titlebar-height, 0px);
+  height: calc(100% - var(--desktop-titlebar-height, 0px));
+}
+
+html .cdk-global-overlay-wrapper > .cdk-overlay-pane {
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px));
+}
+
+html:has(window-controls) [data-slot='sheet-content'] {
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px));
+}
+
+html:has(window-controls) [data-slot='sheet-content']:not([data-side='bottom']) {
+  top: var(--desktop-titlebar-height, 0px);
+}
+
+// Sonner's mobile rule hardcodes 20px; retain the configured title-bar clearance.
+hlm-toaster [data-sonner-toaster][data-y-position='top'] {
+  top: max(var(--offset), env(safe-area-inset-top));
+}
+
+/* Header navigation remains modal-blocked, while window controls stay usable. */
+html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet {
+  pointer-events: none;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+:root {
+  /* Shared semantic syntax palette for every code language. */
+  --syntax-keyword: #c4a7e7;
+  --syntax-string: #a6da95;
+  --syntax-number: #f5a97f;
+  --syntax-function: #8aadf4;
+  --syntax-type: #eed49f;
+  --syntax-property: #8bd5ca;
+  --syntax-operator: #f0c6c6;
+
+  --settings-navigation-highlight: rgb(255 255 255 / 10%);
+  --media-play-background: rgb(0 0 0 / 40%);
+  --media-play-hover-background: rgb(0 0 0 / 60%);
+  --media-play-foreground: #fff;
+  color-scheme: dark;
+
+  /* Pulchra violet brand palette. */
+  --color-bg-gradient-start: oklch(0.095 0.018 296);
+  --color-bg-gradient-mid: oklch(0.125 0.032 296);
+  --color-bg-gradient-deep: oklch(0.175 0.07 296);
+  --color-bg-gradient-end: oklch(0.255 0.13 300);
+  --brand-highlight: oklch(0.77 0.17 306);
+
+  --font-sans:
+    var(--font-bundled-sans), sans-serif;
+  --radius: 0.625rem;
+
+  --background: oklch(0.115 0.022 296);
+  --foreground: oklch(0.97 0.012 300);
+  --card: oklch(0.17 0.035 296);
+  --card-foreground: oklch(0.97 0.012 300);
+  --popover: oklch(0.18 0.04 296);
+  --popover-foreground: oklch(0.97 0.012 300);
+  --primary: oklch(0.57 0.245 299);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.235 0.045 296);
+  --secondary-foreground: oklch(0.97 0.012 300);
+  --muted: oklch(0.225 0.035 296);
+  --muted-foreground: oklch(0.74 0.025 300);
+  --accent: oklch(0.27 0.075 298);
+  --accent-foreground: oklch(0.97 0.012 300);
+  --success: oklch(0.723 0.191 142.5);
+  --success-foreground: oklch(0.18 0.04 145);
+  --anonymous-badge: #9333ea;
+  --warning: oklch(0.795 0.184 86.047);
+  --warning-foreground: oklch(0.2 0.05 75);
+  --info: oklch(0.707 0.165 254.624);
+  --info-foreground: oklch(0.18 0.04 255);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.18 0.04 22.216);
+  --permission-deny: #dc2626;
+  --permission-inherit: #4b5563;
+  --permission-allow: #15803d;
+  --permission-selected-foreground: #fff;
+  --border: oklch(0.76 0.12 302 / 18%);
+  --input: oklch(0.76 0.12 302 / 28%);
+  --ring: var(--primary);
+
+  --sidebar: oklch(0.16 0.032 296);
+  --sidebar-foreground: oklch(0.97 0.012 300);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.25 0.06 298);
+  --sidebar-accent-foreground: oklch(0.97 0.012 300);
+  --sidebar-border: oklch(0.76 0.12 302 / 18%);
+  --sidebar-ring: var(--primary);
+
+  /* Pulchra compatibility aliases backed by the PM theme. */
+  --canvas: var(--background);
+  --surface: var(--card);
+  --ink: var(--foreground);
+  --accent-ink: var(--primary);
+  --accent-soft: var(--accent);
+  --warning-soft: color-mix(in oklch, var(--warning) 16%, transparent);
+  --danger: var(--destructive);
+  --violet: var(--primary);
+  --display-font: var(--font-sans);
+  --shadow-soft: oklch(0 0 0 / 7%);
+  --shadow-medium: oklch(0 0 0 / 30%);
+  --shadow-strong: oklch(0 0 0 / 55%);
+  --shadow-deep: oklch(0 0 0 / 70%);
+
+  font-family: var(--font-sans);
+  color: var(--foreground);
+  background: var(--background);
+}
+
+@theme inline {
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+}
+
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url('/fonts/MaterialSymbolsOutlined.woff2') format('woff2');
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  user-select: none;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-button,
+  *::-webkit-scrollbar-button:single-button {
+    display: none !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    border: 0;
+    background: transparent;
+    -webkit-appearance: none;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover,
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--muted-foreground);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    min-width: 20rem;
+    margin: 0;
+    background: var(--background);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--ring);
+
+    outline-offset: -1px;
+
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@include member-name-presentation.member-name-presentation;
+
+/* Exact PM profile palette, centralized for the desktop theme policy. */
+:root {
+  --pm-color-018fa96a44: white;
+  --pm-color-05558eaa61: #fff8;
+  --pm-color-0c102a0681: #000a;
+  --pm-color-40d8cf5ce9: #0009;
+  --pm-color-6ba14a1b7c: rgba(255, 255, 255, 0.25);
+  --pm-color-7822a1541d: rgb(255 255 255 / 12%);
+  --pm-color-81ef715e34: #000;
+  --pm-color-c006c7e3ab: black;
+  --pm-color-d371ff6396: rgba(255, 255, 255, 0.1);
+  --pm-color-eda4b2c9e7: rgb(255 255 255 / 20%);
+  --pm-color-f80ab45ca7: #0008;
+}
+
+/* Original PM profile chat palette. */
+:root {
+  --pm-color-7e9040f7e3: #080808;
+  --pm-color-e08de71387: #fff;
+  --pm-color-a16321a596: rgb(0 0 0 / 14%);
+  --pm-color-67d1bc48e4: rgb(0 0 0 / 68%);
+}
+
+@include message-formatting.message-formatting;
+
+/* PM retains viewport coordinates; CDK supplies overlay ordering and nesting. */
+.pm-profile-popover-layer.cdk-overlay-pane {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
+  max-height: none !important;
+  transform: none !important;
+  pointer-events: none;
+}
+.pm-profile-popover-layer > .overlay-panel { pointer-events: auto; }
+
+
+
+// Composer and sent messages use the same heading typography.
+.message-text-editor, markdown-renderer {
+  h1, h2, h3, h4, h5, h6 { margin: 0; font-weight: 700; line-height: 1.35; }
+  h1 { font-size: 1.75em; }
+  h2 { font-size: 1.5em; }
+  h3 { font-size: 1.25em; }
+  h4 { font-size: 1.125em; }
+  h5, h6 { font-size: 1em; }
+}
+// Rich composer nodes are created safely as editable text, not Angular templates.
+.message-text-editor {
+  strong { font-weight: 700; }
+  em { font-style: italic; }
+  del { text-decoration: line-through; }
+  .editor-spoiler {
+    background: color-mix(in oklch, var(--muted-foreground) 22%, transparent);
+    border-bottom: 1px dashed var(--muted-foreground);
+    border-radius: 0.2em;
+  }
+}
+[data-tauri-drag-region],
+[data-sdk-drag-region] { -webkit-app-region: drag; }
+
+// Keep layout (including scroll offsets and media nodes) during focus lock.
+// Include descendants so a component cannot override the shield's visibility.
+.focus-concealed, .focus-concealed * { visibility: hidden !important; }
+[data-tauri-drag-region] :is(button, a, input, select, textarea, [role="button"]),
+[data-sdk-drag-region] :is(button, a, input, select, textarea, [role="button"]) { -webkit-app-region: no-drag; }
+
+/* Search can reveal controls inside independently loaded settings components. */
+[data-settings-search-highlight] {
+  outline: 2px solid var(--ring);
+  outline-offset: 5px;
+  border-radius: var(--radius);
+  scroll-margin-block: 2rem;
+}

@@ -1,0 +1,219 @@
+<div
+  hlmTabs
+  [tab]="displayedPage()"
+  class="channel-container"
+  (dragenter)="handleMessageDragEnter($event)"
+  (dragover)="handleMessageDragOver($event)"
+  (dragleave)="handleMessageDragLeave($event)"
+  (drop)="handleMessageDrop($event)"
+>
+  @if (showHeader) {
+    <channel-header [activePage]="displayedPage()" [pages]="channelPages" (pageChange)="setCurrentPage($event)">
+      <ng-content select="[channelLeadingAction]" />
+      @if (participants.peerUserID(); as userID) {
+        <user-display class="channel-header-user-display" [userID]="userID"
+          [clickable]="false" [showUsername]="false" [profilePictureSize]="28" />
+      } @else {
+        <channel-name [channelID]="channel()?.channelID" [showUnreadCount]="false" />
+      }
+    </channel-header>
+  }
+
+  @switch (displayedPage()) {
+    @case ('messages') {
+      @if (!showHeader) {
+        <span id="brn-tabs-label-messages" class="sr-only">Profile messages</span>
+      }
+      <channel-messages-tab
+        brnTabsContent="messages"
+        tabindex="-1"
+        [channelID]="activeChannelID()"
+        [channel]="channel()"
+        [highlightedMessageID]="highlightedMessageID()"
+        [messageDraft]="messageDraft()"
+        [displayItems]="channelMessageDisplayItems()"
+        [typingUserIDs]="typingUserIDs()"
+        [anonymousTypingCount]="anonymousTypingCount()"
+        [messagesLoaded]="channelMessagesLoaded()"
+        [messagesLoading]="channelMessagesLoading()"
+        [messagesLoadingNewer]="channelMessagesLoadingNewer()"
+        [messagesLoadError]="channelMessagesLoadError()"
+        [fileDragActive]="messageFileDragActive() && !directMessageInteractionBlocked()"
+        [directMessageInteractionBlocked]="directMessageInteractionBlocked()"
+        [directMessageAcceptanceRequired]="directMessageAcceptanceRequired()"
+        [directMessageSenderName]="directMessageSenderName()"
+        [directMessageAcceptanceAction]="participants.acceptanceAction()"
+        [directMessageAcceptanceError]="participants.acceptanceError()"
+        (messageAreaScroll)="handleMessageAreaScroll()"
+        (messageContentResize)="handleMessageContentResize()"
+        (retryMessagesLoad)="retryChannelMessagesLoad()"
+        (replyClick)="handleReplyClick($event)"
+        (replyActionClick)="handleReplyActionClick($event)"
+        (localMessageDelete)="submission.discardFailedMessage($event)"
+        (draftChange)="handleDraftChange($event)"
+        (typingActivity)="handleTypingActivity($event)"
+        (messageSubmit)="handleMessageSubmit($event)"
+        (directMessageAccept)="participants.acceptDirectMessage()"
+        (directMessageIgnore)="ignoreDirectMessage()"
+      ></channel-messages-tab>
+    }
+    @case ('vc') {
+      <channel-call-tab
+        brnTabsContent="vc"
+        [channelID]="activeChannelID()"
+        [channelName]="channel()?.name"
+      ></channel-call-tab>
+    }
+    @case ('pins') {
+      <channel-pins-tab
+        brnTabsContent="pins"
+        [displayItems]="channelPinnedMessageDisplayItems()"
+        [messagesLoaded]="channelPinnedMessagesLoaded()"
+        [messagesLoadError]="channelPinnedMessagesLoadError()"
+        (retryMessagesLoad)="retryPinnedMessagesLoad()"
+        (replyClick)="handleReplyClick($event)"
+        (replyActionClick)="handleReplyActionClick($event)"
+        (localMessageDelete)="submission.discardFailedMessage($event)"
+        (messageJump)="jumpToPinnedMessage($event)"
+      ></channel-pins-tab>
+    }
+    @case ('users') {
+      <channel-users-tab
+        brnTabsContent="users"
+        [channelSelected]="!!channel()"
+        [privateChannel]="channel()?.restricted ?? false"
+        [currentUserIsOwner]="currentUserCanManagePrivateChannel()"
+        [ownerUserID]="channelOwnerUserID()"
+        [usersError]="participants.error()"
+        [managementError]="participants.managementError()"
+        [usersLoading]="participants.loading()"
+        [actionPendingUserID]="participants.pendingUserID()"
+        [search]="participants.search()"
+        [hasSearch]="participants.hasSearch()"
+        [users]="participants.filteredUsers()"
+        [members]="participants.members()"
+        (searchChange)="participants.setSearch($event)"
+        (inviteRequested)="participants.openInviteDialog()"
+        (kickRequested)="participants.openConfirmation('kick', $event)"
+        (ownershipTransferRequested)="participants.openConfirmation('transfer', $event)"
+      ></channel-users-tab>
+    }
+    @case ('media') {
+      <channel-media-tab
+        brnTabsContent="media"
+        [mediaItems]="media.items()"
+        [mediaLoaded]="media.loaded()"
+        [mediaLoading]="media.loading()"
+        [mediaHasMore]="media.hasMore()"
+        [mediaLoadError]="media.error()"
+        [currentUserID]="userService.myUser()?.userID"
+        (retryLoad)="media.retry()"
+        (loadMore)="media.loadMore()"
+        (messageJump)="jumpToMediaMessage($event)"
+        (mediaDelete)="media.deleteMedia($event)"
+        (mediaReport)="media.reportMedia($event)"
+      ></channel-media-tab>
+    }
+    @case ('settings') {
+      <channel-settings-tab
+        brnTabsContent="settings"
+        [channelSelected]="!!channel()"
+        [channelID]="channel()?.channelID"
+        [board]="channel()?.kind === 'board'"
+        [permissionsEditable]="currentUserCanManageChannelPermissions()"
+        [editable]="currentUserCanEditChannel()"
+        [deletable]="currentUserCanDeleteChannel()"
+        [channelIconMediaID]="settings.mediaID()"
+        [channelIconPreviewUrl]="settings.iconPreviewUrl()"
+        [hasChannelIcon]="settings.hasIcon()"
+        [iconEditable]="settings.iconEditable()"
+        [name]="settings.name()"
+        [nameEditable]="settings.nameEditable()"
+        [description]="settings.description()"
+        [descriptionEditable]="settings.descriptionEditable()"
+        [descriptionMaxLength]="settings.descriptionMaxLength"
+        [callingEnabled]="settings.callingEnabled()"
+        [callingEditable]="settings.callingEditable()"
+        [anonymousMode]="settings.anonymousMode()"
+        [anonymousModeEditable]="settings.anonymousModeEditable()"
+        [nsfw]="settings.nsfw()"
+        [nsfwEditable]="settings.nsfwEditable()"
+        [busy]="settings.busy()"
+        [saving]="settings.saving()"
+        [deleting]="settings.deleting()"
+        [hasChanges]="settings.hasChanges()"
+        [error]="settings.error()"
+        [notice]="settings.notice()"
+        [directMessageType]="channel()?.kind === 'dm'
+          ? channel()?.dmType
+          : undefined"
+        [directMessageAction]="settings.conversationAction()"
+        [directMessageActionError]="settings.conversationError()"
+        (iconSelect)="settings.selectIcon()"
+        (iconRemove)="settings.removeIcon()"
+        (nameChange)="settings.setName($event)"
+        (descriptionChange)="settings.setDescription($event)"
+        (callingEnabledChange)="settings.setCallingEnabled($event)"
+        (anonymousModeChange)="settings.setAnonymousMode($event)"
+        (nsfwChange)="settings.setNsfw($event)"
+        (settingsSubmit)="settings.handleSubmit($event)"
+        (channelDelete)="settings.openDeleteDialog()"
+        (directMessageIgnore)="ignoreDirectMessageFromSettings()"
+        (groupDirectMessageLeave)="leaveGroupDirectMessage()"
+      ></channel-settings-tab>
+    }
+  }
+</div>
+
+<hlm-alert-dialog
+  [state]="settings.deleteDialogState()"
+  (stateChanged)="settings.onDeleteDialogStateChanged($event)"
+>
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>
+        Delete {{ channel()?.name ?? 'this channel' }}?
+      </h2>
+      <p hlmAlertDialogDescription>
+        This permanently deletes the channel and all of its content. This cannot be undone.
+      </p>
+    </hlm-alert-dialog-header>
+
+    @if (settings.deleteError(); as error) {
+      <div hlmAlert variant="destructive" role="alert">
+        <p hlmAlertDescription>{{ error }}</p>
+      </div>
+    }
+
+    <hlm-alert-dialog-footer>
+      <button
+        hlmAlertDialogCancel
+        type="button"
+        [disabled]="settings.deleting()"
+      >
+        Cancel
+      </button>
+      <button
+        hlmAlertDialogAction
+        type="button"
+        variant="destructive"
+        [disabled]="settings.deleting()"
+        (click)="deleteActiveChannel()"
+      >
+        @if (settings.deleting()) {
+          <hlm-spinner aria-label="Deleting channel" />
+        }
+        Delete channel
+      </button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+
+<ng-template #scrollPrompt>
+  <div class="channel-scroll-prompt">
+    <span>Viewing older messages</span>
+    <button hlmBtn type="button" size="sm" (click)="scrollToLatestMessage()">
+      Jump to latest
+    </button>
+  </div>
+</ng-template>

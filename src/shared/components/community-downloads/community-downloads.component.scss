@@ -1,0 +1,24 @@
+:host { display: block; flex: 0 0 auto; -webkit-app-region: no-drag; }
+.downloads { position: relative; display: flex; align-items: center; }
+.download-trigger { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: .1875rem; border: 0; border-radius: 50%; background: color-mix(in oklch, var(--background) 80%, transparent); color: var(--primary); cursor: pointer; }
+.download-trigger:hover { background: var(--accent); }
+.download-trigger:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.download-trigger.ready { color: var(--primary); }
+svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.track { stroke: var(--muted); }
+.progress { transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .25s ease; }
+.spinning { animation: download-spin 1.3s linear infinite; }
+.download-panel { position: absolute; z-index: 50; top: calc(100% + .4rem); left: 0; width: min(20rem, calc(var(--sidebar-width, 16rem) - .75rem), calc(100vw - 1.5rem)); max-height: min(28rem, 75vh); overflow-y: auto; padding: .75rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 .75rem 2rem color-mix(in oklch, var(--background) 65%, transparent); font-size: .8rem; }
+.download-panel::before { content: ''; position: absolute; left: 0; right: 0; top: -.5rem; height: .5rem; }
+.file-count { margin: 0 0 .5rem; }
+.download-progress { display: flex; align-items: center; gap: .5rem; }
+.download-meter { flex: 1; height: .25rem; border-radius: 1rem; overflow: hidden; background: var(--muted); }
+.download-meter span { display: block; height: 100%; background: var(--primary); transition: width .25s ease; }
+.percentage { font-variant-numeric: tabular-nums; }
+.indeterminate span { width: 35%; animation: download-progress 1.3s ease-in-out infinite alternate; }
+.paused span { animation-play-state: paused; }
+.download-leave { pointer-events: none; animation: download-fade-out .3s ease-out forwards; }
+@keyframes download-progress { from { transform: translateX(0); } to { transform: translateX(185%); } }
+@keyframes download-fade-out { to { opacity: 0; } }
+@keyframes download-spin { to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .spinning, .indeterminate span, .download-leave { animation: none; } .progress, .download-meter span { transition: none; } }

@@ -1,0 +1,35 @@
+@if (canReact()) {
+  <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Add reaction" hlmTooltip="Add reaction" position="top"
+    [disabled]="disabled()" [clickPopover]="emojiPicker()" [clickPopoverParentRef]="overlayParent()"
+    clickPopoverPlacement="left" clickPopoverWidth="352px" clickPopoverMaxWidth="calc(100vw - 32px)"
+    clickPopoverMaxHeight="calc(100dvh - 32px)" clickPopoverAriaLabel="Emoji picker"
+    (clickPopoverOpened)="emojiOpen.set(true)" (clickPopoverClosed)="emojiOpen.set(false)">
+    <ng-icon name="lucideSmilePlus" aria-hidden="true" />
+  </button>
+}
+@if (canEdit()) {
+  <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Edit message" hlmTooltip="Edit" position="top" [disabled]="disabled()" (click)="editRequested.emit()"><ng-icon name="lucidePencil" aria-hidden="true" /></button>
+}
+@if (canReply()) {
+  <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Reply" hlmTooltip="Reply" position="top" [disabled]="disabled()" (click)="replyRequested.emit($event)"><ng-icon name="lucideReply" aria-hidden="true" /></button>
+}
+@if (canForward()) {
+  <button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="Forward message" hlmTooltip="Forward" position="top" [disabled]="disabled()" (click)="forwardRequested.emit()"><ng-icon name="lucideForward" aria-hidden="true" /></button>
+}
+<button hlmBtn type="button" variant="ghost" size="icon-xs" aria-label="More message actions" hlmTooltip="More" position="top"
+  [hlmDropdownMenuTrigger]="moreActions" (hlmDropdownMenuOpened)="menuOpen.set(true)" (hlmDropdownMenuClosed)="menuOpen.set(false)">
+  <ng-icon name="lucideEllipsis" aria-hidden="true" />
+</button>
+<ng-template #moreActions>
+  <hlm-dropdown-menu class="message-more-menu" [attr.data-overlay-parent-id]="overlayParent()?.id">
+    @if (canReport()) { <button hlmDropdownMenuItem type="button" [disabled]="disabled()" (click)="reportRequested.emit()"><ng-icon name="lucideFlag" aria-hidden="true" /> Report message</button> }
+    <button hlmDropdownMenuItem type="button" [disabled]="!canCopy()" (click)="copyRequested.emit()"><ng-icon name="lucideCopy" aria-hidden="true" /> Copy Text</button>
+    @if (canPin()) {
+      <button hlmDropdownMenuItem type="button" [disabled]="disabled() || pinDisabled()" (click)="pinRequested.emit()"><ng-icon name="lucidePin" aria-hidden="true" /> {{ pinned() ? 'Unpin message' : 'Pin message' }}</button>
+    }
+    @if (canDelete()) {
+      <div hlmDropdownMenuSeparator></div>
+      <button hlmDropdownMenuItem type="button" variant="destructive" [disabled]="disabled() || deleteDisabled()" (click)="deleteRequested.emit()"><ng-icon name="lucideTrash2" aria-hidden="true" /> Delete message</button>
+    }
+  </hlm-dropdown-menu>
+</ng-template>

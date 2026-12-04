@@ -1,0 +1,24 @@
+<div class="role-list">
+  @let roles = displayedRoles();
+  @for (role of roles; track role.role) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="content"
+      class="role-button"
+      [disabled]="isRoleDisabled(role.role)"
+      (click)="selectRole(role)"
+    >
+      <span
+        class="role-color"
+        aria-hidden="true"
+        [style.backgroundColor]="role.color"
+      ></span>
+      <span class="role-display-name">@{{ role.displayName }}</span>
+      <span class="role-identifier">
+        {{ disabledRoleReason(role.role) ?? role.role }}
+      </span>
+    </button>
+  }
+</div>

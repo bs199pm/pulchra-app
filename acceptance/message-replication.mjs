@@ -1,0 +1,170 @@
+import {cleanupCredentials} from './cleanup-credentials.mjs';
+import {testDirectory, onCleanup} from './test-workspace.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {randomBytes,randomUUID} from 'node:crypto';
+import path from 'node:path';
+import {chromium} from 'playwright-core';
+import {createBridge} from './fixtures/sdk-http-fixture.mjs';
+import {startAccountHost} from '@pulchra/standard-library';
+import {mkdir, writeFile} from 'node:fs/promises';
+
+test('own messages stay gray until another host durably replicates them',{timeout:240000},async t=>{
+  const root=await testDirectory(t, 'message-receipts-');
+  const report = path.resolve('test-results/message-replication', path.basename(root));
+  await mkdir(report, {recursive:true});
+  const diagnostics=[];
+  const log=side=>(...values)=>diagnostics.push({at:Date.now(),side,values});
+  const service=`pulchra-account-acceptance-${randomUUID()}`;
+  await writeFile(path.join(report,'fixture.json'),JSON.stringify({service,root}));
+  let nativeOwner;let nativePeer;let peerBridge;let peer;
+  const bridge=createBridge({origin:null,dataRoot:root,credentialService:service,listenerPort:58895,
+    launch:async(...args)=>{nativeOwner=await startAccountHost(...args);return nativeOwner;},
+    log:log('owner'),signal:t.signal,binary:process.env.PULCHRA_TEST_HOST,frontendRoot:path.resolve('.package-work/ui/browser')});
+  let browser, page;
+  onCleanup(t, async attempt => {
+    await attempt(()=>writeFile(path.join(report,'diagnostics.json'),JSON.stringify(diagnostics,null,2)));
+    await attempt(async()=>{if(peer){await peer.screenshot({path:path.join(report,'peer.png')});await writeFile(path.join(report,'peer.html'),await peer.content());}});
+    await attempt(async () => {
+      if (!page) return;
+      const report = path.resolve('test-results/message-replication', path.basename(root));
+      await mkdir(report, {recursive:true});
+      await page.screenshot({path:path.join(report,'owner.png')});
+      await writeFile(path.join(report,'owner.txt'),await page.locator('body').innerText());
+    });
+    await attempt(() => browser?.close());
+    await attempt(() => nativePeer?.stop());
+    await attempt(() => nativeOwner?.stop());
+    if(peerBridge){await attempt(() => peerBridge.server.closeAllConnections());await attempt(() => peerBridge.stop());await attempt(() => new Promise(resolve=>peerBridge.server.close(resolve)));}
+    await attempt(() => bridge.stop());await attempt(() => bridge.server.closeAllConnections());
+    if(bridge.server.listening)await attempt(() => new Promise(resolve=>bridge.server.close(resolve)));
+    await attempt(() => cleanupCredentials(service));
+    await attempt(() => cleanupCredentials(service+'-peer'));
+  });
+  await new Promise(resolve=>bridge.server.listen(0,'127.0.0.1',resolve));
+  browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:false});
+  page=await browser.newPage();page.setDefaultTimeout(15000);
+  await page.bringToFront();
+  await page.addLocatorHandler(page.locator('focus-lock-screen'),async()=>{await page.bringToFront();});
+  page.on('pageerror', error=>t.diagnostic(`Owner UI: ${error.message}`));
+  await page.goto(`http://127.0.0.1:${bridge.server.address().port}`);
+  const secret=`Acceptance!7${randomBytes(24).toString('hex')}`;
+  await page.getByLabel('Username',{exact:true}).fill('SubscriptionAcceptance');
+  await page.getByLabel('Password',{exact:true}).fill(secret);await page.getByLabel('Repeat password',{exact:true}).fill(secret);
+  await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('button',{name:'Continue',exact:true}).click();
+  await page.getByRole('button',{name:'Create Account',exact:true}).click();
+  await page.getByRole('heading',{name:'My Communities',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Create community',exact:true}).click();await page.getByLabel('Community name',{exact:true}).fill('Subscriptions');
+  await page.getByRole('button',{name:'Create community',exact:true}).click();
+  await page.getByRole('textbox',{name:'New message text',exact:true}).waitFor({timeout:45000});
+  const message = 'Durable replication receipt acceptance';
+  const ownText = page.locator('.message-body').filter({hasText:message});
+  const saved = page.waitForResponse(response => response.request().postData()?.includes('create_post')
+    && response.request().postData()?.includes(message));
+  saved.catch(() => {});
+  await page.getByRole('textbox',{name:'New message text',exact:true}).fill(message);
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  await ownText.waitFor();
+  assert.match(await ownText.getAttribute('class'), /awaiting-replication/);
+  assert.equal(await ownText.evaluate(el=>getComputedStyle(el).opacity), '0.6');
+  // Gray includes the immediate optimistic preview. Reload only after the
+  // real native write responds, otherwise navigation can cancel the submission.
+  const savedResponse = await saved;
+  assert(savedResponse.ok(), 'Native submission must succeed before testing restart');
+  await savedResponse.finished();
+  await page.reload();
+  await ownText.waitFor();
+  assert.match(await ownText.getAttribute('class'), /awaiting-replication/, 'Local persistence must not turn the message white');
+  t.diagnostic('Local-only message remains gray after reload.');
+  await page.getByRole('button',{name:'Community menu',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Manage community',exact:true}).click();
+  await page.getByRole('link',{name:'Invite Management',exact:true}).click();
+  await nativeOwner.request('network.start');
+  const session=await nativeOwner.connectCommunity();
+  const invitation=(await session.client.community.invites({kind:'create',use_limit:1,approval_mode:'approval_required'})).items.at(-1).invite_uri;
+  const peerOptions={origin:null,dataRoot:path.join(root,'peer'),credentialService:service+'-peer',listenerPort:58896,
+    launch:async(...args)=>{nativePeer=await startAccountHost(...args);return nativePeer;},
+    log:log('peer'),signal:t.signal,binary:process.env.PULCHRA_TEST_HOST,frontendRoot:path.resolve('.package-work/ui/browser')};
+  peerBridge=createBridge(peerOptions);
+  await new Promise(resolve=>peerBridge.server.listen(0,'127.0.0.1',resolve));
+  peer=await browser.newPage();peer.setDefaultTimeout(20000);
+  await peer.bringToFront();
+  await peer.addLocatorHandler(peer.locator('focus-lock-screen'),async()=>{await peer.bringToFront();});
+  peer.on('pageerror', error=>t.diagnostic(`Peer UI: ${error.message}`));
+  await peer.goto(`http://127.0.0.1:${peerBridge.server.address().port}`);
+  await peer.getByLabel('Username',{exact:true}).fill('EventPeer');
+  await peer.getByLabel('Password',{exact:true}).fill(secret);await peer.getByLabel('Repeat password',{exact:true}).fill(secret);
+  await peer.getByRole('button',{name:'Continue',exact:true}).click();await peer.getByRole('button',{name:'Continue',exact:true}).click();
+  await peer.getByRole('button',{name:'Create Account',exact:true}).click();
+  await peer.getByRole('heading',{name:'My Communities',exact:true}).waitFor();
+  await peer.getByRole('textbox',{name:'Search public communities or use an invite link',exact:true}).fill(invitation);
+  await peer.getByRole('textbox',{name:'Search public communities or use an invite link',exact:true}).press('Enter');
+  await peer.getByRole('button',{name:'Request to join',exact:true}).click();
+  await page.bringToFront();
+  await page.getByRole('button',{name:'Approve EventPeer',exact:true}).waitFor({timeout:30000});
+  await page.getByRole('button',{name:'Approve EventPeer',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm decision',exact:true}).click();
+  await peer.bringToFront();
+  await peer.getByRole('button',{name:'Open Subscriptions',exact:true}).waitFor({timeout:90000}).catch(async error=>{
+    await writeFile(path.join(report,'network-state.json'),JSON.stringify(await Promise.allSettled(
+      [nativeOwner,nativePeer].map(host=>host.request('network.diagnostics'))),null,2));
+    t.diagnostic((await peer.locator('body').innerText()).slice(0,3500));throw error;
+  });
+  await page.getByRole('link',{name:'Back to channels',exact:true}).click();
+  await ownText.waitFor();
+  await peer.bringToFront();
+  await peer.getByRole('button',{name:'Open Subscriptions',exact:true}).click();
+  await peer.getByRole('region',{name:'Selected message board'}).waitFor({timeout:30000});
+  await peer.locator('.message-body').filter({hasText:message}).waitFor({timeout:30000});
+  t.diagnostic('Peer has received the message. Waiting for the author UI receipt.');
+  await page.bringToFront();
+  await page.waitForFunction(body => [...document.querySelectorAll('.message-body')].some(el => el.textContent.includes(body) && !el.classList.contains('awaiting-replication')), message, {timeout:30000});
+  await page.reload();
+  await ownText.waitFor();
+  assert.doesNotMatch(await ownText.getAttribute('class'), /awaiting-replication/, 'Confirmed delivery survives reload');
+  assert.equal(await ownText.evaluate(el=>getComputedStyle(el).opacity), '1');
+  const liveMessage = 'Second message via live delivery';
+  const submittedAt = performance.now();
+  await page.getByRole('textbox',{name:'New message text',exact:true}).fill(liveMessage);
+  await page.getByRole('button',{name:'Send message',exact:true}).press('Enter');
+  await peer.bringToFront();
+  await peer.locator('.message-body').filter({hasText:liveMessage}).waitFor({timeout:30000});
+  t.diagnostic(`Live user-to-user message visible in ${Math.round(performance.now()-submittedAt)} ms, including window focus transfer.`);
+  await page.bringToFront();
+  await page.waitForFunction(body=>[...document.querySelectorAll('.message-body')].some(el=>el.textContent.includes(body)&&!el.classList.contains('awaiting-replication')),liveMessage,{timeout:30000});
+  t.diagnostic('Local-only message stayed gray across reload; a real peer received it and the author updated without refresh; receipt persisted.');
+  await peer.goto('about:blank');
+  await nativePeer.stop();
+  peerBridge.server.closeAllConnections();
+  await peerBridge.stop();
+  await new Promise(resolve=>peerBridge.server.close(resolve));
+  const offlineMessage='Message saved while the receiving host is stopped';
+  const offlineSaved=page.waitForResponse(response=>response.request().postData()?.includes('create_post')
+    && response.request().postData()?.includes(offlineMessage));
+  offlineSaved.catch(()=>{});
+  await page.getByRole('textbox',{name:'New message text',exact:true}).fill(offlineMessage);
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  const offlineResponse=await offlineSaved;
+  assert(offlineResponse.ok());await offlineResponse.finished();
+  const offlineOwn=page.locator('.message-body').filter({hasText:offlineMessage});
+  assert.match(await offlineOwn.getAttribute('class'),/awaiting-replication/);
+  peerBridge=createBridge(peerOptions);
+  await new Promise(resolve=>peerBridge.server.listen(0,'127.0.0.1',resolve));
+  await peer.bringToFront();
+  await peer.goto(`http://127.0.0.1:${peerBridge.server.address().port}`);
+  await peer.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
+  await peer.getByLabel('Username',{exact:true}).fill('EventPeer');
+  await peer.getByLabel('Password',{exact:true}).fill(secret);
+  await peer.getByRole('button',{name:'Login',exact:true}).click();
+  await peer.locator('.message-body').filter({hasText:offlineMessage}).waitFor({timeout:60000});
+  await page.bringToFront();
+  await page.waitForFunction(body=>[...document.querySelectorAll('.message-body')].some(el=>el.textContent.includes(body)&&!el.classList.contains('awaiting-replication')),offlineMessage,{timeout:30000});
+  const reply='Reply from the restarted peer';
+  await peer.bringToFront();
+  await peer.getByRole('textbox',{name:'New message text',exact:true}).fill(reply);
+  await peer.getByRole('button',{name:'Send message',exact:true}).click();
+  await page.bringToFront();
+  await page.locator('.message-body').filter({hasText:reply}).waitFor({timeout:30000});
+  t.diagnostic('Restarted peer recovered the offline message, acknowledged it, and sent a visible reply back.');
+});

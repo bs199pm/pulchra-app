@@ -1,0 +1,72 @@
+:host {
+  display: block;
+}
+
+.report-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-height: min(42rem, calc(100dvh - 2rem));
+  padding: 1.25rem;
+  overflow-y: auto;
+}
+
+.report-dialog-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.report-dialog-header h2,
+.report-dialog-header p {
+  margin: 0;
+}
+
+.report-dialog-header h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.report-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.report-dialog-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.report-dialog-skeleton-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.report-dialog-empty {
+  min-height: 10rem;
+}
+
+.report-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+@media (max-width: 639px) {
+  .report-dialog {
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
+  }
+
+  .report-dialog-actions {
+    position: sticky;
+    bottom: -1rem;
+    margin-top: auto;
+    padding-block: 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+    background: var(--popover);
+  }
+}

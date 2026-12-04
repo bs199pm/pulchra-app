@@ -1,0 +1,51 @@
+:host { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
+.settings-tab { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+.settings-scroll { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: stretch; gap: 1.5rem; overflow-y: auto; scrollbar-gutter: stable; padding: 1.5rem clamp(1rem, 4%, 3rem); }
+.settings-scroll > * { width: 100%; max-width: 48rem; margin-inline: auto; flex-shrink: 0; }
+.settings-group { display: grid; gap: 1.25rem; }
+.settings-group + .settings-group { border-top: 1px solid var(--border); padding-top: 1.25rem; }
+h2, h3, p { margin: 0; }
+h2, summary { font-size: 1rem; font-weight: 600; }
+h3 { font-size: .875rem; font-weight: 500; }
+.settings-field { display: grid; gap: .5rem; min-width: 0; }
+.settings-field p, .settings-boundary p { margin: 0; }
+.channel-details-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); gap: 1rem 1.5rem; }
+.icon-field { grid-row: span 2; align-content: start; }
+.channel-icon-setting { display: flex; align-items: center; gap: .5rem; }
+.channel-icon-preview { display: flex; align-items: center; justify-content: center; width: 3.5rem; height: 3.5rem; flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); overflow: hidden; }
+.notification-setting-row, .delete-setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.notification-setting-row h3 { margin-bottom: .25rem; }
+.notification-status { color: var(--muted-foreground); font-size: .8125rem; }
+.mention-color-setting { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; min-width: 0; }
+.mention-color-setting app-color-input { flex: 0 1 12rem; min-width: 0; }
+.mention-color-preview { display: inline-flex; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+.toggle-setting > [hlmField] { justify-content: space-between; }
+.toggle-setting label { order: -1; }
+.collapsible-settings { display: block; }
+.collapsible-settings summary { cursor: pointer; padding-block: .25rem; }
+.collapsible-settings summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
+.settings-content { display: grid; gap: 1.25rem; padding-top: 1.25rem; }
+.anonymous-setting { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; }
+.anonymous-setting > span, .anonymous-setting > p { grid-column: 1; }
+.anonymous-setting > button { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: end; width: auto; }
+.anonymous-setting > .anonymous-enabled { grid-column: 2; grid-row: 1; align-self: center; justify-self: end; }
+.anonymous-enabled { display: inline-flex; padding: .25rem .625rem; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); font-size: .75rem; font-weight: 600; line-height: 1.25rem; }
+.delete-setting { border-top: 1px solid var(--border); padding-top: 1.25rem; }
+.delete-setting h3 { margin-bottom: .25rem; }
+.settings-actions { flex: none; width: calc(100% - 2 * clamp(1rem, 4%, 3rem)); max-width: 48rem; margin-inline: auto; display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding-block: 1rem; border-top: 1px solid var(--border); }
+.settings-boundary { background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); display: grid; gap: .375rem; padding: 1rem; }
+@media (max-width: 600px) {
+  .settings-scroll { padding-top: 1rem; gap: 1.25rem; }
+  .channel-details-grid { grid-template-columns: minmax(0, 1fr); }
+  .icon-field { grid-row: auto; }
+  .notification-setting-row > button { width: 100%; }
+}
+
+.collapsible-settings summary h2 { display: inline; }
+
+.collapsible-settings summary { display: flex; align-items: center; gap: .5rem; list-style: none; }
+.collapsible-settings summary::-webkit-details-marker { display: none; }
+.section-chevron { flex: none; transition: transform 150ms ease; }
+.collapsible-settings[open] > summary .section-chevron { transform: rotate(90deg); }
+.advanced-settings { border-top: 1px solid var(--border); padding-top: 1.25rem; }
+@media (prefers-reduced-motion: reduce) { .section-chevron { transition: none; } }

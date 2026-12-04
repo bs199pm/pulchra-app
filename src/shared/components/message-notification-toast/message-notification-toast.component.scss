@@ -1,0 +1,27 @@
+:host { display: block; width: 100%; }
+.message-notification { border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(to top right, var(--color-bg-gradient-start) 0%, var(--color-bg-gradient-mid) 40%, var(--color-bg-gradient-deep) 75%, var(--color-bg-gradient-end) 100%); color: var(--popover-foreground); box-shadow: 0 6px 20px color-mix(in srgb, var(--background) 65%, transparent); overflow: hidden; }
+.notification-brand { display: flex; align-items: center; gap: 8px; padding: 10px 14px 0; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.community-artwork { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 5px; object-fit: contain; }
+.community-name, .channel-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.community-name { flex: 0 1 auto; }
+.channel-name { flex: 1 1 auto; }
+.channel-artwork { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.notification-actions { display: flex; align-items: center; margin-left: auto; flex-shrink: 0; }
+.mute-toggle { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; cursor: pointer; }
+.mute-toggle:hover, .mute-toggle[aria-expanded="true"] { background: var(--accent); color: var(--foreground); }
+.mute-options { width: min(320px, calc(100vw - 16px)); max-height: min(240px, calc(100dvh - 16px)); box-sizing: border-box; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 24px color-mix(in srgb, var(--background) 65%, transparent); font-size: 12px; }
+.mute-scopes, .mute-durations { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.mute-scopes { margin-bottom: 8px; }
+.mute-options button { padding: 7px; border-radius: 5px; text-align: start; cursor: pointer; }
+.mute-options button:hover, .mute-scopes button[aria-pressed="true"] { background: var(--accent); }
+button:disabled { cursor: wait; opacity: .65; }
+.placeholder { display: grid; place-items: center; background: var(--muted); color: var(--muted-foreground); }
+.dismiss { margin-left: auto; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 6px; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted-foreground); }
+.dismiss:hover { background: var(--accent); color: var(--foreground); }
+.notification-content { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px 16px 16px; font: inherit; text-align: start; cursor: pointer; }
+.notification-content:hover { background: color-mix(in oklch, var(--accent) 15%, transparent); }
+button:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.notification-avatar { flex: 0 0 32px; width: 32px; height: 32px; object-fit: cover; border-radius: 50%; }
+.copy { min-width: 0; flex: 1; }
+.heading { display: block; font-size: 14px; margin-bottom: 5px; }
+.preview { max-height: 108px; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; color: var(--foreground); }

@@ -1,0 +1,24 @@
+<hlm-toggle-group type="single" variant="outline" [attr.aria-label]="label() + ' fill'" [value]="mode() === 'custom' ? '' : mode()" (valueChange)="choose($event)">
+  <button hlmToggleGroupItem type="button" value="none">None</button>
+  <button hlmToggleGroupItem type="button" value="solid">Solid</button>
+  <button hlmToggleGroupItem type="button" value="gradient">Gradient</button>
+</hlm-toggle-group>
+@if (mode() === 'solid') {
+  <div class="solid-fields">
+    <div><label [for]="inputId() + '-color'">Color</label><app-color-input [inputId]="inputId() + '-color'" [pickerLabel]="'Choose ' + label().toLowerCase() + ' color'" [control]="color" /></div>
+    <div class="opacity-field"><label [for]="inputId() + '-opacity'">Opacity <output>{{ opacity() }}%</output></label>
+      <hlm-slider [id]="inputId() + '-opacity'" aria-label="Opacity" [value]="[opacity()]" [min]="0" [max]="100" [step]="1" (valueChange)="setOpacity($event)" />
+    </div>
+  </div>
+}
+@if (mode() === 'gradient') {
+  <app-gradient-editor [layers]="layers" [compact]="true" [idPrefix]="inputId()" />
+}
+<details [open]="advanced()" (toggle)="advanced.set($any($event.target).open)">
+  <summary>Advanced</summary>
+  @if (mode() === 'custom') { <p>This style uses custom CSS. Choose Solid or Gradient to replace it with visual controls.</p> }
+  <div class="custom-field">
+    <label [for]="inputId()">Custom CSS</label>
+    <input hlmInput [id]="inputId()" [formControl]="control()" [attr.aria-label]="label() + ' CSS'" />
+  </div>
+</details>

@@ -1,0 +1,21 @@
+:host { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+label { display: block; font-size: .875rem; font-weight: 600; margin-bottom: .5rem; }
+.destination-search { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+.destination-search > ng-icon { position: absolute; left: .75rem; color: var(--muted-foreground); pointer-events: none; }
+.destination-search input { padding-inline: 2.25rem; }
+.destination-search button { position: absolute; right: .25rem; }
+.destination-result-area { width:100%; max-height:min(20rem, 50vh); overflow-y:auto; overscroll-behavior:contain; padding:.625rem; background:var(--popover); color:var(--popover-foreground); border-radius:var(--radius, .5rem); box-shadow:0 0 0 1px color-mix(in srgb,var(--foreground) 10%,transparent),0 4px 12px var(--shadow-medium); }
+.destination-option { width: 100%; min-width: 0; justify-content: flex-start; gap: .625rem; padding: .375rem .625rem; height: auto; min-height: 2.25rem; }
+.destination-option channel-name, .destination-trigger channel-name, .destination-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.destination-option channel-name, .destination-trigger channel-name { --channel-compact-icon-size: 18px; }
+.destination-option user-display, .destination-icon { flex: 0 0 28px; }
+.destination-icon { display: flex; justify-content: center; color: var(--muted-foreground); }
+.destination-kind { margin-left: auto; max-width:40%; overflow:hidden; text-overflow:ellipsis; color: var(--muted-foreground); font-size: .6875rem; font-weight: 400; white-space: nowrap; }
+.keyboard-active { background: var(--accent); }
+.destination-hint { color: var(--muted-foreground); font-size: .75rem; padding: .625rem; }
+.destination-trigger { width:100%; justify-content:flex-start; gap:.625rem; min-width:0; font-weight:400; background:transparent; }
+.destination-trigger > ng-icon { flex-shrink:0; margin-left:auto; }
+.destination-placeholder { color:var(--muted-foreground); }
+.destination-result-area { display:flex; flex-direction:column; overflow:hidden; }
+.destination-search { margin-bottom:.5rem; }
+.destination-results { min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }

@@ -1,0 +1,234 @@
+.channel-category-content {
+  display: grid;
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 180ms ease, visibility 0s;
+
+  > ul {
+    min-height: 0;
+    overflow: clip;
+    // Keep collapse clipping while allowing the Spartan focus halo to paint.
+    overflow-clip-margin: 3px;
+  }
+
+  &[data-state='closed'] {
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows 180ms ease, visibility 0s 180ms;
+  }
+}
+
+.channel-section:focus-within,
+.channel-category-content > ul > li:focus-within {
+  position: relative;
+  z-index: 1;
+}
+
+.channel-row-enter {
+  animation: channel-row-in 180ms ease-out;
+}
+
+
+@keyframes channel-row-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .channel-row-enter { animation: none; }
+  .channel-category-content,
+  .channel-category-content[data-state='closed'],
+  .channel-section .channel-group-label > ng-icon { transition: none; }
+}
+
+channel-name {
+  --channel-compact-icon-size: 18px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.voice-seat-count, .voice-duration {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  font-size: .6875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.voice-seat-count--full { color: var(--warning); }
+
+.channel-row {
+  display: flex;
+  align-items: center;
+  border-radius: .375rem;
+  &:has(> .channel-button[data-active='true']) { background: var(--sidebar-accent); }
+  > .channel-button { flex: 1; min-width: 0; width: 0; }
+}
+.voice-info {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  align-self: stretch;
+  padding-inline: .25rem .5rem;
+  border-radius: .375rem;
+  cursor: pointer;
+  &:hover { background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); }
+  &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+}
+.voice-tree {
+  position: relative;
+  --voice-line: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+  &[hidden] { display: none; }
+  &:has(.voice-dropline:hover) { --voice-line: var(--muted-foreground); }
+}
+.voice-dropline {
+  position: absolute;
+  inset-block: 0 .375rem;
+  inset-inline-start: .375rem;
+  width: 1.5rem;
+  z-index: 1;
+  cursor: pointer;
+}
+
+.voice-participants {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  list-style: none;
+  margin: .125rem 0 .375rem;
+  padding: 0 .5rem 0 2rem;
+}
+
+.voice-participant {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+  min-height: 1.5rem;
+  color: var(--muted-foreground);
+  &::before {
+    content: '';
+    position: absolute;
+    // Channel button padding (8px) + half its 18px icon, relative to
+    // the participant list's 32px indentation.
+    inset-inline-start: calc(.5rem + 9px - 2rem);
+    top: -.25rem;
+    width: calc(1rem - 9px);
+    height: calc(50% + .25rem);
+    border-inline-start: 1px solid var(--voice-line);
+    border-bottom: 1px solid var(--voice-line);
+    border-end-start-radius: .375rem;
+    pointer-events: none;
+  }
+  &:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: calc(.5rem + 9px - 2rem);
+    // Continue behind the rounded branch, rather than starting below it.
+    top: calc(50% - .375rem);
+    bottom: 0;
+    border-inline-start: 1px solid var(--voice-line);
+    pointer-events: none;
+  }
+}
+
+.voice-participant user-display { display: block; flex: 1; min-width: 0; }
+
+.voice-media { display: inline-flex; align-items: center; gap: .25rem; flex: 0 0 auto; }
+.voice-media ng-icon { display: inline-flex; }
+
+.channel-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.channel-group-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.channel-group-label::after {
+  content: '';
+  flex: 1 0 1rem;
+  height: 1px;
+  margin-inline-start: 0.5rem;
+  background-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+}
+
+.channel-group-title {
+  align-items: center;
+  display: flex;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.channel-group-unread-count {
+  align-items: center;
+  background-color: var(--destructive);
+  border: 0;
+  border-radius: 99999px;
+  color: var(--foreground);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.65rem;
+  font-weight: 600;
+  height: 18px;
+  justify-content: center;
+  line-height: 1;
+  min-width: 18px;
+  padding: 0 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.channel-group-label > ng-icon {
+  transition: transform 150ms ease;
+}
+
+.channel-group-label[data-state='open'] > ng-icon {
+  transform: rotate(90deg);
+}
+
+.channel-viewers {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.channel-viewer-avatar, .channel-viewer-overflow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+
+  & + & { margin-inline-start: -6px; }
+}
+
+.channel-viewer-avatar:not(:last-child) {
+  // The next 22px avatar starts 16px along. Cut out its radius plus a 2px gap
+  // so the actual row background shows through, including gradients and hover.
+  --viewer-cutout-x: calc(100% + 5px);
+  -webkit-mask-image: radial-gradient(circle at var(--viewer-cutout-x) 50%, transparent 12.5px, black 13px);
+  mask-image: radial-gradient(circle at var(--viewer-cutout-x) 50%, transparent 12.5px, black 13px);
+
+  &:dir(rtl) { --viewer-cutout-x: -5px; }
+}
+
+.channel-viewer-overflow {
+  min-width: 22px;
+  width: auto;
+  padding-inline: 3px;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}

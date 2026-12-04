@@ -1,0 +1,149 @@
+import {OverlayContainer} from '@angular/cdk/overlay';
+import {FocusMonitor} from '@angular/cdk/a11y';
+import {AppOverlayContainer} from '@core/providers/app-overlay-container';
+import axe from 'axe-core';
+import {Component} from '@angular/core';
+import {TestBed} from '@angular/core/testing';
+import {HlmTooltip} from '@spartan-ng/helm/tooltip';
+
+@Component({
+  imports: [HlmTooltip],
+  template: `<main><button hlmTooltip="Helpful explanation" [showDelay]="showDelay" [hideDelay]="100">Action</button></main>`,
+})
+class TooltipHost { showDelay = 0; }
+
+describe('shared tooltip content hover', () => {
+  afterEach(() => TestBed.resetTestingModule());
+  const advance = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+  async function setup() {
+    TestBed.configureTestingModule({providers: [{provide: OverlayContainer, useClass: AppOverlayContainer}]});
+    const fixture = TestBed.createComponent(TooltipHost);
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    const pointer = (element: Element, type: string, pointerType = 'mouse') => {
+      element.dispatchEvent(new PointerEvent(type, {pointerType}));
+    };
+    pointer(trigger, 'pointerenter');
+    await advance(20);
+    await fixture.whenStable();
+    const content = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(content).not.toBeNull();
+    const panel = content.closest<HTMLElement>('.cdk-overlay-pane')!;
+    const overlay = panel.parentElement!;
+    return {fixture, trigger, content, panel, overlay, pointer};
+  }
+
+  it('contains open tooltips in a labelled shared landmark', async () => {
+    const {content} = await setup();
+    const region = content.closest('[role="region"]');
+    expect(region?.getAttribute('aria-label')).toBe('Popups');
+    expect((await axe.run(document.body)).violations).toEqual([]);
+  });
+
+  it('dismisses after one second over content and frees the covered controls', async () => {
+    const {fixture, trigger, content, panel, overlay, pointer} = await setup();
+    pointer(trigger, 'pointerleave');
+    pointer(overlay, 'pointerenter');
+    await advance(700);
+    await fixture.whenStable();
+    expect(content.getAttribute('data-state')).toBe('open');
+    await advance(400);
+    await fixture.whenStable();
+    expect(panel.style.pointerEvents).toBe('none');
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('does not expire on the trigger and cancels the content timer when returning to it', async () => {
+    const {fixture, trigger, content, overlay, pointer} = await setup();
+    await advance(1200);
+    expect(content.getAttribute('data-state')).toBe('open');
+    pointer(trigger, 'pointerleave');
+    pointer(overlay, 'pointerenter');
+    await advance(300);
+    pointer(overlay, 'pointerleave');
+    pointer(trigger, 'pointerenter');
+    await advance(1200);
+    await fixture.whenStable();
+    expect(content.getAttribute('data-state')).toBe('open');
+    pointer(trigger, 'pointerleave');
+    await advance(150);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('keeps keyboard focus tooltips until dismissal and can reopen after the content timeout', async () => {
+    const {fixture, trigger, overlay, pointer} = await setup();
+    pointer(trigger, 'pointerleave');
+    pointer(overlay, 'pointerenter');
+    await advance(1100);
+    await fixture.whenStable();
+    TestBed.inject(FocusMonitor).focusVia(trigger, 'keyboard');
+    await advance(20);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    await advance(1200);
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('cleans up the content timer when its trigger is destroyed', async () => {
+    const {fixture, trigger, overlay, pointer} = await setup();
+    pointer(trigger, 'pointerleave');
+    pointer(overlay, 'pointerenter');
+    fixture.destroy();
+    await advance(1200);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('dismisses on non-bubbling container scroll even while the tooltip is hovered', async () => {
+    const {fixture, trigger, overlay, pointer, panel} = await setup();
+    pointer(trigger, 'pointerleave');
+    pointer(overlay, 'pointerenter');
+    trigger.parentElement!.dispatchEvent(new Event('scroll'));
+    await advance(20);
+    await fixture.whenStable();
+    expect(panel.style.pointerEvents).toBe('none');
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+    // A new intentional hover still works after scrolling.
+    pointer(trigger, 'pointerenter');
+    await advance(20);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+  });
+
+  it('cancels a pending tooltip when its container scrolls', async () => {
+    const fixture = TestBed.createComponent(TooltipHost);
+    fixture.componentInstance.showDelay = 100;
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+    trigger.parentElement!.dispatchEvent(new Event('scroll'));
+    await advance(150);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('keeps restored focus without showing a tooltip for programmatic, mouse or touch focus', async () => {
+    const {fixture, trigger, pointer} = await setup();
+    pointer(trigger, 'pointerleave');
+    await advance(150);
+    await fixture.whenStable();
+    const monitor = TestBed.inject(FocusMonitor);
+    for (const origin of ['program', 'mouse', 'touch'] as const) {
+      monitor.focusVia(trigger, origin);
+      await advance(20);
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(trigger);
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      trigger.blur();
+    }
+  });
+});

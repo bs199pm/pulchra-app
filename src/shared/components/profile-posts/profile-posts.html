@@ -1,0 +1,593 @@
+<section class="posts-shell" aria-label="Profile posts">
+  @if (loading()) {
+    <div class="post-grid post-grid--loading" role="status" aria-label="Loading posts">
+      @for (placeholder of placeholders; track placeholder) {
+        <app-skeleton class="post-grid-skeleton" />
+      }
+    </div>
+  } @else if (postsPrivate()) {
+    <div class="posts-empty">
+      <ng-icon name="lucideLockKeyhole" />
+      <strong>These posts are private</strong>
+      <span>These posts are not currently available to you.</span>
+    </div>
+  } @else if (loadFailed()) {
+    <div class="posts-empty">
+      <ng-icon name="lucideRefreshCw" />
+      <strong>Posts are unavailable</strong>
+      <button hlmBtn type="button" variant="outline" (click)="retryLoad()">Try again</button>
+    </div>
+  } @else if (posts().length === 0) {
+    <div class="posts-empty">
+      <ng-icon name="lucideImages" />
+      <strong>No posts yet</strong>
+      <span>{{ ownProfile() ? 'Share up to 20 images or videos in your first post.' : 'This person has not posted anything yet.' }}</span>
+    </div>
+  } @else {
+    <div
+      cdkDropList
+      cdkDropListOrientation="mixed"
+      class="post-grid"
+      [class.post-grid--reordering]="reordering()"
+      [cdkDropListData]="posts()"
+      [cdkDropListDisabled]="!reordering()"
+      [cdkDropListSortPredicate]="canSortPost"
+      (cdkDropListDropped)="reorderPosts($event)"
+    >
+      @for (post of posts(); track post.postID) {
+        <button
+          cdkDrag
+          [cdkDragData]="post"
+          [cdkDragDisabled]="!reordering() || post.pinned"
+          type="button"
+          class="post-tile"
+          [class.post-tile--locked]="reordering() && post.pinned"
+          (click)="onPostTileClick($event, post)"
+          (pointerdown)="onPostPointerDown($event, post)"
+          (pointermove)="onPostPointerMove($event)"
+          (pointerup)="onPostPointerEnd($event)"
+          (pointercancel)="onPostPointerEnd($event)"
+          (contextmenu)="onPostContextMenu($event)"
+        >
+          @if (postContentWarning(post); as warning) {
+            <span class="post-content-warning"><strong>{{ warning }}</strong><span>Open to reveal</span></span>
+          } @else if (post.media[0]; as cover) {
+            <media-display
+              [mediaID]="cover.mediaID"
+              [alt]="post.description || 'Profile post'"
+              [showVideoControls]="false"
+            />
+          }
+          <span class="post-tile__shade"></span>
+          @if (post.pinned) { <ng-icon class="post-tile__pin" name="lucidePin" aria-label="Pinned post" /> }
+          @if (post.audience === 'followers') {
+            <span
+              class="post-tile__audience"
+              role="img"
+              aria-label="Followers-only post"
+              title="Followers only"
+            >
+              <ng-icon name="lucideUsers" aria-hidden="true" />
+            </span>
+          }
+          @if (post.media.length > 1 || post.reactionCount > 0) {
+            <span class="post-tile__metrics">
+              @if (post.media.length > 1) {
+                <span class="post-tile__count" [attr.aria-label]="post.media.length + ' media items'">
+                  <ng-icon name="lucideImages" aria-hidden="true" />
+                  {{ post.media.length }}
+                </span>
+              }
+              @if (post.reactionCount > 0) {
+                <span
+                  class="post-tile__reactions"
+                  [attr.aria-label]="post.reactionCount + (post.reactionCount === 1 ? ' reaction' : ' reactions')"
+                >
+                  <ng-icon name="lucideSparkles" aria-hidden="true" />
+                  {{ post.reactionCount }}
+                </span>
+              }
+            </span>
+          }
+          @if (reordering()) {
+            <span
+              class="post-tile__reorder-control"
+              [class.post-tile__reorder-control--locked]="post.pinned"
+              [attr.aria-label]="post.pinned ? 'Pinned post locked in place' : 'Drag to reorder post'"
+              [attr.title]="post.pinned ? 'Pinned posts cannot be reordered' : 'Drag to reorder'"
+            >
+              <ng-icon [name]="post.pinned ? 'lucideLockKeyhole' : 'lucideGripVertical'" />
+            </span>
+          }
+        </button>
+      }
+      @if (loadingMore()) {
+        @for (placeholder of loadMorePlaceholders; track placeholder) {
+          <app-skeleton class="post-grid-skeleton" />
+        }
+      }
+    </div>
+    @if (cursor()) {
+      <div #continuation class="posts-continuation" aria-hidden="true"></div>
+    }
+  }
+</section>
+
+<ng-template #postActionsDrawer>
+  @if (actionPost(); as post) {
+    <div class="post-actions-stage">
+      <div class="post-actions-stage__preview-region" aria-hidden="true">
+        <div
+          class="post-actions-preview"
+          [attr.data-post-actions-preview]="post.postID"
+        >
+          @if (postContentWarning(post); as warning) {
+            <span class="post-content-warning"><strong>{{ warning }}</strong><span>Open to reveal</span></span>
+          } @else if (post.media[0]; as cover) {
+            <media-display
+              [mediaID]="cover.mediaID"
+              alt=""
+              [showVideoControls]="false"
+              [loadImmediately]="true"
+            />
+          }
+          <span class="post-tile__shade"></span>
+          @if (post.pinned) {
+            <ng-icon class="post-tile__pin" name="lucidePin" />
+          }
+          @if (post.audience === 'followers') {
+            <span class="post-tile__audience">
+              <ng-icon name="lucideUsers" />
+            </span>
+          }
+          @if (post.media.length > 1 || post.reactionCount > 0) {
+            <span class="post-tile__metrics">
+              @if (post.media.length > 1) {
+                <span class="post-tile__count">
+                  <ng-icon name="lucideImages" />
+                  {{ post.media.length }}
+                </span>
+              }
+              @if (post.reactionCount > 0) {
+                <span class="post-tile__reactions">
+                  <ng-icon name="lucideSparkles" />
+                  {{ post.reactionCount }}
+                </span>
+              }
+            </span>
+          }
+        </div>
+      </div>
+
+      <section
+        class="post-actions-drawer"
+        aria-labelledby="post-actions-title"
+        [attr.data-post-actions-drawer]="post.postID"
+      >
+      <div class="post-actions-drawer__handle" aria-hidden="true"></div>
+      <header class="post-actions-drawer__header">
+        <div>
+          <h2 id="post-actions-title">Post actions</h2>
+          <p>{{ post.pinned ? 'Pinned post' : 'Manage this post' }}</p>
+        </div>
+        <button
+          hlmBtn
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close post actions"
+          (click)="closePostActions()"
+        >
+          <ng-icon name="lucideX" />
+        </button>
+      </header>
+
+      @if (ownProfile()) {
+        <div class="post-actions-drawer__actions">
+          <button hlmBtn type="button" size="lg" variant="ghost" class="post-actions-drawer__action"
+            [disabled]="!!mutatingPostID()" (click)="editFromPostActions()">
+            <ng-icon name="lucidePencil" /> Edit post
+          </button>
+          @if (post.sharingEnabled && postSharingEnabled()) {
+            <button
+              hlmBtn
+              type="button"
+              size="lg"
+              variant="ghost"
+              class="post-actions-drawer__action"
+              (click)="shareFromPostActions()"
+            >
+              <ng-icon name="lucideShare2" />
+              Share post
+            </button>
+          }
+          <button
+            hlmBtn
+            type="button"
+            size="lg"
+            variant="ghost"
+            class="post-actions-drawer__action"
+            [disabled]="!!mutatingPostID()"
+            (click)="togglePinFromPostActions()"
+          >
+            <ng-icon name="lucidePin" />
+            {{ post.pinned ? 'Unpin post' : 'Pin post' }}
+          </button>
+
+          <fieldset class="post-actions-drawer__visibility">
+            <legend>Visibility</legend>
+            <div class="post-actions-drawer__visibility-options">
+              <button
+                hlmBtn
+                type="button"
+                size="lg"
+                [variant]="post.audience === 'anyone' ? 'default' : 'outline'"
+                [disabled]="!!mutatingPostID() || globalPostsPermission() !== 'anyone'"
+                (click)="changeAudienceFromPostActions('anyone')"
+              >
+                <ng-icon name="lucideGlobe2" />
+                Anyone
+              </button>
+              <button
+                hlmBtn
+                type="button"
+                size="lg"
+                [variant]="post.audience === 'followers' ? 'default' : 'outline'"
+                [disabled]="!!mutatingPostID()"
+                (click)="changeAudienceFromPostActions('followers')"
+              >
+                <ng-icon name="lucideUsers" />
+                Followers
+              </button>
+            </div>
+            @if (globalPostsPermission() !== 'anyone') {
+              <small>Your account-level post visibility prevents public posts.</small>
+            }
+          </fieldset>
+
+          <button
+            hlmBtn
+            type="button"
+            size="lg"
+            variant="ghost"
+            class="post-actions-drawer__action"
+            [disabled]="!canReorder() || postUploadActive()"
+            (click)="beginReordering()"
+          >
+            <ng-icon name="lucideGripVertical" />
+            <span>Reorder posts</span>
+          </button>
+
+          <button
+            hlmBtn
+            type="button"
+            size="lg"
+            variant="destructive"
+            class="post-actions-drawer__action"
+            [disabled]="!!mutatingPostID()"
+            (click)="deleteFromPostActions()"
+          >
+            <ng-icon name="lucideTrash2" />
+            Delete post
+          </button>
+        </div>
+      } @else {
+        @if (post.sharingEnabled) {
+          <button
+            hlmBtn
+            type="button"
+            size="lg"
+            variant="ghost"
+            class="post-actions-drawer__action"
+            (click)="shareFromPostActions()"
+          >
+            <ng-icon name="lucideShare2" />
+            Share post
+          </button>
+        }
+        <button
+          hlmBtn
+          type="button"
+          size="lg"
+          variant="outline"
+          class="post-actions-drawer__action"
+          (click)="reportFromPostActions()"
+        >
+          <ng-icon name="lucideFlag" />
+          Report post
+        </button>
+      }
+      </section>
+    </div>
+  }
+</ng-template>
+
+@if (ownProfile()) {
+  <hlm-dialog
+    [state]="composerOpen() ? 'open' : 'closed'"
+    (stateChanged)="onComposerDialogStateChanged($event)"
+  >
+    <hlm-dialog-content
+      *hlmDialogPortal
+      class="post-composer-dialog"
+      [showCloseButton]="!submitting()"
+    >
+      <hlm-dialog-header class="post-composer-dialog__header">
+        <h2 hlmDialogTitle>New post</h2>
+        <p hlmDialogDescription>Saved on this device until processing finishes</p>
+      </hlm-dialog-header>
+
+      <form class="post-composer" (submit)="$event.preventDefault(); publish()">
+        <div class="post-composer__body">
+          <div
+            class="composer-media"
+            aria-label="Selected post media"
+            cdkDropList
+            cdkDropListOrientation="mixed"
+            [cdkDropListData]="composerFiles()"
+            [cdkDropListDisabled]="submitting()"
+            (cdkDropListDropped)="reorderComposerMedia($event)"
+          >
+            @for (item of composerFiles(); track item.id; let index = $index) {
+              <figure cdkDrag [cdkDragData]="item">
+                @if (item.processing) {
+                  <div class="composer-media-status" role="status"><hlm-spinner />Processing media&hellip;</div>
+                } @else if (item.failed) {
+                  <div class="composer-media-status" role="alert">
+                    Could not prepare media
+                    <button hlmBtn type="button" variant="outline" (click)="retryComposerMedia()">Retry</button>
+                  </div>
+                } @else if (item.file.type.startsWith('video/')) {
+                  <video [src]="item.previewUrl" muted playsinline preload="metadata"></video>
+                } @else {
+                  <img [src]="item.previewUrl" [alt]="'Selected media ' + (index + 1)" />
+                }
+                <span class="composer-media-index">{{ index + 1 }}</span>
+                <button
+                  hlmBtn
+                  class="composer-drag-handle"
+                  type="button"
+                  size="icon-sm"
+                  variant="secondary"
+                  cdkDragHandle
+                  [attr.aria-label]="'Drag media ' + (index + 1) + ' to reorder'"
+                >
+                  <ng-icon name="lucideGripVertical" />
+                </button>
+                <button hlmBtn class="composer-remove-button" type="button" size="icon-sm" variant="secondary" [attr.aria-label]="'Remove ' + item.file.name" (click)="removeComposerFile(item.id)">
+                  <ng-icon name="lucideX" />
+                </button>
+
+                <ng-template cdkDragPreview [matchSize]="true">
+                  <div class="composer-drag-preview">
+                    @if (item.file.type.startsWith('video/')) {
+                      <video [src]="item.previewUrl" muted playsinline preload="metadata"></video>
+                    } @else {
+                      <img [src]="item.previewUrl" [alt]="'Moving media ' + (index + 1)" />
+                    }
+                    <span class="composer-media-index">{{ index + 1 }}</span>
+                    <span class="composer-preview-control composer-preview-handle" aria-hidden="true">
+                      <ng-icon name="lucideGripVertical" />
+                    </span>
+                    <span class="composer-preview-control composer-preview-remove" aria-hidden="true">
+                      <ng-icon name="lucideX" />
+                    </span>
+                  </div>
+                </ng-template>
+              </figure>
+            }
+            @if (composerFiles().length < 20) {
+              <label class="composer-add">
+                <input type="file" appNativeFileDialog multiple [accept]="accept" (change)="onFilesSelected($event)" />
+                <ng-icon name="lucideImages" />
+                <span>Add media</span>
+                <small>{{ composerFiles().length }}/20</small>
+              </label>
+            }
+          </div>
+
+          <div class="composer-description">
+            <span>Description</span>
+            <message-composer [embedded]="true" ariaLabel="Description" describedBy="post-description-count"
+              [value]="composerModel().description" (valueChange)="onDescriptionInput($event)"
+              [disabled]="submitting()" [canAddAttachments]="false" [canSetSpoiler]="false"
+              [invalid]="characterCount() > 500" />
+            <small id="post-description-count" [class.limit-reached]="characterCount() > 500">{{ characterCount() }}/500</small>
+          </div>
+
+          <div class="composer-options">
+          <fieldset class="audience-choice">
+            <legend>Who can see this post?</legend>
+            <button type="button" [disabled]="globalPostsPermission() !== 'anyone'" [class.selected]="composerModel().audience === 'anyone'" (click)="setAudience('anyone')">
+              <ng-icon name="lucideGlobe2" /> Anyone
+            </button>
+            <button type="button" [class.selected]="composerModel().audience === 'followers'" (click)="setAudience('followers')">
+              <ng-icon name="lucideUsers" /> Followers
+            </button>
+            @if (globalPostsPermission() !== 'anyone') {
+              <small>
+                {{ globalPostsPermission() === 'nobody'
+                  ? 'Your account-level setting makes posts visible only to you.'
+                  : 'Your account-level posts setting limits new posts to followers.' }}
+              </small>
+            }
+          </fieldset>
+            <div class="composer-warnings" role="group" aria-label="Content warnings">
+              <div class="composer-warning">
+                <label for="post-nsfw">NSFW</label>
+                <hlm-switch inputId="post-nsfw" aria-label="NSFW" [checked]="!!composerModel().nsfw"
+                  [disabled]="submitting()" (checkedChange)="setContentWarning('nsfw', $event)" />
+              </div>
+              <div class="composer-warning">
+                <label for="post-spoiler">Spoiler</label>
+                <hlm-switch inputId="post-spoiler" aria-label="Spoiler" [checked]="!!composerModel().spoilered"
+                  [disabled]="submitting()" (checkedChange)="setContentWarning('spoilered', $event)" />
+              </div>
+            </div>
+          </div>
+
+        </div>
+        <hlm-dialog-footer class="post-composer__footer">
+          <button hlmBtn type="button" variant="ghost" [disabled]="submitting()" (click)="discardDraft()">Discard draft</button>
+          <button hlmBtn type="submit" [disabled]="!canSubmit()">
+            @if (submitting()) { <hlm-spinner aria-label="Uploading post" /> }
+            Share post
+          </button>
+        </hlm-dialog-footer>
+      </form>
+    </hlm-dialog-content>
+  </hlm-dialog>
+}
+
+<hlm-dialog
+  [state]="selectedPostID() ? 'open' : 'closed'"
+  autoFocus="dialog"
+  (stateChanged)="onViewerDialogStateChanged($event)"
+>
+  <hlm-dialog-content
+    *hlmDialogPortal
+    class="post-viewer-dialog"
+    [showCloseButton]="false"
+  >
+    <h2 hlmDialogTitle class="sr-only">Posts viewer</h2>
+    <p hlmDialogDescription class="sr-only">View post media and reactions.</p>
+    <post-feed
+      [posts]="posts()"
+      [selectedPostID]="selectedPostID()"
+      [hasMore]="cursor() !== null"
+      [loadingMore]="loadingMore()"
+      [showCloseButton]="true"
+      [ownProfile]="ownProfile()"
+      [globalPostsPermission]="globalPostsPermission()"
+      [sharingAllowed]="postSharingEnabled()"
+      [mutatingPostID]="mutatingPostID()"
+      [postUploadActive]="postUploadActive()"
+      (postsChange)="posts.set($event)"
+      (loadMore)="requestLoadMore()"
+      (closeRequested)="closePost()"
+      (togglePinRequested)="togglePin($event)"
+      (editRequested)="editPost($event)"
+      (audienceChangeRequested)="changeAudience($event.post, $event.audience)"
+      (reorderRequested)="beginReordering()"
+      (deleteRequested)="requestDelete($event)"
+      (shareRequested)="sharePost($event)"
+    />
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<mobile-forward-message-drawer
+  #mobilePostShareDrawer
+  [content]="shareablePost()"
+  (shareCompleted)="recordCompletedShare($event)"
+/>
+
+<hlm-alert-dialog
+  [state]="deleteDialogState()"
+  (stateChanged)="onDeleteDialogStateChanged($event)"
+>
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Delete this post?</h2>
+      <p hlmAlertDialogDescription>
+        This permanently deletes the post. This action cannot be undone.
+      </p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer>
+      <button
+        hlmAlertDialogCancel
+        type="button"
+        [disabled]="!!mutatingPostID()"
+      >
+        Cancel
+      </button>
+      <button
+        hlmAlertDialogAction
+        type="button"
+        variant="destructive"
+        [disabled]="!!mutatingPostID()"
+        (click)="confirmDelete()"
+      >
+        @if (mutatingPostID() === postPendingDeletion()?.postID) {
+          <hlm-spinner aria-label="Deleting post" />
+        }
+        Delete post
+      </button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+
+<hlm-alert-dialog
+  [state]="paginationWarningState()"
+  (stateChanged)="onPaginationWarningStateChanged($event)"
+>
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Save your post order?</h2>
+      <p hlmAlertDialogDescription>
+        Loading another page ends reorder mode. Save this order, or discard your changes before continuing.
+      </p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer>
+      <button hlmAlertDialogCancel type="button" [disabled]="savingReorder()">
+        Keep editing
+      </button>
+      <button
+        hlmBtn
+        type="button"
+        variant="outline"
+        [disabled]="savingReorder()"
+        (click)="discardReorderingAndLoadMore()"
+      >
+        Discard and continue
+      </button>
+      <button
+        hlmBtn
+        type="button"
+        [disabled]="savingReorder()"
+        (click)="saveReorderingAndLoadMore()"
+      >
+        @if (savingReorder()) { <hlm-spinner aria-label="Saving post order" /> }
+        Save and continue
+      </button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+
+
+<hlm-dialog [state]="editingPost() ? 'open' : 'closed'" (stateChanged)="$event === 'closed' && closeEdit()">
+  <hlm-dialog-content *hlmDialogPortal class="post-edit-dialog" [showCloseButton]="false">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Edit post</h2>
+      <p hlmDialogDescription class="sr-only">Edit the description and content warnings.</p>
+    </hlm-dialog-header>
+    <form class="post-edit-form" (submit)="$event.preventDefault(); savePostEdit()">
+      <div class="composer-description">
+        <span>Description</span>
+        <message-composer [embedded]="true" ariaLabel="Description" describedBy="post-edit-description-count"
+          [value]="editModel().description" (valueChange)="updateEdit({description: $event})"
+          [disabled]="!!mutatingPostID()" [canAddAttachments]="false" [canSetSpoiler]="false"
+          [invalid]="editCharacterCount() > 500" />
+        <small id="post-edit-description-count" [class.limit-reached]="editCharacterCount() > 500">{{ editCharacterCount() }}/500</small>
+      </div>
+      <div class="composer-warnings" role="group" aria-label="Content warnings">
+        <div class="composer-warning">
+          <label for="post-edit-nsfw">NSFW</label>
+          <hlm-switch inputId="post-edit-nsfw" aria-label="NSFW" [checked]="editModel().nsfw"
+            [disabled]="!!mutatingPostID()" (checkedChange)="updateEdit({nsfw: $event})" />
+        </div>
+        <div class="composer-warning">
+          <label for="post-edit-spoiler">Spoiler</label>
+          <hlm-switch inputId="post-edit-spoiler" aria-label="Spoiler" [checked]="editModel().spoilered"
+            [disabled]="!!mutatingPostID()" (checkedChange)="updateEdit({spoilered: $event})" />
+        </div>
+      </div>
+      <hlm-dialog-footer>
+        <button hlmBtn type="button" variant="ghost" [disabled]="!!mutatingPostID()" (click)="closeEdit()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="!!mutatingPostID() || editCharacterCount() > 500">
+          @if (mutatingPostID()) { <hlm-spinner aria-label="Saving post" /> }
+          Save changes
+        </button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>

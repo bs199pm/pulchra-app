@@ -1,0 +1,482 @@
+<div class="page call-page">
+  <audio #callAudio class="call-meeting-audio" autoplay></audio>
+
+  @if (callService.displaySources().length > 0) {
+    <div class="call-share-picker-backdrop">
+      <section
+        class="call-share-picker"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="call-share-picker-title"
+      >
+        <header>
+          <div>
+            <p id="call-share-picker-title" class="font-semibold text-lg">Share your screen</p>
+            <p class="text-muted-foreground">Choose a screen or window to show in the call.</p>
+          </div>
+          <button
+            hlmBtn
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close screen share picker"
+            (click)="callService.cancelDisplaySourceSelection()"
+          >
+            <google-icon>close</google-icon>
+          </button>
+        </header>
+
+        <div class="call-share-source-grid">
+          @for (source of callService.displaySources(); track source.id) {
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              class="call-share-source"
+              (click)="callService.selectDisplaySource(source.id)"
+            >
+              <img [src]="source.thumbnailDataURL" alt="">
+              <span>{{ source.name }}</span>
+            </button>
+          }
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (callService.error(); as callError) {
+    <div class="call-message call-message--error" role="alert">
+      <span>{{ callError }}</span>
+      <button hlmBtn type="button" variant="ghost" size="icon-sm" (click)="callService.error.set(undefined)">
+        <google-icon>close</google-icon>
+      </button>
+    </div>
+  }
+
+  @if (callService.deviceWarning(); as deviceWarning) {
+    <div class="call-message call-message--warning" role="status">
+      <google-icon>warning</google-icon>
+      <span>{{ deviceWarning }}</span>
+    </div>
+  }
+
+  @if (callService.connectionPoor()) {
+    <div class="call-message call-message--warning" role="status">
+      <google-icon>wifi_off</google-icon>
+      <span>Your connection is unstable. Video quality may be reduced.</span>
+    </div>
+  }
+
+  <ng-template #participantTile let-member="member" let-primary="primary">
+    @let videoTile = callVideoTileForUser(member.userID);
+    <article
+      #participantElement
+      class="call-participant-tile"
+      [class.call-participant-tile--primary]="primary"
+      [class.call-participant-tile--speaking]="member.activeSpeaker"
+      [attr.data-attendee-id]="member.attendeeID"
+    >
+      @if (videoTile) {
+        <video
+          [callVideoTile]="videoTile.tileID"
+          [class.call-local-video]="videoTile.localTile"
+          autoplay
+          playsinline
+          muted
+        ></video>
+      } @else {
+        <div class="call-participant-placeholder">
+          <user-display
+            [userID]="member.userID"
+            [profilePictureSize]="primary ? 96 : 72"
+            [showDisplayName]="false"
+            [showUsername]="false"
+            [showActivityStatus]="false"
+            [clickable]="false"
+          ></user-display>
+        </div>
+      }
+
+      <button
+        type="button"
+        class="call-participant-focus-target"
+        aria-label="Focus participant video"
+        (click)="focusParticipant(member.attendeeID)"
+      ></button>
+
+      <div class="call-tile-actions">
+        @if (primary) {
+          <button
+            hlmBtn
+            type="button"
+            variant="secondary"
+            size="icon-sm"
+            aria-label="Return to the call overview"
+            tooltip="Call overview"
+            position="bottom"
+            (click)="showParticipantGrid($event)"
+          >
+            <google-icon>grid_view</google-icon>
+          </button>
+        }
+        <button
+          hlmBtn
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          [attr.aria-label]="isFullscreen(member.attendeeID) ? 'Exit fullscreen' : 'View fullscreen'"
+          [tooltip]="isFullscreen(member.attendeeID) ? 'Exit fullscreen' : 'Fullscreen'"
+          position="bottom"
+          (click)="toggleFullscreen(participantElement, member.attendeeID, $event)"
+        >
+          <google-icon>
+            {{ isFullscreen(member.attendeeID) ? 'fullscreen_exit' : 'fullscreen' }}
+          </google-icon>
+        </button>
+      </div>
+
+      <div class="call-participant-nameplate">
+        <user-display
+          [userID]="member.userID"
+          [showProfilePicture]="false"
+          [showUsername]="false"
+          [showActivityStatus]="false"
+          displayNameSize="text-sm"
+          [clickable]="false"
+        ></user-display>
+        @if (member.muted) {
+          <google-icon aria-label="Muted">mic_off</google-icon>
+        }
+      </div>
+    </article>
+  </ng-template>
+
+  @if (callService.displayedCall(); as activeCall) {
+    @if (callService.isJoined()) {
+      <div
+        class="call-stage"
+        [class.call-stage--focused]="hasPrimaryView()"
+      >
+        @if (focusedMember(); as focusedMember) {
+          <ng-container
+            [ngTemplateOutlet]="participantTile"
+            [ngTemplateOutletContext]="{ member: focusedMember, primary: true }"
+          ></ng-container>
+        } @else if (callService.contentTile(); as contentTile) {
+          <section #screenShareElement class="call-screen-share call-screen-share--primary" data-attendee-id="content">
+            <video
+              [callVideoTile]="contentTile.tileID"
+              autoplay
+              playsinline
+              muted
+            ></video>
+            <div class="call-screen-share-label">
+              <google-icon>screen_share</google-icon>
+              <span>Screen share</span>
+            </div>
+            <div class="call-tile-actions">
+              <button
+                hlmBtn
+                type="button"
+                variant="secondary"
+                size="icon-sm"
+                [attr.aria-label]="isFullscreen('content') ? 'Exit fullscreen' : 'View screen share fullscreen'"
+                [tooltip]="isFullscreen('content') ? 'Exit fullscreen' : 'Fullscreen'"
+                position="bottom"
+                (click)="toggleFullscreen(screenShareElement, 'content', $event)"
+              >
+                <google-icon>{{ isFullscreen('content') ? 'fullscreen_exit' : 'fullscreen' }}</google-icon>
+              </button>
+            </div>
+          </section>
+        }
+
+        @if (hasPrimaryView()) {
+          @if (hasFilmstripItems()) {
+            <div class="call-filmstrip" aria-label="Other call views">
+              @if (focusedMember()) {
+                @if (callService.contentTile(); as contentTile) {
+                  <section #screenSharePreview class="call-screen-share call-screen-share--preview" data-attendee-id="content">
+                    <video [callVideoTile]="contentTile.tileID" autoplay playsinline muted></video>
+                    <button
+                      type="button"
+                      class="call-participant-focus-target"
+                      aria-label="Focus screen share"
+                      (click)="showScreenShare()"
+                    ></button>
+                    <div class="call-screen-share-label">
+                      <google-icon>screen_share</google-icon>
+                      <span>Screen share</span>
+                    </div>
+                    <div class="call-tile-actions">
+                      <button
+                        hlmBtn
+                        type="button"
+                        variant="secondary"
+                        size="icon-sm"
+                        aria-label="View screen share fullscreen"
+                        tooltip="Fullscreen"
+                        position="bottom"
+                        (click)="toggleFullscreen(screenSharePreview, 'content', $event)"
+                      >
+                        <google-icon>fullscreen</google-icon>
+                      </button>
+                    </div>
+                  </section>
+                }
+              }
+              @for (member of callService.roster(); track member.attendeeID) {
+                @if (member.attendeeID !== focusedMember()?.attendeeID) {
+                  <ng-container
+                    [ngTemplateOutlet]="participantTile"
+                    [ngTemplateOutletContext]="{ member, primary: false }"
+                  ></ng-container>
+                }
+              }
+            </div>
+          }
+        } @else {
+          <div class="call-participant-grid">
+            @for (member of callService.roster(); track member.attendeeID) {
+              <ng-container
+                [ngTemplateOutlet]="participantTile"
+                [ngTemplateOutletContext]="{ member, primary: false }"
+              ></ng-container>
+            } @empty {
+              <div class="call-stage-empty">
+                <google-icon [size]="42">groups</google-icon>
+                <p class="font-semibold">Waiting for participants</p>
+                <p class="text-muted-foreground">Invite someone to join this channel call.</p>
+              </div>
+            }
+          </div>
+        }
+
+        <footer class="call-control-strip">
+          <div class="call-duration" aria-label="Call duration">
+            <google-icon>schedule</google-icon>
+            <span>{{ formatCallDuration(callService.durationSeconds()) }}</span>
+          </div>
+
+          <div class="call-controls" aria-label="Call controls">
+            <button
+              hlmBtn
+              type="button"
+              variant="secondary"
+              size="icon"
+              class="call-control"
+              [class.call-control--off]="callService.audioMuted()"
+              [disabled]="callService.connectionState() !== 'connected'"
+              [attr.aria-label]="callService.audioMuted() ? 'Unmute microphone' : 'Mute microphone'"
+              [tooltip]="callService.audioMuted() ? 'Unmute' : 'Mute'"
+              position="top"
+              (click)="callService.toggleAudio()"
+            >
+              <google-icon [fill]="1">
+                {{ callService.audioMuted() ? 'mic_off' : 'mic' }}
+              </google-icon>
+            </button>
+
+            <button
+              hlmBtn
+              type="button"
+              variant="secondary"
+              size="icon"
+              class="call-control"
+              [class.call-control--off]="!callService.videoEnabled()"
+              [disabled]="callService.connectionState() !== 'connected'"
+              [attr.aria-label]="callService.videoEnabled() ? 'Turn camera off' : 'Turn camera on'"
+              [tooltip]="callService.videoEnabled() ? 'Turn camera off' : 'Turn camera on'"
+              position="top"
+              (click)="callService.toggleVideo()"
+            >
+              <google-icon [fill]="1">
+                {{ callService.videoEnabled() ? 'videocam' : 'videocam_off' }}
+              </google-icon>
+            </button>
+
+            <button
+              hlmBtn
+              type="button"
+              variant="secondary"
+              size="icon"
+              class="call-control"
+              [class.call-control--active]="callService.screenShareEnabled()"
+              [attr.aria-label]="callService.screenShareEnabled() ? 'Stop sharing' : 'Share screen'"
+              [tooltip]="callService.screenShareEnabled() ? 'Stop sharing' : 'Share screen'"
+              position="top"
+              [disabled]="callService.connectionState() !== 'connected' || callService.loadingDisplaySources()"
+              (click)="callService.toggleScreenShare()"
+            >
+              <google-icon [fill]="1">
+                {{ callService.screenShareEnabled() ? 'stop_screen_share' : 'screen_share' }}
+              </google-icon>
+            </button>
+
+            <button
+              hlmBtn
+              type="button"
+              variant="destructive"
+              size="icon"
+              class="call-control call-control--hangup"
+              aria-label="Leave call"
+              tooltip="Leave call"
+              position="top"
+              [disabled]="callService.connectionState() === 'leaving'"
+              (click)="leaveChannelCall()"
+            >
+              <google-icon [fill]="1">call_end</google-icon>
+            </button>
+
+            @if (currentUserOwnsCall()) {
+              <button
+                hlmBtn
+                type="button"
+                variant="destructive"
+                size="icon"
+                class="call-end-for-everyone"
+                aria-label="End call for everyone"
+                tooltip="End for everyone"
+                position="top"
+                [disabled]="callService.connectionState() === 'leaving'"
+                (click)="endChannelCall()"
+              >
+                <google-icon [fill]="1">group_off</google-icon>
+              </button>
+            }
+          </div>
+
+          <span class="call-control-strip-spacer" aria-hidden="true"></span>
+        </footer>
+      </div>
+    } @else {
+      <div class="call-lobby">
+        <header class="call-lobby-toolbar">
+          <div class="call-lobby-duration" aria-label="Current call duration">
+            <google-icon>schedule</google-icon>
+            <span>{{ formatCallDuration(callService.durationSeconds()) }}</span>
+          </div>
+          <button
+            hlmBtn
+            type="button"
+            size="sm"
+            [disabled]="callService.connectionState() === 'joining'"
+            (click)="joinChannelCall()"
+          >
+            @if (callService.connectionState() === 'joining') {
+              <hlm-spinner aria-label="Joining call" />
+            }
+            Join call
+          </button>
+        </header>
+
+        <section class="call-lobby-roster" aria-labelledby="call-lobby-roster-title">
+          <header class="call-lobby-roster-header">
+            <div>
+              <h2 id="call-lobby-roster-title" class="font-semibold text-lg">In this call</h2>
+              <p class="text-muted-foreground">
+                Microphone, camera, and screen-sharing status
+              </p>
+            </div>
+            <span class="call-lobby-count" aria-label="Participant count">
+              {{ lobbyParticipants().length || activeCall.activeParticipantCount }}
+            </span>
+          </header>
+
+          @if (lobbyParticipants().length > 0) {
+            <ul class="call-lobby-members">
+              @for (participant of lobbyParticipants(); track participant.userID) {
+                <li class="call-lobby-member">
+                  <user-display
+                    [userID]="participant.userID"
+                    [profilePictureSize]="40"
+                    [showUsername]="false"
+                    [clickable]="false"
+                  ></user-display>
+
+                  <div class="call-lobby-media-statuses">
+                    <span
+                      class="call-lobby-media-status"
+                      [class.call-lobby-media-status--on]="!participant.audioMuted"
+                      [attr.aria-label]="participant.audioMuted ? 'Microphone off' : 'Microphone on'"
+                      [tooltip]="participant.audioMuted ? 'Microphone off' : 'Microphone on'"
+                      position="top"
+                    >
+                      <google-icon>{{ participant.audioMuted ? 'mic_off' : 'mic' }}</google-icon>
+                      <span>{{ participant.audioMuted ? 'Mic off' : 'Mic on' }}</span>
+                    </span>
+                    <span
+                      class="call-lobby-media-status"
+                      [class.call-lobby-media-status--on]="participant.videoEnabled"
+                      [attr.aria-label]="participant.videoEnabled ? 'Camera on' : 'Camera off'"
+                      [tooltip]="participant.videoEnabled ? 'Camera on' : 'Camera off'"
+                      position="top"
+                    >
+                      <google-icon>
+                        {{ participant.videoEnabled ? 'videocam' : 'videocam_off' }}
+                      </google-icon>
+                      <span>{{ participant.videoEnabled ? 'Camera on' : 'Camera off' }}</span>
+                    </span>
+                    <span
+                      class="call-lobby-media-status"
+                      [class.call-lobby-media-status--on]="participant.screenShareEnabled"
+                      [attr.aria-label]="participant.screenShareEnabled ? 'Sharing screen' : 'Not sharing screen'"
+                      [tooltip]="participant.screenShareEnabled ? 'Sharing screen' : 'Not sharing'"
+                      position="top"
+                    >
+                      <google-icon>
+                        {{ participant.screenShareEnabled ? 'screen_share' : 'stop_screen_share' }}
+                      </google-icon>
+                      <span>{{ participant.screenShareEnabled ? 'Sharing' : 'Not sharing' }}</span>
+                    </span>
+                  </div>
+                </li>
+              }
+            </ul>
+          } @else {
+            <ul class="call-lobby-members" role="status" aria-label="Loading participant details">
+              @for (_ of participantSkeletons; track $index) {
+                <li class="call-lobby-member call-participant-skeleton" aria-hidden="true">
+                  <div class="call-participant-skeleton-user">
+                    <app-skeleton shape="circle" />
+                    <div><app-skeleton /><app-skeleton /></div>
+                  </div>
+                  <div class="call-participant-skeleton-statuses">
+                    <app-skeleton /><app-skeleton /><app-skeleton />
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      </div>
+    }
+  } @else if (callService.activeCall() === undefined) {
+    <div class="call-empty call-state-skeleton" role="status" aria-label="Checking for an active call">
+      <app-skeleton shape="circle" />
+      <app-skeleton />
+      <app-skeleton />
+    </div>
+  } @else {
+    <div class="call-empty">
+      <div class="call-empty-icon">
+        <google-icon [fill]="1" [size]="48">add_call</google-icon>
+      </div>
+      <p class="font-semibold text-xl">Start a channel call</p>
+      <p class="text-muted-foreground">
+        No one is calling right now. Start a voice or video room for this channel.
+      </p>
+      <button
+        hlmBtn
+        type="button"
+        [disabled]="callService.connectionState() === 'joining'"
+        (click)="startChannelCall()"
+      >
+        @if (callService.connectionState() === 'joining') {
+          <hlm-spinner aria-label="Starting call" />
+        }
+        Start call
+      </button>
+    </div>
+  }
+</div>

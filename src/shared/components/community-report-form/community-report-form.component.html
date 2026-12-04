@@ -1,0 +1,35 @@
+@if (!saved()) {
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <div class="field">
+      <label for="report-offence">Offence</label>
+      <hlm-select formControlName="offence" [itemToString]="offenceLabel">
+        <hlm-select-trigger buttonId="report-offence" class="w-full" [forceInvalid]="submitted() && form.controls.offence.invalid">
+          <hlm-select-value placeholder="Choose an offence" />
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal aria-label="Offence">
+          @for (offence of offences(); track offence.id) {<hlm-select-item [value]="offence.id">{{offence.name}}</hlm-select-item>}
+        </hlm-select-content>
+      </hlm-select>
+      @for (offence of offences(); track offence.id) {
+        @if (offence.id === form.controls.offence.value && offence.description) {<p>{{offence.description}}</p>}
+      }
+      @if (submitted() && form.controls.offence.invalid) {<p class="error" role="alert">Choose an offence.</p>}
+      @if (loadError()) {<p role="status">{{loadError()}}</p>}
+      @else if (!offences().length) {<p role="status">{{loading() ? 'Loading offences…' : 'No offences are available for this message.'}}</p>}
+    </div>
+    <div class="field">
+      <span id="report-information-label">Additional information <span class="optional">(optional)</span></span>
+      <message-composer [embedded]="true" ariaLabel="Additional information" describedBy="report-information-help"
+        [value]="information()" (valueChange)="updateInformation($event)" [invalid]="form.controls.information.invalid"
+        [disabled]="busy() || !!pending()" [attachments]="images()" [canSetSpoiler]="false"
+        attachmentLabel="Add images" [attachmentLimitReached]="images().length >= 4" [importingAttachment]="importing()"
+        (attachmentRequested)="addImage()" (attachmentRemoved)="removeImage($event)" />
+      @if (attachmentError()) {<p class="error" role="alert">{{attachmentError()}}</p>}
+      <small id="report-information-help" class="character-count" [class.error]="form.controls.information.invalid">{{characterCount()}} / 1,000 characters</small>
+      @if (form.controls.information.invalid) {<p class="error" role="alert">Use 1,000 characters or fewer.</p>}
+    </div>
+    @if (error()) {<p class="error" role="alert">{{error()}}</p>}
+    @if (pending() && !busy()) {<p>The submission is unconfirmed. Retry to check the same report.</p>}
+    <div class="actions"><button hlmBtn type="submit" [disabled]="busy() || importing() || !pending() && !offences().length">{{busy() ? 'Submitting…' : pending() ? 'Retry report' : 'Submit report'}}</button></div>
+  </form>
+}

@@ -1,0 +1,30 @@
+.community-rules-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2rem);
+  min-height: 0;
+  overflow: hidden;
+  padding: 1rem;
+  gap: 1rem;
+
+  hlm-dialog-header, hlm-dialog-footer, community-card { flex-shrink: 0; }
+  hlm-dialog-header { text-align: center; }
+  community-card {
+    margin: -1rem -1rem 0;
+    overflow: hidden;
+    --community-identity-inset: 2rem;
+    --community-banner-aspect-ratio: 6 / 1;
+  }
+}
+
+.community-rules-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .25rem .5rem .75rem 0;
+}
+
+
+.acceptance-notice {display:block;margin-top:.5rem}

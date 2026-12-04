@@ -1,0 +1,80 @@
+<div hlmTabs [tab]="channelTab()" class="channel-container" [attr.data-tab-slide]="tabSlide()">
+  <channel-header [center]="channelTab() === 'vc' && callTab()?.joinedHere() ? callTab()?.controls() ?? null : null" [activePage]="channelTab()" [pages]="pages()" (pageChange)="setCurrentPage($event)">
+    <ng-content select="[channelLeadingAction]" />
+    <channel-name [channelID]="channelID()" [compact]="true" />
+    @if (showAnonymousWarning()) {
+      <button hlmBtn type="button" variant="ghost" size="icon-sm" class="anonymous-channel-warning"
+        [attr.aria-label]="anonymousWarning" [hlmTooltip]="anonymousWarning" position="bottom">
+        <ng-icon name="lucideTriangleAlert" size="20px" aria-hidden="true" />
+      </button>
+    }
+    @if (!canManageChannel()) {
+      <button channelTrailingAction hlmBtn type="button" variant="ghost" size="icon-sm"
+        aria-label="Channel notifications" hlmTooltip="Channel notifications" position="bottom"
+        [hlmDropdownMenuTrigger]="notificationMenu" align="end" (click)="notifications.load()">
+        <ng-icon [name]="mutedUntil() !== undefined ? 'lucideBellOff' : 'lucideBell'" size="20px" aria-hidden="true" />
+      </button>
+    }
+  </channel-header>
+
+  <ng-template #notificationMenu>
+    <hlm-dropdown-menu aria-label="Channel notifications">
+      @if (notifications.ready()) {
+        <p class="px-2 py-1.5 text-xs text-muted-foreground" role="status">
+          @if (mutedUntil() === 0) { Muted indefinitely. }
+          @else if (mutedUntil(); as until) { Muted until {{ until | date:'MMM d, h:mm a' }}. }
+          @else { On, unless muted by community settings. }
+        </p>
+      } @else if (!notifications.error()) {
+        <p class="px-2 py-1.5 text-xs" role="status">Loading notification settings…</p>
+      }
+      @if (notifications.error()) {
+        <p class="px-2 py-1.5 text-xs text-destructive" role="alert">{{ notifications.error() }}</p>
+        @if (!notifications.ready()) {
+          <button hlmDropdownMenuItem type="button" (click)="notifications.load()">Retry</button>
+        }
+      }
+      <button hlmDropdownMenuItem type="button" [disabled]="!notifications.ready() || notifications.saving()"
+        (click)="setNotificationMute(null)">Turn notifications on</button>
+      <div hlmDropdownMenuSeparator></div>
+      @for (option of muteOptions; track option.duration) {
+        <button hlmDropdownMenuItem type="button" [disabled]="!notifications.ready() || notifications.saving()"
+          (click)="setNotificationMute(option.duration)">{{ option.label }}</button>
+      }
+    </hlm-dropdown-menu>
+  </ng-template>
+
+  <div hlmTabsContent="messages" class="channel-tab-panel" tabindex="-1">
+    @if (anonymous.unavailable()) {
+      <p role="alert">Channel posting mode is unavailable. Reconnect before sending.</p>
+    } @else if (anonymous.enabled()) {
+      <anonymous-messages />
+    } @else if (anonymous.state() || channel()?.anonymousEnabled === false) {
+    <channel-messages-tab
+      [channelID]="channelID()"
+      [selectedMessageID]="selectedMessageID()"
+      [active]="channelTab() === 'messages'"
+      (messageSelected)="messageSelected.emit($event)"
+    />
+    } @else {
+      <app-skeleton-layout layout="message-panel" [rows]="3" label="Loading messages" />
+    }
+  </div>
+  <div hlmTabsContent="pins" class="channel-tab-panel">
+    <channel-pins-tab [active]="channelTab() === 'pins'" [channelID]="channelID()" (messageSelected)="showPinnedMessage($event)" />
+  </div>
+  <div hlmTabsContent="users" class="channel-tab-panel">
+    <channel-users-tab />
+  </div>
+  <div hlmTabsContent="media" class="channel-tab-panel">
+    <channel-media-tab [channelID]="channelID()" />
+  </div>
+  @if (callingEnabled()) {
+    <div hlmTabsContent="vc" class="channel-tab-panel">
+      <channel-call-tab [channelID]="channelID()" [active]="channelTab() === 'vc'" />
+    </div>
+  }
+  <div hlmTabsContent="settings" class="channel-tab-panel">
+    <channel-settings-tab [channelID]="channelID()" [active]="channelTab() === 'settings'" />
+  </div>
+</div>

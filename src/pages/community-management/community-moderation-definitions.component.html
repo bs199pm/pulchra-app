@@ -1,0 +1,185 @@
+<section class="panel table-panel" aria-labelledby="definitions-heading">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <h3 id="definitions-heading">{{ reportTypes ? 'Report types' : 'Default punishments' }}</h3>
+        <button hlmBtn size="icon-sm" type="button" [attr.aria-label]="reportTypes ? 'Add report type' : 'Add default punishment'" [title]="reportTypes ? 'Add report type' : 'Add default punishment'" [disabled]="!page() || busy() || !!pending() || stale()" (click)="open(null)">
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+        </button>
+      </div>
+      <div hlmInputGroup class="w-full sm:w-80">
+        <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+        <input hlmInputGroupInput type="search" maxlength="128" [attr.aria-label]="reportTypes ? 'Search report types' : 'Search default punishments'" [placeholder]="reportTypes ? 'Search report types...' : 'Search default punishments...'"
+        [value]="search()" (input)="searchTypes($any($event.target).value)" />
+      </div>
+    </div>
+    @if (!editorOpen() && error()) {<p role="alert" class="error">{{ errors() }}</p><button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="load()">Retry loading</button>}
+    @if (notice()) {<p role="status">{{ notice() }}</p>}
+
+    <div class="table-frame overflow-hidden rounded-md border">
+      <div hlmTableContainer class="table-viewport" role="region" aria-label="Moderation definitions">
+        <table hlmTable aria-labelledby="definitions-heading">
+          <thead hlmTHead>
+            @for (group of table.getHeaderGroups(); track group.id) {
+              <tr hlmTr>@for (header of group.headers; track header.id) {
+                <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                  [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                  <div class="flex items-center gap-1">
+                    @if (header.column.getCanSort()) {
+                      <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                        [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                        (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                        {{ header.column.columnDef.header }}
+                        <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                      </button>
+                    } @else {<span class="flex h-7 items-center">{{ header.column.columnDef.header }}</span>}
+                    @if (header.column.id === 'status') {
+                      <hlm-popover align="start" sideOffset="5">
+                        <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Filter Status"><ng-icon name="lucideListFilter" aria-hidden="true" /></button>
+                        <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" aria-label="Filter Status">
+                          <label for="definition-state">Status</label>
+                          <hlm-select [value]="state()" (valueChange)="filterTypes($event ?? 'all')" [itemToString]="definitionStateLabel">
+                            <hlm-select-trigger buttonId="definition-state" class="w-full" [attr.aria-label]="reportTypes ? 'Filter report type status' : 'Filter default punishment status'"><hlm-select-value placeholder="All" /></hlm-select-trigger>
+                            <hlm-select-content *hlmSelectPortal aria-label="Status">
+                              <hlm-select-item value="all">All</hlm-select-item><hlm-select-item value="enabled">Enabled</hlm-select-item><hlm-select-item value="archived">Disabled</hlm-select-item>
+                            </hlm-select-content>
+                          </hlm-select>
+                        </hlm-popover-content>
+                      </hlm-popover>
+                    }
+                  </div>
+                </th>
+              }</tr>
+            }
+          </thead>
+          <tbody hlmTBody>
+            @for (row of visible(); track row.id) {
+              <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+                <td hlmTd>
+                  @if (cell.column.id === 'name' || cell.column.id === 'description' || cell.column.id === 'action') {<span class="definition-text">{{ cell.getValue() }}</span>}
+                  @else {<ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" />}
+                </td>
+              }</tr>
+            } @empty {
+              @if (busy() && !page()) {<tr hlmTr><td hlmTd [attr.colspan]="table.getAllColumns().length"><app-skeleton-layout [label]="reportTypes ? 'Loading report types' : 'Loading punishment configurations'" /></td></tr>}
+              @else if (!busy() && !error()) {<tr hlmTr><td hlmTd [attr.colspan]="table.getAllColumns().length" class="h-24 text-center">No {{ reportTypes ? 'report types' : 'default punishments' }} match these filters.</td></tr>}
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="table-pagination">
+      <nav hlmPagination [attr.aria-label]="reportTypes ? 'Report type pages' : 'Default punishment pages'" class="ml-auto mr-0 w-auto justify-end">
+        <ul hlmPaginationContent>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="currentPage() === 0" (click)="pageIndex.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+          <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="currentPage() + 1 >= pages()" (click)="pageIndex.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+        </ul>
+      </nav>
+    </div>
+  </section>
+  @if (editorOpen()) {
+    <hlm-dialog state="open" autoFocus="#definition-name" [disableClose]="busy() || hasUnsavedChanges()" (stateChanged)="$event === 'closed' ? closeEditor() : null">
+      <hlm-dialog-content *hlmDialogPortal [showCloseButton]="false" class="definition-dialog" [class.report-type-dialog]="reportTypes">
+        <hlm-dialog-header>
+          <h3 hlmDialogTitle>{{ selected() ? (reportTypes ? 'Edit report type' : 'Edit default punishment') : (reportTypes ? 'Add report type' : 'Add default punishment') }}</h3>
+          <p hlmDialogDescription>{{ reportTypes ? 'Set the name and description members see when reporting a message.' : 'Create a reusable punishment for moderators to apply.' }}</p>
+        </hlm-dialog-header>
+        <ng-container [ngTemplateOutlet]="definitionEditor" />
+      </hlm-dialog-content>
+    </hlm-dialog>
+  }
+<ng-template #statusCell let-cell>
+  <span class="list-status" [attr.data-tone]="cell.row.original.enabled ? 'success' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ cell.row.original.enabled ? 'Enabled' : 'Disabled' }}</span>
+</ng-template>
+<ng-template #editCell let-cell>
+  <button hlmBtn variant="ghost" size="sm" type="button" [disabled]="busy() || !!pending() || stale()" [attr.aria-label]="'Edit ' + cell.row.original.name" (click)="open(cell.row.original)">Edit</button>
+</ng-template>
+<ng-template #scopeChannel let-channel>
+  <div channelPresentation [name]="channel.name" [compact]="true" [showDescription]="false" [hasImage]="!!channel.icon">
+    @if (channel.icon) {<media-display [mediaID]="channel.icon" [channelID]="channel.channelID" [interactive]="false" alt="Channel icon" fallbackLabel="" />}
+    @else {<google-icon [size]="18" aria-hidden="true">crown</google-icon>}
+  </div>
+</ng-template>
+<ng-template #definitionEditor>
+      <form [formGroup]="form" (submit)="$event.preventDefault(); save()">
+        <div class="editor-body">
+          @if (error()) {<p class="error" role="alert">{{ errors() }}</p>}
+          @if (stale()) {<p role="status">{{ reportTypes ? 'Report types' : 'Default punishments' }} changed. Your draft is preserved.</p><button hlmBtn variant="outline" type="button" [disabled]="busy() || !!pending()" (click)="load()">Reload {{ reportTypes ? 'report types' : 'default punishments' }}</button>}
+          @if (pending()) {<p role="status">The save is unconfirmed. Retry to check its result.</p><button hlmBtn type="button" [disabled]="busy()" (click)="retry()">Retry save</button>}
+      <fieldset class="editor-fields" [disabled]="busy() || !!pending() || stale()"><legend class="sr-only">Definition details</legend>
+        <div class="editor-field">
+          <label for="definition-name">Name</label><input hlmInput id="definition-name" formControlName="name" maxlength="128" required>
+          @if (form.controls.name.invalid && form.controls.name.touched) {
+            <p class="error">
+              @if (form.controls.name.hasError('required')) {Enter a name.}
+              @else if (form.controls.name.hasError('byteLength')) {This name is too long. Try a shorter name.}
+              @else {This name contains unsupported characters. Try typing it again.}
+            </p>
+          }
+          @if (!reportTypes || selected()) {
+            <label class="check"><hlm-checkbox formControlName="enabled" />{{ reportTypes ? 'Enabled' : 'Enabled for new selection' }}</label>
+            @if (reportTypes) {<small>Disable to hide this type from new reports. Existing reports are kept.</small>}
+          }
+        </div>
+        <div class="editor-field">
+          <label for="definition-description">Description</label><textarea hlmTextarea id="definition-description" formControlName="description" [placeholder]="reportTypes ? 'Explain when members should use this report type.' : ''" [rows]="reportTypes ? 3 : 2" maxlength="2048"></textarea>
+        </div>
+        @if (kind() === 'offence') {
+          <div class="editor-field full-width">
+          <label for="offence-default">Suggested punishment default</label><hlm-select formControlName="default" [itemToString]="offenceDefaultLabel">
+            <hlm-select-trigger buttonId="offence-default" class="w-full"><hlm-select-value [placeholder]="offenceDefaultLabel('')" /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Suggested punishment default"><hlm-select-item value="">No default</hlm-select-item>
+            @if (unlistedDefault(); as value) { <hlm-select-item [value]="value">Previously selected default</hlm-select-item> }
+            @for (preset of defaults()?.rows ?? []; track preset.id) { <hlm-select-item [value]="preset.id + ':' + preset.version">{{ preset.name }} &#183; version {{ preset.version }}</hlm-select-item> }
+          </hlm-select-content>
+          </hlm-select>
+          @if (defaultsLoading() && !defaults()) {<app-skeleton-layout label="Loading punishment defaults" layout="form" [rows]="1" />}
+          @if (defaultSelectionUnavailable()) {<p class="error" role="status">The selected default changed or is no longer available. Choose a default again, or choose No default.</p>}
+          <small>Defaults remain pinned to the selected version. A hide-content default supports posts and attachments.</small>
+          </div>
+        } @else {
+          <div class="editor-field full-width">
+          <label for="default-action">Action</label><hlm-select formControlName="action" [itemToString]="defaultActionLabel">
+            <hlm-select-trigger buttonId="default-action" class="w-full"><hlm-select-value [placeholder]="defaultActionLabel('')" /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Action">@for (action of actions; track action.kind) { <hlm-select-item [value]="action.kind">{{ action.name }}</hlm-select-item> }</hlm-select-content>
+          </hlm-select>
+          </div>
+          @if (form.controls.action.value === 'restriction' || form.controls.action.value === 'channel_ban') {
+            <div class="editor-field">
+            <label for="default-duration">Duration in seconds</label><input hlmInput id="default-duration" formControlName="duration" inputmode="numeric" placeholder="Indefinite"><small>60 to 31,536,000 seconds. Leave empty for no expiry.</small>
+            </div>
+            <div class="editor-field">
+            <label for="default-channel">Channel scope</label><hlm-select formControlName="channel" [itemToString]="defaultChannelLabel">
+            <hlm-select-trigger buttonId="default-channel" class="w-full">
+              @if (selectedChannel(); as channel) {<ng-container *ngTemplateOutlet="scopeChannel; context: {$implicit: channel}" />}
+              @else {<hlm-select-value [placeholder]="defaultChannelLabel('')" />}
+            </hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal aria-label="Channel scope"><hlm-select-item value="">{{ form.controls.action.value === 'channel_ban' ? 'Choose a channel' : 'Entire community' }}</hlm-select-item>
+              @if (form.controls.channel.value && !selectedChannel()) { <hlm-select-item [value]="form.controls.channel.value">{{ defaultChannelLabel(form.controls.channel.value) }}</hlm-select-item> }
+              @for (channel of channels(); track channel.id) { <hlm-select-item [value]="channel.id"><ng-container *ngTemplateOutlet="scopeChannel; context: {$implicit: channel}" /></hlm-select-item> }
+            </hlm-select-content>
+          </hlm-select>
+            </div>
+          }
+          @if (form.controls.action.value === 'restriction') {
+            <details class="capability-options full-width">
+              <summary><span class="capability-heading"><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" />Capabilities restricted while active</span><span class="capability-summary">{{ deniedSummary() }}</span></summary>
+              <div class="checks">@for (permission of permissions; track permission.index) { <label class="check"><hlm-checkbox [checked]="hasPermission(permission.bit)" (checkedChange)="togglePermission(permission.bit, $event)" [disabled]="(busy() || !!pending() || stale())" />{{ permission.label }}</label> }</div>
+            </details>
+          }
+          <div class="editor-field">
+            <label for="default-reason">Public reason</label><textarea hlmTextarea id="default-reason" formControlName="publicReason" rows="2" maxlength="2048"></textarea>
+            <small>Shown to the affected member.</small>
+          </div>
+          <div class="editor-field">
+            <label for="default-guidance">Private moderator guidance</label><textarea hlmTextarea id="default-guidance" formControlName="privateGuidance" rows="2" maxlength="4096"></textarea><small>Visible only to authorized default managers.</small>
+          </div>
+        }
+      </fieldset>
+      @if (pickerNotice()) { <p role="status">{{ pickerNotice() }}</p> }
+      @if (!reportTypes) {<aside class="preview"><h4>Preview</h4><p>{{ preview() }}</p></aside>}
+        </div>
+      <div class="actions"><button hlmBtn type="submit" [disabled]="busy() || !!pending() || stale() || defaultSelectionUnavailable()">{{ selected() ? 'Save changes' : (reportTypes ? 'Add report type' : 'Add default punishment') }}</button><button hlmBtn type="button" variant="outline" [disabled]="busy() || !!pending()" (click)="closeEditor()">Cancel</button>@if (!reportTypes && selected()?.enabled) { <button hlmBtn type="button" variant="destructive" [disabled]="busy() || !!pending() || stale()" (click)="save(true)">Disable default punishment</button> }</div></form>
+</ng-template>

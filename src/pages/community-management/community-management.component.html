@@ -1,0 +1,102 @@
+<div class="community-gated-content" [inert]="rulesGate.blocked()" [attr.aria-hidden]="rulesGate.blocked() ? 'true' : null">
+@if (rulesContentVisible()) {
+<a class="skip-link" href="#management-content" (click)="skipToContent($event)">Skip to management content</a>
+@if (context.community(); as community) {
+  <hlm-sidebar-wrapper>
+    <hlm-sidebar collapsible="offcanvas" translucentBackground aria-label="Community management">
+      <div hlmSidebarHeader class="community-sidebar-header">
+      <div class="community-banner">
+        <community-card
+          [communityName]="community.community_name"
+          [avatarUrl]="community.avatar_url ?? null"
+          [bannerUrl]="community.banner_url ?? null"
+          [compact]="true"
+          [headingLevel]="2"
+          [presenceCounts]="communityPresence.counts().get(community.community_id) ?? boards.communityPresenceCounts()"
+        />
+        <a hlmBtn variant="ghost" size="icon-xs" class="back-to-channels" [routerLink]="['/a/c', context.requestedId()]" aria-label="Back to channels" title="Back to channels" (click)="sidebar.setOpenMobile(false)">
+          <ng-icon name="lucideArrowLeft" size="16" aria-hidden="true" />
+        </a>
+      </div>
+      </div>
+      <div hlmSidebarContent>
+      <nav hlmSidebarGroup id="management-navigation" aria-label="Community management">
+        <ul hlmSidebarMenu>
+        @for (section of sections(); track section.path) {
+          <li hlmSidebarMenuItem><a hlmSidebarMenuButton size="lg" [routerLink]="section.commands"
+            routerLinkActive="selected" #active="routerLinkActive" [isActive]="active.isActive"
+            [ariaCurrentWhenActive]="section.path === 'reports' && reportSettingsActive() || section.path === 'roles' && roleSettingsActive() ? false : 'page'">
+            <ng-icon aria-hidden="true" class="nav-icon" [name]="section.icon" size="18" /><span>{{ section.label }}</span>
+          </a>
+          @if (section.path === 'roles' && roleSubmenu().length) {
+            <button hlmSidebarMenuAction type="button" class="report-settings-toggle"
+              aria-label="Roles and access submenu" aria-controls="role-settings-menu"
+              [attr.aria-expanded]="roleSettingsOpen()" (click)="roleSettingsOpen.set(!roleSettingsOpen())">
+              <ng-icon name="lucideChevronDown" size="16" aria-hidden="true" />
+            </button>
+            <div id="role-settings-menu">
+              @if (roleSettingsOpen()) {
+                <ul hlmSidebarMenuSub class="report-settings-menu">
+                  @for (item of roleSubmenu(); track item.path) {<li hlmSidebarMenuSubItem>
+                    <a hlmSidebarMenuSubButton class="report-settings-link"
+                      [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'roles', item.path]"
+                      routerLinkActive="selected" #roleAccessActive="routerLinkActive" [isActive]="roleAccessActive.isActive"
+                      ariaCurrentWhenActive="page">
+                      <ng-icon aria-hidden="true" [name]="item.icon" size="18" /><span>{{ item.label }}</span>
+                    </a>
+                  </li>}
+                </ul>
+              }
+            </div>
+          }
+          @if (section.path === 'reports' && reportSubmenu().length) {
+            <button hlmSidebarMenuAction type="button" class="report-settings-toggle"
+              aria-label="Reports and punishments submenu" aria-controls="report-settings-menu"
+              [attr.aria-expanded]="reportSettingsOpen()" (click)="toggleReportSettings()">
+              <ng-icon name="lucideChevronDown" size="16" aria-hidden="true" />
+            </button>
+            <div id="report-settings-menu">
+              @if (reportSettingsOpen()) {
+                <ul hlmSidebarMenuSub class="report-settings-menu">
+                  @for (item of reportSubmenu(); track item.path) {<li hlmSidebarMenuSubItem>
+                    <a hlmSidebarMenuSubButton class="report-settings-link"
+                      [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'reports', item.path]"
+                      routerLinkActive="selected" #settingsActive="routerLinkActive" [isActive]="settingsActive.isActive"
+                      ariaCurrentWhenActive="page">
+                      <ng-icon aria-hidden="true" [name]="item.icon" size="18" /><span>{{ item.label }}</span>
+                    </a>
+                  </li>}
+                </ul>
+              }
+            </div>
+          }
+          </li>
+        }
+        </ul>
+      </nav>
+      </div>
+      <button hlmSidebarRail type="button"></button>
+    </hlm-sidebar>
+    <section hlmSidebarInset appSidebarSwipe transparentBackground class="workspace-main" aria-label="Community management workspace">
+      <h1 class="sr-only">Manage {{ community.community_name }}</h1>
+      <button hlmSidebarTrigger type="button" class="management-sidebar-trigger" srOnlyText="Toggle management sidebar"></button>
+    <section #content id="management-content" class="workspace-content" tabindex="-1" aria-label="Management content">
+      @if (capabilities(); as access) {
+        @if (access.kind === 'error' && access.code !== 'activation_required') {<p role="status">Your management access could not be verified. Retrying automatically.</p>}
+        @if (contentAllowed()) {@for (scope of context.scopes(); track scope) { <router-outlet (activate)="sectionOpened()" /> }}
+      } @else {<app-skeleton-layout label="Checking community access" layout="form" />}
+    </section>
+    </section>
+  </hlm-sidebar-wrapper>
+} @else {
+  <section class="access-state" aria-labelledby="management-access-title">
+    <h1 id="management-access-title">Open your community to manage it</h1>
+    <p>{{ context.ui.unlocked() ? 'This community is not currently selected or is no longer available.' : 'Unlock your profile and select a community to continue.' }}</p>
+    <a hlmBtn routerLink="/community-hub">Go to community hub</a>
+  </section>
+}
+
+}
+ @else {<app-skeleton-layout layout="community" label="Loading community" />}
+</div>
+@if (rulesGate.blocked()) {<community-rules-gate />}

@@ -1,0 +1,15 @@
+.member-detail-dialog { width:min(36rem,calc(100vw - 2rem)); max-width:none; }
+.identity { display:block; margin-top:.25rem; font-size:.75rem; color:var(--muted-foreground); }
+[data-member-status="active"] { --member-status-color:var(--success); }
+[data-member-status="suspended"] { --member-status-color:var(--warning); }
+[data-member-status="removed"] { --member-status-color:var(--destructive); }
+.member-status,.status-option { display:inline-flex; align-items:center; gap:.4rem; white-space:nowrap; }
+.member-status { border-color:color-mix(in oklch,var(--member-status-color) 45%,transparent); background:color-mix(in oklch,var(--member-status-color) 12%,transparent); }
+.status-dot { display:inline-block; width:.5rem; height:.5rem; flex:none; border-radius:50%; background:var(--member-status-color); }
+@media (forced-colors:active) { .member-status { border-color:CanvasText; background:Canvas; color:CanvasText; } .status-dot { background:CanvasText; } }
+.role-chips { display:flex; flex-wrap:wrap; gap:.4rem; }.role-chip { display:inline-flex; align-items:center; gap:.25rem; }
+.role-chip img { flex:none; object-fit:contain; }
+.member-facts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.65rem 1.5rem; margin:1rem 0; }.member-facts dt { color:var(--muted-foreground); }.member-facts dd { overflow-wrap:anywhere; }
+@media(max-width:600px) { .member-facts { grid-template-columns:1fr; gap:.25rem; }.member-facts dd { margin-bottom:.65rem; } }
+
+.date-elapsed { display:block; margin-top:.25rem; font-size:.75rem; color:var(--muted-foreground); }

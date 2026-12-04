@@ -1,0 +1,163 @@
+<hlm-drawer #drawer="hlmDrawer" direction="bottom" (closed)="onClosed()">
+  <hlm-drawer-content *hlmDrawerPortal class="mobile-forward-drawer-content">
+    <h2 hlmDrawerTitle class="sr-only">
+      Choose where to {{ shareContent()?.kind === 'post' ? 'share this post' : 'forward this message' }}
+    </h2>
+    <p hlmDrawerDescription class="sr-only">
+      Search for a channel or conversation, then optionally add a message.
+    </p>
+
+    <div class="mobile-forward-body">
+      @if (shareContent()?.kind === 'post') {
+        <forward-destination-picker [destinations]="postDestinations()"
+          [loading]="communities.loading() || forwarding.loading()" [disabled]="sendPending()"
+          placeholder="Search channels, communities or people" [(selection)]="selectedChannelID" />
+        @if (communities.error() || forwarding.loadError()) {
+          <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ communities.error() || forwarding.loadError() }}</p>
+            <button hlmBtn variant="ghost" [disabled]="communities.loading() || forwarding.loading()" (click)="refreshDestinations()">Retry</button>
+          </div>
+        }
+      } @else {
+      <div hlmField class="mobile-forward-search">
+        <label hlmFieldLabel class="sr-only" for="mobile-forward-channel-search">
+          Search channels and conversations
+        </label>
+        <div class="search-control">
+          <google-icon aria-hidden="true">search</google-icon>
+          <input
+            hlmInput
+            id="mobile-forward-channel-search"
+            type="search"
+            autocomplete="off"
+            placeholder="Search"
+            [disabled]="sendPending()"
+            [value]="channelQuery()"
+            (input)="onChannelQueryInput($event)"
+          />
+        </div>
+      </div>
+
+      <div
+        class="destination-grid"
+        role="listbox"
+        aria-label="Channels and conversations"
+        [attr.aria-busy]="sendPending()"
+      >
+        @for (channel of matchingChannels(); track channel.channelID; let index = $index) {
+          @let selected = selectedChannelID() === channel.channelID;
+          @let userID = destinationUserID(channel);
+          <button
+            hlmBtn
+            type="button"
+            variant="ghost"
+            size="content"
+            class="destination-option"
+            role="option"
+            [attr.aria-label]="'Share to ' + destinationLabel(channel)"
+            [attr.aria-selected]="selected"
+            [disabled]="sendPending()"
+            (click)="selectChannel(channel)"
+          >
+            <span class="destination-icon">
+              @if (userID) {
+                <user-display
+                  [userID]="userID"
+                  [clickable]="false"
+                  [profilePictureSize]="64"
+                  [showDisplayName]="false"
+                  [showUsername]="false"
+                  [showActivityStatus]="false"
+                  [profilePictureLoadImmediately]="index < 9"
+                ></user-display>
+              } @else if (channel.kind === 'dm' && channel.dmType === 'group') {
+                <group-dm-icon
+                  [channelID]="channel.channelID"
+                  [size]="64"
+                  [loadImmediately]="index < 9"
+                ></group-dm-icon>
+              } @else if (channel.mediaID; as mediaID) {
+                <media-display
+                  [mediaID]="mediaID"
+                  [loadImmediately]="index < 9"
+                  alt=""
+                  fallbackLabel=""
+                >
+                  <google-icon mediaFallback>forum</google-icon>
+                </media-display>
+              } @else {
+                <google-icon aria-hidden="true" [size]="30">
+                  {{ channel.kind === 'dm' ? 'chat_bubble' : 'forum' }}
+                </google-icon>
+              }
+
+              @if (selected) {
+                <span class="selected-indicator" aria-hidden="true">
+                  <google-icon [fill]="1" [size]="20">check_circle</google-icon>
+                </span>
+              }
+            </span>
+            <span class="destination-label text-xs">{{ destinationLabel(channel) }}</span>
+          </button>
+        } @empty {
+          <div hlmEmpty class="empty-destinations">
+            <div hlmEmptyHeader>
+              <p hlmEmptyDescription>No channels or conversations found.</p>
+            </div>
+          </div>
+        }
+      </div>
+
+      }
+      @if (selectedChannelID()) {
+        <div class="mobile-forward-composer">
+          <div hlmField>
+            <label hlmFieldLabel class="sr-only" for="mobile-forward-optional-message">
+              Add a message
+            </label>
+            <textarea
+              hlmTextarea
+              id="mobile-forward-optional-message"
+              rows="3"
+              placeholder="Write a message..."
+              [disabled]="sendPending()"
+              [value]="optionalMessage()"
+              (input)="onOptionalMessageInput($event)"
+            ></textarea>
+          </div>
+
+          @if (showsPrivateChannelWarning()) {
+            <div hlmAlert variant="warning" role="status">
+              <google-icon [fill]="1">warning</google-icon>
+              <p hlmAlertDescription>
+                Everyone in #{{ selectedChannel()?.name }} can see the forwarded copy.
+              </p>
+            </div>
+          }
+
+          @if (errorMessage(); as error) {
+            <div hlmAlert variant="destructive">
+              <p hlmAlertDescription>{{ error }}</p>
+            </div>
+          }
+
+          <button
+            hlmBtn
+            type="button"
+            class="send-button"
+            [disabled]="!canSend()"
+            (click)="send()"
+          >
+            @if (sendPending()) {
+              <hlm-spinner
+                [attr.aria-label]="shareContent()?.kind === 'post'
+                  ? 'Sharing post'
+                  : 'Sending forwarded message'"
+              />
+            }
+            {{ sendPending() ? 'Sending' : (shareContent()?.kind === 'post' ? 'Share' : 'Send') }}
+          </button>
+        </div>
+      }
+    </div>
+  </hlm-drawer-content>
+</hlm-drawer>

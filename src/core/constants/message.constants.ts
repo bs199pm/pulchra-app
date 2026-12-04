@@ -1,0 +1,1 @@
+export const MAX_MESSAGE_ATTACHMENT_COUNT = 10;

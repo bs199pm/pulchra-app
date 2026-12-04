@@ -1,0 +1,230 @@
+<message-composer [linkPreviewsEnabled]="boards.canRenderLinks(channelID())"
+  (keydown.escape)="selectedCommand() && cancelCommand()"
+  [value]="messageText()" [editing]="editing()" [disabled]="disabled()"
+  [canCreateMessage]="boards.canSendMessages()" [canSend]="canSend()"
+  [checkingPermissions]="boards.channelLoadState() === 'loading'"
+  [communityEmojisEnabled]="true"
+  [silentMentionsEnabled]="!selectedCommand()" [silentMentions]="silentMentions()"
+  (silentMentionsChange)="silentMentions.set($event)"
+  [editorTemplate]="recording() !== 'idle' ? recordingEditor : selectedCommand() ? commandEditor : null"
+  [customActionsOnly]="recording() !== 'idle'" [canAddAttachments]="!selectedCommand() && boards.canShareMedia(channelID())"
+  [attachments]="composerAttachments()" [attachmentLimitReached]="attachmentLimitReached()"
+  [importingAttachment]="pickingAttachments()" [attachmentPreview]="preview"
+  [hasReply]="!!replyTo()"
+  [mentionUsers]="mentionUsers()" [mentionChannels]="mentionChannels()" [mentionRoles]="mentionRoles()"
+  [suggestionsID]="commandQuery() !== null && commandOptions().length ? commandListID : (mentionOptions().length ? mentionListID : null)"
+  [activeSuggestionID]="commandQuery() !== null && commandOptions().length ? commandListID + '-' + commandIndex() : (mentionOptions().length ? mentionListID + '-' + mentionIndex() : null)"
+  (editorSelectionChange)="updateMentionQuery($event)" (editorKeydown)="mentionKeydown($event)"
+  (valueChange)="updateMessageText($event)" (messageSubmit)="submitMessage($event)"
+  (editCancelled)="editCancelled.emit()" (replyCancelled)="replyCancelled.emit()"
+  (editorBlur)="stopTyping(); mentionQuery.set(null)" (attachmentRequested)="addAttachment()"
+  (attachmentRemoved)="removeAttachment($event)"
+  (attachmentSpoilerChanged)="setAttachmentSpoilered($event.id, $event.spoilered)"
+>
+  <ng-container ngProjectAs="[composer-extra-actions]">
+    @if (!editing() && !selectedCommand()) {
+      @if (recording() === 'idle') {
+        @if (canRecord()) {
+          <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Record audio message"
+            hlmTooltip="Record audio message" position="top" (click)="startRecording()">
+            <google-icon [size]="20" aria-hidden="true">mic</google-icon>
+          </button>
+        }
+      } @else {
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Restart recording" hlmTooltip="Restart recording" position="top"
+          [disabled]="recording() !== 'recording'" (click)="restartRecording()">
+          <google-icon [size]="20" aria-hidden="true">restart_alt</google-icon>
+        </button>
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Stop recording" hlmTooltip="Stop recording" position="top"
+          [disabled]="recording() !== 'recording'" (click)="stopRecording()">
+          <google-icon [size]="20" aria-hidden="true">stop_circle</google-icon>
+        </button>
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Cancel recording" hlmTooltip="Cancel recording" position="top" (click)="cancelRecording()">
+          <google-icon [size]="20" aria-hidden="true">close</google-icon>
+        </button>
+      }
+    }
+  </ng-container>
+  <ng-container ngProjectAs="[composer-suggestions]">
+    @if (selectedCommand(); as command) {
+      <section class="command-help" aria-label="Command help">
+        <div class="command-help-copy" aria-live="polite">
+          @if (activeCommandOption(); as option) {
+            <strong>{{ option.name }}</strong>
+            <span class="command-option-kind">{{ option.kind }}@if (option.required) { · required }</span>
+            <span>{{ commandOptionDescription(option.description) }}</span>
+          } @else {
+            <strong>/{{ command.name }}</strong><span>{{ command.description }}</span>
+          }
+        </div>
+        @if (commandTextInfo(); as text) {
+          <span class="command-character-count" [class.command-text-invalid]="text.tooLong">{{ text.characters }} of 2,000 characters</span>
+        }
+        <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Cancel command"
+          [disabled]="sending() || disabled()" (click)="cancelCommand()"><google-icon [size]="18" aria-hidden="true">close</google-icon></button>
+        @if (attachments().length || replyTo()) { <p>Remove attachments and the message reply before running this command.</p> }
+        @if (commandTextInfo()?.tooLong) { <p role="alert" class="command-text-invalid">This text is too long. Shorten it to continue.</p> }
+      </section>
+    }
+    @if (recording() === 'idle' && commandQuery() !== null) {
+      <div class="command-suggestions">
+        <div class="command-suggestions-toolbar">
+        <p class="command-suggestions-heading">
+          @if (commandQuery()) { Commands matching <span>/{{ commandQuery() }}</span> }
+          @else { Bot commands }
+        </p>
+        <div class="command-sort" role="group" aria-label="Sort bot commands">
+          @for (sort of commandSortOptions; track sort.value) {
+            <button hlmBtn type="button" variant="ghost" size="xs"
+              [attr.aria-pressed]="commandSort() === sort.value" [disabled]="disabled()"
+              (pointerdown)="$event.preventDefault()" (click)="sortCommands(sort.value)">{{ sort.label }}</button>
+          }
+        </div>
+        </div>
+        <div [id]="commandListID" role="listbox" aria-label="Bot commands">
+          @for (command of commandOptions(); track command.bot + '/' + command.name; let index = $index) {
+            <button hlmBtn type="button" variant="ghost" size="content" role="option" tabindex="-1"
+              [id]="commandListID + '-' + index" [attr.aria-selected]="commandIndex() === index"
+              [attr.aria-label]="'/' + command.name + ': ' + command.description"
+              (pointerdown)="$event.preventDefault()" (click)="selectCommand(command)">
+              <user-display class="command-avatar" [userID]="'profile05_' + command.bot" [profilePictureSize]="32"
+                [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" aria-hidden="true" />
+              <span class="command-copy">
+                <span class="command-signature">
+                  <strong>/{{ command.name }}</strong>
+                  @for (option of command.options; track option.name) {
+                    <span class="command-argument-group">
+                      <span class="command-argument">{{ option.name }}</span>
+                    </span>
+                  }
+                </span>
+                <span class="command-description">{{ command.description }}</span>
+              </span>
+            </button>
+          } @empty { <p class="command-empty" role="status">{{ commandsLoading() ? 'Loading commands…' : (commandsError() || 'No matching commands.') }}</p> }
+        </div>
+      </div>
+    }
+    @if (recording() === 'idle' && mentionQuery(); as query) {
+      <div class="mention-suggestions">
+        <p>{{ query.kind === '@' ? 'Mention a user or role' : 'Mention a channel' }}</p>
+        <div [id]="mentionListID" role="listbox" [attr.aria-label]="query.kind === '@' ? 'Users and roles to mention' : 'Channels to mention'">
+          @for (group of mentionGroups(); track group.kind) {
+            <div role="group" [attr.aria-label]="group.label">
+              <p class="mention-section-heading" aria-hidden="true">{{ group.label }}</p>
+              @for (entry of group.options; track entry.option.id) {
+                @let option = entry.option;
+                @let index = entry.index;
+            <button hlmBtn type="button" variant="ghost" role="option" tabindex="-1"
+              [id]="mentionListID + '-' + index" [attr.aria-selected]="mentionIndex() === index"
+              [attr.aria-label]="(option.kind === '#' ? '#' : '@') + option.label"
+              (pointerdown)="$event.preventDefault()" (click)="selectMention(option.id)">
+              @if (option.kind === '@') {
+                <user-display [userID]="option.id" [profilePictureSize]="24" [showUsername]="false"
+                  [showActivityStatus]="false" [animateDisplayName]="true" [clickable]="false" displayNameSize="text-sm" />
+                <span class="mention-username">{{ option.username }}</span>
+              } @else if (option.kind === '@&') {
+                <span class="markdown-mention mention-role-badge"
+                  [style.--channel-mention-color]="option.palette?.color"
+                  [style.--channel-mention-background]="option.palette?.background">
+                <span aria-hidden="true">@</span>
+                @if (option.iconUrl; as iconUrl) {
+                  <img class="mention-role-icon" [src]="iconUrl" width="14" height="14" alt="" />
+                }
+                <span class="mention-channel-label">{{ option.label }}</span>
+                </span>
+              } @else {
+                <span class="markdown-mention mention-channel-badge"
+                  [style.--channel-mention-color]="option.palette?.color"
+                  [style.--channel-mention-background]="option.palette?.background">
+                <span class="mention-channel-fallback" aria-hidden="true">#</span>
+                @if (option.iconID; as iconID) {
+                  <media-display class="mention-channel-icon" [mediaID]="iconID" [channelID]="option.id"
+                    [animate]="false" [interactive]="false" alt="Channel icon" fallbackLabel="" aria-hidden="true" />
+                }
+                <span class="mention-channel-label">{{ option.label }}</span>
+                </span>
+              }
+            </button>
+              }
+            </div>
+          } @empty { <p role="status">No matches. Keep typing a name.</p> }
+        </div>
+      </div>
+    }
+  </ng-container>
+  <span composer-reply>
+    @if (replyTo(); as reply) {
+      <user-display [userID]="reply.userID" [profilePictureSize]="18" [animateDisplayName]="true" [showUsername]="false"
+        [showActivityStatus]="false" [clickable]="false" displayNameSize="text-sm" [contentGap]="0.25" />
+    }
+  </span>
+</message-composer>
+<ng-template #recordingEditor>
+  <div class="recording-display" role="status" aria-live="off" aria-label="Audio recording">
+    @if (recording() !== 'recording') {
+      <span class="recording-label">{{ recording() === 'requesting' ? 'Waiting for microphone...' : 'Preparing audio...' }}</span>
+    }
+    @if (recording() === 'recording') {
+      <div class="recording-waveform" aria-hidden="true">
+        <div class="recording-waveform-track">
+          @for (height of recordingWaveform(); track $index) {
+            <span class="recording-waveform-bar" [style.height.px]="height"></span>
+          }
+        </div>
+      </div>
+      <span class="recording-time">{{ recordingTime() }} <span class="recording-limit">/ 5:00</span></span>
+    }
+  </div>
+</ng-template>
+<ng-template #commandEditor>
+  @if (selectedCommand(); as command) {
+    <div class="command-input" role="group" aria-label="Command arguments"
+      (keydown)="commandEditorKeydown($event)">
+      <user-display class="selected-command-avatar" [userID]="'profile05_' + command.bot" [profilePictureSize]="24"
+        [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" aria-hidden="true" />
+      <strong class="selected-command-name">/{{ command.name }}</strong>
+      @for (option of command.options; track option.name) {
+        <div #argumentAnchor class="command-value" [class.command-value-optional]="!option.required">
+          <label class="command-value-label" [for]="commandListID + '-arg-' + option.name">{{ option.name }}</label>
+          @if (option.choices || isEntityOption(option)) {
+            <command-choice-picker [command]="command" [option]="option" [channelID]="channelID()"
+              [argumentAnchor]="argumentAnchor"
+              [controlId]="commandListID + '-arg-' + option.name" [helpId]="commandListID + '-help-' + option.name"
+              [disabled]="sending() || disabled() || !boards.canSendMessages()" [value]="commandValues()[option.name] ?? ''"
+              (valueChange)="setCommandOption(option.name, $event)" />
+          } @else if (option.kind === 'boolean') {
+            <hlm-select [itemToString]="booleanCommandLabel"
+              [disabled]="sending() || disabled() || !boards.canSendMessages()" [value]="commandValues()[option.name] ?? ''"
+              (valueChange)="setCommandOption(option.name, $event ?? '')">
+              <hlm-select-trigger [buttonId]="commandListID + '-arg-' + option.name" size="sm"
+                class="w-full rounded-none border-0 px-1.5 text-[.8125rem] focus-visible:ring-0"
+                [aria-describedby]="commandListID + '-help-' + option.name" [aria-required]="option.required">
+                <hlm-select-value placeholder="Choose…" />
+              </hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal [id]="commandListID + '-arg-' + option.name + '-popup'" [aria-label]="option.name">
+                <hlm-select-item value="">Choose…</hlm-select-item>
+                <hlm-select-item value="true">Yes</hlm-select-item>
+                <hlm-select-item value="false">No</hlm-select-item>
+              </hlm-select-content>
+            </hlm-select>
+          } @else {
+            <input #argument [id]="commandListID + '-arg-' + option.name" [type]="option.kind === 'integer' ? 'number' : 'text'"
+              [required]="option.required" [disabled]="sending() || disabled() || !boards.canSendMessages()"
+              [value]="commandValues()[option.name] ?? ''" [size]="12" [attr.maxlength]="commandTextLimit" step="1"
+              [attr.aria-invalid]="activeCommandOption()?.name === option.name && commandTextInfo()?.tooLong ? 'true' : null"
+              [placeholder]="option.kind === 'integer' ? 'Number' : 'Value'" autocomplete="off"
+              [attr.aria-describedby]="commandListID + '-help-' + option.name"
+              (input)="setCommandOption(option.name, argument.value)" />
+          }
+        </div>
+        <span class="sr-only" [id]="commandListID + '-help-' + option.name">{{ commandOptionDescription(option.description) }}</span>
+      }
+    </div>
+  }
+</ng-template>
+<ng-template #preview let-attachment>
+  @if (attachment.mediaType.startsWith('image/')) {
+    <media-display [mediaID]="attachment.id" [channelID]="channelID()" [alt]="attachment.displayName" />
+  } @else { <google-icon [fill]="1">draft</google-icon> }
+</ng-template>

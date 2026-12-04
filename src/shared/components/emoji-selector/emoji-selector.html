@@ -1,0 +1,88 @@
+<hlm-drawer #emojiPickerDrawer="hlmDrawer" direction="bottom">
+    <button
+        hlmBtn
+        hlmDrawerTrigger
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="emoji-button sm:hidden"
+        [style.--emoji-selector-size.px]="emojiSize"
+        [attr.aria-label]="reaction ? 'Add reaction' : 'Open emoji picker'"
+        aria-haspopup="dialog"
+        [attr.aria-expanded]="emojiPickerDrawer.stateComputed() === 'open'"
+        [tooltip]="reaction ? 'Add reaction' : 'Add emoji'"
+        position="top, bottom, left"
+        (pointerenter)="onPointerEnter()"
+        (pointerleave)="onPointerLeave()"
+    >
+        @if (reaction) {
+            <ng-icon name="lucideSmilePlus" [style.font-size.px]="emojiSize" aria-hidden="true" />
+        } @else {
+            <emoji-display
+                class="emoji-button-image"
+                [class.is-full-color]="selectorHovered || emojiPickerDrawer.stateComputed() === 'open'"
+                [emojiIdentifier]="currentSmiley"
+                [size]="emojiSize"
+            ></emoji-display>
+        }
+    </button>
+
+    <hlm-drawer-content
+        *hlmDrawerPortal="let context"
+        [attr.data-overlay-parent-id]="overlayParentID()"
+    >
+        <h3 hlmDrawerTitle class="sr-only">Choose an emoji</h3>
+        <p hlmDrawerDescription class="sr-only">Search or browse for an emoji to add.</p>
+
+        <div class="emoji-drawer-body">
+            <emoji-panel
+                [overlayParentRef]="overlayParentRef"
+                (emojiSelected)="onEmojiSelected($event, context.close)"
+            ></emoji-panel>
+        </div>
+    </hlm-drawer-content>
+</hlm-drawer>
+
+<button
+    hlmBtn
+    #emojiPickerPopover="clickPopover"
+    type="button"
+    variant="ghost"
+    size="icon"
+    class="emoji-button hidden sm:inline-flex"
+    [style.--emoji-selector-size.px]="emojiSize"
+    [attr.aria-label]="reaction ? 'Add reaction' : 'Open emoji picker'"
+    aria-haspopup="dialog"
+    [attr.aria-expanded]="emojiPickerPopover.isOpen"
+    [clickPopover]="emojiPopover"
+    [clickPopoverParentRef]="overlayParentRef"
+    clickPopoverPlacement="left"
+    clickPopoverAlignment="start"
+    [clickPopoverFallbackPlacements]="['right', 'top', 'bottom']"
+    clickPopoverWidth="352px"
+    clickPopoverMaxWidth="calc(100vw - 32px)"
+    clickPopoverMaxHeight="calc(100vh - 32px)"
+    clickPopoverAriaLabel="Emoji picker"
+    [tooltip]="reaction ? 'Add reaction' : 'Add emoji'"
+    position="top, bottom, left"
+    (pointerenter)="onPointerEnter()"
+    (pointerleave)="onPointerLeave()"
+>
+    @if (reaction) {
+        <ng-icon name="lucideSmilePlus" [style.font-size.px]="emojiSize" aria-hidden="true" />
+    } @else {
+        <emoji-display
+            class="emoji-button-image"
+            [class.is-full-color]="selectorHovered || emojiPickerPopover.isOpen"
+            [emojiIdentifier]="currentSmiley"
+            [size]="emojiSize"
+        ></emoji-display>
+    }
+</button>
+
+<ng-template #emojiPopover let-overlayRef="overlayRef" let-close="close">
+    <emoji-panel
+        [overlayParentRef]="overlayRef"
+        (emojiSelected)="onEmojiSelected($event, close)"
+    ></emoji-panel>
+</ng-template>

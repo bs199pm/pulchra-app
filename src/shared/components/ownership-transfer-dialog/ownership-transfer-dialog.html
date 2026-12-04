@@ -1,0 +1,39 @@
+<hlm-dialog state="open" [disableClose]="busy()" (stateChanged)="$event === 'closed' && cancel()">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-lg" [showCloseButton]="!busy()">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>{{ verified() ? 'Confirm ownership transfer' : 'Verify your identity' }}</h2>
+      <p hlmDialogDescription>{{ verified() ? 'You are transferring full ownership of this community.' : 'Enter your current password before transferring community ownership.' }}</p>
+    </hlm-dialog-header>
+    @if (!verified()) {
+      <form class="grid gap-4" (submit)="verify($event)">
+        <fieldset class="grid gap-4" [disabled]="busy() || !ready()">
+          <label class="grid gap-2">Current password
+            <input hlmInput type="password" autocomplete="current-password" placeholder="Enter your current password" [formControl]="password" />
+          </label>
+          @if (mfa()) {
+            <label class="grid gap-2">Current authentication code
+              <input hlmInput inputmode="numeric" autocomplete="one-time-code" placeholder="Enter your 6-digit authenticator code" [formControl]="code" />
+            </label>
+          }
+        </fieldset>
+        @if (error()) {<p class="text-destructive" role="alert">{{ error() }}</p>}
+        <hlm-dialog-footer>
+          <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+          <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : 'Verify and continue' }}</button>
+        </hlm-dialog-footer>
+      </form>
+    } @else {
+      <form class="grid gap-4" (submit)="transfer($event)">
+        <p><strong>{{ memberName() }}</strong> will become the only owner. You will remain a member and lose owner permissions. You cannot undo this yourself.</p>
+        <fieldset [disabled]="busy()"><label class="grid gap-2">Type TRANSFER to confirm
+          <input hlmInput autocomplete="off" placeholder="Type TRANSFER to confirm" [formControl]="confirmation" />
+        </label></fieldset>
+        @if (error()) {<p class="text-destructive" role="alert">{{ error() }}</p>}
+        <hlm-dialog-footer>
+          <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+          <button hlmBtn variant="destructive" type="submit" [disabled]="busy() || confirmation.value !== 'TRANSFER'">{{ busy() ? 'Transferring…' : 'Transfer ownership' }}</button>
+        </hlm-dialog-footer>
+      </form>
+    }
+  </hlm-dialog-content>
+</hlm-dialog>

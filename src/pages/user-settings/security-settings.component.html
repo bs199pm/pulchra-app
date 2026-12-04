@@ -1,0 +1,147 @@
+
+@if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+@if (success()) { <p class="notice" role="status">{{ success() }}</p> }
+@if (!status()) {
+  @if (busy()) {
+    <div class="security-loading" role="status" aria-label="Loading security settings" aria-busy="true">
+      @for (row of [0, 1, 2, 3, 4]; track row) {
+        <div class="security-row" aria-hidden="true" [attr.data-loading-row]="row">
+          <div class="security-copy">
+            <div class="skeleton-heading-line"><app-skeleton class="skeleton-heading" shape="text" /></div>
+            <div class="skeleton-copy-line"><app-skeleton class="skeleton-description" shape="text" /></div>
+            @if (row === 1 || row === 2) {
+              <div class="skeleton-copy-line"><app-skeleton class="skeleton-detail" shape="text" /></div>
+            }
+          </div>
+          <app-skeleton class="skeleton-action" [class.skeleton-switch]="row === 3" />
+        </div>
+        @if (!$last) { <hlm-separator aria-hidden="true" /> }
+      }
+    </div>
+  }
+  @else { <button hlmBtn type="button" (click)="load()">Retry</button> }
+} @else if (enrollment(); as setup) {
+  <section class="security-editor">
+    <h3>Set up your authenticator</h3>
+    <p>Add a time-based account in your authenticator using this setup key. Select SHA-256, six digits, and a 30-second period.</p>
+    <label for="setup-key">Setup key</label>
+    <input hlmInput id="setup-key" class="secret" readonly placeholder="Authenticator setup key" [value]="setup.secret" />
+    <a hlmBtn variant="outline" [href]="setup.otpauth_uri">Open authenticator app</a>
+    <p>MFA stays off until you verify a code. Keep access to your authenticator; there is currently no lost-authenticator recovery.</p>
+    <form (submit)="confirm($event)">
+      <label for="security-confirmation">Authenticator code</label>
+      <input hlmInput id="security-confirmation" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter your 6-digit authenticator code" [formField]="form.confirmation" />
+      <div class="actions">
+        <button hlmBtn type="submit" [disabled]="busy() || fields().confirmation.length !== 6">Verify and enable MFA</button>
+        <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+      </div>
+    </form>
+  </section>
+} @else if (action(); as editing) {
+  <section class="security-editor">
+    <h3>{{ editing === 'delete-account' ? 'Delete account' : editing === 'password' ? 'Change password' : editing === 'focus' ? 'Configure focus unlock' : status()!.mfa_enabled ? 'Disable MFA' : 'Enable MFA' }}</h3>
+    <form (submit)="save($event)">
+      <fieldset [disabled]="busy()">
+        @if (editing === 'delete-account') {
+          <p>This permanently removes this account's profile, preferences, messages, media, local community copies, and sign-in credentials from this device.</p>
+          <p>A signed departure notice and public delivery addresses are kept for up to 7 days to tell your communities you have left. The background host retries while running and removes the notice after delivery or expiry.</p>
+          <p>Other accounts on this device and content retained by other devices are unchanged. This cannot be undone on this device.</p>
+          <label for="security-delete-confirmation">Confirm deletion</label>
+          <input hlmInput id="security-delete-confirmation" autocomplete="off" placeholder="Type DELETE to confirm" [formField]="form.deletion" />
+        } @else if (editing === 'password') {
+          <label for="security-new-password">New password</label>
+          <input hlmInput id="security-new-password" type="password" autocomplete="new-password" placeholder="Enter your new password" aria-describedby="password-requirements" [formField]="form.newPassword" />
+          <app-password-requirements id="password-requirements" [password]="fields().newPassword" [confirmation]="fields().repeatPassword" />
+          <label for="security-repeat-password">Repeat new password</label>
+          <input hlmInput id="security-repeat-password" type="password" autocomplete="new-password" placeholder="Repeat your new password" aria-describedby="password-requirements" [formField]="form.repeatPassword" />
+        } @else if (editing === 'focus') {
+          <label class="check"><input type="checkbox" [formField]="form.usePin" /> Use a PIN to unlock when returning to the app</label>
+          @if (fields().usePin) {
+            <label for="security-pin">Focus PIN</label>
+            <input hlmInput id="security-pin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Enter a 4–12 digit PIN" [formField]="form.pin" />
+            <p>Enter 4–12 digits. Re-enter your existing PIN to keep it, or enter a new one.</p>
+          }
+          @if (helloAvailable() || status()!.windows_hello) {
+            <label class="check"><input type="checkbox" [formField]="form.hello" /> Use Windows Hello</label>
+          } @else { <p>Windows Hello is not available here. Configure it in Windows and use the desktop app to enable it.</p> }
+          <p>Your password and MFA still protect full sign-in. Unchecking an option removes that focus-unlock method.</p>
+        } @else if (status()!.mfa_enabled) { <p>After disabling MFA, sign-in will require only your password.</p> }
+      </fieldset>
+      <div class="actions">
+        <button hlmBtn type="submit" [variant]="editing === 'delete-account' ? 'destructive' : 'default'" [disabled]="!canSave()">{{ busy() ? (editing === 'delete-account' ? 'Removing account…' : 'Saving…') : editing === 'delete-account' ? 'Delete account' : editing === 'mfa' && !status()!.mfa_enabled ? 'Continue to authenticator setup' : 'Save security changes' }}</button>
+        <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
+      </div>
+    </form>
+  </section>
+} @else {
+  <section class="security-row" aria-labelledby="security-password-label">
+    <div class="security-copy">
+      <h3 id="security-password-label">Password</h3>
+      <p hlmFieldDescription>Change the password you use to sign in.</p>
+    </div>
+    <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('password')">Change password</button>
+  </section>
+  <hlm-separator />
+  <section class="security-row" aria-labelledby="security-mfa-label">
+    <div class="security-copy">
+      <h3 id="security-mfa-label">Multi-factor authentication</h3>
+      <p hlmFieldDescription>Require a six-digit authenticator code in addition to your password.</p>
+      <p hlmFieldDescription>Authenticator app: {{ status()!.mfa_enabled ? 'Enabled' : 'Not enabled' }}</p>
+    </div>
+    <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('mfa')">{{ status()!.mfa_enabled ? 'Disable MFA' : 'Set up MFA' }}</button>
+  </section>
+  <hlm-separator />
+  <section class="security-row" aria-labelledby="security-focus-label">
+    <div class="security-copy">
+      <h3 id="security-focus-label">Focus unlock</h3>
+      <p hlmFieldDescription>Choose how to unlock when returning to the app.</p>
+      <p hlmFieldDescription>PIN: {{ status()!.pin ? 'Enabled' : 'Not enabled' }} &middot; Windows Hello: {{ status()!.windows_hello ? 'Enabled' : 'Not enabled' }}</p>
+    </div>
+    <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('focus')">Configure focus unlock</button>
+  </section>
+  <hlm-separator />
+  <section class="security-row">
+    <div class="security-copy">
+      <label hlmFieldLabel for="lock-on-blur">Lock when app loses focus</label>
+      <p hlmFieldDescription>Show the lock screen when you switch to another app. Saved for this account.</p>
+    </div>
+    <hlm-switch inputId="lock-on-blur" [disabled]="busy()" [checked]="verifying() === 'focus-lock' ? requestedFocusLock() : status()!.lock_on_blur" (checkedChange)="editFocusLock($event)" />
+  </section>
+  <hlm-separator />
+  <section class="security-row" aria-labelledby="security-delete-label">
+    <div class="security-copy">
+      <h3 id="security-delete-label">Delete account</h3>
+      <p hlmFieldDescription>Remove this account and all its local data from this device.</p>
+    </div>
+    <button hlmBtn variant="destructive" type="button" [disabled]="busy()" (click)="edit('delete-account')">Delete account</button>
+  </section>
+}
+
+<hlm-dialog [state]="verifying() ? 'open' : 'closed'" [disableClose]="busy()"
+  (stateChanged)="$event === 'closed' && closeVerification()" autoFocus="#verification-password">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!busy()">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Verify your identity</h2>
+      <p hlmDialogDescription>{{ verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
+    </hlm-dialog-header>
+    <form class="grid gap-4" (submit)="verify($event)">
+      <fieldset class="grid gap-4" [disabled]="busy()">
+      <div hlmField>
+        <label hlmFieldLabel for="verification-password">Current password</label>
+        <input hlmInput id="verification-password" type="password" autocomplete="current-password" placeholder="Enter your current password" [formField]="form.password" />
+      </div>
+      @if (status()?.mfa_enabled) {
+        <div hlmField>
+          <label hlmFieldLabel for="verification-code">Current authentication code</label>
+          <input hlmInput id="verification-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter your 6-digit authenticator code" [formField]="form.code" />
+        </div>
+      }
+      </fieldset>
+      @if (verificationError()) { <p class="error" role="alert">{{ verificationError() }}</p> }
+      <hlm-dialog-footer>
+        <button hlmBtn variant="outline" type="button" (click)="closeVerification()" [disabled]="busy()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : verifying() === 'focus-lock' ? 'Verify and save' : 'Verify and continue' }}</button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>

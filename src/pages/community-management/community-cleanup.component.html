@@ -1,0 +1,41 @@
+@if(state()) {
+  <section aria-labelledby="cleanup-heading">
+    <h3 id="cleanup-heading">Delete community data</h3>
+    <form [formGroup]="form" (ngSubmit)="prepare()">
+      <fieldset [disabled]="busy() || !!pending() || !!review()">
+        <legend>Standard-board data</legend>
+        <div class="types">
+          <label><hlm-checkbox formControlName="messages" /> Messages</label>
+          <label><hlm-checkbox formControlName="images" /> Image attachments</label>
+          <label><hlm-checkbox formControlName="reactions" /> Reactions</label>
+          <label><hlm-checkbox formControlName="attachments" /> Other attachments</label>
+        </div>
+        <div class="filters">
+          <div class="field"><label for="cleanup-days">Older than (days)</label><input hlmInput id="cleanup-days" type="number" min="1" max="36500" step="1" placeholder="All existing data" formControlName="days" /></div>
+          <div class="field">
+            <label for="cleanup-channel">Channel</label>
+            <hlm-select formControlName="channel" [itemToString]="channelLabel">
+              <hlm-select-trigger buttonId="cleanup-channel" class="w-full"><hlm-select-value placeholder="All channels" /></hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal aria-label="Channel">
+                <hlm-select-item value="">All channels</hlm-select-item>
+                @for(channel of state()!.channels; track channel.id) {<hlm-select-item [value]="channel.id">{{channel.name}}</hlm-select-item>}
+              </hlm-select-content>
+            </hlm-select>
+          </div>
+        </div>
+      </fieldset>
+      @if(error()) {<p class="error" role="alert">{{error()}}</p>}
+      @if(status()) {<p role="status">{{status()}}</p>}
+      <button hlmBtn variant="destructive" type="submit" [disabled]="busy() || !!review()">{{pending() ? 'Retry request' : 'Review deletion'}}</button>
+    </form>
+  </section>
+}
+<hlm-alert-dialog [state]="review() ? 'open' : 'closed'" (stateChanged)="$event === 'closed' && review.set(null)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Delete community data?</h2>
+      <p hlmAlertDialogDescription>{{review()?.description}}. This applies to every community node, including authors’ copies. Offline nodes apply it when they reconnect. Deleting messages also removes their attachments and reactions. This cannot be undone.</p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer><button hlmAlertDialogCancel type="button">Cancel</button><button hlmAlertDialogAction type="button" variant="destructive" (click)="confirm()">Request deletion</button></hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>

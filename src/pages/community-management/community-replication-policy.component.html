@@ -1,0 +1,16 @@
+<section aria-labelledby="replication-policy-heading">
+  <h3 id="replication-policy-heading">Replication policy</h3>
+  @if(error() || readError()){<p class="error" role="alert">{{error() || readError()}}</p>}
+  @if(value(); as state){
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <fieldset [disabled]="busy() || !!pending() || !state.can_manage">
+        <legend class="sr-only">Desired storage policy</legend>
+        <div class="field">
+          <label for="replication-copies">Device copies</label>
+          <input hlmInput id="replication-copies" type="number" min="1" max="3" step="1" formControlName="desired_copies" />
+        </div>
+      </fieldset>
+      @if(state.can_manage){<button hlmBtn type="submit" [disabled]="busy() || (!form.dirty && !pending())">Save changes</button>}
+    </form>
+  }
+</section>

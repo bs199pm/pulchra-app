@@ -1,0 +1,43 @@
+<span
+  class="group-dm-icon"
+  role="img"
+  [attr.aria-label]="channel()?.name + ' group picture'"
+>
+  @if (channel()?.mediaID; as mediaID) {
+    <media-display
+      class="uploaded-group-picture"
+      [mediaID]="mediaID"
+      [loadImmediately]="loadImmediately()"
+      alt=""
+      fallbackLabel=""
+    >
+      <google-icon mediaFallback>crown</google-icon>
+    </media-display>
+  } @else if (participants().length > 0) {
+    <span
+      class="participant-grid"
+      [class.participant-grid--three]="!usesFourCellLayout()"
+      [class.participant-grid--four]="usesFourCellLayout()"
+      aria-hidden="true"
+    >
+      @for (participant of participants(); track participant.userID) {
+        <span
+          class="participant-picture"
+          [style.background-color]="participant.profilePicture?.backgroundColor
+            ?? defaultProfilePictureBackgroundColor"
+        >
+          @if (participant.profilePicture?.imageMediaID; as imageMediaID) {
+            <media-display
+              [mediaID]="imageMediaID"
+              [loadImmediately]="loadImmediately()"
+              [alt]="participant.displayName + ' profile picture'"
+              fallbackLabel=""
+            ></media-display>
+          }
+        </span>
+      }
+    </span>
+  } @else {
+    <google-icon aria-hidden="true">crown</google-icon>
+  }
+</span>

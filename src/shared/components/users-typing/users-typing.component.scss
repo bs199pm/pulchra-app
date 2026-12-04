@@ -1,0 +1,61 @@
+﻿:host { display: block; overflow: hidden; }
+
+.users-typing {
+  display: flex;
+  align-items: flex-end;
+  gap: .5rem;
+  min-width: 0;
+  padding-top: .25rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+}
+
+.typing-avatars {
+  display: flex;
+  flex: 0 0 auto;
+  height: 22px;
+  overflow: hidden;
+}
+
+.typing-avatar {
+  position: relative;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--background);
+}
+
+.typing-avatar + .typing-avatar { margin-left: -8px; }
+
+.users-typing p {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 20px;
+}
+
+:host.typing-enter, .avatar-enter {
+  animation: typing-in 220ms cubic-bezier(.16, 1, .3, 1) both;
+}
+
+:host.typing-leave, .avatar-leave {
+  animation: typing-out 160ms ease-in both;
+}
+
+@keyframes typing-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes typing-out {
+  to { opacity: 0; transform: translateY(8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host.typing-enter, :host.typing-leave, .avatar-enter, .avatar-leave {
+    animation-duration: 1ms;
+  }
+}

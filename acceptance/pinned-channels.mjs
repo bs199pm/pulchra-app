@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createHash,randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
+import {createServer} from 'node:net';
+import {once} from 'node:events';
+import {testDirectory,onCleanup} from './test-workspace.mjs';
+const exec=promisify(execFile);
+test('protected pinned channels through packed SDK and actual host',{timeout:90000},async t=>{
+ const dir=await testDirectory(t,'fe-pinned-channels-');
+ const {artifacts:{host}}=JSON.parse(await readFile('../pulchra-host-v2/test-results/pinned-channels/artifacts.json','utf8'));
+ const archive=path.resolve('../pulchra-standard-library/dist/pulchra-standard-library-0.2.27.tgz');
+ const report={status:'FAIL',hostSha256:host.sha256,sdkSha256:createHash('sha256').update(await readFile(archive)).digest('hex'),checks:[]};
+ let session,created=false;const password='Pinned-Channels!9-'+randomUUID();
+ onCleanup(t,async attempt=>{
+  await attempt(async()=>{if(created){if((await session.client.account.session()).phase!=='authenticated')await session.client.account.unlock({passphrase:password});await session.client.account.remove();}});
+  await attempt(()=>session?.stop());
+  await attempt(()=>writeFile('test-results/fe-pinned-channels.json',JSON.stringify({...report,cleanup:'Owned account removal, host stop and disposable storage cleanup'},null,2)+'\n'));
+ });
+ await writeFile(path.join(dir,'package.json'),JSON.stringify({private:true,type:'module'}));
+ const npm=path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
+ await exec(process.execPath,[npm,'install','--offline','--ignore-scripts','--omit=dev','--no-audit','--no-fund',archive],{cwd:dir,windowsHide:true,timeout:30000});
+ const installed=createRequire(path.join(dir,'package.json'));
+ const {startCentralHost}=await import(pathToFileURL(installed.resolve('@pulchra/standard-library/central/node')));
+ const {connectCentralHost}=await import(pathToFileURL(installed.resolve('@pulchra/standard-library')));
+ const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');const port=reservation.address().port;await new Promise(r=>reservation.close(r));
+ const endpoint='http://127.0.0.1:'+port,config=path.join(dir,'host.json');
+ await writeFile(config,JSON.stringify({bind:'127.0.0.1:'+port,data_dir:path.join(dir,'vault'),local_token_stdin:true}));
+ const start=()=>startCentralHost({binary:host.path,sha256:host.sha256,config});session=await start();let client=session.client;
+ const defaults={channelIDs:[]},scope='scope_'+'a'.repeat(52),value={channelIDs:[scope]};
+ try{
+  await assert.rejects(client.preferences.pinnedChannels(),e=>e.status===403);
+  await client.account.create({username:'warnings_first',passphrase:password,pin:'2468'});created=true;
+  assert.deepEqual(await client.preferences.pinnedChannels(),defaults);
+  const alphabet='abcdefghijklmnopqrstuvwxyz234567';
+  const maximum={channelIDs:Array.from({length:1024},(_,n)=>'scope_'+'a'.repeat(49)+alphabet[n>>5]+alphabet[n&31]+'a')};
+  assert.deepEqual(await client.preferences.setPinnedChannels(maximum),maximum);
+  assert.deepEqual(await client.preferences.pinnedChannels(),maximum);
+  assert.deepEqual(await client.preferences.setPinnedChannels(value),value);
+  assert.deepEqual(await client.preferences.setPinnedChannels(value),value);
+  await assert.rejects(client.preferences.setPinnedChannels({...value,channelIDs:[scope,scope]}),e=>e.status===403);
+  await assert.rejects(client.preferences.setPinnedChannels({...value,channelIDs:['channel05_'+'a'.repeat(64)]}),e=>e.status===403);
+  await assert.rejects(client.preferences.setPinnedChannels({...value,channelIDs:Array(1025).fill(scope)}),e=>e.status===403);
+  assert.deepEqual(await client.preferences.pinnedChannels(),value);
+  const denied=connectCentralHost({endpoint,token:'ab'.repeat(32)});
+  try{await assert.rejects(denied.preferences.pinnedChannels(),e=>e.status===403);await assert.rejects(denied.preferences.setPinnedChannels(defaults),e=>e.status===403);}finally{denied.disconnect();}
+  await client.account.focusLock();await assert.rejects(client.preferences.pinnedChannels(),e=>e.status===403);await client.account.focusPin({code:'2468'});
+  await client.account.lock();await assert.rejects(client.preferences.setPinnedChannels(defaults),e=>e.status===403);
+  await session.stop();session=await start();client=session.client;
+  await assert.rejects(client.preferences.pinnedChannels(),e=>e.status===403);await client.account.unlock({passphrase:password});
+  assert.deepEqual(await client.preferences.pinnedChannels(),value);
+  await client.account.remove();created=false;
+  await client.account.create({username:'warnings_second',passphrase:password});created=true;
+  assert.deepEqual(await client.preferences.pinnedChannels(),defaults);
+  report.checks.push('Actual packed SDK defaults, exact retry, restart persistence, duplicate/noncanonical/over-limit denial, wrong bearer, focus/full lock denial and fresh-account isolation');report.status='PASS';
+ }catch(e){report.failure={name:e.name,code:e.code,status:e.status,message:e.message};throw e;}
+});

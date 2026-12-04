@@ -1,0 +1,107 @@
+<ng-template #fallbackContent>
+  <ng-content select="[mediaFallback]"></ng-content>
+</ng-template>
+
+<div
+  class="media-stage"
+  [class.spoiler-concealed]="isSpoilerConcealed()"
+  [attr.aria-busy]="isLoading()"
+>
+  @if (isLoading()) {
+    <div class="loading-skeleton-state" role="status" aria-label="Loading media">
+      <app-skeleton class="loading-skeleton" />
+    </div>
+  }
+
+  @if (shouldRenderPreview()) {
+    @if (isImage()) {
+      <img class="local-preview" [src]="previewUrl()" [alt]="alt">
+    } @else {
+      <video class="local-preview" [src]="previewUrl()" muted preload="metadata"></video>
+    }
+  } @else if (isUnavailable()) {
+    <div class="media-fallback" role="img" [attr.aria-label]="alt">
+      <ng-container [ngTemplateOutlet]="fallbackContent"></ng-container>
+      @if (fallbackLabel) {
+        <span class="fallback-icon" aria-hidden="true">!</span>
+        <span>{{ fallbackLabel }}</span>
+      }
+    </div>
+  } @else if (isProcessing()) {
+    <div class="media-message" role="status">Media processing</div>
+  } @else if (shouldRenderMedia() && mediaAsset(); as asset) {
+    @if (isImage()) {
+      @if (asset.thumbnailUrl && showThumbnail() && renderThumbnail()) {
+        <img
+          class="thumbnail"
+          [class.loaded]="thumbnailLoaded()"
+          [attr.src]="shouldLoadSource() ? asset.thumbnailUrl : null"
+          alt=""
+          aria-hidden="true"
+          (load)="markThumbnailLoaded(asset.thumbnailUrl)"
+          (error)="markThumbnailLoadFailed(asset.thumbnailUrl)">
+      }
+
+      @if (renderContent()) {
+        <img
+          class="full-resolution"
+          [class.loaded]="contentLoaded()"
+          [attr.src]="shouldLoadSource() ? contentUrl() : null"
+          [alt]="alt"
+          [attr.aria-hidden]="isSpoilerConcealed() ? 'true' : null"
+          (load)="markContentLoaded(contentUrl())"
+          (error)="markContentLoadFailed(contentUrl())">
+      }
+    } @else if (isVideo()) {
+      @if (renderContent()) {
+        <video
+          #video
+          [class.loaded]="contentLoaded()"
+          [class.has-poster]="!!asset.thumbnailUrl"
+          [attr.src]="shouldLoadSource() ? asset.url : null"
+          [attr.poster]="shouldLoadSource() ? asset.thumbnailUrl || null : null"
+          [controls]="showVideoControls && !canOpenFullSize() && !customVideoControls()"
+          [attr.aria-hidden]="isSpoilerConcealed() ? 'true' : null"
+          preload="metadata"
+          (loadedmetadata)="markContentLoaded(asset.url)"
+          (error)="markContentLoadFailed(asset.url)"></video>
+        @if (customVideoControls() && showVideoControls && !canOpenFullSize()) {
+          <app-video-controls [video]="video" [active]="playbackActive()" />
+        }
+      }
+    } @else {
+      <div class="media-fallback">
+        <ng-container [ngTemplateOutlet]="fallbackContent"></ng-container>
+        @if (fallbackLabel) {
+          <span>{{ fallbackLabel }}</span>
+        }
+      </div>
+    }
+  }
+
+  @if (isSpoilerConcealed() && shouldRenderMedia()) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      class="spoiler-reveal-button"
+      aria-label="Reveal spoilered media"
+      (click)="revealSpoiler($event)"
+    >
+      <span>Spoiler</span>
+      <small class="text-muted-foreground">Click to reveal</small>
+    </button>
+  }
+
+  @if (canOpenFullSize()) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      class="media-open-button"
+      data-message-long-press-target
+      [attr.aria-label]="'View ' + alt + ' full size'"
+      (click)="openFullSize($event)"
+    ></button>
+  }
+</div>

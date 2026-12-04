@@ -1,0 +1,17 @@
+<header class="page-heading">
+  <p class="eyebrow">Connectivity</p>
+  <h1>Network</h1>
+</header>
+<section hlmCard class="panel" aria-labelledby="network-view-title">
+  <h2 id="network-view-title">Server connection</h2>
+  @if (node()?.server?.url; as url) { <p>{{url}}</p> }
+  <p role="status">
+    @switch (state()) {
+      @case ('ready') { {{node()?.phase==='authenticated' ? 'Connected to the configured server.' : node()?.phase==='locked' ? 'Account is locked.' : 'Server is unavailable.'}} }
+      @case ('loading') { Connecting to the configured server. }
+      @case ('failed') { Could not authenticate with the configured server. }
+      @default { Connection has not been checked. }
+    }
+  </p>
+  <button hlmBtn type="button" (click)="refresh()" [disabled]="state()==='loading'">Refresh view</button>
+</section>

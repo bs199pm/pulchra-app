@@ -1,0 +1,14 @@
+<div class="video-controls" (pointerdown)="$event.stopPropagation()" (mousedown)="$event.stopPropagation()" (touchstart)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+                <button type="button" class="video-play" [attr.aria-label]="playback().playing ? 'Pause video' : 'Play video'"
+                  (click)="toggle()">
+                  <ng-icon [name]="playback().playing ? 'lucidePause' : 'lucidePlay'" aria-hidden="true" />
+                </button>
+                <input class="video-seek" type="range" aria-label="Seek video" min="0" step="0.01"
+                  [max]="playback().duration || 0" [value]="playback().time || 0" [disabled]="!playback().duration"
+                  [attr.aria-valuetext]="videoTime(playback().time || 0) + ' of ' + videoTime(playback().duration || 0)"
+                  [style.--progress]="((playback().time || 0) / (playback().duration || 1) * 100) + '%'"
+                  [style.--buffered]="playback().buffered || 'none'"
+                  (input)="seek($event)" />
+                <span class="video-time">{{ videoTime(playback().time || 0) }} <span>/ {{ videoTime(playback().duration || 0) }}</span></span>
+                @if (playback().error) { <span class="video-play-error" role="status">Unable to play video. Try again.</span> }
+              </div>

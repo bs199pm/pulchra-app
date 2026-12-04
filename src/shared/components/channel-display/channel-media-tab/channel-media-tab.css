@@ -1,0 +1,17 @@
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:host > .page {
+  flex: 1 1 auto;
+}
+
+.channel-media-skeleton {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  aspect-ratio: 1;
+  break-inside: avoid;
+}

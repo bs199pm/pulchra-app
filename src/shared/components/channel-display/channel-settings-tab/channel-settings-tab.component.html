@@ -1,0 +1,317 @@
+@if (channel(); as displayChannel) {
+  <section class="settings-tab">
+    <div class="settings-scroll">
+    @if (editable()) {
+      <details class="settings-group collapsible-settings" open>
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2 id="channel-details-heading">Channel display</h2></summary>
+        <div class="settings-content">
+        <div class="channel-details-grid">
+          <div hlmField class="settings-field icon-field">
+            <span hlmFieldLabel>Channel icon</span>
+            <div class="channel-icon-setting">
+              <div class="channel-icon-preview">
+                @if (draft().icon; as icon) {
+                  <media-display [mediaID]="icon" [channelID]="channelID()" alt="Channel icon" [channelIcon]="true" />
+                } @else {
+                  <ng-icon name="lucideHash" size="32px" aria-label="Default channel icon" />
+                }
+              </div>
+              <button hlmBtn type="button" variant="outline" size="icon-sm" aria-label="Upload image" hlmTooltip="Upload image" [disabled]="busy() || !canUploadIcon()" (click)="uploadIcon()">
+                @if (uploading()) { <hlm-spinner aria-hidden="true" /> }
+                @else { <ng-icon name="lucideUpload" size="18px" aria-hidden="true" /> }
+              </button>
+              @if (draft().icon) {
+                <button hlmBtn type="button" variant="destructive" size="icon-sm" aria-label="Remove image" hlmTooltip="Remove image" [disabled]="busy() || !presentationAvailable()"
+                  (click)="change({icon: null})"><ng-icon name="lucideTrash2" size="18px" aria-hidden="true" /></button>
+              }
+            </div>
+            @if (!displayChannel.settingsAvailable) {
+              <p hlmFieldDescription>Icon and calling settings are unavailable from the current connection.</p>
+            }
+          </div>
+          <div hlmField class="settings-field name-field">
+            <label hlmFieldLabel for="channel-settings-name">Name</label>
+            <input
+              hlmInput
+              #name
+              id="channel-settings-name"
+              type="text"
+              maxlength="128"
+              autocomplete="off"
+              [disabled]="busy()"
+              [value]="draft().name"
+              (input)="change({name: name.value})"
+            />
+          </div>
+          <div hlmField class="settings-field description-field">
+            <label hlmFieldLabel for="channel-settings-description">Description</label>
+            <textarea
+              hlmTextarea
+              #description
+              id="channel-settings-description"
+              rows="2"
+              maxlength="4096"
+              [disabled]="busy()"
+              [value]="draft().description"
+              (input)="change({description: description.value})"
+            ></textarea>
+          </div>
+      </div>
+      <div hlmField class="settings-field">
+        <label hlmFieldLabel for="channel-settings-mention-color">Mention color</label>
+        <div class="mention-color-setting">
+          <app-color-input inputId="channel-settings-mention-color" pickerLabel="Choose channel mention color"
+            [control]="mentionColorControl"
+            [describedBy]="mentionColorInvalid() ? 'mention-color-error' : ''" />
+          <span class="editor-mention mention-color-preview" [style.--channel-mention-color]="mentionPalette()?.color"
+            [style.--channel-mention-background]="mentionPalette()?.background"
+            [style.--channel-mention-hover-background]="mentionPalette()?.hoverBackground">
+            <span>#</span>
+            @if (draft().icon; as icon) {
+              <media-display class="inline-channel-mention-icon" [mediaID]="icon" [channelID]="channelID()"
+                [channelIcon]="true" [animate]="false" [interactive]="false" alt="Channel icon" aria-hidden="true" />
+            }
+            <span>{{ draft().name || 'channel' }}</span>
+          </span>
+          <button hlmBtn type="button" variant="ghost" size="sm"
+            [disabled]="busy() || !presentationAvailable() || (!draft().mentionColor && !mentionColorInvalid())"
+            (click)="resetMentionColor()">Use default</button>
+        </div>
+        @if (mentionColorInvalid()) {
+          <hlm-field-error id="mention-color-error" forceShow>Enter a solid color, such as #ec4899, rgb(236, 72, 153), or hotpink.</hlm-field-error>
+        }
+      </div>
+      </div>
+      </details>
+      <details class="settings-group collapsible-settings" open>
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2 id="channel-preferences-heading">Channel config</h2></summary>
+        <div class="settings-content">
+        <ng-container [ngTemplateOutlet]="notificationSettings" />
+      @if (!anonymous.enabled() && displayChannel.slowmodeSeconds !== undefined) {
+        <fieldset hlmFieldSet class="settings-field toggle-setting">
+          <legend hlmFieldLegend class="sr-only">Slowmode</legend>
+          <div hlmField orientation="horizontal">
+            <hlm-switch inputId="channel-settings-slowmode" [checked]="draft().slowmodeSeconds > 0"
+              [disabled]="busy()" (checkedChange)="change({slowmodeSeconds: $event ? 60 : 0})" />
+            <label hlmFieldLabel for="channel-settings-slowmode" class="flex flex-col items-start gap-1">
+              <span>Slowmode</span>
+              <span class="text-sm text-muted-foreground">Limit how often each person can send a message. People with the bypass permission are exempt.</span>
+            </label>
+          </div>
+          @if (draft().slowmodeSeconds > 0) {
+            <div hlmField orientation="horizontal">
+              <label hlmFieldLabel for="channel-settings-slowmode-interval">Time between messages</label>
+              <hlm-select class="w-64 max-w-1/2 shrink-0" [value]="draft().slowmodeSeconds" [disabled]="busy()"
+                [itemToString]="slowmodeLabel" (valueChange)="setSlowmode($event)">
+                <hlm-select-trigger buttonId="channel-settings-slowmode-interval" class="w-full">
+                  <hlm-select-value />
+                </hlm-select-trigger>
+                <hlm-select-content *hlmSelectPortal aria-label="Time between messages">
+                  @for (option of slowmodeOptions; track option.seconds) {
+                    <hlm-select-item [value]="option.seconds">{{ option.label }}</hlm-select-item>
+                  }
+                </hlm-select-content>
+              </hlm-select>
+            </div>
+          }
+        </fieldset>
+      }
+      <fieldset hlmFieldSet class="settings-field toggle-setting">
+        <legend hlmFieldLegend class="sr-only">Sensitive content</legend>
+        <div hlmField orientation="horizontal">
+          <hlm-switch
+            #nsfw
+            inputId="channel-settings-nsfw"
+            [checked]="draft().nsfw"
+            (checkedChange)="change({nsfw: $event})"
+            [disabled]="busy()"
+          />
+          <label hlmFieldLabel for="channel-settings-nsfw" class="flex flex-col items-start gap-1">
+            <span>Mark as NSFW</span>
+            <span class="text-sm text-muted-foreground">
+              Warn people before they enter.
+            </span>
+          </label>
+        </div>
+      </fieldset>
+      @if (draft().nsfw) {
+        <div hlmField>
+          <label hlmFieldLabel for="channel-settings-nsfw-message">Custom NSFW message <span class="text-muted-foreground">(optional)</span></label>
+          <textarea hlmTextarea #nsfwMessage id="channel-settings-nsfw-message" rows="3" maxlength="1000"
+            placeholder="Leave blank to use the default warning."
+            [disabled]="busy() || !presentationAvailable()"
+            [value]="draft().nsfwMessage" (input)="change({nsfwMessage: nsfwMessage.value})"
+            [attr.aria-invalid]="nsfwMessageError() ? 'true' : null"
+            aria-describedby="channel-settings-nsfw-message-hint channel-settings-nsfw-message-error"></textarea>
+          <p hlmFieldDescription id="channel-settings-nsfw-message-hint">Leave blank for the default warning.</p>
+          <p id="channel-settings-nsfw-message-error" class="text-sm text-destructive" aria-live="polite">{{ nsfwMessageError() }}</p>
+        </div>
+      }
+      @if (!anonymous.enabled()) {
+      <fieldset hlmFieldSet class="settings-field toggle-setting">
+        <legend hlmFieldLegend class="sr-only">Calling</legend>
+        <div hlmField orientation="horizontal">
+          <hlm-switch inputId="channel-settings-calling" [checked]="draft().callingEnabled"
+            [disabled]="busy() || !displayChannel.settingsAvailable"
+            (checkedChange)="change({callingEnabled: $event})" />
+          <label hlmFieldLabel for="channel-settings-calling">Voice and video calls</label>
+        </div>
+      </fieldset>
+      }
+      </div>
+      </details>
+      @if (error()) {
+        <div hlmAlert variant="destructive" role="alert"><p hlmAlertDescription>{{ error() }}</p></div>
+      }
+      @if (notice()) {
+        <p role="status">{{ notice() }}</p>
+      }
+    } @else {
+      <details class="settings-group collapsible-settings" open>
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2>Channel display</h2></summary>
+        <div class="settings-content">
+      <div hlmField class="settings-field">
+        <span hlmFieldLabel>Name</span>
+        <strong>{{ displayChannel.name }}</strong>
+      </div>
+      <div hlmField class="settings-field">
+        <span hlmFieldLabel>Description</span>
+        <p hlmFieldDescription>{{ displayChannel.description || 'No description' }}</p>
+      </div>
+      <div hlmAlert class="settings-boundary" role="status">
+        <strong hlmAlertTitle>Read only</strong>
+        <p hlmAlertDescription>Your current channel permissions do not allow editing.</p>
+      </div>
+        </div>
+      </details>
+      <details class="settings-group collapsible-settings" open>
+        <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2>Channel config</h2></summary>
+        <div class="settings-content"><ng-container [ngTemplateOutlet]="notificationSettings" /></div>
+      </details>
+    }
+    <app-channel-usage [channelID]="channelID()" [active]="active()" />
+    <details class="settings-group collapsible-settings advanced-settings">
+      <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" />Advanced</summary>
+      <div class="settings-content">
+        <app-channel-retention [channelID]="channelID()" [active]="active()" [disabled]="pending() || uploading()" />
+        @if (editable()) {
+          <div hlmField class="settings-field anonymous-setting">
+            <span hlmFieldLabel>Anonymous posting</span>
+            @if (anonymous.enabled()) {
+              <span class="anonymous-enabled" role="status" aria-label="Anonymous posting enabled">Enabled</span>
+            }
+            @if (!anonymous.enabled()) {
+              <p hlmFieldDescription>New posts are anonymous text. Earlier posts keep their authors. This cannot be turned off.</p>
+              <button hlmBtn type="button" variant="outline" [disabled]="busy() || !anonymous.state() || anonymous.unavailable()"
+                aria-label="Enable anonymous posting" (click)="enableAnonymous()">Enable</button>
+            }
+          </div>
+          <div class="delete-setting">
+            <div><h3>Delete channel</h3><p hlmFieldDescription>Permanently removes this channel and its content.</p></div>
+            <button
+              hlmBtn
+              type="button"
+              variant="destructive"
+              [disabled]="busy()"
+              (click)="deleteDialogState.set('open')"
+            >
+              Delete message board
+            </button>
+          </div>
+        }
+      </div>
+    </details>
+    </div>
+    @if (editable() || retention()?.state()) {
+      <div class="settings-actions">
+        <button
+          hlmBtn
+          type="button"
+          [disabled]="!canSave()"
+          (click)="save()"
+        >
+          @if (pending() || retention()?.busy() || retention()?.pending()) {
+            <hlm-spinner aria-label="Saving message board" />
+          }
+          Save changes
+        </button>
+        <button hlmBtn type="button" variant="outline" [disabled]="busy() || !dirty()" (click)="reset()">
+          Discard changes
+        </button>
+      </div>
+    }
+  </section>
+} @else {
+  <div hlmEmpty>
+    <div hlmEmptyHeader>
+      <p hlmEmptyTitle>No message board selected</p>
+      <p hlmEmptyDescription>Choose a message board to edit its settings.</p>
+    </div>
+  </div>
+}
+
+<ng-template #notificationSettings>
+    <div class="settings-field notification-setting">
+      <div class="notification-setting-row">
+        <div>
+          <h3>In-app notifications</h3>
+          <p hlmFieldDescription>Message popups on this device.</p>
+        </div>
+        <button hlmBtn type="button" variant="outline" class="border-input bg-transparent hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent font-normal" [hlmDropdownMenuTrigger]="notificationMenu"
+          [disabled]="!notifications.ready() || notifications.saving()" aria-label="Change channel notification mute">
+          {{ mutedUntil() !== undefined ? 'Change mute' : 'Mute notifications' }}
+          <google-icon [size]="18" aria-hidden="true">expand_more</google-icon>
+        </button>
+      </div>
+      @if (notifications.ready() && mutedUntil() !== undefined) {
+        <p class="notification-status" role="status">
+          @if (mutedUntil() === 0) { Muted indefinitely. }
+          @else if (mutedUntil(); as until) { Muted until {{ until | date:'MMM d, h:mm a' }}. }
+        </p>
+      } @else if (!notifications.ready() && !notifications.error()) { <p hlmFieldDescription>Loading notification settings…</p> }
+      @if (notifications.error()) {
+        <p class="text-destructive" role="alert">{{ notifications.error() }}</p>
+        @if (!notifications.ready()) {
+          <button hlmBtn type="button" variant="ghost" size="sm" (click)="notifications.load()">Retry</button>
+        }
+      }
+      <ng-template #notificationMenu>
+        <hlm-dropdown-menu>
+          <button hlmDropdownMenuItem type="button" (click)="notifications.setMute(channelID(), null)">Turn notifications on</button>
+          <div hlmDropdownMenuSeparator></div>
+          @for (option of muteOptions; track option.duration) {
+            <button hlmDropdownMenuItem type="button" (click)="notifications.setMute(channelID(), option.duration)">{{ option.label }}</button>
+          }
+        </hlm-dropdown-menu>
+      </ng-template>
+    </div>
+</ng-template>
+
+<hlm-alert-dialog
+  [state]="deleteDialogState()"
+  (stateChanged)="deleteDialogState.set($event)"
+>
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Delete {{ channel()?.name ?? 'this message board' }}?</h2>
+      <p hlmAlertDialogDescription>
+        This permanently deletes the message board and its content. This cannot be undone.
+      </p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer>
+      <button hlmAlertDialogCancel type="button" [disabled]="busy()">Cancel</button>
+      <button
+        hlmAlertDialogAction
+        type="button"
+        variant="destructive"
+        [disabled]="busy()"
+        (click)="remove()"
+      >
+        @if (pending() || retention()?.busy() || retention()?.pending()) {
+          <hlm-spinner aria-label="Deleting message board" />
+        }
+        Delete message board
+      </button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>

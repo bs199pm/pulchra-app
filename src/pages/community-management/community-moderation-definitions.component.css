@@ -1,0 +1,50 @@
+:host{display:block}.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}label{display:block;margin:.75rem 0 .25rem}.check{display:flex;align-items:center;gap:.5rem;margin:.4rem 0}.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem 1rem}textarea{width:100%;min-height:5rem}fieldset{border:0;padding:0;margin:.8rem 0}legend,h3,h4{font-weight:600}p{margin:.6rem 0;color:var(--muted-foreground)}.error{color:var(--destructive)}.preview{margin:1.5rem 0}button:disabled{opacity:.5}button:focus-visible,input:focus-visible{outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);}@media(max-width:800px){.checks{grid-template-columns:1fr}}
+.definition-text {display:block; max-width:30rem; white-space:normal; overflow-wrap:anywhere;}
+.definition-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 3rem);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.definition-dialog > hlm-dialog-header {
+  flex: 0 0 auto;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.definition-dialog h3, .definition-dialog p { margin: 0; }
+.definition-dialog form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.definition-dialog .editor-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem 1.25rem; }
+.definition-dialog .editor-body > p, .definition-dialog .editor-body > button { margin-bottom: .75rem; }
+.definition-dialog .editor-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; min-width: 0; margin: 0; }
+.definition-dialog .editor-field { display: grid; gap: .4rem; min-width: 0; }
+.definition-dialog label { margin: 0; }
+.definition-dialog .editor-field > .check { margin-top: .4rem; }
+.definition-dialog input { min-width: 0; }
+.definition-dialog textarea { min-height: 4.5rem; resize: vertical; }
+.definition-dialog .full-width { grid-column: 1 / -1; }
+.definition-dialog small, .capability-summary { color: var(--muted-foreground); font-size: .75rem; font-weight: 400; }
+.capability-options { border: 1px solid var(--border); border-radius: .5rem; padding: .625rem .75rem; }
+.capability-options summary { cursor: pointer; font-weight: 500; list-style:none; }
+.capability-options summary::-webkit-details-marker {display:none;}
+.capability-heading {display:flex; align-items:center; gap:.5rem;}
+.section-chevron {flex:none; transition:transform 150ms ease;}
+.capability-options[open] .section-chevron {transform:rotate(90deg);}
+@media (prefers-reduced-motion:reduce) {.section-chevron {transition:none;}}
+.capability-options summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.capability-summary { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
+.definition-dialog .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; padding-top: 1rem; }
+.definition-dialog .checks label { align-items: start; }
+.definition-dialog hlm-checkbox { flex-shrink: 0; }
+.definition-dialog .preview { margin: 1rem 0 0; padding: .625rem .75rem; border-radius: .5rem; background: var(--muted); overflow-wrap: anywhere; }
+.definition-dialog .actions { flex: 0 0 auto; justify-content: flex-end; margin: 0; padding: .875rem 1.25rem; border-top: 1px solid var(--border); }
+
+@media (max-width: 600px) {
+  .definition-dialog .editor-fields, .definition-dialog .checks { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,492 @@
+@if (communitySetupReady()) {
+  <site-header
+    [accountLabel]="currentAuthenticatedUsername()"
+    accountActionLabel="Log out"
+    (accountLocked)="handleAccountLocked()"
+  />
+} @else {
+  <account-titlebar />
+}
+
+<div
+  class="account-backdrop"
+  [class.account-backdrop--scrollable]="communitySetupReady()"
+>
+  <div
+    class="account-page"
+    [class.account-page--wide]="communitySetupReady()"
+    [class.account-page--edge]="communitySetupReady() && prototype.requestedSetupView() !== 'join'"
+  >
+    <div class="account-brand">
+      <img
+        class="account-logo"
+        src="/logo-colorized.png"
+        width="1386"
+        height="1122"
+        alt="Pulchra"
+      />
+    </div>
+
+    @if (
+      prototype.profile() === null || accountExists() ||
+      (prototype.profile() !== null && !accountRestartRequired() && !communitySetupReady())
+    ) {
+      <section class="account-surface privacy-shield" aria-labelledby="account-title">
+        @if (pendingMfa(); as enrollment) {
+          <header class="account-heading">
+            <h1 id="account-title">Verify your account</h1>
+            <p>Enter the current six-digit code from the authenticator you just configured.</p>
+          </header>
+
+          <form class="account-form" (ngSubmit)="completeMfaEnrollment()" novalidate>
+            <div class="authentication-secret">
+              <span>Manual setup key</span>
+              <code>{{ enrollment.secret }}</code>
+            </div>
+            <div hlmField class="account-otp-field">
+              <label hlmFieldLabel class="visually-hidden" for="enrollment-mfa-code">
+                Six-digit authentication code
+              </label>
+              <div class="account-otp-control">
+                <brn-input-otp
+                  hlmInputOtp
+                  [length]="6"
+                  inputId="enrollment-mfa-code"
+                  inputAutocomplete="one-time-code"
+                  inputMode="numeric"
+                  [disabled]="authenticationBusy()"
+                  [ngModel]="mfaCode()"
+                  (ngModelChange)="mfaCode.set($event)"
+                  name="enrollmentMfaCode"
+                >
+                  <div hlmInputOtpGroup>
+                    <hlm-input-otp-slot class="size-10" [index]="0" />
+                    <hlm-input-otp-slot class="size-10" [index]="1" />
+                    <hlm-input-otp-slot class="size-10" [index]="2" />
+                    <hlm-input-otp-slot class="size-10" [index]="3" />
+                    <hlm-input-otp-slot class="size-10" [index]="4" />
+                    <hlm-input-otp-slot class="size-10" [index]="5" />
+                  </div>
+                </brn-input-otp>
+              </div>
+            </div>
+            <button hlmBtn size="lg" type="submit" [disabled]="authenticationBusy()">
+              @if (authenticationBusy()) {
+                <hlm-spinner aria-hidden="true" />
+              }
+              {{ authenticationBusy() ? 'Verifying...' : 'Verify and enable MFA' }}
+            </button>
+          </form>
+        } @else if (authenticationStatus()?.kind === 'enrollment_required') {
+          <header class="account-heading">
+            <h1 id="account-title">Create your account</h1>
+              <p>
+                Already have an account?
+                <button
+                  class="account-mode-link"
+                  type="button"
+                  (click)="useExistingAccount()"
+                  [disabled]="authenticationBusy() || prototype.busy()"
+                >
+                  Sign in
+                </button>
+              </p>
+          </header>
+
+          <ol class="account-steps" aria-label="Account creation progress">
+            <li [class.active]="enrollmentStep() === 'credentials'" [class.complete]="enrollmentStep() !== 'credentials'">
+              <span>1</span> Account
+            </li>
+            <li [class.active]="enrollmentStep() === 'mfa'" [class.complete]="enrollmentStep() === 'unlock'">
+              <span>2</span> MFA
+            </li>
+            <li [class.active]="enrollmentStep() === 'unlock'"><span>3</span> Unlock</li>
+          </ol>
+
+          <form class="account-form account-form--enrollment" (ngSubmit)="advanceEnrollment()" novalidate>
+            @if (enrollmentStep() === 'credentials') {
+            <div hlmField>
+              <label hlmFieldLabel class="visually-hidden" for="register-username">Username</label>
+              <div hlmInputGroup>
+                <span hlmInputGroupAddon aria-hidden="true">
+                  <ng-icon name="lucideUser" />
+                </span>
+                <input
+                  hlmInputGroupInput
+                  id="register-username"
+                  name="registerUsername"
+                  type="text"
+                  autocomplete="username"
+                  maxlength="32"
+                  title="3 to 32 letters, numbers, or underscores"
+                  placeholder="Username*"
+                  [value]="username()"
+                  (input)="username.set(inputValue($event))"
+                />
+              </div>
+            </div>
+
+            <div hlmField>
+              <label hlmFieldLabel class="visually-hidden" for="register-passphrase">Password</label>
+              <div hlmInputGroup>
+                <span hlmInputGroupAddon aria-hidden="true">
+                  <ng-icon name="lucideKeyRound" />
+                </span>
+                <input
+                  hlmInputGroupInput
+                  id="register-passphrase"
+                  name="registerPassphrase"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="Password*"
+                  [value]="passphrase()"
+                  (input)="passphrase.set(inputValue($event))"
+                />
+              </div>
+            </div>
+
+            <app-password-requirements [password]="passphrase()" [confirmation]="confirmedPassphrase()" />
+
+            <div
+              hlmField
+              [forceInvalid]="
+                confirmedPassphrase() !== '' && passphrase() !== confirmedPassphrase()
+              "
+            >
+              <label hlmFieldLabel class="visually-hidden" for="register-repeat-passphrase">
+                Repeat password
+              </label>
+              <div hlmInputGroup>
+                <span hlmInputGroupAddon aria-hidden="true">
+                  <ng-icon name="lucideKeyRound" />
+                </span>
+                <input
+                  hlmInputGroupInput
+                  id="register-repeat-passphrase"
+                  name="registerRepeatPassphrase"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  placeholder="Repeat Password*"
+                  [attr.aria-invalid]="
+                    confirmedPassphrase() !== '' && passphrase() !== confirmedPassphrase()
+                  "
+                  [value]="confirmedPassphrase()"
+                  (input)="confirmedPassphrase.set(inputValue($event))"
+                />
+              </div>
+              @if (confirmedPassphrase() !== '' && passphrase() !== confirmedPassphrase()) {
+                <hlm-field-error forceShow>Passwords must match.</hlm-field-error>
+              }
+            </div>
+            }
+
+            @if (enrollmentStep() === 'mfa') {
+            <div class="wizard-copy">
+              <h2>Authenticator app</h2>
+              <p>Add a six-digit code to your password, or skip this and configure MFA later.</p>
+            </div>
+            <div hlmField orientation="horizontal" class="authentication-check">
+              <hlm-checkbox
+                inputId="enable-mfa"
+                name="enableMfa"
+                [checked]="enableMfa()"
+                [disabled]="authenticationBusy()"
+                (checkedChange)="enableMfa.set($event)"
+              />
+              <div hlmFieldContent>
+                <label hlmFieldLabel for="enable-mfa">Use an authenticator app</label>
+                <p hlmFieldDescription>
+                  Require a six-digit code in addition to this password.
+                </p>
+              </div>
+            </div>
+            }
+
+            @if (enrollmentStep() === 'unlock') {
+            <section class="focus-unlock-options" aria-labelledby="focus-unlock-heading">
+              <div class="focus-unlock-heading">
+                <h2 id="focus-unlock-heading">Unlock after switching windows</h2>
+                <p>Optional. Without these, returning to Pulchra unlocks your current session.</p>
+              </div>
+
+              <div hlmField orientation="horizontal" class="authentication-check">
+                <hlm-checkbox
+                  inputId="enable-windows-hello"
+                  name="enableWindowsHello"
+                  [checked]="enableWindowsHello()"
+                  [disabled]="
+                    authenticationBusy() || windowsHelloAvailability()?.kind !== 'available'
+                  "
+                  (checkedChange)="enableWindowsHello.set($event)"
+                />
+                <div hlmFieldContent>
+                  <label hlmFieldLabel for="enable-windows-hello">Use Windows Hello</label>
+                  <p hlmFieldDescription>
+                    @switch (windowsHelloAvailability()?.kind) {
+                      @case ('available') {
+                        Windows opens its secure verification above Pulchra when you choose to unlock.
+                      }
+                      @case ('not_configured') {
+                        Set up Windows Hello in Windows Settings to use this option.
+                      }
+                      @default {
+                        Windows Hello is not available on this computer.
+                      }
+                    }
+                  </p>
+                </div>
+              </div>
+
+              <div hlmField orientation="horizontal" class="authentication-check">
+                <hlm-checkbox
+                  inputId="enable-focus-pin"
+                  name="enableFocusPin"
+                  [checked]="enableFocusPin()"
+                  [disabled]="authenticationBusy()"
+                  (checkedChange)="enableFocusPin.set($event)"
+                />
+                <div hlmFieldContent>
+                  <label hlmFieldLabel for="enable-focus-pin">Use a Pulchra PIN</label>
+                  <p hlmFieldDescription>
+                    Use 4–12 digits. If Windows Hello is also enabled, the PIN is your fallback.
+                  </p>
+                </div>
+              </div>
+
+              @if (enableFocusPin()) {
+                <div class="focus-pin-fields">
+                  <div hlmField>
+                    <label hlmFieldLabel class="visually-hidden" for="focus-pin">Pulchra PIN</label>
+                    <div hlmInputGroup>
+                      <span hlmInputGroupAddon aria-hidden="true">
+                        <ng-icon name="lucideKeyRound" />
+                      </span>
+                      <input
+                        hlmInputGroupInput
+                        id="focus-pin"
+                        name="focusPin"
+                        type="password"
+                        inputmode="numeric"
+                        autocomplete="new-password"
+                        minlength="4"
+                        maxlength="12"
+                        placeholder="Pulchra PIN*"
+                        [value]="focusPin()"
+                        (input)="focusPin.set(inputValue($event))"
+                      />
+                    </div>
+                  </div>
+                  <div
+                    hlmField
+                    [forceInvalid]="
+                      confirmedFocusPin() !== '' && focusPin() !== confirmedFocusPin()
+                    "
+                  >
+                    <label hlmFieldLabel class="visually-hidden" for="repeat-focus-pin">
+                      Repeat Pulchra PIN
+                    </label>
+                    <div hlmInputGroup>
+                      <span hlmInputGroupAddon aria-hidden="true">
+                        <ng-icon name="lucideKeyRound" />
+                      </span>
+                      <input
+                        hlmInputGroupInput
+                        id="repeat-focus-pin"
+                        name="repeatFocusPin"
+                        type="password"
+                        inputmode="numeric"
+                        autocomplete="new-password"
+                        minlength="4"
+                        maxlength="12"
+                        placeholder="Repeat PIN*"
+                        [attr.aria-invalid]="
+                          confirmedFocusPin() !== '' && focusPin() !== confirmedFocusPin()
+                        "
+                        [value]="confirmedFocusPin()"
+                        (input)="confirmedFocusPin.set(inputValue($event))"
+                      />
+                    </div>
+                    @if (
+                      confirmedFocusPin() !== '' && focusPin() !== confirmedFocusPin()
+                    ) {
+                      <hlm-field-error forceShow>PINs must match.</hlm-field-error>
+                    }
+                  </div>
+                </div>
+              }
+            </section>
+            }
+
+            <div class="wizard-actions">
+              @if (enrollmentStep() !== 'credentials') {
+                <button hlmBtn type="button" variant="ghost" (click)="previousEnrollmentStep()" [disabled]="authenticationBusy()">
+                  Back
+                </button>
+              }
+            <button hlmBtn size="lg" type="submit" [disabled]="authenticationBusy() || !enrollmentSubmissionReady()">
+              @if (authenticationBusy()) {
+                <hlm-spinner aria-hidden="true" />
+              }
+              @if (authenticationBusy()) {
+                Creating account...
+              } @else if (enrollmentStep() === 'unlock') {
+                Create Account
+              } @else {
+                Continue
+              }
+            </button>
+            </div>
+          </form>
+        } @else {
+          <header class="account-heading">
+            @if (mfaRequired()) {
+              <h1 id="account-title">Authentication code</h1>
+              <p>Enter the six-digit code from your authenticator app.</p>
+            } @else {
+              <h1 id="account-title">Sign in</h1>
+              <p>
+                New user?
+                <button
+                  class="account-mode-link"
+                  type="button"
+                  (click)="createAnotherAccount()"
+                  [disabled]="authenticationBusy() || prototype.busy() || ui.busy()"
+                >
+                  Create an account
+                </button>
+              </p>
+            }
+          </header>
+
+          <form class="account-form" (ngSubmit)="unlock()" novalidate>
+            @if (mfaRequired()) {
+              <div hlmField class="account-otp-field">
+                <label hlmFieldLabel class="visually-hidden" for="login-mfa-code">
+                  Six-digit authentication code
+                </label>
+                <div class="account-otp-control">
+                  <brn-input-otp
+                    hlmInputOtp
+                    [length]="6"
+                    inputId="login-mfa-code"
+                    inputAutocomplete="one-time-code"
+                    inputMode="numeric"
+                    [disabled]="authenticationBusy() || ui.busy()"
+                    [ngModel]="mfaCode()"
+                    (ngModelChange)="mfaCode.set($event)"
+                    name="loginMfaCode"
+                  >
+                    <div hlmInputOtpGroup>
+                      <hlm-input-otp-slot class="size-10" [index]="0" />
+                      <hlm-input-otp-slot class="size-10" [index]="1" />
+                      <hlm-input-otp-slot class="size-10" [index]="2" />
+                      <hlm-input-otp-slot class="size-10" [index]="3" />
+                      <hlm-input-otp-slot class="size-10" [index]="4" />
+                      <hlm-input-otp-slot class="size-10" [index]="5" />
+                    </div>
+                  </brn-input-otp>
+                </div>
+              </div>
+            } @else {
+              <div hlmField>
+                <label hlmFieldLabel class="visually-hidden" for="login-username">Username</label>
+                <div hlmInputGroup>
+                  <span hlmInputGroupAddon aria-hidden="true">
+                    <ng-icon name="lucideUser" />
+                  </span>
+                  <input
+                    hlmInputGroupInput
+                    id="login-username"
+                    name="loginUsername"
+                    type="text"
+                    autocomplete="username"
+                    maxlength="64"
+                    placeholder="Username"
+                    [value]="username()"
+                    (input)="username.set(inputValue($event))"
+                  />
+                </div>
+              </div>
+
+              <div hlmField>
+                <label hlmFieldLabel class="visually-hidden" for="login-passphrase">Password</label>
+                <div hlmInputGroup>
+                  <span hlmInputGroupAddon aria-hidden="true">
+                    <ng-icon name="lucideLockKeyhole" />
+                  </span>
+                  <input
+                    hlmInputGroupInput
+                    id="login-passphrase"
+                    name="loginPassphrase"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="128"
+                    placeholder="Password"
+                    [value]="passphrase()"
+                    (input)="passphrase.set(inputValue($event))"
+                  />
+                </div>
+              </div>
+            }
+
+            <button
+              hlmBtn
+              size="lg"
+              type="submit"
+              [disabled]="
+                authenticationBusy() ||
+                ui.busy() ||
+                !unlockSubmissionReady()
+              "
+            >
+              @if (authenticationBusy() || ui.busy()) {
+                <hlm-spinner aria-hidden="true" />
+              }
+              @if (mfaRequired()) {
+                {{ authenticationBusy() || ui.busy() ? 'Verifying...' : 'Verify' }}
+              } @else {
+                {{ authenticationBusy() || ui.busy() ? 'Signing in...' : 'Login' }}
+              }
+            </button>
+
+            @if (mfaRequired()) {
+              <button
+                class="account-mode-link account-mode-link--standalone"
+                type="button"
+                (click)="returnToCredentials()"
+                [disabled]="authenticationBusy() || ui.busy()"
+              >
+                Back to sign in
+              </button>
+            }
+          </form>
+        }
+      </section>
+    } @else if (accountRestartRequired()) {
+      <section class="account-surface privacy-shield" aria-labelledby="account-title">
+        <header class="account-heading">
+          <h1 id="account-title">Restart Pulchra to continue</h1>
+          <p>
+            Profile setup is complete. Reopen Pulchra and sign in to continue.
+          </p>
+        </header>
+      </section>
+    } @else {
+      <section class="account-onboarding" aria-label="Community setup">
+        <router-outlet />
+      </section>
+    }
+
+    @if (!communitySetupReady() && (authenticationStatus() === null || authenticationStatus()?.kind === 'ready') && !mfaRequired()) {
+      <p class="account-version" aria-label="Application version"
+        [style.visibility]="authenticationStatus()?.kind === 'ready' ? null : 'hidden'">
+        Version {{ appVersion() ?? 'unavailable' }}
+      </p>
+    }
+  </div>
+  @if (!communitySetupReady()) {
+    <app-about-pulchra />
+  }
+</div>

@@ -1,0 +1,12 @@
+<pm-user-display
+  [userID]="profile()?.userID" [userSnapshot]="profile()"
+  [profilePicturePreviewUrl]="profilePreview()?.avatarUrl ?? null"
+  [presenceStatus]="user()?.status"
+  [isBot]="isBot()" [roleIcon]="roleIcon()"
+  [showProfilePicture]="showProfilePicture()" [showDisplayName]="showDisplayName()"
+  [animateDisplayName]="animateDisplayName()"
+  [showUsername]="showUsername()" [showActivityStatus]="showActivityStatus() && !awaitingOwnProfile()"
+  [profilePictureSize]="profilePictureSize()" [clickable]="clickable()"
+  [displayNameSize]="displayNameSize()" [usernameSize]="usernameSize()"
+  [contentGap]="contentGap()" [profilePictureLoadImmediately]="true"
+/>

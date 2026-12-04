@@ -1,0 +1,48 @@
+@for (entry of overlays.entries(); track entry.id; let index = $index) {
+  @if (isVisible(entry)) {
+    @if (hasBackdrop(entry)) {
+      <div
+        class="overlay-backdrop"
+        [ngClass]="backdropClasses(entry)"
+        [ngStyle]="backdropStyle(entry, index)"
+        (pointerdown)="closeFromBackdrop(entry)">
+      </div>
+    }
+
+    <ng-template [pmOverlayLayer]="entry">
+    <div
+      class="overlay-panel"
+      [pmPopoverGeometry]="entry.kind === 'popover' || entry.kind === 'tooltip'"
+      (geometryChange)="updatePopoverGeometry(entry, $event)"
+      [class.overlay-panel--dialog]="entry.kind === 'dialog'"
+      [class.overlay-panel--popover]="entry.kind === 'popover'"
+      [class.overlay-panel--prompt]="entry.kind === 'prompt'"
+      [class.overlay-panel--tooltip]="entry.kind === 'tooltip'"
+      [attr.id]="entry.id"
+      [attr.data-overlay-id]="entry.id"
+      [attr.role]="entry.kind === 'dialog' ? 'dialog' : entry.kind === 'tooltip' ? 'tooltip' : null"
+      [attr.aria-modal]="entry.kind === 'dialog' ? true : null"
+      [attr.aria-label]="entry.config.ariaLabel ?? null"
+      [ngClass]="panelClasses(entry)"
+      [ngStyle]="panelStyle(entry, index)"
+      (pointerenter)="panelPointerEnter(entry, $event)"
+      (pointerleave)="panelPointerLeave(entry, $event)"
+      (pointercancel)="panelPointerCancel(entry, $event)">
+      @if (componentContent(entry); as component) {
+        <ng-container
+          *ngComponentOutlet="
+            component;
+            inputs: componentInputs(entry);
+            injector: entry.injector
+          ">
+        </ng-container>
+      } @else if (templateContent(entry); as template) {
+        <ng-container
+          [ngTemplateOutlet]="template"
+          [ngTemplateOutletContext]="entry.templateContext">
+        </ng-container>
+      }
+    </div>
+    </ng-template>
+  }
+}

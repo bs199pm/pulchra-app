@@ -1,0 +1,113 @@
+@let displayUser = user();
+@let displayNameLayers = styledDisplayNameLayers();
+@let isBlocked = interactionBlocked();
+@let concealIdentity = identityConcealed();
+
+<div
+  class="user-display-container"
+  [style.gap.rem]="contentGap"
+  [class.user-display-container--clickable]="clickable && !!profileRoute()"
+>
+  @if (showProfilePicture) {
+    <a
+      class="profile-picture-container"
+      [style.--size.px]="profilePictureSize"
+      [routerLink]="clickable ? profileRoute() : null"
+      [attr.aria-label]="clickable && profileRoute() ? 'View user profile' : null"
+      (click)="handleProfileLinkClick($event)"
+    >
+      <div
+        class="pfp"
+        [class.pfp--blocked]="concealIdentity"
+        [style.clip-path]="showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked ? profilePictureClipPath() : null"
+        [style.background-color]="concealIdentity
+          ? null
+          : (profilePicturePreviewUrl() || displayUser?.profilePicture?.imageMediaID ? 'transparent'
+            : (displayUser?.profilePicture?.backgroundColor ?? defaultProfilePictureBackgroundColor()))"
+      >
+        @if (concealIdentity) {
+          <google-icon
+            aria-hidden="true"
+            [size]="profilePictureSize * 0.6"
+            [fill]="1"
+          >close</google-icon>
+        } @else if (profilePicturePreviewUrl(); as preview) {
+          <img class="profile-picture-preview" [src]="preview" [alt]="(displayUser?.displayName ?? 'Unknown user') + ' profile picture'" />
+        } @else if (displayUser?.profilePicture?.imageMediaID; as imageMediaID) {
+          <media-display
+            [mediaID]="imageMediaID"
+            [avatarOwner]="displayUser?.userID"
+            [loadImmediately]="profilePictureLoadImmediately()"
+            [alt]="(displayUser?.displayName ?? 'Unknown user') + ' profile picture'"
+            fallbackLabel=""
+          >
+            <span
+              mediaFallback
+              class="avatar-initials avatar-fallback"
+              aria-hidden="true"
+              [style.background-color]="displayUser?.profilePicture?.backgroundColor ?? defaultProfilePictureBackgroundColor()"
+            >{{ initials() }}</span>
+          </media-display>
+        } @else {
+          <span class="avatar-initials">{{ initials() }}</span>
+        }
+      </div>
+
+      @if (showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked) {
+        <div 
+          class="status-indicator"
+          role="img"
+          [style.--cutout-size.%]="statusIndicatorDiameterPercent" 
+          [ngClass]="activityStatus()"
+          [attr.data-status]="activityStatus()"
+          [attr.aria-label]="'Presence: ' + activityStatus()"
+          [attr.title]="activityStatus()"
+        ></div>
+      }
+    </a>
+  }
+
+  @if (showDisplayName || showUsername) {
+    <div class="identifier-container">
+      @if (showDisplayName) {
+        <a
+          class="display-name font-semibold"
+          [class.display-name--blocked]="concealIdentity"
+          [class.display-name--bot]="isBot() && !concealIdentity"
+          [class.display-name--role]="!!roleIcon() && !concealIdentity"
+          [class.display-name--styled]="!!displayNameLayers"
+          [ngClass]="displayNameSize"
+          [routerLink]="clickable ? profileRoute() : null"
+          (click)="handleProfileLinkClick($event)"
+        >
+          <span
+            class="display-name-paint"
+            [readyNameFonts]="concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user')"
+            [nameFont]="displayNameLayers?.container?.['font-family']"
+            [ngStyle]="displayNameLayers?.container ?? null"
+          >
+            @if (displayNameLayers?.outline) {
+              <span class="display-name-outline" aria-hidden="true" [ngStyle]="displayNameLayers?.outline ?? null">{{ concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user') }}</span>
+            }
+            <span class="display-name-fill" [ngStyle]="displayNameLayers?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user') }}</span>
+          </span>
+          @if (!concealIdentity && roleIcon(); as icon) {
+            <img class="role-icon" [src]="icon.url" (mouseenter)="roleIconImage.src = icon.animatedUrl || icon.url" (mouseleave)="roleIconImage.src = icon.url" #roleIconImage [alt]="'Role: ' + icon.name" [attr.data-role-id]="icon.roleId" [hlmTooltip]="icon.name" position="top" width="16" height="16" />
+          }
+          @if (isBot() && !concealIdentity) {
+            <span class="bot-indicator" role="img" aria-label="Bot (automated system)" hlmTooltip="Bot" position="top"><ng-icon name="lucideBot" size="16" aria-hidden="true" /></span>
+          }
+        </a>
+      }
+
+      @if (showUsername) {
+        <p class="username" [ngClass]="usernameSize">
+          {{ concealIdentity ? '' : displayUser?.username }}
+          @if (isBot() && !concealIdentity && !showDisplayName) {
+            <span class="bot-indicator" role="img" aria-label="Bot (automated system)" hlmTooltip="Bot" position="top"><ng-icon name="lucideBot" size="16" aria-hidden="true" /></span>
+          }
+        </p>
+      }
+    </div>
+  }
+</div>

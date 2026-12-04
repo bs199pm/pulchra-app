@@ -1,0 +1,33 @@
+:host { display:block; height:100%; min-height:0; overflow:hidden; }
+.skeleton-panel { width:var(--profile-panel-width, min(100%, 960px, calc(12.5vw + 672px))); margin-inline:auto; min-height:100%; height:100%; display:flex; flex-direction:column; border-inline:1px solid var(--border); }
+header { display:flex; align-items:flex-start; gap:1.5rem; padding:clamp(1rem,2vw,1.5rem) clamp(1rem,4vw,3rem) 1rem; flex-shrink:0; }
+.avatar { width:6rem; flex-shrink:0; }
+.identity { min-width:0; flex:1; padding-top:.25rem; }
+.name { width:70%; max-width:15rem; height:2rem; }
+.joined { width:8rem; max-width:80%; height:.75rem; margin-top:1.25rem; }
+.stats { display:flex; gap:1rem; margin-top:1.25rem; }
+.stats app-skeleton { width:6rem; max-width:30%; height:.875rem; }
+.actions { display:flex; gap:.5rem; }
+.actions app-skeleton { width:2rem; height:2rem; }
+.tabs { display:grid; grid-template-columns:1fr 1fr; place-items:center; min-height:3.25rem; border-bottom:1px solid var(--border); flex-shrink:0; }
+.tabs app-skeleton { width:4rem; height:1rem; }
+.posts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; flex-shrink:0; overflow:hidden; }
+.posts app-skeleton { aspect-ratio:3/4; border-radius:0; }
+.chat { display:flex; flex:1; min-height:0; flex-direction:column; gap:1.5rem; padding:1rem .5rem .5rem; overflow:hidden; }
+.message { display:flex; gap:.75rem; }
+.message-avatar { width:2.25rem; flex-shrink:0; }
+.message > div { flex:1; min-width:0; }
+.message-name { width:7rem; height:.875rem; margin-bottom:.625rem; }
+.message-line { width:65%; height:.875rem; }
+.message:nth-child(2) .message-line { width:45%; }
+.composer { min-height:3rem; margin-top:auto; flex-shrink:0; }
+@media(max-width:48rem) { .skeleton-panel { border-inline:0; } .posts { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:36rem) {
+  header { flex-wrap:wrap; gap:.875rem; padding:1rem; }
+  .avatar { width:4rem; }
+  .name { height:1.25rem; }
+  .joined { margin-top:.75rem; }
+  .stats { gap:.5rem; margin-top:.75rem; }
+  .stats app-skeleton { height:.625rem; }
+  .actions { margin-left:auto; }
+}

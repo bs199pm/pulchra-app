@@ -1,0 +1,363 @@
+<section class="permissions-editor" aria-labelledby="channel-access-heading">
+  <div class="permissions-heading">
+    <div>
+      <h3 id="channel-access-heading" class="text-base font-semibold">Channel access</h3>
+      <p class="text-sm text-muted-foreground">
+        Choose who can find and open this channel. Add advanced permission changes only when needed.
+      </p>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div hlmAlert variant="destructive">
+      <p hlmAlertDescription>{{ error() }}</p>
+    </div>
+  }
+  @if (notice()) {
+    <div hlmAlert variant="success">
+      <p hlmAlertDescription>{{ notice() }}</p>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="permissions-loading" role="status" aria-label="Loading channel access">
+      @for (placeholder of loadingPlaceholders; track placeholder) {
+        <div class="permission-skeleton-row" aria-hidden="true">
+          <div class="permission-skeleton-copy">
+            <app-skeleton class="h-4 w-36" shape="text" />
+            <app-skeleton class="h-3 w-56 max-w-full" shape="text" />
+          </div>
+          <app-skeleton class="h-9 w-20" />
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="default-access" hlmItem variant="outline">
+      <div hlmItemContent>
+        <div hlmItemTitle>
+          <span
+            class="markdown-mention markdown-role-mention"
+            [style.--role-mention-color]="memberRole()?.color"
+          >@member</span>
+        </div>
+      </div>
+      <div hlmItemActions class="default-access-actions">
+        <button
+          hlmBtn
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="Edit @member permissions"
+          [disabled]="saving()"
+          (click)="selectMember()"
+        >
+          Edit
+        </button>
+      </div>
+    </div>
+
+    <div class="override-sections">
+      @for (section of overwriteSections(); track section.subjectType) {
+        <section
+          class="access-section"
+          [attr.aria-labelledby]="'channel-' + section.subjectType + '-overrides-heading'"
+        >
+          <div class="access-section-heading">
+            <div>
+              <h4
+                class="font-medium"
+                [id]="'channel-' + section.subjectType + '-overrides-heading'"
+              >{{ section.title }}</h4>
+              <p class="text-sm text-muted-foreground">{{ section.description }}</p>
+            </div>
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              size="sm"
+              [disabled]="saving()"
+              (click)="beginAdd(section.subjectType)"
+            >
+              {{ section.subjectType === 'role' ? 'Add role' : 'Add person' }}
+            </button>
+          </div>
+
+          @if (addingSubjectType() === section.subjectType) {
+            <div class="add-access-panel" aria-label="Add channel access">
+              <div class="add-access-heading">
+                <div>
+                  <h5 class="font-medium">
+                    {{ section.subjectType === 'role' ? 'Choose a role' : 'Choose a person' }}
+                  </h5>
+                  <p class="text-sm text-muted-foreground">
+                    Selecting {{ section.subjectType === 'role' ? 'a role' : 'a person' }} starts
+                    with View channel enabled. Review and save the rule next.
+                  </p>
+                </div>
+                <button hlmBtn type="button" variant="ghost" size="sm" (click)="cancelAdd()">
+                  Cancel
+                </button>
+              </div>
+
+              @if (section.subjectType === 'role') {
+                <div hlmField>
+                  <label hlmFieldLabel for="channel-role-search">Search roles</label>
+                  <input
+                    hlmInput
+                    id="channel-role-search"
+                    #roleSearch
+                    [value]="roleQuery()"
+                    (input)="setRoleQuery(roleSearch.value)"
+                    placeholder="Start typing a role name"
+                    autofocus
+                  >
+                  <mention-role-search
+                    [query]="roleQuery()"
+                    [disabledRoleReasons]="nonOverridableRoleReasons"
+                    (roleSelected)="selectRole($event)"
+                  />
+                  <p hlmFieldDescription>
+                    Site administrators always have access to every channel and do not need a rule.
+                  </p>
+                </div>
+              } @else {
+                <div hlmField>
+                  <label hlmFieldLabel for="channel-user-search">Search people</label>
+                  <input
+                    hlmInput
+                    id="channel-user-search"
+                    #userSearch
+                    [value]="userQuery()"
+                    (input)="userQuery.set(userSearch.value)"
+                    placeholder="Start typing a username"
+                    autofocus
+                  >
+                  <mention-user-search
+                    [query]="userQuery()"
+                    (userSelected)="selectUser($event)"
+                  />
+                </div>
+              }
+
+              @if (addSubjectNotice()) {
+                <div hlmAlert>
+                  <p hlmAlertDescription>{{ addSubjectNotice() }}</p>
+                </div>
+              }
+            </div>
+          }
+
+          @if (section.overwrites.length > 0) {
+            <div hlmItemGroup [attr.aria-label]="section.title">
+              @for (
+                overwrite of section.overwrites;
+                track overwrite.subjectType + ':' + overwrite.subjectID
+              ) {
+                <div hlmItem variant="outline">
+                  <div hlmItemContent>
+                    @if (overwrite.subjectType === 'user') {
+                      <user-display
+                        class="permission-user-display"
+                        [userID]="overwrite.subjectID"
+                        [clickable]="false"
+                        [showActivityStatus]="false"
+                        [profilePictureSize]="32"
+                        displayNameSize="text-sm"
+                        usernameSize="text-xs"
+                      />
+                    } @else {
+                      <div hlmItemTitle>{{ subjectLabel(overwrite) }}</div>
+                    }
+                  </div>
+                  <div hlmItemActions>
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      [disabled]="saving()"
+                      (click)="selectOverwrite(overwrite)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="destructive-ghost"
+                      size="icon-sm"
+                      [attr.aria-label]="'Delete access for ' + subjectLabel(overwrite)"
+                      [attr.title]="'Delete access for ' + subjectLabel(overwrite)"
+                      [disabled]="saving()"
+                      (click)="removeOverwrite(overwrite)"
+                    >
+                      @if (isDeletingOverwrite(overwrite)) {
+                        <hlm-spinner aria-label="Deleting channel access" />
+                      } @else {
+                        <ng-icon name="lucideTrash2" />
+                      }
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          } @else {
+            <div hlmEmpty class="access-empty">
+              <div hlmEmptyHeader>
+                <p hlmEmptyTitle>{{ section.emptyTitle }}</p>
+                <p hlmEmptyDescription>{{ section.emptyDescription }}</p>
+              </div>
+            </div>
+          }
+        </section>
+      }
+    </div>
+
+    @if (selectedSubjectID()) {
+      <section class="rule-editor" aria-labelledby="selected-access-rule-heading">
+        <div class="rule-editor-heading">
+          <div>
+            <h4 id="selected-access-rule-heading" class="font-medium">
+              {{ selectedLabel() }} access
+            </h4>
+            <p class="text-sm text-muted-foreground">
+              {{ isEditingMember()
+                ? 'These settings become the default for everyone in the channel.'
+                : 'This rule applies after the default @member setting.' }}
+            </p>
+          </div>
+          <span hlmBadge variant="secondary">
+            {{ isEditingMember()
+              ? 'Default'
+              : (selectedSubjectType() === 'role' ? 'Role' : 'Person') }}
+          </span>
+        </div>
+
+        <fieldset hlmFieldSet>
+          <legend hlmFieldLegend>Channel visibility</legend>
+          <p hlmFieldDescription>
+            Default follows @member. Allow grants access. Block explicitly removes access.
+          </p>
+          <hlm-toggle-group
+            type="single"
+            variant="outline"
+            [nullable]="false"
+            [value]="permissionSetting('channel.view')"
+            [disabled]="saving()"
+            (valueChange)="setPermission('channel.view', $any($event))"
+          >
+            <button class="permission-setting-default" hlmToggleGroupItem type="button" value="inherit">
+              Default
+            </button>
+            <button class="permission-setting-allow" hlmToggleGroupItem type="button" value="allow">
+              Allow
+            </button>
+            <button class="permission-setting-block" hlmToggleGroupItem type="button" value="deny">
+              Block
+            </button>
+          </hlm-toggle-group>
+        </fieldset>
+
+        <div hlmCollapsible class="advanced-permissions">
+          <button
+            hlmBtn
+            hlmCollapsibleTrigger
+            type="button"
+            variant="outline"
+            class="advanced-permissions-trigger"
+          >
+            Advanced permissions
+            @if (advancedSettingCount() > 0) {
+              <span hlmBadge variant="secondary">{{ advancedSettingCount() }} changed</span>
+            }
+          </button>
+          <div hlmCollapsibleContent class="advanced-permissions-content">
+            <p class="text-sm text-muted-foreground">
+              Leave a permission on Default unless this role or person needs an exception.
+              Global role permissions still set the maximum access that can be granted.
+            </p>
+            @for (group of permissionGroups(); track group.label; let groupIndex = $index) {
+              <section
+                hlmCollapsible
+                class="permission-group"
+                [attr.aria-labelledby]="'channel-permission-group-' + groupIndex"
+              >
+                <button
+                  hlmBtn
+                  hlmCollapsibleTrigger
+                  type="button"
+                  variant="ghost"
+                  class="permission-group-trigger"
+                >
+                  <span [id]="'channel-permission-group-' + groupIndex">{{ group.label }}</span>
+                  <ng-icon
+                    class="permission-group-chevron"
+                    name="lucideChevronRight"
+                    aria-hidden="true"
+                  />
+                </button>
+                <div hlmCollapsibleContent class="permission-list">
+                  @for (permission of group.permissions; track permission) {
+                    <div class="permission-row">
+                      <span class="permission-name" [title]="permission">
+                        {{ permissionLabel(permission) }}
+                      </span>
+                      <hlm-toggle-group
+                        type="single"
+                        variant="outline"
+                        size="sm"
+                        [nullable]="false"
+                        [value]="permissionSetting(permission)"
+                        [disabled]="saving()"
+                        [attr.aria-label]="permissionLabel(permission)"
+                        (valueChange)="setPermission(permission, $any($event))"
+                      >
+                        <button class="permission-setting-default" hlmToggleGroupItem type="button" value="inherit">
+                          Default
+                        </button>
+                        <button class="permission-setting-allow" hlmToggleGroupItem type="button" value="allow">
+                          Allow
+                        </button>
+                        <button class="permission-setting-block" hlmToggleGroupItem type="button" value="deny">
+                          Block
+                        </button>
+                      </hlm-toggle-group>
+                    </div>
+                  }
+                </div>
+              </section>
+            }
+          </div>
+        </div>
+
+        <div class="permission-actions">
+          <button
+            hlmBtn
+            type="button"
+            variant="destructive"
+            [disabled]="saving()"
+            (click)="remove()"
+          >
+            {{ isEditingMember() ? 'Reset @member rule' : 'Remove access' }}
+          </button>
+          <div class="permission-actions-primary">
+            <button
+              hlmBtn
+              type="button"
+              variant="outline"
+              [disabled]="saving()"
+              (click)="cancelEdit()"
+            >
+              Cancel
+            </button>
+            <button hlmBtn type="button" [disabled]="saving()" (click)="save()">
+              @if (saving()) {
+                <hlm-spinner aria-label="Saving channel access" />
+              }
+              Save access
+            </button>
+          </div>
+        </div>
+      </section>
+    }
+  }
+</section>

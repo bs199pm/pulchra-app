@@ -1,0 +1,115 @@
+<section class="panel table-panel" aria-labelledby="punishments-heading">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <h3 id="punishments-heading">Punishments</h3>
+      @if (canAdd()) {<button hlmBtn size="icon-sm" type="button" aria-label="Add punishment" title="Add punishment" (click)="addOpen.set(true)"><ng-icon name="lucidePlus" aria-hidden="true" /></button>}
+    </div>
+    <div hlmInputGroup class="w-full sm:w-80">
+      <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+      <input hlmInputGroupInput id="punishment-search" [formControl]="filters.controls.search" type="search" maxlength="128"
+      aria-label="Search punishments" placeholder="Search punishments..." title="Search punishments, report IDs, members, actions, statuses, or reasons" />
+    </div>
+  </div>
+  @if (notice()) {<p role="status">{{ notice() }}</p>}
+  @if (error()) {<p class="error" role="alert">{{ error() }}</p>}
+
+  <div class="table-frame overflow-hidden rounded-md border">
+    <div hlmTableContainer class="table-viewport" role="region" aria-label="Punishments">
+      <table hlmTable aria-labelledby="punishments-heading" [attr.aria-busy]="loading()">
+        <thead hlmTHead>
+          @for (group of table.getHeaderGroups(); track group.id) {
+            <tr hlmTr>@for (header of group.headers; track header.id) {
+              <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                <div class="flex items-center gap-1">
+                  @if (header.column.getCanSort()) {
+                  <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                    [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                    (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                    {{ header.column.columnDef.header }}
+                    <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                  </button>
+                  } @else {<span class="flex h-7 items-center">{{ header.column.columnDef.header }}</span>}
+                  @if (header.column.id === 'state' || header.column.id === 'action' || header.column.id === 'subject') {
+                    <hlm-popover align="start" sideOffset="5">
+                      <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                        <ng-icon name="lucideListFilter" aria-hidden="true" />
+                      </button>
+                      <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                        @switch (header.column.id) {
+                          @case ('state') {
+                            <label for="punishment-state">Status</label>
+                            <hlm-select [formControl]="filters.controls.state" [itemToString]="punishmentStateLabel">
+                              <hlm-select-trigger buttonId="punishment-state" class="w-full" aria-label="Filter punishment status"><hlm-select-value placeholder="All statuses" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Status">
+                                <hlm-select-item value="">All statuses</hlm-select-item>
+                                @for (state of states; track state.value) {<hlm-select-item [value]="state.value">{{ state.label }}</hlm-select-item>}
+                              </hlm-select-content>
+                            </hlm-select>
+                          }
+                          @case ('action') {
+                            <label for="punishment-action">Action</label>
+                            <hlm-select [formControl]="filters.controls.action" [itemToString]="actionLabel">
+                              <hlm-select-trigger buttonId="punishment-action" class="w-full" aria-label="Filter punishment action"><hlm-select-value placeholder="All actions" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Action">
+                                <hlm-select-item value="">All actions</hlm-select-item>
+                                @for (action of actions; track action.value) {<hlm-select-item [value]="action.value">{{ action.label }}</hlm-select-item>}
+                              </hlm-select-content>
+                            </hlm-select>
+                          }
+                          @case ('subject') {<label for="punishment-subject">Member identity</label><input hlmInput id="punishment-subject" [formControl]="filters.controls.subject" placeholder="All members" />}
+                        }
+                      </hlm-popover-content>
+                    </hlm-popover>
+                  }
+                </div>
+              </th>
+            }</tr>
+          }
+        </thead>
+        <tbody hlmTBody>
+          @for (row of visible(); track row.id) {
+            <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+              <td hlmTd>
+                @if (cell.column.id === 'action' || cell.column.id === 'reason') {<span class="punishment-text">{{ cell.getValue() }}</span>}
+                @else {<ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" />}
+              </td>
+            }</tr>
+          } @empty {
+            @if (loading() && !loaded()) {<tr hlmTr><td hlmTd colspan="7"><app-skeleton-layout label="Loading punishments" layout="table" [columns]="7" /></td></tr>}
+            @else if (loaded() && !error()) {<tr hlmTr><td hlmTd colspan="7" class="h-24 text-center">{{ rows().length ? 'No punishments match these filters.' : 'No punishments applied yet.' }}</td></tr>}
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="table-pagination">
+    <nav hlmPagination aria-label="Punishment pages" class="ml-auto mr-0 w-auto justify-end">
+      <ul hlmPaginationContent>
+        <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+          [disabled]="currentPage() === 0" (click)="page.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+        <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+        <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+          [disabled]="currentPage() + 1 >= pages()" (click)="page.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+      </ul>
+    </nav>
+  </div>
+</section>
+
+<ng-template #memberCell let-cell>
+  <a [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'members']" [queryParams]="{member: cell.row.original.subject}"
+    aria-label="View member"><user-display [userID]="'profile05_' + cell.row.original.subject" [showActivityStatus]="false" [clickable]="false" [profilePictureSize]="28" /></a>
+</ng-template>
+<ng-template #statusCell let-cell>
+  @let state = cell.row.original.state;
+  <span class="list-status" [attr.data-tone]="state === 'active' ? 'danger' : state === 'pending' ? 'warning' : 'muted'"><span class="list-status-dot" aria-hidden="true"></span>{{ punishmentStateLabel(state) }}</span>
+</ng-template>
+<ng-template #startedCell let-cell>{{ (date(cell.row.original.starts_ms) | date:'medium') ?? 'Unknown' }}</ng-template>
+<ng-template #expiresCell let-cell>{{ cell.row.original.expires_ms ? ((date(cell.row.original.expires_ms) | date:'medium') ?? 'Unknown') : 'No expiry' }}</ng-template>
+<ng-template #reportCell let-cell>
+  @if (cell.row.original.report_id; as reportId) {
+    <a hlmBtn variant="link" size="sm" [routerLink]="['/a/c', context.scope()?.id, 'community-management', 'reports', reportId]"
+      [title]="reportId" [attr.aria-label]="'Open report ' + reportId">{{ reportId.slice(0, 12) }}...</a>
+  } @else {<span class="text-muted-foreground">No linked report</span>}
+</ng-template>
+@if (addOpen()) {<app-community-add-punishment (closed)="addOpen.set(false)" (applied)="punishmentApplied()" />}

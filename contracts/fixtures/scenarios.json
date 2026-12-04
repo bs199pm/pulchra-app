@@ -1,0 +1,42 @@
+[
+  {
+    "name": "offline",
+    "state": "offline",
+    "rows": [{"resource_id":"resource_mock-offline","title":"Offline","state":"offline","validation_state":null}]
+  },
+  {
+    "name": "pending-dependency",
+    "state": "pending_dependency",
+    "rows": [{"resource_id":"resource_mock-pending","title":"Waiting for dependency","state":"pending_dependency","validation_state":"pending_dependencies"}]
+  },
+  {
+    "name": "opaque-authorized",
+    "state": "opaque_authorized",
+    "rows": [{"resource_id":"resource_mock-opaque","title":"Authorized encrypted item","state":"opaque_authorized","validation_state":"opaque_authorized"}]
+  },
+  {
+    "name": "quarantine",
+    "state": "quarantined",
+    "rows": [{"resource_id":"resource_mock-quarantine","title":"Quarantined item","state":"quarantined","validation_state":"quarantined"}]
+  },
+  {
+    "name": "governance-fork",
+    "state": "governance_fork",
+    "rows": [{"resource_id":"resource_mock-fork","title":"Governance fork","state":"governance_fork","validation_state":"authorized"}]
+  },
+  {
+    "name": "conflict",
+    "state": "conflict",
+    "rows": [{"resource_id":"resource_mock-conflict","title":"Conflicting heads","state":"conflict","validation_state":"application_valid"}]
+  },
+  {
+    "name": "decryptable",
+    "state": "decryptable",
+    "rows": [{"resource_id":"resource_mock-decryptable","title":"Decryptable item","state":"decryptable","validation_state":"decryptable"}]
+  },
+  {
+    "name": "ready",
+    "state": "ready",
+    "rows": [{"resource_id":"resource_mock-ready","title":"Ready item","state":"ready","validation_state":"application_valid"}]
+  }
+]

@@ -1,0 +1,18 @@
+@let displayChannel = channel();
+<div channelPresentation [name]="displayChannel?.name" [description]="displayChannel?.description"
+  [nsfw]="displayChannel?.nsfw ?? false" [hasImage]="!!displayChannel?.mediaID"
+  [anonymous]="displayChannel?.anonymousEnabled === true"
+  [unreadCount]="unreadCount()" [compact]="compact()" [read]="read()" [showDescription]="showDescription()">
+      @if (stillIconID(); as icon) {
+        <media-display class="channel-icon-still" [class.channel-icon-hidden]="animatedIcon()?.imageReady() ?? false"
+          [mediaID]="icon" [channelID]="channelID()" [animate]="!!displayChannel?.stillMediaID"
+          [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+        @if (selected() && displayChannel?.mediaID && displayChannel?.mediaID !== displayChannel?.stillMediaID) {
+          <media-display #animatedIcon class="channel-icon-animated" [class.channel-icon-hidden]="!animatedIcon.imageReady()"
+            [mediaID]="displayChannel!.mediaID!" [channelID]="channelID()"
+            [interactive]="false" [channelIcon]="true" alt="Channel icon" fallbackLabel="" />
+        }
+      } @else {
+        <ng-icon name="lucideHash" [size]="compact() ? '18px' : '24px'" aria-hidden="true" />
+      }
+</div>

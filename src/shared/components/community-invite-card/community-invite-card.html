@@ -1,0 +1,19 @@
+@if (preview(); as community) {
+  <a [href]="inviteUri()" [attr.aria-label]="'Preview ' + community.community_name" (click)="open($event)">
+    <community-card [communityName]="community.community_name" [description]="community.description"
+      [avatarUrl]="community.avatar_data_url" [bannerUrl]="community.banner_data_url"
+      [memberCount]="community.approximate_member_count" [createdAtUnixMs]="community.created_at_unix_ms" />
+  </a>
+} @else {
+  <a class="invite-status-card" [href]="inviteUri()" [attr.aria-busy]="loading()"
+    [attr.aria-label]="loading() ? 'Loading community' : 'Invite Unavailable'" (click)="open($event)">
+    @if (loading()) {
+      <hlm-spinner aria-hidden="true" />
+      <h3>Loading community…</h3>
+    } @else {
+      <ng-icon name="lucideUnlink" size="40" aria-hidden="true" />
+      <h3>Invite Unavailable</h3>
+      <p>This invite can’t be opened. It may have expired or reached its use limit.</p>
+    }
+  </a>
+}

@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {packagedDesktop} from './packaged-desktop-fixture.mjs';
+
+test('desktop restart restores the last opened channel and explicit links take precedence',{timeout:150000},async t=>{
+  const fixture=await packagedDesktop(t,'desktop-channel-restore-',{withServer:true});
+  let page=await fixture.launch();
+  await fixture.enroll();
+  await fixture.client.account.setLockOnBlur({enabled:false,passphrase:fixture.password,code:null});
+  const community=await fixture.community();
+  await page.locator('channel-list .channel-button').filter({hasText:'general'}).click();
+  await page.getByRole('button',{name:/Create (uncategorized message board|message board in)/}).first().click();
+  await page.locator('#create-channel-name').fill('Remember this channel');
+  await page.getByRole('button',{name:'Create message board',exact:true}).click();
+  await page.getByRole('heading',{name:'Create a message board',exact:true}).waitFor({state:'hidden'});
+  const channels=()=>page.locator('channel-list .channel-button');
+  await channels().filter({hasText:'general'}).click();
+  await channels().filter({hasText:'Remember this channel'}).click();
+  await page.waitForFunction(()=>document.querySelector('channel-list .channel-button[data-active="true"]')?.textContent.includes('Remember this channel'));
+  await fixture.close();
+  await fixture.client.account.lock();
+  page=await fixture.launch();
+  await page.locator('#login-username').fill(fixture.username);
+  await page.locator('#login-passphrase').fill(fixture.password);
+  await page.locator('.account-form button[type=submit]').click();
+  await channels().first().waitFor();
+  await page.waitForFunction(()=>document.querySelector('channel-list .channel-button[data-active="true"]')?.textContent.includes('Remember this channel'));
+  const general=(await fixture.client.channel.list({parentScopeId:community})).channels.find(row=>row.name==='general');
+  await page.goto(new URL(`/a/c/${community}?selectedChannelID=${general.scopeId}`,page.url()).href);
+  await page.waitForFunction(()=>document.querySelector('channel-list .channel-button[data-active="true"]')?.textContent.includes('general'));
+  assert.ok((await channels().filter({hasText:'general'}).getAttribute('data-active'))==='true');
+  t.diagnostic('A real desktop process restart restored the non-default channel; an explicit channel link overrode it.');
+});

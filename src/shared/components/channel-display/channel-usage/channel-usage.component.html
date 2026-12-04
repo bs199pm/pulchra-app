@@ -1,0 +1,20 @@
+@if (!denied()) {
+<section aria-labelledby="channel-usage-heading">
+ <div class="stats-heading">
+  <button type="button" class="section-toggle" [attr.aria-expanded]="expanded()" aria-controls="channel-usage-content" (click)="expanded.set(!expanded())">
+   <ng-icon class="section-chevron" [class.expanded]="expanded()" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2 id="channel-usage-heading">Usage Stats</h2>
+  </button>
+  <button type="button" class="stats-info" aria-label="About usage stats" hlmTooltip="UTC days. Time counts focused viewing, averaged per unique viewer. Figures update as members sync; unavailable history leaves gaps."><ng-icon name="lucideInfo" size="16px" aria-hidden="true" /></button>
+  <span class="period">14 days &middot; UTC</span>
+ </div>
+  <div class="usage-charts" id="channel-usage-content" [hidden]="!expanded()">
+   @for(chart of charts();track chart.name){
+    <figure [attr.aria-label]="chart.name">
+     <figcaption><h3>{{chart.name}}</h3></figcaption>
+     <app-insights-chart [title]="chart.name" [dates]="chart.dates" [series]="chart.series" [formatValue]="chart.format" />
+    </figure>
+   }
+  </div>
+ 
+</section>
+}

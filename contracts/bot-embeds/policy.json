@@ -1,0 +1,132 @@
+{
+  "maxBytes": 65536,
+  "maxDepth": 16,
+  "maxWidth": 640,
+  "maxHeight": 480,
+  "visibility": {"maxBytes": 2048, "maxTotalBytes": 8192, "maxDepth": 8, "maxNodes": 128},
+  "canvas": {
+    "maxDrawings": 4,
+    "maxCommands": 128,
+    "maxTotalCommands": 256,
+    "maxStrokePoints": 1024,
+    "maxTotalStrokePoints": 4096,
+    "maxPixels": 307200,
+    "maxPathSegments": 256,
+    "maxCoordinate": 4096,
+    "maxTextBytes": 128
+  },
+  "tags": [
+    "member-name",
+    "formatted-message",
+    "canvas",
+    "div",
+    "p",
+    "span",
+    "strong",
+    "em",
+    "h2",
+    "h3",
+    "ul",
+    "ol",
+    "li",
+    "details",
+    "summary",
+    "button",
+    "code",
+    "pre",
+    "br",
+    "input",
+    "select",
+    "channel-picker",
+    "section",
+    "header",
+    "footer",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "caption",
+    "fieldset",
+    "legend",
+    "textarea",
+    "radio-group",
+    "img"
+  ],
+  "events": {
+    "pointerdown": ["canvas"],
+    "pointermove": ["canvas"],
+    "pointerup": ["canvas"],
+    "pointercancel": ["canvas"],
+    "click": [
+      "*"
+    ],
+    "focus": [
+      "*"
+    ],
+    "blur": [
+      "*"
+    ],
+    "input": [
+      "input",
+      "select",
+      "channel-picker",
+      "textarea",
+      "radio-group"
+    ],
+    "change": [
+      "input",
+      "select",
+      "channel-picker",
+      "textarea",
+      "radio-group"
+    ],
+    "expand": [
+      "details"
+    ],
+    "collapse": [
+      "details"
+    ]
+  },
+  "motion": {
+    "maxAnimatedElements": 16,
+    "maxKeyframes": 32,
+    "minDurationMs": 100,
+    "minRepeatedDurationMs": 1000,
+    "minKeyframeIntervalMs": 100,
+    "maxDurationMs": 30000,
+    "maxIterations": 100
+  },
+  "svg": {
+    "maxDrawings": 4,
+    "maxNodes": 128,
+    "maxPathCommands": 128,
+    "maxSegments": 512,
+    "maxPoints": 128,
+    "maxCoordinate": 4096,
+    "attributes": {
+      "svg": {"viewBox":"viewBox","width":"width","height":"height"},
+      "g": {},
+      "rect": {"x":"number","y":"number","width":"size","height":"size","rx":"size","ry":"size"},
+      "circle": {"cx":"number","cy":"number","r":"size"},
+      "ellipse": {"cx":"number","cy":"number","rx":"size","ry":"size"},
+      "line": {"x1":"number","y1":"number","x2":"number","y2":"number"},
+      "polyline": {"points":"points"},
+      "polygon": {"points":"points"},
+      "path": {"d":"path"}
+    },
+    "paint": {
+      "fill":"paint","stroke":"paint","stroke-width":"strokeWidth",
+      "opacity":"opacity","fill-opacity":"opacity","stroke-opacity":"opacity",
+      "stroke-linecap":"butt|round|square","stroke-linejoin":"miter|round|bevel",
+      "fill-rule":"nonzero|evenodd"
+    }
+  },
+  "images": {
+    "maxEncodedBytes": 2097152,
+    "maxDimension": 2048,
+    "maxPixels": 1048576
+  }
+}

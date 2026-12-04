@@ -1,0 +1,77 @@
+:host {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:host > .page {
+  flex: 1 1 auto;
+}
+
+.call-participant-skeleton-user,
+.call-participant-skeleton-statuses {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.call-participant-skeleton-user {
+  min-width: 0;
+}
+
+.call-participant-skeleton-user > app-skeleton {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.call-participant-skeleton-user > div {
+  display: grid;
+  gap: 0.35rem;
+  width: min(12rem, 30vw);
+}
+
+.call-participant-skeleton-user > div app-skeleton:first-child {
+  width: 70%;
+  height: 0.85rem;
+}
+
+.call-participant-skeleton-user > div app-skeleton:last-child {
+  width: 45%;
+  height: 0.65rem;
+}
+
+.call-participant-skeleton-statuses app-skeleton {
+  width: 4.5rem;
+  height: 1.75rem;
+}
+
+.call-state-skeleton > app-skeleton:first-child {
+  width: 5rem;
+  height: 5rem;
+}
+
+.call-state-skeleton > app-skeleton:nth-child(2) {
+  width: 13rem;
+  height: 1.2rem;
+}
+
+.call-state-skeleton > app-skeleton:last-child {
+  width: 18rem;
+  max-width: 70%;
+  height: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .call-participant-skeleton {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .call-participant-skeleton-statuses {
+    width: 100%;
+  }
+
+  .call-participant-skeleton-statuses app-skeleton {
+    flex: 1 1 0;
+  }
+}

@@ -1,0 +1,39 @@
+:host { position:absolute; inset:auto 0 0; z-index:3; display:block; }
+.video-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 1.5rem 1rem 0.75rem;
+  color: var(--media-play-foreground);
+  background: linear-gradient(transparent, var(--media-play-hover-background));
+}
+
+.video-play {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.video-play ng-icon { font-size: 1.375rem; }
+.video-play:hover { opacity: 0.75; }
+.video-play:focus-visible, .video-seek:focus-visible { outline: 2px solid var(--media-play-foreground); outline-offset: 3px; border-radius: 3px; }
+.video-time { flex: 0 0 auto; font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.video-time > span { opacity: 0.65; }
+.video-seek {
+  --video-buffer-color: color-mix(in srgb, var(--media-play-foreground) 55%, transparent);
+  --video-track: linear-gradient(to right, var(--media-play-foreground) var(--progress), transparent var(--progress)), var(--buffered, none);
+  appearance: none; flex: 1; min-width: 0; height: 1.5rem; margin: 0; background: transparent; cursor: pointer;
+}
+.video-seek::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--video-track), color-mix(in srgb, var(--media-play-foreground) 20%, transparent); }
+.video-seek::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -3.5px; border-radius: 50%; background: var(--media-play-foreground); }
+.video-seek::-moz-range-track { height: 3px; border-radius: 2px; background: var(--video-track), color-mix(in srgb, var(--media-play-foreground) 20%, transparent); }
+.video-seek::-moz-range-progress { height: 3px; background: var(--media-play-foreground); }
+.video-seek::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: var(--media-play-foreground); }
+.video-play-error { position: absolute; bottom: 100%; left: 1rem; font-size: 0.8125rem; }

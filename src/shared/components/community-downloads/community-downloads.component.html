@@ -1,0 +1,30 @@
+@if (current(); as row) {
+  <div class="downloads" animate.leave="download-leave" (mouseenter)="hovered.set(true)" (mouseleave)="hovered.set(false)">
+    <button type="button" class="download-trigger" [class.ready]="row.ready && !downloads.unavailable()"
+      [attr.aria-label]="label()" [attr.aria-expanded]="expanded() || hovered()"
+      aria-controls="community-download-details" (click)="expanded.set(!expanded())"
+      (focus)="hovered.set(true)" (blur)="hovered.set(false)">
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle class="track" cx="18" cy="18" r="15" />
+        <circle class="progress" cx="18" cy="18" r="15" pathLength="100"
+          [class.spinning]="!row.ready && !row.waiting && !downloads.unavailable() && percent() === null"
+          [attr.stroke-dasharray]="(percent() ?? 24) + ' 100'" />
+        @if (row.ready && !downloads.unavailable()) { <path d="m11 18 5 5 9-10" /> }
+        @else if (row.waiting || downloads.unavailable()) { <path d="M15 12v12m6-12v12" /> }
+        @else { <path d="M18 10v14m-5-5 5 5 5-5" /> }
+      </svg>
+    </button>
+    <section id="community-download-details" class="download-panel" aria-label="Community downloads"
+      [hidden]="!expanded() && !hovered()">
+      <p class="file-count">{{ fileCount() }}</p>
+      <div class="download-progress">
+        <div class="download-meter" role="progressbar" [attr.aria-label]="label()"
+          aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="percent()"
+          [class.indeterminate]="percent() === null" [class.paused]="row.waiting || downloads.unavailable()">
+          <span [style.width.%]="percent()"></span>
+        </div>
+        @if (percent() !== null) { <span class="percentage">{{ percent() }}%</span> }
+      </div>
+    </section>
+  </div>
+}

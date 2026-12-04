@@ -1,0 +1,224 @@
+<header class="site-header" [class.desktop-titlebar]="window.enabled()" [class.has-unread-notifications]="showNotificationBell()" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
+  <hlm-sheet side="left" #communitySheet="hlmSheet" [restoreFocus]="communityTrigger"
+    (stateChanged)="communitySheetStateChanged($event)">
+    <button #communityTrigger hlmBtn hlmSheetTrigger type="button" class="home-link" variant="ghost" size="sm"
+      aria-label="Open communities" hlmTooltip="Your communities" position="bottom">
+      <img class="site-logo" src="/logo-colorized.png" alt="Pulchra" />
+    </button>
+    <hlm-sheet-content *hlmSheetPortal class="navigation-sheet community-sheet" [showCloseButton]="false">
+      <div hlmSheetHeader class="community-sheet-heading">
+        <h2 hlmSheetTitle>
+          <a hlmBtn variant="ghost" class="community-hub-link" routerLink="/community-hub" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="communitySheet.close()">
+            <ng-icon name="lucideHouse" aria-hidden="true" /> Community hub
+          </a>
+        </h2>
+        <button hlmBtn type="button" variant="ghost" size="icon-sm" class="community-create-button"
+          aria-label="Create community" hlmTooltip="Create community" position="bottom"
+          [disabled]="boards.prototype.busy()" (click)="createCommunity(communitySheet)">
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+        </button>
+        <p hlmSheetDescription class="visually-hidden">Open a joined community or check your pending requests.</p>
+      </div>
+      <div class="account-sheet-body">
+        <section hlmCollapsible [expanded]="joinedExpanded()" (expandedChange)="joinedExpanded.set($event)" class="community-sheet-section" aria-labelledby="joined-communities-heading">
+          <h3 id="joined-communities-heading">
+            <button hlmBtn hlmCollapsibleTrigger type="button" variant="ghost" class="community-section-toggle">
+              <ng-icon name="lucideChevronRight" aria-hidden="true" />
+              Joined <span>{{ joinedCommunities().length }}</span>
+            </button>
+          </h3>
+          <div hlmCollapsibleContent>
+          <p id="community-reorder-help" class="visually-hidden">Hold and drag to reorder. With a community focused, press Alt and the Up or Down arrow to move it.</p>
+          <ul class="community-sheet-list" cdkDropList [cdkDropListData]="joinedCommunities()"
+            [cdkDropListDisabled]="boards.prototype.busy() || !communityOrder.ready() || communityOrder.saving()"
+            (cdkDropListDropped)="reorderCommunities($event)">
+            @for (community of joinedCommunities(); track community.community_id) {
+              <li cdkDrag [cdkDragData]="community.community_id" [cdkDragStartDelay]="350" cdkDragLockAxis="y"
+                (cdkDragStarted)="suppressCommunityClick = true">
+                <button hlmBtn type="button" variant="ghost" class="community-sheet-entry"
+                  [attr.aria-current]="isCommunityOpen(community) ? 'true' : null"
+                  [attr.aria-describedby]="'community-reorder-help' + (community.unread_count ? ' community-unread-' + community.community_id : '')"
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  [disabled]="boards.prototype.busy()"
+                  [attr.aria-label]="'Open ' + community.community_name"
+                  (pointerdown)="communityPointerDown()"
+                  (keydown)="reorderCommunityWithKeyboard($event, community.community_id)"
+                  (click)="openCommunity(community.community_id, communitySheet, $event)">
+                  @if (community.banner_url; as banner) {
+                    <img class="community-sheet-banner" [src]="banner" alt="" draggable="false" />
+                  }
+                  <span class="community-sheet-avatar" [style.background-color]="community.avatar_url ? 'transparent' : null" aria-hidden="true">
+                    @if (community.avatar_url) {
+                      <img [src]="community.avatar_url" alt="" draggable="false" />
+                    } @else { {{ community.community_name.slice(0, 1).toUpperCase() }} }
+                  </span>
+                  <span class="community-sheet-name">{{ community.community_name }}
+                    <span class="community-sheet-presence" aria-label="Community member presence">
+                      @for (summary of communityPresence(community); track summary.status) {
+                        <span class="community-sheet-presence-count" [attr.data-status]="summary.status"
+                          [attr.aria-label]="summary.count + ' ' + summary.status + (summary.count === 1 ? ' member' : ' members')"
+                          [attr.title]="summary.count + ' ' + summary.status">
+                          <span class="community-sheet-presence-dot" aria-hidden="true"></span>
+                          <span aria-hidden="true">{{ summary.count }}</span>
+                        </span>
+                      }
+                    </span>
+                  </span>
+                  @if (community.unread_count !== null && community.unread_count > 0) {
+                    <span class="community-sheet-unread" aria-hidden="true">{{ community.unread_count > 99 ? '99+' : community.unread_count }}</span>
+                    <span class="visually-hidden" [id]="'community-unread-' + community.community_id">{{ community.unread_count > 99 ? '99+' : community.unread_count }} unread messages</span>
+                  }
+                </button>
+              </li>
+            } @empty {
+              <li class="community-sheet-empty">Communities you join will appear here.</li>
+            }
+          </ul>
+          @if (boards.prototype.error(); as error) {
+            <p class="community-sheet-error" role="alert">{{ error }}</p>
+          }
+          @if (communityOrder.error(); as error) {
+            <p class="community-sheet-error" role="alert">{{ error }}</p>
+          }
+          <p class="visually-hidden" role="status">{{ reorderAnnouncement() }}</p>
+          </div>
+        </section>
+        @if (pendingCommunities().length) {
+        <section hlmCollapsible [expanded]="pendingExpanded()" (expandedChange)="pendingExpanded.set($event)" class="community-sheet-section" aria-labelledby="pending-communities-heading">
+          <h3 id="pending-communities-heading">
+            <button hlmBtn hlmCollapsibleTrigger type="button" variant="ghost" class="community-section-toggle">
+              <ng-icon name="lucideChevronRight" aria-hidden="true" />
+              Pending <span>{{ pendingCommunities().length }}</span>
+            </button>
+          </h3>
+          <div hlmCollapsibleContent>
+          <ul class="community-sheet-list">
+            @for (community of pendingCommunities(); track community.request_id) {
+              <li class="community-sheet-entry community-sheet-pending">
+                @if (community.banner_data_url; as banner) {
+                  <img class="community-sheet-banner" [src]="banner" alt="" draggable="false" />
+                }
+                <span class="community-sheet-avatar" [style.background-color]="community.avatar_data_url ? 'transparent' : null" aria-hidden="true">
+                  @if (community.avatar_data_url) {
+                    <img [src]="community.avatar_data_url" alt="" />
+                  } @else { {{ community.community_name.slice(0, 1).toUpperCase() }} }
+                </span>
+                <span class="community-sheet-name">{{ community.community_name }}
+                  <span class="community-sheet-status">{{ community.approval_required ? 'Awaiting approval' : 'Joining community…' }}</span>
+                </span>
+                <button hlmBtn type="button" variant="destructive" size="icon-sm" class="community-sheet-cancel"
+                  aria-label="Cancel request" title="Cancel request" [disabled]="boards.prototype.busy()"
+                  (click)="boards.prototype.cancelJoinRequest(community.request_id)">
+                  <ng-icon name="lucideX" aria-hidden="true" />
+                </button>
+              </li>
+            }
+          </ul>
+          </div>
+        </section>
+        }
+      </div>
+    </hlm-sheet-content>
+  </hlm-sheet>
+  @if (content.search(); as search) {
+    <div class="header-search"><ng-container [ngTemplateOutlet]="search" /></div>
+  } @else if (currentCommunity(); as community) {
+    <div class="current-community" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
+      <span class="current-community-avatar" [style.background-color]="community.avatar ? 'transparent' : null" aria-hidden="true">
+        @if (community.avatar) {
+          <img [src]="community.avatar" alt="" />
+        } @else {
+          {{ community.name.slice(0, 1).toUpperCase() }}
+        }
+      </span>
+      <span class="visually-hidden">Current community: </span>
+      <span class="current-community-name">{{ community.name }}</span>
+    </div>
+  }
+  <div class="account-controls">
+  @if (showNotificationBell()) {
+    <a hlmBtn variant="ghost" size="icon-sm" class="notification-bell" routerLink="/notifications"
+      aria-label="View unread notifications" hlmTooltip="Unread notifications" position="bottom">
+      <ng-icon name="lucideBell" aria-hidden="true" />
+      <span class="notification-dot" aria-hidden="true"></span>
+    </a>
+  }
+  <hlm-sheet class="account-menu" side="right" #accountSheet="hlmSheet" [restoreFocus]="accountTrigger">
+    <button #accountTrigger hlmBtn hlmSheetTrigger type="button" variant="ghost" size="icon-sm"
+      class="current-account" aria-label="Open account menu" hlmTooltip="Your account" position="bottom">
+      @if (accountUser(); as currentUser) {
+        <user-display
+          [userID]="currentUser.userID"
+          [userSnapshot]="currentUser"
+          [profilePictureSize]="28"
+          [showActivityStatus]="presenceReady()"
+          [showDisplayName]="false"
+          [showUsername]="false"
+          [clickable]="false"
+        />
+      } @else {
+        <ng-icon name="lucideUserRound" />
+      }
+    </button>
+    <hlm-sheet-content *hlmSheetPortal class="navigation-sheet account-sheet" [showCloseButton]="false">
+      <div hlmSheetHeader class="account-sheet-heading">
+        <h2 hlmSheetTitle class="visually-hidden">Account menu</h2>
+        <p hlmSheetDescription class="visually-hidden">Profile, messages, notifications, your feed, and account controls.</p>
+        @if (accountUser(); as currentUser) {
+          <div class="account-sheet-profile">
+            <user-display
+              [userID]="currentUser.userID"
+              [userSnapshot]="currentUser"
+              [profilePictureSize]="48"
+              [showRoleIcon]="false"
+              [animateDisplayName]="true"
+              [showActivityStatus]="presenceReady()"
+              [showUsername]="currentUser.username !== currentUser.displayName"
+              [clickable]="false"
+              displayNameSize="text-base"
+              usernameSize="text-sm"
+              [contentGap]="0.75"
+            />
+          </div>
+        }
+      </div>
+      <div class="account-sheet-body">
+        <nav class="account-sheet-links" aria-label="Account navigation">
+          <a hlmBtn variant="ghost" routerLink="/profile" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="accountSheet.close()">
+            <ng-icon name="lucideUserRound" /> View profile
+          </a>
+          <a hlmBtn variant="ghost" [routerLink]="['/a/u', accountUser()?.username, 'settings']" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="accountSheet.close()">
+            <ng-icon name="lucideSettings2" /> Edit profile
+          </a>
+          <a hlmBtn variant="ghost" routerLink="/a/dm" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="accountSheet.close()">
+            <ng-icon name="lucideMessagesSquare" /> Direct messages
+          </a>
+          <a hlmBtn variant="ghost" routerLink="/notifications" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="accountSheet.close()">
+            <ng-icon name="lucideBell" /> Notifications
+            @if (notifications.unread() > 0) {
+              <span class="community-sheet-unread notification-unread-count" aria-hidden="true">{{ notifications.unread() > 99 ? '99+' : notifications.unread() }}</span>
+              <span class="visually-hidden">{{ notifications.unread() }} unread notifications</span>
+            }
+          </a>
+          <button hlmBtn type="button" variant="ghost" disabled>
+            <ng-icon name="lucideNewspaper" /> My Feed
+            <span hlmBadge variant="secondary" class="feed-coming-soon">Coming soon</span>
+          </button>
+        </nav>
+      </div>
+      <div hlmSheetFooter class="account-sheet-footer">
+        <button hlmBtn type="button" variant="destructive" class="switch-account"
+          (click)="accountSheet.close(); switchAccount()">
+          <ng-icon name="lucideLogOut" /> {{ accountActionLabel() }}
+        </button>
+      </div>
+    </hlm-sheet-content>
+  </hlm-sheet>
+  </div>
+  @if (window.enabled()) { <window-controls /> }
+</header>

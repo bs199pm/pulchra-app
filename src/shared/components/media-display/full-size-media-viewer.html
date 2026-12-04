@@ -1,0 +1,247 @@
+<div
+  class="full-size-viewer"
+  cdkTrapFocus
+  [cdkTrapFocusAutoCapture]="true"
+  data-sidebar-swipe-ignore
+  [class.has-details]="!!data.details"
+  [class.has-gallery]="hasMultipleItems"
+  [class.video-active]="isVideo(items()[currentIndex()])"
+>
+  <hlm-carousel
+    class="media-carousel"
+    [options]="carouselOptions"
+    aria-label="Message attachments"
+  >
+    <div hlmCarouselContent class="carousel-content">
+      @for (item of items(); track item.mediaID; let index = $index) {
+        <div hlmCarouselItem class="carousel-item" [attr.inert]="currentIndex() !== index ? '' : null" [attr.aria-hidden]="currentIndex() !== index ? 'true' : null">
+          <div class="media-viewport" [class.spoiler-concealing]="isSpoilerConcealed(item, index)">
+            @if (isSpoilerConcealed(item, index) || isSpoilerRevealing(item, index)) {
+              <spoiler-cover class="spoiler-panel" [busy]="isSpoilerRevealing(item, index)"
+                (reveal)="revealSpoiler(index)" animate.enter="spoiler-panel-enter"
+                animate.leave="spoiler-panel-leave" />
+            }
+            @if (!isSpoilerConcealed(item, index)) {
+            @if (!item.url && item.load) {
+              <div class="media-load-state" role="status" [attr.aria-label]="failedLoads().has(index) ? null : 'Loading media'">
+                @if (failedLoads().has(index)) {
+                  <span>Media unavailable</span>
+                  <button hlmBtn type="button" variant="outline" (click)="loadItem(index)">Retry media</button>
+                } @else {
+                  @if (item.thumbnailUrl) {
+                    <img class="media-content" [src]="item.thumbnailUrl" [alt]="itemAlt(item, index)">
+                  } @else {
+                    <app-skeleton class="media-loading-skeleton" />
+                  }
+                }
+              </div>
+            } @else if (isImage(item)) {
+              <img
+                class="media-content"
+                animate.leave="spoiler-media-leave"
+                [src]="itemUrl(item)"
+                [alt]="itemAlt(item, index)"
+                (load)="captureAspectRatio(index, $event)"
+                (error)="mediaLoadFailed(item, index)"
+              >
+            } @else if (isVideo(item)) {
+              <video
+                #video
+                class="media-content"
+                animate.leave="spoiler-media-leave"
+                [src]="currentIndex() === index ? item.url : null"
+                [attr.poster]="item.thumbnailUrl || null"
+                [attr.aria-label]="itemAlt(item, index)"
+                playsinline
+                [autoplay]="currentIndex() === index"
+                preload="auto"
+                (click)="controls.toggle()"
+                (loadedmetadata)="captureAspectRatio(index, $event)"
+                (error)="mediaLoadFailed(item, index)"
+              ></video>
+              <app-video-controls #controls [video]="video" />
+            } @else if (item.url) {
+              <a hlmBtn variant="outline" [href]="item.url" [download]="item.alt">Download {{ item.alt }}</a>
+            }
+            }
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="viewer-actions">
+      @if (currentItem(); as item) {
+      @if (item.spoilered && !isSpoilerConcealed(item, currentIndex()) && !isSpoilerRevealing(item, currentIndex())) {
+        <button hlmBtn type="button" variant="ghost" size="icon-sm" class="spoiler-toggle"
+          aria-label="Hide spoiler attachment" hlmTooltip="Hide spoiler" position="bottom"
+          (click)="hideSpoiler(currentIndex())">
+          <ng-icon name="lucideEyeOff" aria-hidden="true" />
+        </button>
+      }
+      }
+      @if (currentActions(); as mediaActions) {
+        <button
+          hlmBtn
+          type="button"
+          variant="secondary"
+          size="icon-lg"
+          class="media-menu-trigger"
+          aria-label="Media options"
+          [hlmDropdownMenuTrigger]="mediaMenu"
+          align="end"
+        >
+          <ng-icon name="lucideMenu" />
+        </button>
+
+        <ng-template #mediaMenu>
+          <div hlmDropdownMenu aria-label="Media options">
+            <button
+              hlmDropdownMenuItem
+              type="button"
+              variant="destructive"
+              [disabled]="!mediaActions.canDelete"
+              (click)="deleteCurrentMedia()"
+            >
+              <ng-icon name="lucideTrash2" />
+              Delete
+            </button>
+            <button
+              hlmDropdownMenuItem
+              type="button"
+              (click)="reportCurrentMedia()"
+            >
+              <ng-icon name="lucideFlag" />
+              Report
+            </button>
+          </div>
+        </ng-template>
+      }
+
+      <button
+        hlmBtn
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        class="close-button"
+        aria-label="Close full-size media"
+        (click)="close()"
+      >
+        <ng-icon name="lucideX" />
+      </button>
+    </div>
+
+    @if (hasMultipleItems) {
+      <div class="gallery-controls">
+        <button
+          hlm-carousel-previous
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="carousel-button previous-button"
+        ></button>
+
+        <nav class="thumbnail-strip" aria-label="Choose an attachment">
+          @for (item of items(); track item.mediaID; let index = $index) {
+            <span
+              class="thumbnail-frame"
+              [class.current-thumbnail]="currentIndex() === index"
+            >
+              <button
+                hlmBtn
+                type="button"
+                size="icon-lg"
+                class="thumbnail-button"
+                [variant]="currentIndex() === index ? 'secondary' : 'ghost'"
+                [attr.aria-current]="currentIndex() === index ? 'true' : null"
+                [attr.aria-label]="'View attachment ' + (index + 1) + ' of ' + items().length"
+                (click)="selectItem(index)"
+              >
+                @if (isSpoilerConcealed(item, index)) {
+                  <ng-icon name="lucideEyeOff" />
+                } @else if (item.thumbnailUrl || (item.url && isImage(item))) {
+                  <img
+                    [src]="item.thumbnailUrl || itemUrl(item)"
+                    alt=""
+                    aria-hidden="true"
+                    (error)="!item.thumbnailUrl && useFallbackImage(item)"
+                  >
+                } @else if (!item.url && item.load) {
+                  <app-skeleton class="media-loading-skeleton" />
+                } @else {
+                  <ng-icon name="lucidePlay" />
+                }
+              </button>
+            </span>
+          }
+        </nav>
+
+        <button
+          hlm-carousel-next
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="carousel-button next-button"
+        ></button>
+      </div>
+    }
+  </hlm-carousel>
+
+  @if (data.details; as details) {
+    <footer class="media-details">
+      <div class="media-attribution">
+        @if (details.isAnonymous) {
+          <span class="uploader-avatar anonymous-uploader-avatar" aria-hidden="true">
+            <ng-icon name="lucideEyeOff" />
+          </span>
+        } @else {
+          <user-display
+            class="uploader-avatar"
+            [userID]="details.userID"
+            [showDisplayName]="false"
+            [showUsername]="false"
+            [showActivityStatus]="false"
+            [profilePictureSize]="36"
+            [clickable]="false"
+          ></user-display>
+        }
+
+        <div class="media-attribution-text">
+          @if (details.isAnonymous) {
+            <span class="uploader-name anonymous-uploader-name text-sm">
+              Anonymous
+              @if (details.isOwnMessage) {
+                <span class="anonymous-self-label">You</span>
+              }
+            </span>
+          } @else {
+            <user-display
+              class="uploader-name"
+              [userID]="details.userID"
+              [showProfilePicture]="false"
+              [showUsername]="false"
+              [showActivityStatus]="false"
+              [clickable]="false"
+              displayNameSize="text-sm"
+            ></user-display>
+          }
+          <time
+            [attr.title]="details.createdAt | formatDate:'MMM d, yyyy h:mm a':'local'"
+          >
+            {{ details.createdAt | formatDate:'MMM d, yyyy':'local' }}
+          </time>
+        </div>
+      </div>
+
+      <button
+        hlmBtn
+        type="button"
+        variant="outline"
+        size="sm"
+        class="message-jump-button"
+        (click)="jumpToMessage()"
+      >
+        Jump to message
+      </button>
+    </footer>
+  }
+</div>

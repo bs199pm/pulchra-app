@@ -1,0 +1,140 @@
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 1px;
+  background-color: var(--media-renderer-background, var(--muted));
+  overflow: hidden;
+}
+
+.media-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+img,
+video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--media-renderer-object-fit, cover);
+}
+
+.thumbnail {
+  z-index: 1;
+  opacity: 0;
+  filter: blur(3px);
+  transform: scale(1.04);
+  transition: opacity 120ms ease-out;
+}
+
+.thumbnail.loaded {
+  opacity: 1;
+}
+
+.full-resolution,
+video {
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.local-preview {
+  z-index: 2;
+  opacity: 1;
+}
+
+.full-resolution.loaded,
+video.loaded,
+video.has-poster {
+  opacity: 1;
+}
+
+.spoiler-concealed img,
+.spoiler-concealed video {
+  filter: blur(24px);
+  transform: scale(1.12);
+}
+
+.spoiler-reveal-button {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  gap: 0.125rem;
+  cursor: pointer;
+}
+
+.spoiler-reveal-button span {
+  font-weight: 600;
+}
+
+.media-open-button {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.media-open-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.loading-skeleton-state {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+}
+
+.loading-skeleton {
+  width: 100%;
+  height: 100%;
+  --skeleton-radius: 0;
+}
+
+.media-message,
+.media-fallback {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  color: var(--primary-foreground);
+  background-color: var(--media-renderer-background, var(--muted));
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.fallback-icon {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumbnail,
+  .full-resolution,
+  video {
+    transition: none;
+  }
+}

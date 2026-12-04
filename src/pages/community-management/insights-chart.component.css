@@ -1,0 +1,7 @@
+:host { display:block; min-width:0; }
+.legend { display:flex; flex-wrap:wrap; gap:1rem; margin-bottom:1rem; font-size:.8rem; }
+.legend span { display:inline-flex; align-items:center; gap:.5rem; color:var(--primary); }
+.legend span.secondary { color:var(--info); }
+.legend i { width:1.1rem; border-top:2px solid currentColor; }
+.legend .secondary i { border-top-style:dashed; }
+.plot { position:relative; height:14rem; width:100%; }

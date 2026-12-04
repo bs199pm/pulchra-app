@@ -1,0 +1,45 @@
+// Registered colors allow gradient stops and inherited theme colors to interpolate.
+$theme-colors: --primary-foreground,
+  --primary,
+  --background,
+  --card,
+  --popover,
+  --secondary,
+  --muted,
+  --accent,
+  --foreground,
+  --card-foreground,
+  --popover-foreground,
+  --secondary-foreground,
+  --muted-foreground,
+  --accent-foreground,
+  --border,
+  --input,
+  --sidebar,
+  --sidebar-foreground,
+  --sidebar-accent,
+  --sidebar-accent-foreground,
+  --sidebar-border,
+  --color-bg-gradient-start,
+  --color-bg-gradient-mid,
+  --color-bg-gradient-deep,
+  --color-bg-gradient-end,
+  --brand-highlight;
+
+@each $property in $theme-colors {
+  @property #{$property} {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: transparent;
+  }
+}
+
+:root {
+  transition-property: $theme-colors;
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { transition-duration: 0s !important; }
+}

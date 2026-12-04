@@ -1,0 +1,8 @@
+﻿.anonymous-posts { list-style: none; margin: 0; padding: 0; }
+.anonymous-posts li { scroll-margin-block: 1rem; }
+.post-text { margin: .125rem 0; overflow-wrap: anywhere; }
+.anonymous-posts a { display: block; color: var(--muted-foreground); font-size: .8125rem; text-decoration: underline; }
+.composer-feedback { color: var(--muted-foreground); font-size: .75rem; }
+.composer-feedback { margin: .25rem .75rem; }
+.composer-feedback[role='alert'] { color: var(--destructive); }
+.channel-message-content > details { padding: .75rem 1rem; }

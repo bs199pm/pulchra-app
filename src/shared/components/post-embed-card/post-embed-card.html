@@ -1,0 +1,115 @@
+@if (loading()) {
+  <div class="post-embed post-embed--loading" role="status" aria-label="Loading shared post">
+    <div class="post-embed__header">
+      <div hlmSkeleton class="post-embed__avatar"></div>
+      <div hlmSkeleton class="post-embed__name"></div>
+    </div>
+    <div hlmSkeleton class="post-embed__media"></div>
+  </div>
+} @else if (post(); as sharedPost) {
+  <div
+    postViewTracker
+    class="post-embed"
+    role="link"
+    tabindex="0"
+    [attr.aria-label]="'Open shared post'"
+    (click)="openPost($event)"
+    (keydown)="onKeydown($event)"
+    (postViewed)="recordView()"
+  >
+    <header class="post-embed__header">
+      <user-display
+        [userID]="sharedPost.userID"
+        [showProfilePicture]="true"
+        [showDisplayName]="true"
+        [showUsername]="false"
+        [showActivityStatus]="false"
+        [profilePictureSize]="28"
+        displayNameSize="text-sm"
+      />
+      <div class="post-embed__metrics text-xs text-muted-foreground">
+        @if (sharedPost.viewCount !== null) {
+          <span
+            class="post-embed__count"
+            [attr.aria-label]="sharedPost.viewCount
+              + (sharedPost.viewCount === 1 ? ' view' : ' views')"
+            [attr.title]="sharedPost.viewCount
+              + (sharedPost.viewCount === 1 ? ' view' : ' views')"
+          >
+            <ng-icon name="lucideEye" aria-hidden="true" />
+            {{ sharedPost.viewCount }}
+          </span>
+        }
+        @if (sharedPost.media.length > 1) {
+          <span
+            class="post-embed__count"
+            [attr.aria-label]="'Viewing media ' + currentMediaNumber()
+              + ' of ' + sharedPost.media.length"
+          >
+            <ng-icon name="lucideImages" />
+            {{ currentMediaNumber() }}/{{ sharedPost.media.length }}
+          </span>
+        }
+      </div>
+    </header>
+
+    @if (postContentWarning(sharedPost); as warning) {
+      <div class="post-embed__warning"><strong>{{ warning }}</strong><span>Open post to reveal</span></div>
+    } @else {
+    <hlm-carousel #carousel class="post-embed__carousel" role="group" aria-label="Shared post media" tabindex="-1">
+      <div hlmCarouselContent>
+        @for (media of sharedPost.media; track media.mediaID; let index = $index) {
+          <figure
+            hlmCarouselItem
+            class="post-embed__slide"
+            [attr.aria-label]="'Media ' + (index + 1) + ' of ' + sharedPost.media.length"
+          >
+            <media-display
+              [mediaID]="media.mediaID"
+              [galleryMediaIDs]="mediaIDs()"
+              [loadImmediately]="index === 0"
+              [alt]="sharedPost.description || 'Shared post media'"
+            />
+          </figure>
+        }
+      </div>
+
+      @if (sharedPost.media.length > 1) {
+        <button
+          hlmBtn
+          type="button"
+          size="icon-sm"
+          variant="secondary"
+          class="post-embed__nav post-embed__nav--previous"
+          [disabled]="!carousel.canScrollPrev()"
+          aria-label="Previous post image"
+          (click)="carousel.scrollPrev()"
+        >
+          <ng-icon name="lucideChevronLeft" />
+        </button>
+        <button
+          hlmBtn
+          type="button"
+          size="icon-sm"
+          variant="secondary"
+          class="post-embed__nav post-embed__nav--next"
+          [disabled]="!carousel.canScrollNext()"
+          aria-label="Next post image"
+          (click)="carousel.scrollNext()"
+        >
+          <ng-icon name="lucideChevronRight" />
+        </button>
+      }
+    </hlm-carousel>
+
+    }
+    @if (!postContentWarning(sharedPost) && sharedPost.description) {
+      <p class="post-embed__description text-sm">{{ sharedPost.description }}</p>
+    }
+  </div>
+} @else {
+  <section class="post-embed post-embed--unavailable" role="status">
+    <p class="font-semibold">Post unavailable</p>
+    <p class="text-sm text-muted-foreground">This post is not available to you.</p>
+  </section>
+}

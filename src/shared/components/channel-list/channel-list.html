@@ -1,0 +1,187 @@
+@for (section of sections(); track section.key) {
+    <div
+        hlmCollapsible
+        [expanded]="isChannelSectionExpanded(section.key)"
+        (expandedChange)="setChannelSectionExpanded(section.key, $event)"
+    >
+        <div class="channel-group-heading">
+            <button
+                hlmSidebarGroupLabel
+                hlmCollapsibleTrigger
+                type="button"
+                class="channel-group-label"
+            >
+                <ng-icon name="lucideChevronRight" aria-hidden="true" />
+                <span class="channel-group-title">
+                    <span class="truncate">{{ section.label }}</span>
+                    @if (kind() === 'dm') {
+                        @if (section.unreadChannelCount; as unreadChannelCount) {
+                            <span
+                                class="channel-group-unread-count"
+                                [attr.aria-label]="unreadChannelCount
+                                    + ' conversations with unread messages'"
+                            >
+                                {{ unreadChannelCount > 99
+                                    ? '99+'
+                                    : unreadChannelCount }}
+                            </span>
+                        }
+                    }
+                </span>
+            </button>
+            @if (
+                kind() === 'board'
+                && (section.group
+                    ? canManageChannelGroups()
+                    : canReorderUncategorizedChannels())
+            ) {
+                <button
+                    hlmBtn
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    [attr.aria-label]="section.group
+                        ? 'Edit ' + section.group.name
+                        : 'Edit Uncategorized'"
+                    [attr.title]="section.group
+                        ? 'Edit ' + section.group.name
+                        : 'Edit Uncategorized'"
+                    (click)="channelGroupEditRequested.emit(section.group)"
+                >
+                    <ng-icon name="lucidePencil" />
+                </button>
+            }
+            @if (kind() === 'board' && canCreateBoardChannels()) {
+                <button
+                    hlmBtn
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    [attr.aria-label]="section.group
+                        ? 'Create channel in ' + section.group.name
+                        : 'Create uncategorized channel'"
+                    [attr.title]="section.group
+                        ? 'Create channel in ' + section.group.name
+                        : 'Create uncategorized channel'"
+                    (click)="channelCreateRequested.emit(section.group)"
+                >
+                    <ng-icon name="lucidePlus" />
+                </button>
+            }
+        </div>
+
+        <div hlmCollapsibleContent>
+            <ul hlmSidebarMenu [attr.aria-label]="section.label + ' channels'">
+                @for (channel of section.channels; track channel.channelID) {
+                    <li hlmSidebarMenuItem>
+                        <button
+                            hlmSidebarMenuButton
+                            type="button"
+                            size="lg"
+                            [attr.data-board-channel-id]="kind() === 'board'
+                                ? channel.channelID
+                                : null"
+                            [isActive]="channelService.selectedChannel()?.channelID === channel.channelID"
+                            [closeMobileSidebarOnClick]="true"
+                            (click)="selectChannel(channel)"
+                        >
+                            @if (kind() === 'dm') {
+                                @let userID = directMessageUserID(channel);
+                                @let unreadCount =
+                                    channelService.unreadCountForChannel(channel.channelID);
+                                <div class="dm-channel-summary">
+                                    @if (unreadCount > 0) {
+                                        <span
+                                            class="dm-unread-indicator"
+                                            role="img"
+                                            aria-label="Unread messages"
+                                        ></span>
+                                    }
+                                    @if (userID) {
+                                        <user-display
+                                            class="dm-profile-picture"
+                                            [userID]="userID"
+                                            [clickable]="false"
+                                            [profilePictureSize]="35"
+                                            [showDisplayName]="false"
+                                            [showUsername]="false"
+                                        ></user-display>
+                                    } @else {
+                                        <group-dm-icon
+                                            class="dm-group-icon"
+                                            [channelID]="channel.channelID"
+                                            [size]="35"
+                                        ></group-dm-icon>
+                                    }
+                                    <div class="dm-channel-copy">
+                                        <div class="dm-channel-heading">
+                                            @if (userID) {
+                                                <user-display
+                                                    class="dm-display-name"
+                                                    [userID]="userID"
+                                                    [clickable]="false"
+                                                    [showProfilePicture]="false"
+                                                    [showUsername]="false"
+                                                    [showActivityStatus]="false"
+                                                    displayNameSize="text-sm"
+                                                ></user-display>
+                                            } @else {
+                                                <span class="dm-display-name dm-group-name">
+                                                    {{ channel.name }}
+                                                </span>
+                                            }
+                                            @if (directMessageDate(channel); as messageDate) {
+                                                <time
+                                                    class="dm-message-date"
+                                                    [attr.datetime]="directMessageDateTime(channel)"
+                                                >
+                                                    {{ messageDate }}
+                                                </time>
+                                            }
+                                        </div>
+                                        <p
+                                            class="dm-message-preview"
+                                            [class.dm-message-preview--unread]="unreadCount > 0"
+                                        >
+                                            {{ directMessagePreview(channel) }}
+                                        </p>
+                                    </div>
+                                </div>
+                            } @else {
+                                <channel-name
+                                    class="w-full"
+                                    [channelID]="channel.channelID"
+                                    [mentioned]="channelService.hasUnreadMentionForChannel(channel.channelID)"
+                                ></channel-name>
+                            }
+                        </button>
+                    </li>
+                } @empty {
+                    @if (kind() === 'dm') {
+                        <li hlmEmpty>
+                            <div hlmEmptyHeader>
+                                <p hlmEmptyDescription>
+                                    {{ section.key === 'pending'
+                                        ? 'No pending messages.'
+                                        : 'No conversations yet.' }}
+                                </p>
+                            </div>
+                        </li>
+                    } @else if (section.group) {
+                        <li hlmEmpty>
+                            <div hlmEmptyHeader>
+                                <p hlmEmptyDescription>No channels in this group yet.</p>
+                            </div>
+                        </li>
+                    } @else if (kind() === 'board') {
+                        <li hlmEmpty>
+                            <div hlmEmptyHeader>
+                                <p hlmEmptyDescription>No uncategorized channels.</p>
+                            </div>
+                        </li>
+                    }
+                }
+            </ul>
+        </div>
+    </div>
+}

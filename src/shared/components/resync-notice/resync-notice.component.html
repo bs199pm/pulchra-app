@@ -1,0 +1,7 @@
+<div hlmAlert class="notice" aria-labelledby="resync-title">
+  <div>
+    <h2 id="resync-title">Refresh required</h2>
+    <p>An event cursor is no longer authoritative. Re-query the materialized view before relying on it.</p>
+  </div>
+  <button hlmBtn type="button" (click)="requery.emit()">Re-query now</button>
+</div>

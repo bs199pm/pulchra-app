@@ -1,0 +1,38 @@
+:host { display: block; min-width: 0; }
+h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+p { color: var(--muted-foreground); font-size: .875rem; line-height: 1.5; margin: .5rem 0 1rem; }
+.security-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1rem 2rem; }
+.security-copy { min-width: 0; }
+.security-copy p { margin: 0; }
+.security-copy label { margin: 0; }
+.security-row > button { justify-self: end; }
+.skeleton-heading-line { height: 1.5rem; display: flex; align-items: center; }
+.skeleton-copy-line { height: 1.3125rem; display: flex; align-items: center; }
+.skeleton-heading { width: 8rem; height: 1rem; max-width: 100%; }
+.skeleton-description { width: 30rem; height: .875rem; max-width: 100%; }
+.skeleton-detail { width: 25rem; height: .875rem; max-width: 100%; }
+.skeleton-action { width: 9rem; height: 2rem; justify-self: end; }
+[data-loading-row="0"] .skeleton-heading { width: 5rem; }
+[data-loading-row="0"] .skeleton-description { width: 20rem; }
+[data-loading-row="1"] .skeleton-heading { width: 13rem; }
+[data-loading-row="1"] .skeleton-action { width: 6rem; }
+[data-loading-row="2"] .skeleton-action { width: 11.5rem; }
+[data-loading-row="3"] .skeleton-heading-line { height: 1.25rem; }
+[data-loading-row="3"] .skeleton-heading { width: 12rem; height: .875rem; }
+[data-loading-row="3"] .skeleton-description { width: 38rem; }
+.skeleton-action.skeleton-switch { width: 2rem; height: 1.125rem; border-radius: 999px; }
+hlm-separator { display: block; margin-block: 1.5rem; }
+.security-editor { min-width: 0; }
+.security-editor app-password-requirements {max-width:36rem; margin-block:.75rem 1rem;}
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+label { display: block; margin: 1rem 0 .5rem; font-weight: 500; }
+input:not([type=checkbox]) { width: 100%; }
+.check { display: flex; align-items: center; gap: .75rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.secret { font-family: monospace; margin-bottom: 1rem; }
+.notice { padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; color: var(--foreground); }
+.error { color: var(--destructive); }
+@container (max-width: 40rem) {
+  .security-row { grid-template-columns: minmax(0, 1fr); }
+  .security-row > button, .skeleton-action { justify-self: start; }
+}

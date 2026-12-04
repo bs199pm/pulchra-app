@@ -1,0 +1,209 @@
+.permissions-editor {
+  display: grid;
+  gap: 1rem;
+}
+
+.permissions-heading,
+.access-section-heading,
+.add-access-heading,
+.rule-editor-heading,
+.permission-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.default-access {
+  flex-wrap: nowrap;
+}
+
+.default-access-actions {
+  min-height: 2rem;
+}
+
+.access-section,
+.override-sections,
+.add-access-panel,
+.rule-editor,
+.advanced-permissions-content,
+.permission-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.access-section {
+  gap: 0.75rem;
+}
+
+.override-sections {
+  gap: 1.25rem;
+}
+
+.permission-actions-primary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.add-access-panel,
+.rule-editor {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 1rem;
+}
+
+.access-empty {
+  min-height: 8rem;
+}
+
+.permission-user-display {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.rule-editor {
+  gap: 1.25rem;
+}
+
+.advanced-permissions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.advanced-permissions-trigger {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.advanced-permissions-content {
+  padding-top: 0.75rem;
+}
+
+.permission-group {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.permission-group-trigger {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.permission-group-chevron {
+  margin-left: auto;
+  transition: transform 150ms ease;
+}
+
+.permission-group-trigger[data-state='open'] .permission-group-chevron {
+  transform: rotate(90deg);
+}
+
+.advanced-permissions-content[data-state='closed'],
+.permission-list[data-state='closed'] {
+  display: none;
+}
+
+.permission-list {
+  gap: 0;
+}
+
+.permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.65rem 0;
+}
+
+.permission-row:last-child {
+  border-bottom: 0;
+}
+
+.permission-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+button.permission-setting-allow[data-state='on'] {
+  border-color: var(--success);
+  background-color: var(--success);
+  color: var(--success-foreground);
+}
+
+button.permission-setting-allow[data-state='on']:hover {
+  background-color: var(--success);
+  color: var(--success-foreground);
+}
+
+button.permission-setting-block[data-state='on'] {
+  border-color: var(--destructive);
+  background-color: var(--destructive);
+  color: var(--background);
+}
+
+button.permission-setting-block[data-state='on']:hover {
+  background-color: var(--destructive);
+  color: var(--background);
+}
+
+.permission-actions {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+.permissions-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.permission-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.permission-skeleton-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+@media (max-width: 48rem) {
+  .permissions-heading,
+  .access-section-heading,
+  .add-access-heading,
+  .rule-editor-heading,
+  .permission-actions,
+  .permission-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .permission-actions-primary {
+    width: 100%;
+  }
+
+  .permission-actions-primary > button {
+    flex: 1 1 auto;
+  }
+
+  .permission-row hlm-toggle-group {
+    width: 100%;
+  }
+
+  .permission-row button[hlmToggleGroupItem] {
+    flex: 1 1 0;
+  }
+}

@@ -1,0 +1,72 @@
+<div class="page">
+  <div #messageArea class="channel-message-area">
+    @if (!messagesLoaded) {
+      @if (messagesLoadError; as error) {
+        <div hlmEmpty>
+          <div hlmAlert variant="destructive">
+            <p hlmAlertDescription>{{ error }}</p>
+          </div>
+          <button hlmBtn type="button" variant="outline" (click)="retryMessagesLoad.emit()">
+            Retry
+          </button>
+        </div>
+      } @else {
+        <div class="pinned-message-skeleton-list" role="status" aria-label="Loading pinned messages">
+          @for (placeholder of loadingPlaceholders; track placeholder) {
+            <div class="pinned-message-skeleton" aria-hidden="true">
+              <app-skeleton class="size-10" shape="circle" />
+              <div class="pinned-message-skeleton-copy">
+                <app-skeleton class="h-3 w-28" shape="text" />
+                <app-skeleton class="h-4 w-4/5" shape="text" />
+                <app-skeleton class="h-4 w-1/2" shape="text" />
+              </div>
+            </div>
+          }
+        </div>
+      }
+    } @else {
+      @for (item of displayItems; track item.message.messageID ?? $index) {
+        @if (item.dateChangeEventName) {
+          <channel-event
+            [eventName]="item.dateChangeEventName"
+            [showDivider]="true"
+          ></channel-event>
+        }
+
+        <div class="pinned-message-item">
+          <user-message
+            [attr.data-message-id]="item.message.messageID"
+            [message]="item.message"
+            [sameUserAbove]="false"
+            [sameUserBelow]="false"
+            (replyClick)="replyClick.emit($event)"
+            (replyActionClick)="replyActionClick.emit($event)"
+            (localMessageDelete)="localMessageDelete.emit($event)"
+          ></user-message>
+          <button
+            hlmBtn
+            type="button"
+            variant="info"
+            size="xs"
+            class="pinned-message-jump"
+            aria-label="View pinned message in channel"
+            title="View in channel"
+            (click)="messageJump.emit(item.message)"
+          >
+            <span class="pinned-message-jump-label">View in channel</span>
+            <google-icon [size]="14">arrow_forward</google-icon>
+          </button>
+        </div>
+      }
+
+      @if (displayItems.length <= 0) {
+        <div hlmEmpty>
+          <div hlmEmptyHeader>
+            <p hlmEmptyTitle>No pinned messages</p>
+            <p hlmEmptyDescription>Pinned messages for this channel will appear here.</p>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</div>

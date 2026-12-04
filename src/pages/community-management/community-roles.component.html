@@ -1,0 +1,213 @@
+@if (editorPage) {
+  <header class="section-header role-page-header">
+    <a hlmBtn variant="ghost" size="icon-sm" class="back-link" aria-label="Back to roles" hlmTooltip="Back to roles" [routerLink]="rolesLink()"><ng-icon name="lucideArrowLeft" aria-hidden="true" /></a>
+    <h2 id="role-editor-heading" #editorHeading tabindex="-1">{{ roleId ? (selected()?.name ?? 'Role details') : 'Create role' }}</h2>
+    @if (editorOpen() && editable()) {
+      <div class="role-actions" role="group" aria-label="Role actions">
+        <button hlmBtn type="submit" form="role-details-form" [disabled]="busy() || iconBusy() || !!pending() || form.invalid || !form.controls.name.value.trim() || !hasUnsavedChanges()">{{ selected() ? 'Save role' : 'Create role' }}</button>
+        <button hlmBtn variant="outline" type="button" [disabled]="busy() || !!pending()" (click)="discard()">Discard changes</button>
+        @if (selected(); as role) { @if(role.kind === 'custom'){ <button hlmBtn variant="destructive" type="button" [disabled]="busy() || hasUnsavedChanges()" (click)="remove(role)">Delete role</button> } }
+      </div>
+    }
+  </header>
+}
+<div [class.role-page-content]="editorPage" [class.table-page-content]="!editorPage">
+@if (error(); as code) { <div class="panel"><p class="error" role="alert">{{ errors[code] }}</p>
+  @if (pending()) { <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="retry()">Retry same operation</button> }
+  @else { <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="reload()">Retry loading</button> }
+</div> }
+@if (stale() && hasUnsavedChanges()) {
+  <p role="status">Roles or membership changed. Your draft is preserved; discard it to use the latest role settings.</p>
+  <button hlmBtn variant="outline" type="button" [disabled]="busy() || !!pending()" (click)="discard()">Discard changes</button>
+}
+@if (busy() && !catalog()) { <app-skeleton-layout label="Loading roles" layout="table" /> }
+@if (catalog(); as data) {
+  <div class="role-workspace" [class.table-page-layout]="!editorPage" [class.with-role-members]="editorPage && editorOpen() && !!selected()">
+    @if (!editorPage) {
+    <section class="panel role-list table-panel" aria-labelledby="role-list-heading">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <h3 id="role-list-heading">Roles</h3>
+          @if (data.can_manage) { <button hlmBtn size="icon-sm" type="button" aria-label="Create role" title="Create role" [disabled]="busy() || stale() || !!pending() || data.rows.length >= 256" (click)="open(null)"><ng-icon name="lucidePlus" aria-hidden="true" /></button> }
+        </div>
+        <div hlmInputGroup class="w-full sm:w-80">
+          <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+          <input hlmInputGroupInput id="role-search" type="search" maxlength="128" aria-label="Search roles" placeholder="Search roles..." [value]="roleSearch()" (input)="roleSearch.set($any($event.target).value); pageIndex.set(0)" />
+        </div>
+      </div>
+      @if (!data.can_manage) { <p role="status">You have read-only access to roles.</p> }
+      <div class="table-frame overflow-hidden rounded-md border">
+        <div hlmTableContainer class="table-viewport" role="region" aria-label="Roles">
+          <table hlmTable aria-labelledby="role-list-heading" [attr.aria-busy]="busy()">
+            <thead hlmTHead>
+              @for (group of table.getHeaderGroups(); track group.id) {
+                <tr hlmTr>@for (header of group.headers; track header.id) {
+                  <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                    [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                    <div class="flex items-center gap-1">
+                      @if (header.column.getCanSort()) {
+                        <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                          [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                          (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                          {{ header.column.columnDef.header }}
+                          <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                        </button>
+                      } @else { <span class="flex h-7 items-center">{{ header.column.columnDef.header }}</span> }
+                      @if (header.column.id === 'type') {
+                        <hlm-popover align="start" sideOffset="5">
+                          <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Filter Type"><ng-icon name="lucideListFilter" aria-hidden="true" /></button>
+                          <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" aria-label="Filter Type">
+                            <label for="role-type-filter">Type</label>
+                            <hlm-select [value]="roleType()" (valueChange)="roleType.set($event ?? 'all'); pageIndex.set(0)" [itemToString]="roleTypeLabel">
+                              <hlm-select-trigger buttonId="role-type-filter" class="w-full" aria-label="Filter role type"><hlm-select-value placeholder="All types" /></hlm-select-trigger>
+                              <hlm-select-content *hlmSelectPortal aria-label="Role type">
+                                <hlm-select-item value="all">All types</hlm-select-item><hlm-select-item value="custom">Custom role</hlm-select-item><hlm-select-item value="bot">Managed bot role</hlm-select-item><hlm-select-item value="builtin">Built-in role</hlm-select-item>
+                              </hlm-select-content>
+                            </hlm-select>
+                          </hlm-popover-content>
+                        </hlm-popover>
+                      }
+                    </div>
+                  </th>
+                }</tr>
+              }
+            </thead>
+            <tbody hlmTBody>
+              @for (row of visible(); track row.id) {
+                <tr hlmTr [attr.data-state]="selected()?.id === row.id ? 'selected' : null">@for (cell of row.getAllCells(); track cell.id) {
+                  <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+                }</tr>
+              } @empty { <tr hlmTr><td hlmTd [attr.colspan]="table.getAllColumns().length" class="h-24 text-center">No roles match these filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="table-pagination">
+        <nav hlmPagination aria-label="Role pages" class="ml-auto mr-0 w-auto justify-end">
+          <ul hlmPaginationContent>
+            <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="currentPage() === 0" (click)="pageIndex.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+            <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+            <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="currentPage() + 1 >= pages()" (click)="pageIndex.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+          </ul>
+        </nav>
+      </div>
+    </section>
+    }
+    @if (editorPage && !editorOpen()) {
+      <p role="status">{{ roleId ? 'This role no longer exists or is unavailable.' : 'You do not have permission to create roles.' }}</p>
+    }
+    @if (editorPage && editorOpen()) {
+      <section class="panel role-editor" aria-labelledby="role-editor-heading">
+        @if (selected(); as role) { @if (role.kind !== 'owner' && role.kind !== 'everyone' && (!canEdit(role) || role.kind === 'bot')) { <p role="status">{{ explanation(role) }}</p> } }
+        <form id="role-details-form" [formGroup]="form" (ngSubmit)="save()">
+          <fieldset class="role-appearance" [disabled]="!editable() || busy() || !!pending()">
+            <div class="field role-icon-field">
+              <label for="role-icon">Role icon</label>
+              <div class="role-icon-controls">
+              <div class="role-icon-preview-frame" aria-live="polite">
+                @if (iconPreview(); as preview) {
+                  <img class="role-icon-preview" [src]="preview" alt="Role icon preview" width="32" height="32" />
+                } @else {
+                  <span class="hint">No icon</span>
+                }
+              </div>
+              <input appNativeFileDialog class="sr-only" #roleIconInput id="role-icon" type="file" accept="image/png,image/apng,.apng,image/jpeg,image/webp,image/gif" [disabled]="iconBusy()" (change)="selectIcon($event)" />
+              <button hlmBtn variant="outline" size="icon" type="button" aria-label="Upload icon" hlmTooltip="Upload icon" [disabled]="iconBusy()" (click)="roleIconInput.click()"><ng-icon name="lucideUpload" aria-hidden="true" /></button>
+              @if (iconBusy()) { <span role="status">Preparing icon...</span> }
+              @if (iconPreview()) {
+                <button hlmBtn variant="destructive" size="icon" type="button" aria-label="Remove icon" hlmTooltip="Remove icon" (click)="removeIcon()"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
+              }
+              </div>
+              @if (iconError(); as message) { <span role="alert" class="error">{{ message }}</span> }
+            </div>
+            <div class="role-text-fields">
+            <div class="field role-name"><label for="role-name">Name</label><input hlmInput id="role-name" placeholder="e.g. Moderators" formControlName="name" maxlength="128" />
+              @if (form.controls.name.invalid && form.controls.name.dirty) {
+                <span class="error">{{ form.controls.name.hasError('required') ? 'Enter a role name.' : form.controls.name.hasError('byteLength') ? 'This name is too long. Try a shorter name.' : 'Use letters, numbers, spaces, or symbols.' }}</span>
+              }
+            </div>
+            @if (!selected()) { <p class="hint role-placement-hint">New roles are placed below your highest role. You can change their order after saving.</p> }
+            <div class="field role-description"><label for="role-description">Description</label><textarea hlmTextarea id="role-description" placeholder="What is this role for?" formControlName="description" rows="2" maxlength="2048"></textarea>
+              @if (form.controls.description.invalid) { <span class="error">This description is too long. Try shortening it.</span> }
+            </div>
+            </div>
+            <div class="field role-color"><label for="role-color">Role color</label>
+              <div class="role-color-controls">
+              <app-color-input inputId="role-color" pickerLabel="Choose role color" placeholder="#7c3aed"
+                [control]="form.controls.color" />
+              <span class="editor-mention role-mention-preview"
+                [style.--channel-mention-color]="mentionPalette()?.color"
+                [style.--channel-mention-background]="mentionPalette()?.background"
+                [style.--channel-mention-hover-background]="mentionPalette()?.hoverBackground">
+                <span>@</span>
+                @if (iconPreview(); as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+                <span>{{ form.controls.name.value || 'role' }}</span>
+              </span>
+              <button hlmBtn type="button" variant="ghost" size="sm" [disabled]="!form.controls.color.value" (click)="resetRoleColor()">Use default</button>
+              </div>
+            </div>
+            <div class="role-options"><div class="role-option"><label for="role-display-separately">Show this role separately in member lists</label><hlm-switch inputId="role-display-separately" formControlName="display_separately" /></div>
+            <div class="role-option"><label for="role-mentionable">Allow members to mention this role</label><hlm-switch inputId="role-mentionable" formControlName="mentionable" /></div></div>
+          </fieldset>
+          <div class="permissions-toolbar"><h3>Permissions</h3>
+          <div class="field"><input hlmInput id="permission-search" type="search" aria-label="Find a permission" placeholder="Search permissions..." [value]="permissionSearch()" (input)="permissionSearch.set($any($event.target).value)" /></div></div>
+          <div class="permission-groups">
+          @for (group of groups(); track group.name) {
+            <fieldset class="permission-group"><legend>{{ group.name }}</legend>
+              <div class="permission-options">
+              @for (permission of group.permissions; track permission.index) {
+                <label class="toggle"><hlm-checkbox [checked]="hasPermission(permission.bit)"
+                  [disabled]="selected()?.kind === 'owner' || !editable() || busy() || !!pending() || !hasPermission(permission.bit) && !canGrant(permission.bit)"
+                  (checkedChange)="togglePermission(permission.bit, $event)" />
+                  <span>{{ permission.label }} @if (!canGrant(permission.bit) && editable()) { <span class="hint">(unavailable to grant)</span> }</span>
+                </label>
+              }
+              </div>
+            </fieldset>
+          } @empty { <p>No permissions match your search.</p> }
+          </div>
+        </form>
+      </section>
+      @if (selected()) {
+        <aside class="role-members" aria-labelledby="role-members-heading" [attr.aria-busy]="busy()">
+          <h3 id="role-members-heading">Members @if (roleMembers(); as members) { }</h3>
+          @if (busy() && !roleMembers()) {<app-skeleton-layout label="Loading members" layout="list" />}
+          @else if (roleMembers(); as members) {
+            <ul class="role-member-list">
+              @for (member of members; track member.id) {
+                <li><user-display [userSnapshot]="{userID: 'profile05_' + member.id, displayName: member.display_name, username: '', status: 'offline'}"
+                  [showActivityStatus]="false" [showUsername]="false" [clickable]="false" [profilePictureSize]="32" /></li>
+              } @empty { <li class="hint">No members have this role yet.</li> }
+            </ul>
+          } @else { <p role="status">Members are unavailable right now.</p> }
+        </aside>
+      }
+    }
+  </div>
+}
+</div>
+<ng-template #roleCell let-cell>
+  <span class="inline-flex items-center gap-2">
+    @if (cell.row.original.iconUrl; as icon) {
+      <img class="role-table-icon" [src]="icon" alt="" width="16" height="16" />
+    } @else {
+      <span class="role-dot" [style.background-color]="cell.row.original.color ?? 'var(--muted-foreground)'" aria-hidden="true"></span>
+    }
+    <span class="role-title">{{ cell.row.original.name }}</span>
+  </span>
+</ng-template>
+<ng-template #typeCell let-cell><span class="badge">{{ cell.getValue() }}</span></ng-template>
+<ng-template #usersCell let-cell><span class="tabular-nums" data-role-users [attr.title]="cell.getValue() === null ? 'User count unavailable' : null">{{ cell.getValue() ?? '—' }}</span></ng-template>
+<ng-template #priorityCell let-cell><span title="1 is the highest priority">{{ priority(cell.row.original) }}</span></ng-template>
+<ng-template #actionsCell let-cell>
+  @let role = cell.row.original;
+  <div class="flex items-center gap-1">
+    <button hlmBtn variant="ghost" size="sm" type="button" class="role-select" [attr.aria-label]="(canEditAppearance(role) ? 'Edit ' : 'View ') + role.name" [disabled]="busy() || !!pending()" (click)="open(role)">{{ canEditAppearance(role) ? 'Edit' : 'View' }}</button>
+    @if (canReorder(role)) {
+      <button hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Move ' + role.name + ' higher'" [disabled]="busy() || hasUnsavedChanges() || !canMove(role, 1)" (click)="move(role, 1)"><ng-icon name="lucideArrowUp" aria-hidden="true" /></button>
+      <button hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Move ' + role.name + ' lower'" [disabled]="busy() || hasUnsavedChanges() || !canMove(role, -1)" (click)="move(role, -1)"><ng-icon name="lucideArrowDown" aria-hidden="true" /></button>
+    }
+  </div>
+</ng-template>

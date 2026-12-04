@@ -1,0 +1,7 @@
+:host { display: block; min-width: 0; }
+.forwarded-message-header { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .5rem; min-width: 0; }
+.forwarded-indicator { flex: 0 0 auto; color: var(--muted-foreground); font-size: 14px; }
+.forwarded-message-header user-display { min-width: 0; max-width: 100%; }
+.message-timestamp { color: var(--muted-foreground); font-size: .75rem; white-space: nowrap; }
+.forwarded-source-link { color: var(--info); max-width: 100%; height: auto; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forwarded-source-unavailable { color: var(--muted-foreground); font-size: .75rem; }

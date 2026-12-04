@@ -1,0 +1,12 @@
+:host {display:block; border-top:1px solid var(--border); padding-top:1rem; margin-top:1.5rem;}
+.action-record {margin:1.5rem 0; overflow-wrap:anywhere;}
+.private-note {white-space:pre-wrap;}
+.permission-group {min-width:0; margin-top:1rem;}
+.permission-group legend {font-size:.875rem; color:var(--muted-foreground);}
+.permission-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem 1rem; margin-top:.5rem;}
+.permission-grid label {display:flex; align-items:center; gap:.5rem; min-width:0; font-weight:400;}
+.permission-grid hlm-checkbox {flex-shrink:0;}
+textarea {width:100%;}
+@media (max-width:480px) {.permission-grid {grid-template-columns:minmax(0,1fr);}}
+
+:host(.embedded-form) {border-top:0; padding-top:0; margin-top:0;}

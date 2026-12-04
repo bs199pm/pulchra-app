@@ -1,0 +1,25 @@
+:host { display: grid; gap: 1.25rem; }
+.hero { display: flex; align-items: end; justify-content: space-between; gap: 2rem; padding: 2.5rem 0 1rem; }
+.eyebrow { margin: 0 0 0.45rem; color: var(--accent-ink); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+h1 { max-width: 15ch; margin: 0; font: 800 clamp(2.35rem, 7vw, 5rem) / 0.96 var(--display-font); letter-spacing: -0.045em; }
+.hero__lede { max-width: 43rem; margin: 1rem 0 0; color: var(--muted-foreground); font-size: 1.05rem; }
+.contract { display: grid; gap: 0.45rem; min-width: 10rem; padding: 1rem; border: 1px solid var(--border); border-radius: 0.85rem; background: var(--surface); color: var(--muted-foreground); font-size: 0.82rem; }
+.section-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin: 1.2rem 0 0.9rem; }
+.button-row { display: flex; flex-wrap: wrap; justify-content: end; gap: 0.55rem; }
+h2 { margin: 0; font: 750 clamp(1.45rem, 4vw, 2.1rem) / 1.1 var(--display-font); }
+.state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding: 0; list-style: none; }
+.state-grid li { min-width: 0; }
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin-block: 0.9rem 1.5rem; }
+.status-card { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 0.8rem; background: var(--surface); }
+.status-card h3 { overflow-wrap: anywhere; margin: 0; font-size: 0.9rem; }
+.status-card p { color: var(--muted-foreground); }
+.status-card dl { margin: 0; }
+.status-card dl div { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.35rem; border-top: 1px solid var(--border); }
+.status-card dt { color: var(--muted-foreground); }
+.status-card dd { margin: 0; font-weight: 750; text-align: right; }
+.fork-notice { padding: 1rem 1.2rem; border-left: 0.4rem solid var(--warning); background: var(--warning-soft); }
+.status-message, .limitations { padding: 1.4rem; border: 1px solid var(--border); border-radius: 0.85rem; background: var(--surface); }
+.status-message--error { border-color: var(--danger); }
+.limitations { margin: 1.5rem 0 3rem; }
+.limitations p:last-child { max-width: 62rem; margin-bottom: 0; }
+@media (max-width: 44rem) { .hero { align-items: start; flex-direction: column; } .contract { width: 100%; } .state-grid { grid-template-columns: 1fr; } .section-heading { align-items: start; flex-direction: column; } .button-row { justify-content: start; } }

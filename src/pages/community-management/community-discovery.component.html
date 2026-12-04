@@ -1,0 +1,27 @@
+<section class="panel" aria-labelledby="discovery-heading" [attr.aria-busy]="busy()">
+<h3 id="discovery-heading">Discoverability</h3>
+@if(error()){<p role="alert">{{error()}}</p>} @if(notice()){<p role="status">{{notice()}}</p>}
+@if(value();as v){
+  @if(v.public===null){<p>Community policy has not been configured or is unavailable.</p>}
+  <fieldset id="community-discovery-visibility" class="visibility-control" [disabled]="form.disabled">
+    <legend class="sr-only">Who can find this community?</legend>
+    <div class="visibility-options">
+      <button hlmBtn type="button" variant="outline" class="visibility-option" data-visibility="private"
+        [class.visibility-option--active]="form.controls.visibility.value === 'private'"
+        [attr.aria-pressed]="form.controls.visibility.value === 'private'" [disabled]="form.disabled" (click)="setVisibility('private')">
+        <strong class="visibility-option__title"><google-icon aria-hidden="true" [fill]="1" [size]="20">lock</google-icon>Private</strong>
+        <span>Only people you invite can join.</span>
+      </button>
+      <button hlmBtn type="button" variant="outline" class="visibility-option" data-visibility="public"
+        [class.visibility-option--active]="form.controls.visibility.value === 'public'"
+        [attr.aria-pressed]="form.controls.visibility.value === 'public'" [disabled]="form.disabled" (click)="setVisibility('public')">
+        <strong class="visibility-option__title"><google-icon aria-hidden="true" [size]="20">public</google-icon>Public</strong>
+        <span>Anyone can discover this community and request to join.</span>
+      </button>
+    </div>
+    @if(v.manual_admission === false){<p>Public listings require approval-required invitations. Enable them in Invite Management first.</p>}
+    @if(!v.can_manage){<p>Changing community visibility requires community administration permission.</p>}
+  </fieldset>
+}
+@if(pending()){<p role="status">The visibility save has not been confirmed. Save changes again to retry the same request.</p>}
+</section>

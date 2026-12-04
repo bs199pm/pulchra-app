@@ -1,0 +1,201 @@
+<div class="page channel-messages-page">
+  @if (fileDragActive) {
+    <div class="message-file-drop-overlay" aria-hidden="true">
+      <google-icon [fill]="1" [size]="36">upload_file</google-icon>
+      <span>Drop files to add them to your message</span>
+    </div>
+  }
+
+  <div #messageArea class="channel-message-area" (scroll)="messageAreaScroll.emit()"
+    [notificationSeen]="messagesLoaded && channel?.kind === 'dm' && channelID ? {kinds: ['dm_request'], resourceId: channelID} : null">
+    <div #messageContent class="channel-message-content" [messageArrivals]="displayItems"
+      [arrivalContext]="channelID" [arrivalsReady]="messagesLoaded && !messagesLoadingNewer">
+
+      @if (
+        messagesLoaded
+        && messagesLoading
+        && !messagesLoadingNewer
+      ) {
+        <div class="channel-message-skeleton-list" role="status" aria-label="Loading older messages">
+          @for (placeholder of paginationLoadingPlaceholders; track placeholder) {
+            <div class="channel-message-skeleton" aria-hidden="true">
+              <app-skeleton class="size-10" shape="circle" />
+              <div class="channel-message-skeleton-copy">
+                <app-skeleton class="h-3 w-28" shape="text" />
+                <app-skeleton class="h-4 w-3/4" shape="text" />
+              </div>
+            </div>
+          }
+        </div>
+      } @else if (messagesLoaded && messagesLoadError; as error) {
+        <div hlmAlert variant="destructive" class="channel-messages-status">
+          <span hlmAlertDescription>{{ error }}</span>
+          <button hlmBtn type="button" variant="outline" size="sm" (click)="retryMessagesLoad.emit()">
+            Retry
+          </button>
+        </div>
+      }
+
+      @for (item of displayItems; track item.message.messageID ?? $index) {
+        @if (item.dateChangeEventName) {
+          <channel-event
+            [eventName]="item.dateChangeEventName"
+            [showDivider]="true"
+          ></channel-event>
+        }
+
+        <user-message
+          [notificationSeen]="{kinds: ['profile_comment'], resourceId: item.message.messageID}"
+          [notificationSeenEnabled]="!isMessagePending(item.message)"
+          [attr.data-message-id]="item.message.messageID"
+          [class.pending-message]="isMessagePending(item.message)"
+          [isHighlighted]="isMessageHighlighted(item.message)"
+          [message]="item.message"
+          [sameUserAbove]="item.sameUserAbove"
+          [sameUserBelow]="item.sameUserBelow"
+          (replyClick)="replyClick.emit($event)"
+          (replyActionClick)="replyActionClick.emit($event)"
+          (localMessageDelete)="localMessageDelete.emit($event)"
+        ></user-message>
+      }
+
+      @if (messagesLoaded && messagesLoadingNewer) {
+        <div class="channel-message-skeleton-list" role="status" aria-label="Loading newer messages">
+          @for (placeholder of paginationLoadingPlaceholders; track placeholder) {
+            <div class="channel-message-skeleton" aria-hidden="true">
+              <app-skeleton class="size-10" shape="circle" />
+              <div class="channel-message-skeleton-copy">
+                <app-skeleton class="h-3 w-28" shape="text" />
+                <app-skeleton class="h-4 w-2/3" shape="text" />
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      @if (!messagesLoaded && messagesLoading) {
+        <div class="channel-message-skeleton-list" role="status" aria-label="Loading messages">
+          @for (placeholder of initialLoadingPlaceholders; track placeholder) {
+            <div class="channel-message-skeleton" aria-hidden="true">
+              <app-skeleton class="size-10" shape="circle" />
+              <div class="channel-message-skeleton-copy">
+                <app-skeleton class="h-3 w-28" shape="text" />
+                <app-skeleton class="h-4 w-4/5" shape="text" />
+                <app-skeleton class="h-4 w-3/5" shape="text" />
+              </div>
+            </div>
+          }
+        </div>
+      } @else if (!messagesLoaded && messagesLoadError; as error) {
+        <div hlmEmpty>
+          <div hlmAlert variant="destructive">
+            <p hlmAlertDescription>{{ error }}</p>
+          </div>
+          <button hlmBtn type="button" variant="outline" (click)="retryMessagesLoad.emit()">
+            Retry
+          </button>
+        </div>
+      } @else if (displayItems.length <= 0) {
+        <div hlmEmpty class="channel-empty-state" role="status">
+          <div hlmEmptyHeader>
+            <div hlmEmptyMedia>
+              <div class="channel-empty-icon" aria-hidden="true">
+                @if (
+                  channel?.kind === 'dm'
+                  && channel?.dmType === 'group'
+                  && channel?.channelID;
+                  as groupChannelID
+                ) {
+                  <group-dm-icon [channelID]="groupChannelID" [size]="56" />
+                } @else if (channel?.mediaID; as mediaID) {
+                  <media-display [mediaID]="mediaID" alt="" fallbackLabel="">
+                    <google-icon mediaFallback [fill]="1" [size]="30">forum</google-icon>
+                  </media-display>
+                } @else {
+                  <google-icon [fill]="1" [size]="30">
+                    {{ channel?.kind === 'dm' ? 'chat_bubble' : 'forum' }}
+                  </google-icon>
+                }
+              </div>
+            </div>
+            <h2 hlmEmptyTitle>
+              Start the conversation{{ channel?.name ? ' in ' + channel?.name : '' }}
+            </h2>
+            <p hlmEmptyDescription>
+              @if (channel?.kind === 'board') {
+                Share the first update and give everyone something to talk about.
+              } @else if (channel?.kind === 'dm') {
+                Send the first message and get the conversation going.
+              } @else {
+                Say hello, share an idea, or set the tone with the first message.
+              }
+            </p>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="send-message-area">
+    @if (directMessageInteractionBlocked) {
+      <div hlmAlert class="direct-message-blocked">
+        <p hlmAlertTitle>Direct messages unavailable</p>
+        <p hlmAlertDescription>
+          You can't send direct messages while either user has blocked the other.
+        </p>
+      </div>
+    } @else if (directMessageAcceptanceRequired) {
+      <div hlmAlert class="direct-message-acceptance" [notificationSeen]="channelID ? {kinds: ['dm_request'], resourceId: channelID} : null">
+        <p hlmAlertTitle>Message request</p>
+        <p hlmAlertDescription>
+          Do you want to accept a direct message from {{ directMessageSenderName }}?
+        </p>
+        @if (directMessageAcceptanceError; as error) {
+          <p class="direct-message-acceptance-error" aria-live="polite">
+            {{ error }}
+          </p>
+        }
+        <div class="direct-message-acceptance-actions">
+          <button
+            hlmBtn
+            type="button"
+            [disabled]="!!directMessageAcceptanceAction"
+            (click)="directMessageAccept.emit()"
+          >
+            @if (directMessageAcceptanceAction === 'accept') {
+              <hlm-spinner aria-label="Accepting direct message" />
+            }
+            Accept
+          </button>
+          <button
+            hlmBtn
+            type="button"
+            variant="outline"
+            [disabled]="!!directMessageAcceptanceAction"
+            (click)="directMessageIgnore.emit()"
+          >
+            @if (directMessageAcceptanceAction === 'ignore') {
+              <hlm-spinner aria-label="Ignoring direct message" />
+            }
+            Ignore
+          </button>
+        </div>
+      </div>
+    } @else {
+      @if (typingUserIDs.length > 0 || anonymousTypingCount > 0) {
+        <users-typing
+          [userIDs]="typingUserIDs"
+          [anonymousCount]="anonymousTypingCount"
+          style="margin-left: 10px;"
+        ></users-typing>
+      }
+      <send-message
+        [channelID]="channelID"
+        [messageDraft]="messageDraft"
+        (draftChange)="draftChange.emit($event)"
+        (typingActivity)="typingActivity.emit($event)"
+        (messageSubmit)="messageSubmit.emit($event)"
+      ></send-message>
+    }
+  </div>
+</div>

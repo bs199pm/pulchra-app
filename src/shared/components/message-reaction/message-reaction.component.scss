@@ -1,0 +1,22 @@
+:host {
+  position: relative;
+  border-radius: 999px;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out;
+}
+:host(.selected) { background: color-mix(in oklch, var(--primary) 18%, transparent); border-color: var(--primary); }
+.reaction-emoji { display: inline-flex; transition: transform 140ms ease-out; }
+.reaction-count-window { overflow: hidden; }
+.reaction-count { display: inline-block; font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :host(:hover:not(:disabled)) { transform: translateY(-1px); }
+  :host(:hover:not(:disabled)) .reaction-emoji { transform: rotate(-8deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :host, .reaction-emoji { transition: none; }
+}
+
+:host(.reaction-leave) { animation: reaction-remove 140ms ease-in both; pointer-events: none; }
+@keyframes reaction-remove { to { opacity: 0; transform: scale(.75); } }
+@media (prefers-reduced-motion: reduce) { :host(.reaction-leave) { animation: none; } }

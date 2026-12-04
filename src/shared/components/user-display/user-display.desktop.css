@@ -1,0 +1,17 @@
+.pfp:not(.pfp--blocked) {
+  display: grid;
+  place-items: center;
+}
+
+.avatar-initials {
+  color: var(--pm-color-018fa96a44);
+  font-size: calc(var(--size) * 0.45);
+  font-weight: 800;
+}
+
+.avatar-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}

@@ -1,0 +1,52 @@
+.message-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  width: 100%;
+
+  > .user-pfp {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 40px;
+    width: 40px;
+    min-height: 1.25rem;
+  }
+  > .message-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: .125rem;
+    min-width: 0;
+  }
+  > .message-content > .content-top-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    min-width: 0;
+    > user-display { min-width: 0; }
+  }
+  .message-identity-avatar {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--muted);
+    color: var(--muted-foreground);
+  }
+  .message-identity-label { font-weight: 600; }
+  .message-self-label { font-size: .75rem; color: var(--muted-foreground); }
+  .message-timestamp, .hover-date { color: var(--muted-foreground); white-space: nowrap; }
+  .message-timestamp { font-size: .75rem; flex: 0 0 auto; }
+  .hover-date { font-size: .625rem; width: 100%; text-align: center; opacity: var(--message-time-opacity, 0); }
+}
+.message-container:hover .message-row .hover-date,
+.message-container:focus-within .message-row .hover-date,
+.message-row:hover .hover-date,
+.message-row:focus-within .hover-date { opacity: 1; }
+@media (hover: none) { .message-row .hover-date { opacity: 1; } }
+
+// Shared pending-delivery treatment for named and anonymous message bodies.
+.message-row .message-body.awaiting-replication { color: var(--muted-foreground); opacity: .6; filter: grayscale(1); }

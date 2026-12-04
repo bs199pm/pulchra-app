@@ -1,0 +1,49 @@
+:host { position: absolute; inset: 0; z-index: 1; display: block; width: 100%; height: 100%; border-radius: inherit; }
+.media-spoiler {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  min-height: var(--spoiler-min-height, 5rem);
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+  border-radius: inherit;
+  border: 1px solid var(--border);
+  background: radial-gradient(ellipse at center, color-mix(in oklch, var(--primary) 10%, transparent), transparent 75%), var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.media-spoiler:not(:disabled):hover,
+.media-spoiler:focus-visible {
+  border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+  background-color: var(--muted);
+  box-shadow: inset 0 0 1.5rem color-mix(in oklch, var(--primary) 10%, transparent);
+}
+.media-spoiler:active { translate: none; }
+.media-spoiler:disabled { opacity: 1; }
+.spoiler-emblem {
+  display: grid;
+  place-items: center;
+  width: var(--spoiler-emblem-size, 2.5rem);
+  height: var(--spoiler-emblem-size, 2.5rem);
+  margin-bottom: .125rem;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--muted-foreground);
+  transition: transform 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+.media-spoiler:hover .spoiler-emblem,
+.media-spoiler:focus-visible .spoiler-emblem { color: var(--foreground); transform: translateY(-2px); }
+.media-spoiler:active .spoiler-emblem { transform: scale(.9); }
+.media-spoiler strong { display: var(--spoiler-label-display, block); text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+.spoiler-hint { display: var(--spoiler-hint-display, block); color: var(--muted-foreground); font-size: .75rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .media-spoiler, .spoiler-emblem { transition: none; }
+  .media-spoiler:hover .spoiler-emblem,
+  .media-spoiler:focus-visible .spoiler-emblem,
+  .media-spoiler:active .spoiler-emblem { transform: none; }
+}

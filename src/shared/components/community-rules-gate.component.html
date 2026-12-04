@@ -1,0 +1,33 @@
+@if (!required() || service.result()) {
+<hlm-dialog [state]="required() ? 'open' : state()" (stateChanged)="onState($event)"
+  [disableClose]="required()" [closeOnOutsidePointerEvents]="!required()" autoFocus=".community-rules-heading">
+  <hlm-dialog-content *hlmDialogPortal class="community-rules-dialog [&>button]:bg-popover [&>button]:text-popover-foreground" [showCloseButton]="!required()">
+    <community-card [communityName]="prototype.activeCommunity()?.community_name ?? 'Community'"
+      [avatarUrl]="prototype.activeCommunity()?.avatar_url ?? null" [bannerUrl]="prototype.activeCommunity()?.banner_url ?? null"
+      [compact]="true" [headingLevel]="3" />
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle class="community-rules-heading" tabindex="-1">Rules and Terms</h2>
+      <p hlmDialogDescription>
+        @if (published(); as date) {Published <time [attr.datetime]="date.toISOString()">{{date | date:'medium'}}</time>}
+        @else {Publish date unavailable}
+        @if (required()) {<span class="acceptance-notice">Please read and accept the current rules before using this community.</span>}
+      </p>
+    </hlm-dialog-header>
+    <section class="community-rules-body" tabindex="0" aria-label="Community rules and terms">
+      @if (service.rules(); as rules) {<markdown-renderer [markdown]="rules.markdown" />}
+      @else if (service.result()?.kind === 'error') {<p role="alert">The community could not be opened yet. Please try again.</p>}
+      @else {<app-skeleton-layout layout="community" label="Loading community" />}
+      @if (error()) {<p role="alert">{{error()}}</p>}
+    </section>
+    <hlm-dialog-footer>
+      @if (required()) {
+        <a hlmBtn variant="outline" routerLink="/community-hub">Back to communities</a>
+        @if (service.rules(); as rules) {
+          <button hlmBtn type="button" [disabled]="busy() || !rules.revision" (click)="accept(rules.revision!)">{{busy() ? 'Accepting...' : 'I accept the rules & terms'}}</button>
+        } @else if (service.result()?.kind === 'error') {<button hlmBtn type="button" (click)="service.refresh()">Try again</button>}
+      } @else {<button hlmBtn hlmDialogClose type="button">Close</button>}
+    </hlm-dialog-footer>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+}

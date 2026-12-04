@@ -1,0 +1,92 @@
+<section class="hero" aria-labelledby="page-title">
+  <div>
+    <p class="eyebrow">Authoritative local view</p>
+    <h1 id="page-title">What this device can truthfully report</h1>
+    <p class="hero__lede">Account status comes from the local host.</p>
+  </div>
+
+</section>
+
+<app-lock-status [status]="store.lock()" />
+
+@if (store.resyncRequired()) {
+  <app-resync-notice (requery)="store.requery()" />
+}
+
+@if (store.sensitiveActionsPaused()) {
+  <div hlmAlert class="fork-notice">
+    <strong>Sensitive actions paused.</strong>
+    The core reports a governance fork. Ordinary local views remain available, but this UI will not offer governance-changing actions.
+  </div>
+}
+
+@if (store.operation(); as operation) {
+  <app-operation-status [operation]="operation" />
+}
+
+<section aria-labelledby="states-title">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Materialized states</p>
+      <h2 id="states-title">Truthful status, without inference</h2>
+    </div>
+    <div class="button-row">
+      <button hlmBtn type="button" (click)="ui.refresh()" [disabled]="ui.busy()">Refresh status</button>
+      <button hlmBtn type="button" (click)="ui.pollEvents()" [disabled]="ui.busy()">Check events</button>
+      @if (ui.subscription()) {
+        <button hlmBtn type="button" (click)="ui.closeEvents()" [disabled]="ui.busy()">Stop event updates</button>
+      }
+    </div>
+  </div>
+
+  @if (store.loading()) {
+    <p hlmAlert class="status-message" aria-live="polite">
+      <hlm-spinner aria-hidden="true" /> Loading local status...
+    </p>
+  } @else if (store.error(); as error) {
+    <p hlmAlert variant="destructive" class="status-message status-message--error">{{ displayCopy(error) }}</p>
+  } @else if (store.rows().length === 0) {
+    <p hlmAlert class="status-message">No materialized items are available.</p>
+  } @else {
+    <ul class="state-grid" aria-label="Core-reported content states">
+      @for (row of store.rows(); track row.resource_id) {
+        <li><app-state-row [row]="row" /></li>
+      }
+    </ul>
+  }
+</section>
+
+<section aria-labelledby="ratchet-title">
+  <p class="eyebrow">Observed progress</p>
+  <h2 id="ratchet-title">Ratchet state</h2>
+  <div class="status-grid">
+    @for (row of store.ratchets(); track row.resource_id) {
+      <article hlmCard class="status-card" [attr.data-progress]="row.progress.kind">
+        <h3>{{ row.resource_id }}</h3>
+        <p>{{ ratchetCopy(row.progress) }}</p>
+      </article>
+    } @empty {
+      <p hlmAlert class="status-message">No ratchet observation is available.</p>
+    }
+  </div>
+</section>
+
+
+
+<section hlmCard class="limitations" aria-labelledby="archive-title">
+  <p class="eyebrow">Local policy</p>
+  <h2 id="archive-title">Encrypted archive</h2>
+  <div class="status-grid">
+    @for (row of store.archives(); track row.resource_id) {
+      <article hlmCard class="status-card" [attr.data-archive-state]="row.state">
+        <h3>{{ row.resource_id }}</h3>
+        <p>{{ archiveCopy(row) }}</p>
+        @if (row.policy.kind === 'bounded') {
+          <p>Policy limit: {{ row.policy.args.maximum_entries }} protected entries.</p>
+        }
+      </article>
+    } @empty {
+      <p hlmAlert class="status-message">No archive status is available.</p>
+    }
+  </div>
+</section>

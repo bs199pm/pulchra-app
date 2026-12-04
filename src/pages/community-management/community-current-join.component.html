@@ -1,0 +1,93 @@
+<section class="panel table-panel collapsible-table-section" [class.collapsed]="collapsed()" aria-labelledby="current-join-heading">
+  <div class="section-toolbar mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h3 id="current-join-heading"><button type="button" class="section-toggle" [attr.aria-expanded]="!collapsed()" aria-controls="requests-table-content" (click)="collapsed.set(!collapsed())"><ng-icon class="section-chevron" [class.expanded]="!collapsed()" name="lucideChevronRight" size="18px" aria-hidden="true" />Pending join requests</button></h3>
+    @if (!collapsed()) {
+    <div hlmInputGroup class="w-full sm:w-80">
+      <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+      <input hlmInputGroupInput id="join-search" type="search" maxlength="128" [formControl]="filters.controls.search" aria-label="Search pending join requests" placeholder="Search requests..." />
+    </div>
+    }
+  </div>
+  @if (!collapsed()) {
+  <div class="table-section-body" id="requests-table-content">
+  @if(loadError()){<p role="status">{{loadError()}}</p>}
+
+    <div class="table-frame overflow-hidden rounded-md border">
+      <div hlmTableContainer class="table-viewport" role="region" aria-label="Pending join request table"><table hlmTable aria-labelledby="current-join-heading">
+        <thead hlmTHead>
+          @for(group of table.getHeaderGroups();track group.id){
+            <tr hlmTr>@for(header of group.headers;track header.id){
+              <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                <div class="flex items-center gap-1">
+                  @if(header.column.getCanSort()){
+                    <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                      [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                      (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                      {{header.column.columnDef.header}}
+                      <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                    </button>
+                  } @else {<span class="flex h-7 items-center">{{header.column.columnDef.header}}</span>}
+
+                </div>
+              </th>
+            }</tr>
+          }
+        </thead>
+        <tbody hlmTBody>
+          @for(row of visible();track row.id){
+            <tr hlmTr>@for(cell of row.getAllCells();track cell.id){
+              <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+            }</tr>
+          } @empty {
+            @if(loaded() && !loadError()){<tr hlmTr><td hlmTd [attr.colspan]="table.getAllLeafColumns().length" class="h-24 text-center">{{rows().length ? 'No requests match these filters.' : 'No pending join requests.'}}</td></tr>}
+          }
+        </tbody>
+      </table></div>
+    </div>
+    <div class="table-pagination">
+      <nav hlmPagination aria-label="Pending join request pages" class="ml-auto mr-0 w-auto justify-end">
+        <ul hlmPaginationContent>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || currentPage() === 0" (click)="page.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+          <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || currentPage() + 1 >= pages()" (click)="page.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+  }
+</section>
+<hlm-alert-dialog [state]="selection() ? 'open' : 'closed'" (stateChanged)="$event === 'closed' && selection.set(null)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header><h2 hlmAlertDialogTitle>{{selection()?.request?.approve ? 'Approve' : 'Reject'}} {{selection()?.name}}?</h2>
+      <p hlmAlertDialogDescription>{{selection()?.request?.approve ? (selection()?.bot ? 'Approve the installation permissions requested by this bot. Other roles and channel overrides also apply. You can remove the bot in User Management.' : 'Approve this user and device for community membership.') : 'Reject this request without revoking the invite link.'}}</p></hlm-alert-dialog-header>
+    @if(selection()?.bot && selection()?.request?.approve){
+      <div class="max-h-64 overflow-y-auto">
+        <h3 class="font-semibold">Requested permissions</h3>
+        @if(selection()?.role; as role){<p>Managed role: {{role.name}}</p>}
+        <ul class="list-disc pl-5">@for(permission of requestedPermissions(); track permission.index){<li>{{permission.label}}</li>}@empty{<li>No additional permissions requested.</li>}</ul>
+      </div>
+    }
+    <hlm-alert-dialog-footer><button hlmAlertDialogCancel type="button">Cancel</button>
+      <button hlmAlertDialogAction type="button" [variant]="selection()?.request?.approve ? 'default' : 'destructive'" (click)="confirm()">Confirm decision</button></hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+
+<ng-template #userCell let-cell>
+  @let request = cell.row.original;
+  @let user = users().get(request.host_device + ':' + request.request_id);
+  <user-display [userSnapshot]="user" [profilePreview]="user?.preview"
+    [notificationSeen]="context.scope() ? {kinds: ['community_join_request'], resourceId: request.request_id, communityId: context.scope()!.id} : null"
+    [showUsername]="false" [showActivityStatus]="true" [clickable]="false" />
+</ng-template>
+<ng-template #expiresCell let-cell>{{cell.row.original.expires_at_unix_ms | date:'medium'}}</ng-template>
+<ng-template #statusCell><span class="list-status" data-tone="warning"><span class="list-status-dot" aria-hidden="true"></span>Pending</span></ng-template>
+<ng-template #actionsCell let-cell>
+  @let request = cell.row.original;
+    <div class="row-actions">
+      <button hlmBtn size="sm" type="button" [disabled]="busy() || !canReview()" [attr.aria-label]="'Approve ' + request.username" (click)="choose(request,true)">Approve join</button>
+      <button hlmBtn size="sm" variant="destructive" type="button" [disabled]="busy() || !canReview()" [attr.aria-label]="'Reject ' + request.username" (click)="choose(request,false)">Reject join</button>
+    </div>
+</ng-template>

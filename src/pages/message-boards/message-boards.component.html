@@ -1,0 +1,487 @@
+<div class="community-gated-content" [inert]="rulesGate.blocked()" [attr.aria-hidden]="rulesGate.blocked() ? 'true' : null">
+@if (rulesContentVisible()) {
+<hlm-sidebar-wrapper>
+  <h1 class="visually-hidden">{{ supportVisible() ? 'Community support' : 'Message boards' }}</h1>
+  <hlm-sidebar collapsible="offcanvas" translucentBackground>
+    <div hlmSidebarHeader class="community-sidebar-header">
+      @let community = boards.prototype.activeCommunity();
+      <div class="community-banner" [class.community-banner--with-menu]="community !== null || boards.canCreateChannels()">
+      @if (community?.community_name ?? boards.prototype.profile()?.community_name; as communityName) {
+        <community-card
+          [communityName]="communityName"
+          [avatarUrl]="community?.avatar_url ?? null"
+          [bannerUrl]="community?.banner_url ?? null"
+          [compact]="true"
+          [headingLevel]="2"
+          [presenceCounts]="communityPresence.counts().get(community?.community_id ?? '') ?? boards.communityPresenceCounts()"
+          [presenceInteractive]="!supportVisible()"
+          [membersVisible]="membersVisible()"
+          [channelCount]="boards.communityChannels().length"
+          (presenceSelected)="membersVisible.set(!membersVisible())"
+        />
+      }
+        @if (community !== null || boards.canCreateChannels()) {
+          @if (supportVisible() || reportNotifications.unreadCommunityReports(community?.community_id)) {
+          <button hlmBtn type="button" variant="ghost" size="icon-xs" class="community-support-trigger"
+            [attr.aria-label]="supportVisible() ? 'Back to message boards' : 'Community support'"
+            [hlmTooltip]="supportVisible() ? 'Back to message boards' : 'Community Support'" position="right"
+            (click)="toggleCommunityStanding()">
+            @if (!supportVisible() && reportNotifications.unreadCommunityReports(community?.community_id)) {
+              <span class="support-unread-dot" role="status" aria-label="Unread reports affecting your account"></span>
+            }
+            <ng-icon [name]="supportVisible() ? 'lucideArrowLeft' : 'lucideShieldAlert'" size="16" aria-hidden="true" />
+          </button>
+          }
+          <button hlmBtn type="button" variant="ghost" size="icon-xs" class="community-menu-trigger" aria-label="Community menu" [hlmDropdownMenuTrigger]="communityMenu" (hlmDropdownMenuOpened)="loadNotificationPreferences()">
+            <ng-icon name="lucideMenu" size="16" aria-hidden="true" />
+          </button>
+          <ng-template #communityMenu>
+            <section aria-label="Community actions">
+            <hlm-dropdown-menu class="block">
+              @if (community) {
+                @if (boards.hasCommunityPermission(13)) {
+                <button hlmDropdownMenuItem type="button" [disabled]="boards.prototype.busy()" (click)="openCommunityAction('share')">
+                  <ng-icon name="lucideShare2" aria-hidden="true" />
+                  Share community
+                </button>
+                }
+                <button hlmDropdownMenuItem type="button" [hlmDropdownMenuSubTrigger]="communityMuteMenu" side="right" align="start" [disabled]="!notifications.ready() || notifications.saving()">
+                  <ng-icon name="lucideBellOff" aria-hidden="true" />
+                  {{ communityMutedUntil() !== undefined ? 'Community muted' : 'Mute community' }}
+                  <ng-icon name="lucideChevronRight" class="ml-auto" aria-hidden="true" />
+                </button>
+                <ng-template #communityMuteMenu>
+                  <section aria-label="Community notification options">
+                  <hlm-dropdown-menu-sub class="block">
+                    @if (communityMutedUntil(); as until) {
+                      <div hlmDropdownMenuLabel>Muted until {{ until | date:'short' }}</div>
+                    } @else if (communityMutedUntil() === 0) {
+                      <div hlmDropdownMenuLabel>Muted until you turn it back on</div>
+                    } @else {
+                      <div hlmDropdownMenuLabel>Mute notification popups</div>
+                    }
+                    @if (communityMutedUntil() !== undefined) {
+                      <button hlmDropdownMenuItem type="button" (click)="setCommunityMute(null)">Unmute community</button>
+                      <div hlmDropdownMenuSeparator></div>
+                    }
+                    @for (option of muteOptions; track option.duration) {
+                      <button hlmDropdownMenuItem type="button" (click)="setCommunityMute(option.duration)">{{ option.label }}</button>
+                    }
+                  </hlm-dropdown-menu-sub>
+                  </section>
+                </ng-template>
+              }
+              @if (community) {
+              <a hlmDropdownMenuItem [routerLink]="[]" [queryParams]="{view: 'community-standing'}" queryParamsHandling="merge">
+                <ng-icon name="lucideShieldAlert" aria-hidden="true" />
+                Community Support
+              </a>
+              @if (availableRules()) {
+                <button hlmDropdownMenuItem type="button" (click)="rulesDialogState.set('open')">
+                  <ng-icon name="lucideBookOpen" aria-hidden="true" />
+                  Rules &amp; Terms
+                </button>
+              }
+              @if (canOpenManagement()) {
+              <a hlmDropdownMenuItem [routerLink]="['/a/c', community.community_id, 'community-management']">
+                <ng-icon name="lucideSettings" aria-hidden="true" />
+                Manage community
+              </a>
+              }
+              }
+              @if (boards.canCreateChannels()) {
+              <div hlmDropdownMenuSeparator></div>
+              <button hlmDropdownMenuItem type="button" (click)="openEditChannelGroupsDialog()">
+                <ng-icon name="lucidePencil" aria-hidden="true" />
+                Edit channel group order
+              </button>
+              <button hlmDropdownMenuItem type="button" (click)="openCreateChannelGroupDialog()">
+                <ng-icon name="lucidePlus" aria-hidden="true" />
+                Create channel group
+              </button>
+              }
+              @if (community) {
+                <div hlmDropdownMenuSeparator></div>
+                <button hlmDropdownMenuItem type="button" variant="destructive" [disabled]="boards.prototype.busy()" (click)="openCommunityAction('leave')">
+                  <ng-icon name="lucideLogOut" aria-hidden="true" />
+                  Leave community
+                </button>
+              }
+            </hlm-dropdown-menu>
+            </section>
+          </ng-template>
+        }
+      </div>
+    </div>
+    <div hlmSidebarContent class="home-board-sidebar-content">
+      <div class="home-board-channel-scroll-window" [hidden]="supportVisible()">
+        @if (membersVisible()) {
+          <section class="community-members-sidebar" aria-label="Community member sidebar">
+            <div role="list" aria-label="Community members">
+              @for (group of memberGroups(); track group.id) {
+                <section hlmCollapsible [expanded]="true" role="listitem">
+                  <button hlmSidebarGroupLabel hlmCollapsibleTrigger class="member-group-label" type="button">
+                    <ng-icon name="lucideChevronRight" aria-hidden="true" />
+                    @if (group.iconUrl) {
+                      <img class="member-group-icon" [src]="group.iconUrl" alt="" />
+                    }
+                    <span class="truncate">{{ group.name }}</span>
+                    <span class="member-group-count">({{ group.users.length }})</span>
+                  </button>
+                  <div hlmCollapsibleContent class="member-group-content">
+                    <div role="list" [attr.aria-label]="group.name + ' members'">
+                      @for (user of group.users; track user.userID) {
+                        <div role="listitem" class="community-member-row">
+                          <user-display [userID]="user.userID" [userSnapshot]="user" [showUsername]="false" [profilePictureSize]="32" />
+                        </div>
+                      }
+                    </div>
+                  </div>
+                </section>
+              } @empty {
+                <p class="community-members-empty">No members to display.</p>
+              }
+            </div>
+          </section>
+        }
+        <div hlmSidebarGroup class="community-channels-sidebar" [hidden]="membersVisible()"><div hlmSidebarGroupContent><channel-list
+          (channelSelected)="selectChannel($event)"
+          (voiceChatJoined)="selectChannel($event, 'vc')"
+          (channelCreateRequested)="openCreateChannelDialog($event)"
+          (pinnedChannelsEditRequested)="openPinnedChannelsDialog()"
+          (channelGroupEditRequested)="openEditChannelGroupDialog($event)"
+        /></div></div>
+      </div>
+    </div>
+    <button hlmSidebarRail type="button"></button>
+  </hlm-sidebar>
+
+  <section appSidebarSwipe hlmSidebarInset transparentBackground class="home-main" [attr.aria-label]="supportVisible() ? 'Community support' : 'Selected message board'">
+    @if (supportVisible()) {
+      <section class="community-standing-scroll" aria-label="Community standing">
+        <app-community-standing />
+      </section>
+    }
+    @if (supportVisible() && (sidebar.isMobile() || !sidebar.open())) {
+      <button hlmSidebarTrigger type="button" class="home-empty-sidebar-trigger" srOnlyText="Toggle community sidebar"></button>
+    }
+    <section class="home-content" [hidden]="supportVisible()">
+      @if (boards.selectedChannel(); as selectedChannel) {
+        <!-- Reset viewport geometry per community while retaining the routed page. -->
+        @for (communityID of [boards.prototype.activeCommunity()?.community_id]; track communityID) {
+        <channel-display
+          [channelID]="selectedChannel.channelID"
+          [channelTab]="channelTab()"
+          [selectedMessageID]="selectedMessageID()"
+          (channelTabChange)="handleChannelTabChange($event)"
+          (messageSelected)="handleMessageSelection($event)"
+        >
+          <button channelLeadingAction hlmSidebarTrigger type="button" srOnlyText="Toggle channel sidebar"></button>
+        </channel-display>
+        }
+      } @else {
+        @if (boards.channelLoadState() !== 'loading') {
+          <button hlmSidebarTrigger type="button" class="home-empty-sidebar-trigger" srOnlyText="Toggle channel sidebar"></button>
+        }
+        @switch (boards.channelLoadState()) {
+          @case ('loading') {
+            <app-skeleton-layout layout="conversation" label="Loading message boards">
+              <button skeletonLeadingAction hlmSidebarTrigger type="button" srOnlyText="Toggle channel sidebar"></button>
+            </app-skeleton-layout>
+          }
+          @case ('unavailable') {
+            <div hlmEmpty class="home-empty-state">
+              <p role="status">Waiting for the channel list…</p>
+            </div>
+          }
+          @default {
+            <div hlmEmpty class="home-empty-state" role="status">
+              <div hlmEmptyHeader>
+                @if (boards.communityChannels().length > 0) {
+                <h2 hlmEmptyTitle>Select a message board</h2>
+                <p hlmEmptyDescription>Choose a channel from the sidebar.</p>
+                } @else {
+                <h2 hlmEmptyTitle>No message boards available</h2>
+                <p hlmEmptyDescription>
+                  Create a message board to give your community a place to talk.
+                </p>
+                }
+              </div>
+            </div>
+          }
+        }
+      }
+    </section>
+  </section>
+</hlm-sidebar-wrapper>
+<hlm-alert-dialog [state]="boards.nsfwWarningChannel() ? 'open' : 'closed'" (stateChanged)="onNsfwWarningStateChanged($event)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal class="sm:max-w-md">
+    <hlm-alert-dialog-header>
+      <div hlmAlertDialogMedia><ng-icon name="lucideTriangleAlert" class="text-destructive" aria-hidden="true" /></div>
+      <h2 hlmAlertDialogTitle>Sensitive content ahead</h2>
+      <p hlmAlertDialogDescription>
+        @if (boards.nsfwWarningChannel()?.nsfwMessage?.trim(); as customMessage) {
+          <strong class="text-foreground">{{ boards.nsfwWarningChannel()?.name }}</strong>
+          <span class="mt-2 block max-h-60 overflow-y-auto whitespace-pre-wrap break-words">{{ customMessage }}</span>
+        } @else {
+        <strong class="text-foreground">{{ boards.nsfwWarningChannel()?.name }}</strong> is marked as NSFW
+        and may contain mature or sensitive content. You can go back without opening the channel.
+        }
+      </p>
+    </hlm-alert-dialog-header>
+    <div class="grid gap-3">
+      <div hlmField orientation="horizontal">
+        <hlm-switch inputId="nsfw-disable-channel" [checked]="warningChoices().disableChannel"
+          [disabled]="!boards.warningPreferences.ready() || boards.warningPreferences.saving()"
+          (checkedChange)="changeWarningChoices({disableChannel: $event})" />
+        <label hlmFieldLabel for="nsfw-disable-channel">Disable warnings for this channel</label>
+      </div>
+      <div hlmField orientation="horizontal">
+        <hlm-switch inputId="nsfw-disable-all" [checked]="warningChoices().disableAll"
+          [disabled]="!boards.warningPreferences.ready() || boards.warningPreferences.saving()"
+          (checkedChange)="changeWarningChoices({disableAll: $event})" />
+        <label hlmFieldLabel for="nsfw-disable-all">Disable all NSFW warnings</label>
+      </div>
+      <p class="text-sm text-muted-foreground">Saved when you enter. Change these anytime in Profile settings → Content warnings.</p>
+      @if (boards.warningPreferences.error()) {
+        <p role="alert" class="text-sm text-destructive">{{ boards.warningPreferences.error() }}</p>
+        @if (!boards.warningPreferences.ready()) {
+          <button hlmBtn type="button" variant="outline" (click)="boards.warningPreferences.load()">Retry loading settings</button>
+        }
+      }
+    </div>
+    <hlm-alert-dialog-footer>
+      <button hlmBtn type="button" variant="outline" [disabled]="boards.warningPreferences.saving()" (click)="cancelNsfwChannel()">Go back</button>
+      <button hlmBtn type="button" [disabled]="boards.warningPreferences.saving()" (click)="enterNsfwChannel()">Enter channel</button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>
+@if (boards.prototype.activeCommunity()) {
+  <community-action-dialogs [busy]="boards.prototype.busy()" (leaveCommunity)="leaveCommunity($event)" />
+  @if (availableRules(); as rules) {
+    <community-rules-gate [required]="false" [(state)]="rulesDialogState" />
+  }
+}
+<hlm-dialog [state]="createChannelDialogState()" (stateChanged)="onCreateChannelDialogStateChanged($event)">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-3xl sm:max-w-3xl" [showCloseButton]="!createChannelPending() && !pickingChannelIcon()">
+    <form class="create-resource-form create-channel-form" [formGroup]="createChannelForm" (ngSubmit)="createChannel()">
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>Create a message board</h2>
+        <p hlmDialogDescription>
+          Create a space in {{ selectedCreateChannelGroup()?.name ?? 'Uncategorized' }}.
+        </p>
+      </hlm-dialog-header>
+
+      <div class="create-channel-fields">
+      <div class="create-channel-display" [class.has-icon]="boards.canManageChannels()">
+      @if (boards.canManageChannels()) {
+        <div hlmField>
+          <span hlmFieldLabel>Channel icon <span class="text-muted-foreground">(optional)</span></span>
+          <div class="create-channel-icon">
+            <div class="create-channel-icon-preview">
+              @if (createChannelOptions().icon?.previewDataUrl; as preview) {
+                <img [src]="preview" alt="Selected channel icon" width="56" height="56" />
+              } @else {
+                <ng-icon name="lucideHash" size="32px" aria-label="Default channel icon" />
+              }
+            </div>
+            <button hlmBtn type="button" variant="outline" [disabled]="createChannelPending() || pickingChannelIcon() || !!creationProgress.channelID" (click)="pickChannelIcon()">
+              @if (pickingChannelIcon()) { <hlm-spinner aria-label="Selecting channel icon" /> }
+              {{ createChannelOptions().icon ? 'Change image' : 'Choose image' }}
+            </button>
+            @if (createChannelOptions().icon; as icon) {
+              <span class="create-channel-icon-name">{{ icon.displayName ?? 'Image selected' }}</span>
+              @if (!creationProgress.channelID) {
+                <button hlmBtn type="button" variant="ghost" [disabled]="createChannelPending() || pickingChannelIcon()" (click)="changeChannelOptions({icon: null})">Remove</button>
+              }
+            }
+          </div>
+          <p hlmFieldDescription>Maximum file size: 2 MB.</p>
+        </div>
+      }
+      <div class="create-channel-details">
+      <div hlmField [forceInvalid]="createChannelForm.controls.name.invalid && createChannelForm.controls.name.touched">
+        <label hlmFieldLabel for="create-channel-name">Name</label>
+        <input hlmInput id="create-channel-name" type="text" formControlName="name" autocomplete="off" placeholder="e.g. general" [maxLength]="channelNameMaxLength" />
+        @if (createChannelForm.controls.name.touched && createChannelForm.controls.name.hasError('maxlength')) {
+          <hlm-field-error>Use {{ channelNameMaxLength }} characters or fewer.</hlm-field-error>
+        } @else if (createChannelForm.controls.name.touched && createChannelForm.controls.name.invalid) {
+          <hlm-field-error>Enter a message board name.</hlm-field-error>
+        }
+      </div>
+
+      <div hlmField [forceInvalid]="createChannelForm.controls.description.invalid && createChannelForm.controls.description.touched">
+        <label hlmFieldLabel for="create-channel-description">Description <span class="text-muted-foreground">(optional)</span></label>
+        <textarea hlmTextarea id="create-channel-description" rows="3" formControlName="description" placeholder="What is this board for?" [maxLength]="channelDescriptionMaxLength"></textarea>
+        <p hlmFieldDescription class="create-resource-character-count">{{ createChannelForm.controls.description.value.length }} / {{ channelDescriptionMaxLength }} characters</p>
+      </div>
+      </div>
+      </div>
+
+      @if (boards.canManageChannels()) {
+        <div hlmField orientation="horizontal" class="create-channel-option">
+          <label hlmFieldLabel for="create-channel-nsfw" class="create-channel-option-label">
+            <span>Mark as NSFW</span>
+            <span class="text-sm font-normal text-muted-foreground">Show a sensitive-content warning before entering.</span>
+          </label>
+          <hlm-switch inputId="create-channel-nsfw" [checked]="createChannelOptions().nsfw" [disabled]="createChannelPending() || !!creationProgress.channelID" (checkedChange)="changeChannelOptions({nsfw: $event})" />
+        </div>
+        <div hlmField orientation="horizontal" class="create-channel-option">
+          <label hlmFieldLabel for="create-channel-calling" class="create-channel-option-label">
+            <span>Voice and video calls</span>
+            <span class="text-sm font-normal text-muted-foreground">Allow members to join calls in this board.</span>
+          </label>
+          <hlm-switch inputId="create-channel-calling" [checked]="createChannelOptions().callingEnabled" [disabled]="createChannelPending() || !!creationProgress.channelID" (checkedChange)="changeChannelOptions({callingEnabled: $event})" />
+        </div>
+        <div hlmField orientation="horizontal" class="create-channel-option">
+          <label hlmFieldLabel for="create-channel-anonymous" class="create-channel-option-label">
+            <span>Anonymous posting</span>
+            <span class="text-sm font-normal text-muted-foreground">Use anonymous text posts. This cannot be switched back to named posting.</span>
+          </label>
+          <hlm-switch inputId="create-channel-anonymous" [checked]="createChannelOptions().anonymous" [disabled]="createChannelPending() || !!creationProgress.channelID" (checkedChange)="changeChannelOptions({anonymous: $event})" />
+        </div>
+      }
+      @if (createChannelError()) { <p class="text-sm text-destructive" role="alert">{{ createChannelError() }}</p> }
+      </div>
+
+      <hlm-dialog-footer>
+        <button hlmBtn hlmDialogClose type="button" variant="outline" [disabled]="createChannelPending() || pickingChannelIcon()">{{ creationProgress.created ? 'Close' : 'Cancel' }}</button>
+        <button hlmBtn type="submit" [disabled]="createChannelPending() || pickingChannelIcon() || createChannelForm.invalid">
+          @if (createChannelPending()) {
+            <hlm-spinner aria-label="Creating message board" />
+          }
+          {{ createChannelPending() ? 'Creating…' : creationProgress.channelID ? 'Retry setup' : 'Create message board' }}
+        </button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<hlm-dialog [state]="createChannelGroupDialogState()" (stateChanged)="createChannelGroupDialogState.set($event)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-lg" [showCloseButton]="!createChannelGroupPending()">
+    <form class="create-resource-form" [formGroup]="createChannelGroupForm" (ngSubmit)="createChannelGroup()">
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>Create a channel group</h2>
+        <p hlmDialogDescription>Organize message boards for everyone in this community.</p>
+      </hlm-dialog-header>
+      <div hlmField [forceInvalid]="createChannelGroupForm.controls.name.invalid && createChannelGroupForm.controls.name.touched">
+        <label hlmFieldLabel for="create-channel-group-name">Name</label>
+        <input hlmInput id="create-channel-group-name" formControlName="name" autocomplete="off" placeholder="e.g. Community" [maxLength]="channelNameMaxLength" />
+        @if (createChannelGroupForm.controls.name.touched && createChannelGroupForm.controls.name.invalid) {
+          <hlm-field-error>Enter a channel group name.</hlm-field-error>
+        }
+      </div>
+      <div hlmField>
+        <label hlmFieldLabel for="create-channel-group-description">Description <span class="text-muted-foreground">(optional)</span></label>
+        <textarea hlmTextarea id="create-channel-group-description" rows="3" formControlName="description" [maxLength]="channelDescriptionMaxLength"></textarea>
+      </div>
+      <hlm-dialog-footer>
+        <button hlmBtn hlmDialogClose type="button" variant="outline" [disabled]="createChannelGroupPending()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="createChannelGroupPending() || createChannelGroupForm.invalid">
+          @if (createChannelGroupPending()) { <hlm-spinner aria-label="Creating channel group" /> }
+          {{ createChannelGroupPending() ? 'Creating…' : 'Create channel group' }}
+        </button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<hlm-dialog [state]="editChannelGroupsDialogState()" (stateChanged)="editChannelGroupsDialogState.set($event)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-lg" [showCloseButton]="!editChannelGroupsPending()">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Edit channel group order</h2>
+      <p hlmDialogDescription>Drag groups into the order everyone should see.</p>
+    </hlm-dialog-header>
+    <ul cdkDropList class="organization-list" (cdkDropListDropped)="reorderChannelGroups($event)">
+      @for (group of orderedChannelGroups(); track group.channelGroupID) {
+        <li cdkDrag class="organization-row">
+          <ng-icon name="lucideGripVertical" aria-hidden="true" />
+          <span>{{ group.name }}</span>
+        </li>
+      } @empty {
+        <li class="organization-empty">No channel groups yet.</li>
+      }
+    </ul>
+    <hlm-dialog-footer>
+      <button hlmBtn hlmDialogClose type="button" variant="outline" [disabled]="editChannelGroupsPending()">Cancel</button>
+      <button hlmBtn type="button" (click)="saveChannelGroupOrder()" [disabled]="editChannelGroupsPending()">
+        @if (editChannelGroupsPending()) { <hlm-spinner aria-label="Saving channel group order" /> }
+        Save order
+      </button>
+    </hlm-dialog-footer>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<hlm-dialog [state]="editChannelGroupDialogState()" (stateChanged)="editChannelGroupDialogState.set($event)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-xl edit-group-dialog" [showCloseButton]="!editChannelGroupPending()">
+    <form class="create-resource-form edit-group-form" [formGroup]="editChannelGroupForm" (ngSubmit)="updateChannelGroup()">
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>Edit {{ editingPinnedChannels() ? 'Pinned channels' : selectedEditChannelGroup()?.name ?? 'Uncategorized' }}</h2>
+        <p hlmDialogDescription>{{ editingPinnedChannels() ? 'Drag to arrange your pinned channels. This order is only for you.' : 'Update this group and arrange its message boards for everyone.' }}</p>
+      </hlm-dialog-header>
+      <div class="edit-group-body">
+      @if (!editingPinnedChannels() && selectedEditChannelGroup() !== null) {
+        <div hlmField [forceInvalid]="editChannelGroupForm.controls.name.invalid && editChannelGroupForm.controls.name.touched">
+          <label hlmFieldLabel for="edit-channel-group-name">Name</label>
+          <input hlmInput id="edit-channel-group-name" formControlName="name" autocomplete="off" [maxLength]="channelNameMaxLength" />
+          @if (editChannelGroupForm.controls.name.touched && editChannelGroupForm.controls.name.invalid) {
+            <hlm-field-error>Enter a channel group name.</hlm-field-error>
+          }
+        </div>
+        <div hlmField>
+          <label hlmFieldLabel for="edit-channel-group-description">Description <span class="text-muted-foreground">(optional)</span></label>
+          <textarea hlmTextarea id="edit-channel-group-description" rows="2" formControlName="description" [maxLength]="channelDescriptionMaxLength"></textarea>
+        </div>
+      }
+      <div hlmField>
+        <span hlmFieldLabel>Message board order</span>
+        <ul cdkDropList class="organization-list" (cdkDropListDropped)="reorderGroupChannels($event)">
+          @for (channel of orderedGroupChannels(); track channel.channelID) {
+            <li cdkDrag class="organization-row">
+              <ng-icon name="lucideGripVertical" aria-hidden="true" />
+              <channel-name [channelID]="channel.channelID" [compact]="true" [showDescription]="false" />
+            </li>
+          } @empty {
+            <li class="organization-empty">No message boards in this group.</li>
+          }
+        </ul>
+      </div>
+      </div>
+      <hlm-dialog-footer class="edit-group-footer">
+        @if (!editingPinnedChannels() && selectedEditChannelGroup() !== null) {
+          <button hlmBtn type="button" variant="destructive" (click)="openDeleteChannelGroupDialog()" [disabled]="editChannelGroupPending()">
+            <ng-icon name="lucideTrash2" aria-hidden="true" /> Delete group
+          </button>
+        }
+        <span class="dialog-footer-spacer"></span>
+        <button hlmBtn hlmDialogClose type="button" variant="outline" [disabled]="editChannelGroupPending()">Cancel</button>
+        <button hlmBtn type="submit" [disabled]="editChannelGroupPending() || editChannelGroupForm.invalid">Save changes</button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<hlm-dialog [state]="deleteChannelGroupDialogState()" (stateChanged)="deleteChannelGroupDialogState.set($event)">
+  <hlm-dialog-content *hlmDialogPortal class="sm:max-w-lg" [showCloseButton]="!deleteChannelGroupPending()">
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Delete {{ selectedEditChannelGroup()?.name }}?</h2>
+      <p hlmDialogDescription>Choose what happens to the message boards currently in this group.</p>
+    </hlm-dialog-header>
+    <div class="delete-group-choices">
+      <button hlmBtn type="button" variant="outline" (click)="deleteChannelGroup(false)" [disabled]="deleteChannelGroupPending()">
+        Delete group; move boards to Uncategorized
+      </button>
+      <button hlmBtn type="button" variant="destructive" (click)="deleteChannelGroup(true)" [disabled]="deleteChannelGroupPending()">
+        Delete group and its message boards
+      </button>
+    </div>
+    <hlm-dialog-footer>
+      <button hlmBtn hlmDialogClose type="button" variant="outline" [disabled]="deleteChannelGroupPending()">Cancel</button>
+    </hlm-dialog-footer>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+}
+ @else {<app-skeleton-layout layout="community" label="Loading community" />}
+</div>
+@if (rulesGate.blocked()) {<community-rules-gate />}

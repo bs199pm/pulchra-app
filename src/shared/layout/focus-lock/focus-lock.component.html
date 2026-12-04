@@ -1,0 +1,95 @@
+<section
+  class="focus-lock"
+  aria-labelledby="focus-lock-title"
+  aria-describedby="focus-lock-description"
+>
+  <img class="focus-lock-logo" src="/logo-colorized.png" alt="Pulchra" />
+
+  <h1 id="focus-lock-title" aria-live="polite">
+    {{ phase() === 'unlocking' ? 'Unlocking…' : 'Pulchra is currently locked' }}
+  </h1>
+  @if (phase() === 'failed') {
+    <p id="focus-lock-description">Pulchra could not verify your unlock settings.</p>
+    <button class="focus-lock-retry" hlmBtn type="button" (click)="retryRequested.emit()">
+      Try again
+    </button>
+  } @else {
+    @switch (phase()) {
+      @case ('unlocking') {
+        <p id="focus-lock-description" class="focus-lock-unlocking">
+          <hlm-spinner class="focus-lock-inline-spinner" aria-label="Unlocking" />
+          <span>Please wait while Pulchra restores your session.</span>
+        </p>
+      }
+      @case ('verifying_hello') {
+        <p id="focus-lock-description">Complete the Windows Security prompt above Pulchra.</p>
+        <hlm-spinner class="focus-lock-spinner" aria-label="Waiting for Windows Hello" />
+      }
+      @case ('hello_ready') {
+        <p id="focus-lock-description">
+          @if (policy().pin) {
+            Windows Hello is required first. Your Pulchra PIN is available if it fails.
+          } @else {
+            Windows Hello is required to unlock your session.
+          }
+        </p>
+        <button class="focus-lock-retry" hlmBtn type="button" (click)="helloRetry.emit()">
+          Unlock with Windows Hello
+        </button>
+      }
+      @case ('pin') {
+        <p id="focus-lock-description">Enter your Pulchra PIN to continue.</p>
+      }
+      @case ('pin_rejected') {
+        <p id="focus-lock-description" class="focus-lock-error">
+          That PIN was not accepted. Try again.
+        </p>
+      }
+      @case ('hello_failed') {
+        <p id="focus-lock-description">Windows Hello could not verify you.</p>
+      }
+      @default {
+        <p id="focus-lock-description">
+          @if (policy().windows_hello && policy().pin) {
+            Windows Hello will be required first, with your Pulchra PIN as a fallback.
+          } @else if (policy().windows_hello) {
+            Windows Hello will be required when you return.
+          } @else if (policy().pin) {
+            Your Pulchra PIN will be required when you return.
+          } @else {
+            Return to Pulchra to continue.
+          }
+        </p>
+      }
+    }
+
+    @if (phase() === 'pin' || phase() === 'pin_rejected') {
+      <form class="focus-pin-form" (submit)="submitPin($event)">
+        <div hlmField>
+          <label hlmFieldLabel class="visually-hidden" for="focus-unlock-pin">Pulchra PIN</label>
+          <div hlmInputGroup>
+            <input
+              hlmInputGroupInput
+              id="focus-unlock-pin"
+              name="focusUnlockPin"
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              minlength="4"
+              maxlength="12"
+              placeholder="PIN"
+              autofocus
+              [value]="pin()"
+              (input)="updatePin($event)"
+            />
+          </div>
+        </div>
+        <button hlmBtn type="submit" [disabled]="pin().length < 4">Unlock</button>
+      </form>
+    } @else if (phase() === 'hello_failed') {
+      <button class="focus-lock-retry" hlmBtn type="button" (click)="helloRetry.emit()">
+        Try Windows Hello again
+      </button>
+    }
+  }
+</section>

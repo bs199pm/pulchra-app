@@ -1,0 +1,126 @@
+:host {
+  display: block;
+  width: min(100%, 30rem);
+}
+
+.post-embed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  overflow: hidden;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+}
+
+div.post-embed[role="link"] {
+  cursor: pointer;
+}
+
+div.post-embed[role="link"]:focus-visible {
+  outline: 1px solid var(--ring);
+
+  outline-offset: -1px;
+
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+.post-embed__header,
+.post-embed__metrics,
+.post-embed__count {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.post-embed__header {
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.post-embed__header user-display {
+  min-width: 0;
+}
+
+.post-embed__count {
+  flex: 0 0 auto;
+}
+
+.post-embed__metrics {
+  flex: 0 0 auto;
+}
+
+.post-embed__carousel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.post-embed__slide {
+  min-width: 0;
+  height: clamp(12rem, 34vw, 20rem);
+  margin: 0;
+}
+
+.post-embed__slide media-display {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.post-embed__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.post-embed__nav--previous {
+  left: 0.5rem;
+}
+
+.post-embed__nav--next {
+  right: 0.5rem;
+}
+
+.post-embed__description {
+  display: -webkit-box;
+  max-height: 3em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.post-embed--unavailable {
+  gap: 0.2rem;
+  cursor: default;
+}
+
+.post-embed__avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+}
+
+.post-embed__name {
+  width: 8rem;
+  height: 1rem;
+}
+
+.post-embed__media {
+  width: 100%;
+  height: 14rem;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-embed {
+    scroll-behavior: auto;
+  }
+}
+
+.post-embed__warning { min-height: 12rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; background: var(--card); }

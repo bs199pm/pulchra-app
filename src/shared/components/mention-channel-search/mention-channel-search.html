@@ -1,0 +1,18 @@
+<div class="channel-list">
+  @let channels = displayedChannels();
+  @for (channel of channels; track channel.channelID) {
+    <button
+      hlmBtn
+      type="button"
+      variant="ghost"
+      size="content"
+      class="channel-button"
+      (click)="selectChannel(channel)"
+    >
+      #{{ channel.name }}
+    </button>
+  }
+  @if (channels.length === 0) {
+    <p class="empty-message">No channels found</p>
+  }
+</div>

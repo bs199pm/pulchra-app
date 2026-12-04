@@ -1,0 +1,118 @@
+<app-community-invite-policy [invites]="invites()" (changed)="extended.set($event)" />
+@if(error();as message){<p class="error" role="alert">{{message}}</p>}
+<section class="panel table-panel collapsible-table-section" [class.collapsed]="collapsed()" aria-labelledby="invite-links-heading">
+  <div class="section-toolbar mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <h3 id="invite-links-heading"><button type="button" class="section-toggle" [attr.aria-expanded]="!collapsed()" aria-controls="invites-table-content" (click)="collapsed.set(!collapsed())"><ng-icon class="section-chevron" [class.expanded]="!collapsed()" name="lucideChevronRight" size="18px" aria-hidden="true" />Invite links</button></h3>
+      <button hlmBtn size="icon-sm" type="button" aria-label="Create invite link" hlmTooltip="Create invite link"
+        [disabled]="busy() || !canCreateInvite()" (click)="createInvite()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+    </div>
+    @if (!collapsed()) {
+    <div hlmInputGroup class="w-full sm:w-80">
+      <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+      <input hlmInputGroupInput id="invite-search" type="search" maxlength="128" [formControl]="filters.controls.search" aria-label="Search invite links" placeholder="Search invite links..." />
+    </div>
+    }
+  </div>
+  @if (!collapsed()) {
+  <div class="table-section-body" id="invites-table-content">
+  @if(loadError()){<p role="status">{{loadError()}}</p>}
+
+
+    <div class="table-frame overflow-hidden rounded-md border">
+      <div hlmTableContainer class="table-viewport" role="region" aria-label="Invite link table"><table hlmTable aria-labelledby="invite-links-heading">
+        <thead hlmTHead>
+          @for(group of table.getHeaderGroups();track group.id){
+            <tr hlmTr>@for(header of group.headers;track header.id){
+              <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                <div class="flex items-center gap-1">
+                  @if(header.column.getCanSort()){
+                    <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                      [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                      (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                      {{header.column.columnDef.header}}
+                      <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                    </button>
+                  } @else {<span class="flex h-7 items-center">{{header.column.columnDef.header}}</span>}
+
+                  @if(header.column.id === 'type' || header.column.id === 'status'){
+                    <hlm-popover align="start" sideOffset="5">
+                      <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Filter ' + header.column.columnDef.header" [hlmTooltip]="'Filter ' + header.column.columnDef.header"><ng-icon name="lucideListFilter" aria-hidden="true" /></button>
+                      <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                        @if(header.column.id === 'type'){<label for="invite-type-filter">Type</label>
+    <hlm-select [formControl]="filters.controls.type" [itemToString]="typeLabel">
+      <hlm-select-trigger buttonId="invite-type-filter" class="w-full" aria-label="Filter type"><hlm-select-value [placeholder]="typeLabel('')" /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal aria-label="Type"><hlm-select-item value="">All types</hlm-select-item><hlm-select-item value="automatic">Auto-join</hlm-select-item><hlm-select-item value="approval_required">Approval required</hlm-select-item></hlm-select-content>
+    </hlm-select>} @else {<label for="invite-status-filter">Status</label>
+    <hlm-select [formControl]="filters.controls.status" [itemToString]="stateLabel">
+      <hlm-select-trigger buttonId="invite-status-filter" class="w-full" aria-label="Filter status"><hlm-select-value [placeholder]="stateLabel('')" /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal aria-label="Status"><hlm-select-item value="">All statuses</hlm-select-item><hlm-select-item value="active">Active</hlm-select-item><hlm-select-item value="revoked">Revoked</hlm-select-item><hlm-select-item value="expired">Expired</hlm-select-item><hlm-select-item value="exhausted">Fully used</hlm-select-item><hlm-select-item value="disabled">Disabled</hlm-select-item></hlm-select-content>
+    </hlm-select>}
+                      </hlm-popover-content>
+                    </hlm-popover>
+                  }
+
+                </div>
+              </th>
+            }</tr>
+          }
+        </thead>
+        <tbody hlmTBody>
+          @for(row of visible();track row.id){
+            <tr hlmTr>@for(cell of row.getAllCells();track cell.id){
+              <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+            }</tr>
+          } @empty {
+            @if(!loaded() && !loadError()){<tr hlmTr><td hlmTd [attr.colspan]="table.getAllLeafColumns().length"><app-skeleton-layout label="Loading invite links" layout="table" [columns]="6" /></td></tr>}
+            @else if(loaded() && !loadError()){<tr hlmTr><td hlmTd [attr.colspan]="table.getAllLeafColumns().length" class="h-24 text-center">{{invites().length ? 'No invite links match these filters.' : 'No invite links yet.'}}</td></tr>}
+          }
+        </tbody>
+      </table></div>
+    </div>
+    <div class="table-pagination">
+      <nav hlmPagination aria-label="Invite link pages" class="ml-auto mr-0 w-auto justify-end">
+        <ul hlmPaginationContent>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || currentPage() === 0" (click)="page.set(currentPage() - 1)"><ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span></button></li>
+          <li hlmPaginationItem><span class="pagination-range" aria-live="polite">{{ visible().length ? currentPage() * 25 + 1 : 0 }}&ndash;{{ visible().length ? currentPage() * 25 + visible().length : 0 }} of {{ table.getRowModel().rows.length }}</span></li>
+          <li hlmPaginationItem><button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+            [disabled]="busy() || currentPage() + 1 >= pages()" (click)="page.set(currentPage() + 1)"><span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" /></button></li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+  }
+</section>
+<app-community-current-join (completed)="load()" />
+@if(inviteCommunity(); as community){
+  <community-invite-dialog [community]="community" [allowSlug]="canManageSlug()" (closed)="closeInvite()" />
+}
+<ng-template #creatorCell let-cell>
+  <user-display [userSnapshot]="creators().get(cell.row.original.invite_id)" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+</ng-template>
+<ng-template #typeCell let-cell>{{typeLabel(cell.row.original.approval_mode)}} @if(slug(cell.row.original); as name){<small>/{{name}}</small>}</ng-template>
+<ng-template #joinsCell let-cell>{{cell.row.original.use_count}} / {{cell.row.original.use_limit ?? 'Unlimited'}}</ng-template>
+<ng-template #expiresCell let-cell>{{cell.row.original.expires_at_unix_ms === null ? 'Never' : (cell.row.original.expires_at_unix_ms | date:'mediumDate')}}</ng-template>
+<ng-template #statusCell let-cell>
+  @let state = status(cell.row.original);
+  <span class="list-status" [attr.data-tone]="state === 'active' ? 'success' : state === 'revoked' ? 'danger' : state === 'disabled' ? 'muted' : 'warning'"><span class="list-status-dot" aria-hidden="true"></span>{{stateLabel(state)}}</span>
+</ng-template>
+<ng-template #actionsCell let-cell>
+  @let invite = cell.row.original;
+  <div class="row-actions">
+    <button hlmBtn size="icon-sm" variant="outline" type="button" [class.copied]="copiedInvites().has(invite.invite_id)" [hlmTooltip]="copiedInvites().has(invite.invite_id) ? 'Copied!' : 'Copy invite link'" [disabled]="busy() || !invite.invite_uri || status(invite) !== 'active'" [attr.aria-label]="'Copy invite ' + invite.invite_id.slice(0,12)" (click)="copy(invite)">
+      <span class="copy-icons" aria-hidden="true">
+        <ng-icon class="copy-original" name="lucideCopy" />
+        <ng-icon class="copy-check" name="lucideCheck" />
+      </span>
+      <span class="sr-only" role="status">{{copiedInvites().has(invite.invite_id) ? 'Invite link copied.' : ''}}</span>
+    </button>
+    @if (slug(invite) && !invite.revoked && canManageSlug() && canCreateInvite() && extended()?.allow_approval_required && extended()?.allow_automatic) {
+      <button hlmBtn type="button" variant="outline" [disabled]="busy()" (click)="switchSlugMode(invite)">{{invite.approval_mode==='automatic'?'Require approval':'Allow auto-join'}}</button>
+    }
+    @if (canRemove() || !invite.revoked) {
+      <button hlmBtn size="icon-sm" variant="destructive" type="button" [disabled]="busy()" [attr.aria-label]="(canRemove() ? 'Delete invite ' : 'Revoke invite ') + invite.invite_id.slice(0,12)" [hlmTooltip]="canRemove() ? 'Delete invite' : 'Revoke invite'" (click)="remove(invite)"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
+    }
+  </div>
+</ng-template>

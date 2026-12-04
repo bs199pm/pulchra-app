@@ -1,0 +1,72 @@
+@if (message().parentMessageID; as parentID) {
+  <div class="reply-row" (click)="messageSelected.emit(parentID)">
+    <button type="button" class="reply-jump" aria-label="View original message"
+      [attr.aria-description]="replyDescription()"></button>
+    <span class="connector" aria-hidden="true"></span>
+    <span class="reply-preview text-sm">
+      @if (parentMessage(); as parent) {
+        <user-display class="reply-user-display" [userID]="parent.userID"
+          style="--user-role-icon-size: 14px"
+          [animateDisplayName]="animateDisplayName()"
+          [userSnapshot]="boards.userByID(parent.userID)" [showUsername]="false"
+          [showActivityStatus]="false" [profilePictureSize]="18" displayNameSize="text-sm"
+          [contentGap]="0.25" />
+        @if (parent.message.trim()) {
+          <markdown-renderer class="reply-message-text text-muted-foreground" [markdown]="parent.message" [renderLinks]="parent.renderLinks === true" />
+        } @else {
+          <span class="reply-message-text text-muted-foreground">{{ replyFallback() }}</span>
+        }
+      } @else {
+        <span class="reply-message-text text-muted-foreground">Original message unavailable</span>
+      }
+    </span>
+  </div>
+}
+<ng-template #avatar>
+  <user-display [userID]="message().userID" [userSnapshot]="boards.userByID(message().userID)" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
+</ng-template>
+<ng-template #author>
+  <user-display [userID]="message().userID" [userSnapshot]="boards.userByID(message().userID)" [showProfilePicture]="false" [showUsername]="false" [showActivityStatus]="false" [animateDisplayName]="animateDisplayName()" />
+</ng-template>
+@if (message().commandInvocation; as invocation) {
+  <bot-command-attribution [invocation]="invocation" />
+}
+<div messageRow [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation" [timestampMs]="message().createdAtMs" [avatar]="avatar" [author]="author">
+  @if (message().state !== 'ready' && !message().localCommandState) { <span message-state class="message-state">{{ message().state }}</span> }
+    <div class="message-body" [class.forwarded-message-card]="message().isForwarded"
+      [class.awaiting-replication]="awaitingServer()"
+      [attr.title]="awaitingServer() ? 'Waiting for the server to save this message' : null">
+      @if (message().isForwarded) {
+        <community-forward-attribution [source]="message().forwardSource ?? null" />
+      }
+      <ng-content select="[messageEditor]" />
+      <div [hidden]="editing()">
+      @if (message().localCommandState; as commandState) {
+        <div class="bot-command-status" role="status" [attr.aria-busy]="commandState === 'pending'">
+          <span class="inline-block" [class.text-destructive]="commandState === 'failed'"
+            [class.text-muted-foreground]="commandState !== 'failed'" [class.shimmer]="commandState === 'pending'">
+            @if (commandState === 'failed') { <strong>Command failed: </strong> }{{ message().message }}
+          </span>
+        </div>
+      } @else if (message().message.trim() && !(message().ephemeral && message().embed)) {
+        @if (communityInvite(); as uri) {
+          <community-invite-card [inviteUri]="uri" />
+        } @else {
+          <div class="message-text"><markdown-renderer [markdown]="message().message" [renderLinks]="message().renderLinks === true" [enlargeEmojiOnly]="true" /></div>
+        }
+      }
+      </div>
+      @if (!communityInvite() && message().renderLinks && message().linkPreview; as preview) {
+        <link-preview-card [preview]="preview">
+          @if (preview.image_attachment_index !== null) {
+            <media-display [mediaID]="message().attachmentIDs?.[preview.image_attachment_index] ?? null" [channelID]="message().channelID" [interactive]="false" [alt]="preview.title" />
+          }
+        </link-preview-card>
+      }
+      <ng-content />
+      @if (sharedPost(); as post) {
+        <post-embed-card [postID]="post.postID" [ownerID]="post.ownerID" />
+      }
+      @if (message().embed) { <bot-embed [message]="message()" /> }
+    </div>
+</div>

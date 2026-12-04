@@ -1,0 +1,5 @@
+:host {display:block; margin-top:2rem;}
+form {max-width:44rem;}
+.types {display:flex; flex-wrap:wrap; gap:1rem; margin-top:.75rem;}
+.filters {display:grid; grid-template-columns:1fr 1fr; gap:1rem;}
+@media(max-width:600px) {.filters {grid-template-columns:1fr;gap:0;}}

@@ -1,0 +1,8 @@
+:host {display:block;}
+form {display:grid; gap:1rem;}
+.field {display:grid; gap:.375rem;}
+message-composer {min-width:0;}
+p,small,.optional {color:var(--muted-foreground); line-height:1.5; margin:0;}
+.error {color:var(--destructive);}
+.character-count {text-align:right;}
+.actions {display:flex; justify-content:flex-end;}

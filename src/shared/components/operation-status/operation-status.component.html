@@ -1,0 +1,12 @@
+<section hlmCard class="operation" aria-labelledby="operation-title">
+  <div>
+    <p class="eyebrow" id="operation-title">Latest operation</p>
+    <p class="operation__phase" aria-live="polite">{{ label() }}</p>
+    @if (operation().phase === 'committing' || operation().phase === 'cancellation_requested') {
+      <p>The core may still commit. Cancellation never means rollback.</p>
+    }
+  </div>
+  <button hlmBtn variant="outline" type="button" [disabled]="!cancellable()" (click)="cancelRequested.emit()">
+    Request cancellation
+  </button>
+</section>

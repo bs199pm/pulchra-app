@@ -1,0 +1,15 @@
+/* Each expanded section receives an equal share of the available height. */
+.collapsible-table-section { flex:1 1 0; }
+:host(.collapsed), .collapsible-table-section.collapsed { flex:0 0 auto; }
+.table-panel > .table-section-body, .management > .table-section-body { display:flex; flex-direction:column; flex:1; min-height:0; }
+.table-section-body > :not(.table-frame) { flex:none; }
+.section-toolbar h3 { margin:0; }
+.section-toggle { display:flex; align-items:center; gap:.5rem; cursor:pointer; background:none; border:0; border-radius:var(--radius); color:inherit; padding:.25rem 0; font:inherit; text-align:left; }
+.section-toggle:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.section-chevron { flex:none; transition:transform 150ms ease; }
+.section-chevron.expanded { transform:rotate(90deg); }
+@media (prefers-reduced-motion:reduce) { .section-chevron { transition:none; } }
+.collapsed > .section-toolbar { margin-bottom:0; }
+.table-viewport { scrollbar-gutter:stable; }
+
+.table-section-body[hidden] { display:none!important; }

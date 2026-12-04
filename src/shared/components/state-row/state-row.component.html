@@ -1,0 +1,10 @@
+<article hlmCard class="state-card" [attr.data-state]="row().state">
+  <div class="state-card__heading">
+    <h3>{{ row().title }}</h3>
+    <span hlmBadge variant="secondary" class="state-card__badge">{{ copy().label }}</span>
+  </div>
+  <p>{{ copy().detail }}</p>
+  @if (row().validation_state; as validationState) {
+    <p class="state-card__validation">Core validation state: {{ validationState }}</p>
+  }
+</article>

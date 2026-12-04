@@ -1,0 +1,22 @@
+<div channelPresentation [name]="channel()?.name" [description]="channel()?.description"
+  [nsfw]="channel()?.nsfw ?? false" [anonymous]="channel()?.anonymousMode ?? false" [hasImage]="!!channel()?.mediaID"
+  [unreadCount]="unreadCount()" [mentioned]="mentioned()" [notchBadge]="true"
+  [showEmptyDescription]="true" [mutedDescription]="true">
+      @if (
+        channel()?.kind === 'dm'
+        && channel()?.dmType === 'group'
+        && channel()?.channelID;
+        as groupChannelID
+      ) {
+        <group-dm-icon
+          [channelID]="groupChannelID"
+          [size]="35"
+        ></group-dm-icon>
+      } @else if (channel()?.mediaID; as mediaID) {
+        <media-display [mediaID]="mediaID" alt="" fallbackLabel="">
+          <ng-icon mediaFallback name="lucideHash" size="24px" aria-hidden="true" />
+        </media-display>
+      } @else {
+        <ng-icon name="lucideHash" size="24px" aria-hidden="true" />
+      }
+</div>

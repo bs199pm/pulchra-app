@@ -1,0 +1,39 @@
+@mixin member-name-presentation {
+// These normal-author typography rules must also exist inside an embed shadow root.
+.display-name.font-semibold {font-weight:var(--font-weight-semibold, 600);}
+.display-name.text-base {font-size:var(--text-base, 1rem);line-height:var(--tw-leading, var(--text-base--line-height, 1.5));}
+/* Register the percentage so the browser interpolates it continuously, including
+   for names inside shadow roots. This mixin also appears in the global sheet. */
+@property --display-name-gradient-phase {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+/* Keep the dynamically applied animation name global for every name surface. */
+@keyframes display-name-gradient-loop {
+  from { --display-name-gradient-phase: 0%; }
+  to { --display-name-gradient-phase: 100%; }
+}
+
+/* Each supported layer has its own interpolated phase and animation clock. */
+@for $layer from 0 through 4 {
+  @property --display-name-gradient-phase-#{$layer} {
+    syntax: '<percentage>';
+    inherits: false;
+    initial-value: 0%;
+  }
+  @keyframes display-name-gradient-loop-#{$layer} {
+    from { --display-name-gradient-phase-#{$layer}: 0%; }
+    to { --display-name-gradient-phase-#{$layer}: 100%; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .display-name-fill,
+  .name-style-preview__fill {
+    animation: none !important;
+  }
+}
+
+}

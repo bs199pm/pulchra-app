@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulchra Desktop - unable to start</title>
+  <link rel="stylesheet" href="startup-error.css">
+  <script src="startup-error.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand" data-tauri-drag-region><img src="logo-colorized.png" alt=""> <span>Pulchra Desktop</span> <span id="version" class="version"></span></div>
+    <div class="window-controls" role="group" aria-label="Window controls">
+      <button id="minimize" aria-label="Minimize window"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+      <button id="maximize" aria-label="Maximize or restore window"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10"/></svg></button>
+      <button id="close" aria-label="Close window"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <h1>Pulchra couldn't start</h1>
+    <p id="explanation">Pulchra couldn't open your saved community state.</p>
+    <p>Your account and messages have not been reset.</p>
+    <section aria-labelledby="diagnostics-heading">
+      <h2 id="diagnostics-heading">Startup details</h2>
+      <pre id="diagnostics" tabindex="0">Loading startup details...</pre>
+      <button id="copy" class="copy">Copy diagnostics</button>
+      <p id="copy-status" role="status"></p>
+    </section>
+    <p class="help">Include these details when reporting this issue. Keep your existing saved data.</p>
+  </main>
+</body>
+</html>

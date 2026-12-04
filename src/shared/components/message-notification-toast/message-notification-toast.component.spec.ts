@@ -1,0 +1,59 @@
+import {TestBed} from '@angular/core/testing';
+import axe from 'axe-core';
+import {MessageNotificationToast} from './message-notification-toast.component';
+
+describe('shared message notification card', () => {
+  it('renders supplied custom emojis, keeps unknown shortcodes and rejects external preview images', async () => {
+    TestBed.configureTestingModule({imports:[MessageNotificationToast]});
+    const fixture=TestBed.createComponent(MessageNotificationToast);
+    const image='data:image/png;base64,iVBORw0KGgo=';
+    fixture.componentRef.setInput('data',{displayName:'Bob',channelName:'General',direct:false,anonymous:false,
+      preview:':demoncat::freakylick: :unknown: :remote:',emojiArtwork:{demoncat:image,freakylick:image,remote:'https://example.com/image.png'}});
+    fixture.componentRef.setInput('onActivate',()=>{});
+    await fixture.whenStable();
+    const root:HTMLElement=fixture.nativeElement;
+    expect(root.querySelectorAll('.markdown-emoji').length).toBe(2);
+    expect([...root.querySelectorAll('.markdown-emoji')].map(img=>img.getAttribute('src'))).toEqual([image,image]);
+    expect(root.textContent).toContain(':unknown:');
+    expect(root.textContent).toContain(':remote:');
+    fixture.destroy();
+  });
+  it('renders markdown, mention labels and name styles without starting account services', async () => {
+    TestBed.configureTestingModule({imports: [MessageNotificationToast]});
+    const fixture = TestBed.createComponent(MessageNotificationToast);
+    const activate = vi.fn(), dismiss = vi.fn();
+    fixture.componentRef.setInput('data', {displayName: 'Bob', channelName: 'General', communityName: 'Friends', direct: false, anonymous: false,
+      preview: 'Hello there', markdown: '**Hello** *there* <@11111111-1111-4111-8111-111111111111> [Spoiler]',
+      mentions: {users: {'11111111-1111-4111-8111-111111111111': 'Alice'}},
+      sender: {displayNameStyle: {effect: 'solid', colorStop1: '#ff9900', letterSpacing: 0}}});
+    fixture.componentRef.setInput('onActivate', activate); fixture.componentRef.setInput('onDismiss', dismiss);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.preview strong')?.textContent).toBe('Hello');
+    expect(root.querySelector('.preview em')?.textContent).toBe('there');
+    expect(root.querySelector('.markdown-mention')?.textContent).toBe('Alice');
+    expect(root.querySelector<HTMLElement>('.display-name-fill')?.style.color).toBe('rgb(255, 153, 0)');
+    expect(root.querySelector('.community-name')?.textContent).toBe('Friends');
+    expect(root.querySelector('.context, .open-label')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.notification-content')!.click(); expect(activate).toHaveBeenCalledOnce();
+    root.querySelector<HTMLButtonElement>('.dismiss')!.click(); expect(dismiss).toHaveBeenCalledOnce();
+    expect(activate).toHaveBeenCalledOnce();
+    expect((await axe.run(root, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
+    fixture.destroy();
+  });
+
+  it('keeps notification markup inert and suppresses anonymous name styling', async () => {
+    TestBed.configureTestingModule({imports: [MessageNotificationToast]});
+    const fixture = TestBed.createComponent(MessageNotificationToast);
+    fixture.componentRef.setInput('data', {displayName: 'Anonymous', channelName: 'Group', direct: false, anonymous: true,
+      preview: 'Message', markdown: '[Click](https://example.com) <img src=x onerror=alert(1)>',
+      sender: {displayNameStyle: {effect: 'solid', colorStop1: '#ff9900', letterSpacing: 0}}});
+    fixture.componentRef.setInput('onActivate', () => {});
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.preview a[href]')).toBeNull();
+    expect(root.querySelector('.preview img')).toBeNull();
+    expect(root.querySelector<HTMLElement>('.display-name-fill')?.style.color).toBe('');
+    fixture.destroy();
+  });
+});

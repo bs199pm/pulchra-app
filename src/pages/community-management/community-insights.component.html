@@ -1,0 +1,81 @@
+<header class="section-header">
+  <div class="period">
+    <label for="insights-period">Time period</label>
+    <hlm-select [value]="period()" (valueChange)="period.set($event ?? 14)" [itemToString]="periodLabel">
+      <hlm-select-trigger buttonId="insights-period" class="w-full"><hlm-select-value /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal aria-label="Time period">
+        @for (days of periods; track days) {<hlm-select-item [value]="days">{{periodLabel(days)}}</hlm-select-item>}
+      </hlm-select-content>
+    </hlm-select>
+  </div>
+</header>
+@if (error()) {<div class="availability" role="alert"><p>{{error()}}</p><button hlmBtn variant="outline" (click)="refresh()">Retry</button></div>}
+@if (busy() && !data()) {
+  <div role="status" aria-label="Loading community insights" aria-busy="true">
+    <div class="summary-grid" aria-hidden="true">
+      @for (metric of summaries(); track metric.title) {
+        <div class="metric flex flex-col gap-4">
+          <app-skeleton class="h-4 w-3/4" shape="text" />
+          <app-skeleton class="h-10 w-16" />
+        </div>
+      }
+    </div>
+    <div class="insights-grid" aria-hidden="true">
+      @for (panel of [0, 1, 2, 3, 4, 5]; track panel) {
+        <div class="insight flex flex-col gap-4">
+          <app-skeleton class="h-5 w-40" shape="text" />
+          <app-skeleton class="h-4 w-1/2" shape="text" />
+          <app-skeleton class="w-full" [class.h-40]="panel < 4" [class.h-20]="panel >= 4" />
+        </div>
+      }
+    </div>
+    @for (panel of [0, 1]; track panel) {
+      <div class="insight wide flex flex-col gap-4" aria-hidden="true">
+        <app-skeleton class="h-5 w-40" shape="text" />
+        <app-skeleton class="h-40 w-full" />
+      </div>
+    }
+  </div>
+}
+@if (data(); as d) {
+  @if (d.incomplete_intervals) {<p class="availability">Some activity was encrypted with channel keys this account does not have. The charts show the activity it can read.</p>}
+  @if (d.coverage_start_ms == null) {<p class="availability">No activity has been recorded yet. Open a channel or send a message to begin collecting activity.</p>}
+  <section class="summary-grid" aria-label="Community overview">
+    @for (metric of summaries(); track metric.title) {
+      <article class="metric"><h3>{{metric.title}}</h3><strong class="metric-value" [attr.data-testid]="metric.test">{{metric.value | number}}</strong></article>
+    }
+  </section>
+  <div class="insights-grid">
+    @for (chart of charts(); track chart.title) {
+      <section class="insight"><h3>{{chart.title}}</h3>
+        <app-insights-chart [title]="chart.title" [dates]="chart.dates" [series]="chart.series" />
+      </section>
+    }
+    <section class="insight"><h3>Activity totals</h3><dl class="totals">
+      <div><dt>Active members</dt><dd data-testid="active-members">{{d.active_members | number}}</dd></div>
+      <div><dt>Messages</dt><dd data-testid="messages">{{d.messages | number}}</dd></div>
+      <div><dt>Voice time</dt><dd data-testid="voice-time">{{duration(d.voice_ms)}}</dd></div>
+      <div><dt>Reactions</dt><dd>{{d.reactions | number}}</dd></div>
+      <div><dt>Focused viewing time</dt><dd data-testid="focused-time">{{duration(d.total_ms)}}</dd></div>
+    </dl></section>
+    <section class="insight"><h3>New-member activation</h3><strong class="metric-value">{{d.activation.percent == null ? '—' : (d.activation.percent | number:'1.0-1')+'%'}}</strong>
+      <p>{{d.activation.converted}} of {{d.activation.eligible}} eligible new members sent a message, reacted, or joined voice in their first 7 UTC days.</p>
+      @if (!d.activation.eligible) {<p class="hint">No completed cohorts with full activity coverage yet.</p>}
+    </section>
+    <section class="insight"><h3>New-member retention</h3><strong class="metric-value">{{d.retention.percent == null ? '—' : (d.retention.percent | number:'1.0-1')+'%'}}</strong>
+      <p>{{d.retention.converted}} of {{d.retention.eligible}} eligible new members returned in days 8–14.</p>
+      @if (!d.retention.eligible) {<p class="hint">No completed cohorts with full activity coverage yet.</p>}
+    </section>
+  </div>
+  <section class="insight wide"><h3>Channel activity</h3>
+    <div class="table-scroll" tabindex="-1"><table><thead><tr><th>Channel</th><th>Active members</th><th>Participants</th><th>Messages</th><th>Reactions</th><th>Viewing time</th></tr></thead>
+    <tbody>@for (channel of channels(); track channel.channel_id) {<tr><td>@if (channel.catalogID; as id) {<channel-name [channelID]="id" [compact]="true" [showDescription]="false" />} @else {Channel {{channel.channel_id.slice(0,8) }}}</td><td>{{channel.active_members | number}}</td><td>{{channel.participants | number}}</td><td>{{channel.messages | number}}</td><td>{{channel.reactions | number}}</td><td>{{duration(channel.total_ms)}}</td></tr>}
+    @empty {<tr><td colspan="6">No channel activity recorded in this period.</td></tr>}</tbody></table></div>
+  </section>
+  <section class="insight wide"><h3>Peak activity times</h3>
+    <div class="table-scroll" tabindex="-1"><table class="heatmap"><thead><tr><th>UTC</th>@for (hour of hours; track hour) {<th>{{hourLabels[hour]}}</th>}</tr></thead><tbody>
+    @for (weekday of weekdays; track weekday; let day=$index) {<tr><th>{{weekday}}</th>@for (hour of hours; track hour) {
+      <td [class.current-hour]="day*24+hour===currentHeatCell()"><span [attr.aria-current]="day*24+hour===currentHeatCell() ? 'time' : null" [style.opacity]="0.12+0.88*d.heatmap_ms[day*24+hour]/heatMaximum()" tabindex="0" [hlmTooltip]="(day*24+hour===currentHeatCell() ? 'Current hour: ' : '')+weekday+' '+hourLabels[hour]+' UTC: '+duration(d.heatmap_ms[day*24+hour])"><span class="sr-only">{{duration(d.heatmap_ms[day*24+hour])}}</span></span></td>
+    }</tr>}</tbody></table></div>
+  </section>
+}

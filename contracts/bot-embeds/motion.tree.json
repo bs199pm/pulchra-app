@@ -1,0 +1,180 @@
+{
+  "tag": "div",
+  "text": "",
+  "styles": {
+    "display": "grid",
+    "grid-template-columns": "1fr 1fr",
+    "gap": "12px"
+  },
+  "command": null,
+  "arguments": {},
+  "children": [
+    {
+      "tag": "span",
+      "text": "",
+      "styles": {
+        "width": "24px",
+        "height": "24px"
+      },
+      "command": null,
+      "arguments": {},
+      "children": [
+        {
+          "tag": "text",
+          "text": "\u00e2\u2020\u00bb",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": []
+        }
+      ],
+      "id": "spinner",
+      "motion": {
+        "animation": {
+          "name": "spin",
+          "duration_ms": 1500,
+          "easing": "linear",
+          "iterations": "infinite"
+        }
+      }
+    },
+    {
+      "tag": "p",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [
+        {
+          "tag": "text",
+          "text": "Scoped motion",
+          "styles": {},
+          "command": null,
+          "arguments": {},
+          "children": []
+        }
+      ],
+      "id": "entrance",
+      "motion": {
+        "animation": {
+          "name": "enter",
+          "duration_ms": 600,
+          "easing": "ease-out",
+          "iterations": 1
+        }
+      }
+    },
+    {
+      "tag": "input",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [],
+      "id": "fade",
+      "motion": {
+        "transition": {
+          "properties": [
+            "opacity",
+            "background-color"
+          ],
+          "duration_ms": 300,
+          "easing": "ease-in-out"
+        }
+      },
+      "field": {
+        "required": false,
+        "name": "draft",
+        "label": "Animated control",
+        "kind": "text"
+      }
+    },
+    {
+      "tag": "radio-group",
+      "text": "",
+      "styles": {},
+      "command": null,
+      "arguments": {},
+      "children": [],
+      "id": "choices",
+      "field": {
+        "required": false,
+        "name": "mode",
+        "label": "Mode",
+        "options": [
+          {
+            "value": "a",
+            "label": "First"
+          },
+          {
+            "value": "b",
+            "label": "Second"
+          }
+        ]
+      }
+    }
+  ],
+  "id": "card",
+  "presentation": {
+    "rules": [
+      {
+        "selector": "#card",
+        "styles": {
+          "grid-template-columns": "1fr"
+        },
+        "max_width": 400
+      },
+      {
+        "selector": "#fade:hover",
+        "styles": {
+          "opacity": "0.6"
+        }
+      },
+      {
+        "selector": "#fade:focus-visible",
+        "styles": {
+          "background-color": "#345678"
+        }
+      },
+      {
+        "selector": "#choices input:checked",
+        "styles": {
+          "border-color": "#abcdef"
+        }
+      }
+    ],
+    "keyframes": {
+      "spin": [
+        {
+          "offset": 0,
+          "styles": {
+            "transform": "rotate(0deg)"
+          }
+        },
+        {
+          "offset": 100,
+          "styles": {
+            "transform": "rotate(360deg)"
+          }
+        }
+      ],
+      "enter": [
+        {
+          "offset": 0,
+          "styles": {
+            "opacity": "0",
+            "transform": "translateY(8px)"
+          }
+        },
+        {
+          "offset": 100,
+          "styles": {
+            "opacity": "1",
+            "transform": "translateY(0px)"
+          }
+        }
+      ]
+    }
+  },
+  "revision": "b3b17f319000d3ac7377b0aaf14a13d0a299f65ced157fe8f3b3856007ce8454"
+}

@@ -1,0 +1,216 @@
+import {mkdir, readFile, writeFile, cp, stat, open, unlink} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {installerExtractor} from './installer-extractor.mjs';
+import {repository, versionPattern, nextVersion, expiredReleases, expiredTags, generatedPath,
+  removeGenerated, currentBuild, promoteBuild, sha256} from './release-files.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+function run(command, args, {capture = false, env = {}} = {}) {
+  const result = spawnSync(command, args, {cwd: root, windowsHide: true, encoding: 'utf8',
+    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', env: {...process.env, ...env}, maxBuffer: 16 * 1024 * 1024});
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} ${args[0]} failed (${result.status}); release stopped.`);
+  return result.stdout?.trim();
+}
+const git = (...args) => run('git', args, {capture: true});
+const gh = (...args) => run('gh', args, {capture: true});
+const api = endpoint => JSON.parse(gh('api', `repos/${repository}/${endpoint}`));
+function findRelease(tag) {
+  const [owner, name] = repository.split('/');
+  const query = 'query($owner:String!,$name:String!,$tag:String!){repository(owner:$owner,name:$name){release(tagName:$tag){databaseId}}}';
+  const result = JSON.parse(gh('api', 'graphql', '-f', `query=${query}`,
+    '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `tag=${tag}`));
+  const release = result.data.repository.release;
+  return release ? api(`releases/${release.databaseId}`) : null;
+}
+function inventory(endpoint) {
+  const pages = JSON.parse(gh('api', `repos/${repository}/${endpoint}?per_page=100`, '--paginate', '--slurp'));
+  if (!Array.isArray(pages) || !pages.every(Array.isArray)) throw new Error('Invalid paginated GitHub inventory.');
+  return pages.flat();
+}
+function publishPreflight(revision) {
+  if (git('status', '--porcelain')) throw new Error('Commit and push frontend changes before publishing.');
+  const remote = git('remote', 'get-url', 'origin');
+  if (![ `https://github.com/${repository}.git`, `https://github.com/${repository}`, `git@github.com:${repository}.git` ].includes(remote)) {
+    throw new Error('origin does not match the frontend release repository.');
+  }
+  const repo = JSON.parse(gh('api', `repos/${repository}`));
+  if (repo.full_name?.toLowerCase() !== repository.toLowerCase()) throw new Error('Unexpected frontend release repository.');
+  if (api(`commits/${revision}`).sha !== revision) throw new Error('Source commit is not available on GitHub.');
+}
+export async function verifyAssets(directory, manifest) {
+  if(manifest.offline)throw new Error('Offline builds have not passed release acceptance. Run the full release workflow before publishing.');
+  if (manifest.repository !== repository || !versionPattern.test(manifest.version)
+    || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision) || typeof manifest.sourceDirty !== 'boolean') throw new Error('Invalid release manifest.');
+  const expected = [`Pulchra-Desktop-${manifest.version}-Windows-x64-Setup.exe`,
+    `Pulchra-Desktop-${manifest.version}-Windows-x64-Setup.exe.blockmap`, 'ui-manifest.json'];
+  if (!Array.isArray(manifest.assets) || manifest.assets.length !== expected.length
+    || expected.some(name => !manifest.assets.some(asset => asset.name === name))) throw new Error('Incomplete release assets.');
+  for (const asset of manifest.assets) {
+    const file = path.join(directory, asset.name);
+    if (!/^[a-f0-9]{64}$/.test(asset.sha256) || (await stat(file)).size !== asset.bytes || await sha256(file) !== asset.sha256) {
+      throw new Error(`Release asset changed: ${asset.name}`);
+    }
+  }
+  const manifestAsset = {name: 'release.json', sha256: await sha256(path.join(directory, 'release.json'))};
+  const assets = [...manifest.assets, manifestAsset];
+  const checksums = assets.map(a => `${a.sha256}  ${a.name}\n`).join('');
+  if (await readFile(path.join(directory, 'SHA256SUMS'), 'utf8') !== checksums) throw new Error('Release checksums changed.');
+  return [...assets, {name: 'SHA256SUMS', sha256: await sha256(path.join(directory, 'SHA256SUMS'))}];
+}
+// gh is injected only for failure/retention tests; production uses the CLI above.
+export async function publishBuild(directory, manifest, github = {gh, api, inventory, findRelease, log: console.log}) {
+  if (manifest.sourceDirty) throw new Error('A build from uncommitted source cannot be published.');
+  const assets = await verifyAssets(directory, manifest);
+  const tag = `v${manifest.version}`;
+  // GitHub's list endpoints can briefly lag successful create/upload/edit calls.
+  // Retry only bounded reads; never repeat a mutation or prune unverified state.
+  async function settled(read, ready, message) {
+    let cause;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {const value = read(); if (ready(value)) return value;} catch (error) {cause = error;}
+      if (attempt < 5) await (github.pause ?? delay)(1000);
+    }
+    throw new Error(message, {cause});
+  }
+  let release = github.findRelease(tag);
+  if (!release) {
+    github.gh('release', 'create', tag, '--repo', repository, '--target', manifest.sourceRevision,
+      '--draft', '--title', `Pulchra Desktop ${tag}`, '--notes',
+      `Windows x64 installer (unsigned). Source: ${manifest.sourceRevision}. Includes the shared browser interface. Checksums and dependency versions are attached.`);
+  }
+  // GitHub may not create a draft's Git tag until publication.
+  release = await settled(() => github.findRelease(tag), Boolean,
+    'Draft release did not become visible; retry npm run publish.');
+  if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target points to different source.');
+  if (github.inventory('tags').some(t => t.name === tag)
+    && github.api(`commits/${tag}`).sha !== manifest.sourceRevision) throw new Error('Existing release tag points to different source.');
+  const uploaded = github.inventory(`releases/${release.id}/assets`);
+  if (uploaded.some(remote => !assets.some(asset => asset.name === remote.name))) throw new Error('Release contains unexpected assets.');
+  const missing = [];
+  for (const asset of assets) {
+    const existing = uploaded.find(remote => remote.name === asset.name);
+    if (existing && existing.digest !== `sha256:${asset.sha256}`) throw new Error(`Existing uploaded asset differs: ${asset.name}`);
+    if (!existing) missing.push(path.join(directory, asset.name));
+  }
+  if (missing.length) {
+    if (!release.draft) throw new Error('Published release is incomplete; refusing to alter it.');
+    github.gh('release', 'upload', tag, ...missing, '--repo', repository);
+  }
+  await settled(() => github.inventory(`releases/${release.id}/assets`),
+    verified => verified.length === assets.length && assets.every(asset => verified.some(remote => remote.name === asset.name && remote.digest === `sha256:${asset.sha256}`)),
+    'Uploaded checksums do not match; draft retained and older releases preserved.');
+  if (release.draft) github.gh('release', 'edit', tag, '--repo', repository, '--draft=false', '--latest');
+  await settled(() => github.api(`commits/${tag}`), commit => commit.sha === manifest.sourceRevision,
+    'Published tag does not match source; cleanup stopped.');
+  await settled(() => github.findRelease(tag), current => current?.id === release.id
+    && current.tag_name === tag && current.draft === false && current.target_commitish === manifest.sourceRevision,
+    'Publication not confirmed; retry npm run publish.');
+  github.log?.(`Published: https://github.com/${repository}/releases/tag/${tag}`);
+  let published;
+  try {
+    published = await settled(() => github.inventory('releases'), rows => rows.some(r => r.id === release.id && r.tag_name === tag && r.draft === false),
+      'Published release not yet visible in the release list.');
+  } catch {
+    // Publication is verified directly above. A stale inventory must neither
+    // trigger destructive retention nor make the caller rebuild this release.
+    github.log?.('Retention deferred: release inventory is unavailable or stale. Publication succeeded; older releases are preserved. Retry npm run publish later to finish retention.');
+    return;
+  }
+  const tagsToDelete = expiredTags(published, github.inventory('tags'), tag);
+  for (const old of expiredReleases(published, tag)) {
+    github.gh('api', '--method', 'DELETE', `repos/${repository}/releases/${old.id}`);
+    github.log?.(`Pruned release ${old.tag_name}.`);
+  }
+  for (const oldTag of tagsToDelete) {
+    github.gh('api', '--method', 'DELETE', `repos/${repository}/git/refs/tags/${oldTag}`);
+    github.log?.(`Pruned tag ${oldTag}.`);
+  }
+}
+async function build(version, revision, dirty) {
+  const browserCheck = process.env.PULCHRA_VERIFY_BROWSER_ACCESS;
+  if (browserCheck !== undefined && !['0', '1'].includes(browserCheck)) throw new Error('PULCHRA_VERIFY_BROWSER_ACCESS must be 0 or 1.');
+  const verifyBrowserAccess = browserCheck === '1';
+  const browserChecks = verifyBrowserAccess ? ['background-browser', 'browser-access-options'] : [];
+  const npm = process.env.npm_execpath;
+  if (!npm) throw new Error('Use npm run package or npm run release.');
+  const task = (name, env = {}) => run(process.execPath, [npm, 'run', name], {env});
+  await removeGenerated(root, '.package-work');
+  await mkdir(await generatedPath(root, '.package-work'), {recursive: true});
+  task('sdk:check'); task('typecheck'); task('test'); task('test:release');
+  run(process.execPath, ['--test', 'acceptance/installer-ui.mjs']);
+  run(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']);
+  task('package:ui', {PULCHRA_PACKAGE_VERSION: version}); task('package:desktop', {PULCHRA_PACKAGE_VERSION: version});
+  const output = await generatedPath(root, '.package-work/output');
+  const installer = `Pulchra-Desktop-${version}-Windows-x64-Setup.exe`;
+  const env = {PULCHRA_DESKTOP_EXECUTABLE: path.join(output, 'win-unpacked', 'Pulchra Desktop.exe'),
+    PULCHRA_INSTALLER_FILE: path.join(output, installer), PULCHRA_DESKTOP_DIRECTORY: path.join(output, 'win-unpacked'),
+    PULCHRA_7ZIP: await installerExtractor()};
+  task('test:host-lifecycle', env);
+  task('test:desktop', env);
+  task('test:logging', env);
+  task('test:updates', env);
+  for (const check of browserChecks) task(`test:${check}`, env);
+  if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
+  run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env});
+  if (git('rev-parse', 'HEAD') !== revision || (!dirty && git('status', '--porcelain'))) throw new Error('Source changed during packaging.');
+  await cp(path.join(root, '.package-work', 'ui-manifest.json'), path.join(output, 'ui-manifest.json'));
+  await mkdir(path.join(output, 'verification'));
+  for (const name of ['desktop-acceptance.json', 'desktop-updates.json', ...browserChecks.map(check => `${check}.json`), 'installer-artifact.json', 'installer-ui.json', 'uninstall-data.json', 'uninstall-ui.json']) {
+    await cp(path.join(root, 'test-results', name), path.join(output, 'verification', name));
+  }
+  const assets = [];
+  for (const name of [installer, `${installer}.blockmap`, 'ui-manifest.json']) {
+    const file = path.join(output, name);
+    assets.push({name, bytes: (await stat(file)).size, sha256: await sha256(file)});
+  }
+  const sdk = JSON.parse(await readFile(path.join(root, 'node_modules/@pulchra/standard-library/package.json'), 'utf8'));
+  const compatibility = JSON.parse(await readFile(path.join(root, 'node_modules/@pulchra/standard-library/SDK_COMPATIBILITY.json'), 'utf8'));
+  const host = {sha256:await sha256(path.join(output,'win-unpacked/resources/host/pulchra-host-v2.exe')),localContractSha256:compatibility.hostLocalContractSha256};
+  if(host.sha256!==compatibility.hostSha256)throw Error('Packaged host does not match the qualified standalone executable.');
+  const manifest = {version, repository, sourceRevision: revision, sourceDirty: dirty, builtAt: new Date().toISOString(),
+    platform: 'win32-x64', signed: false, sdkVersion: sdk.version, host, assets,
+    verified: ['sdk-binding', 'typecheck', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
+    skipped: verifyBrowserAccess ? [] : ['background-browser', 'browser-access-options']};
+  await writeFile(path.join(output, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const sums = [...assets, {name: 'release.json', sha256: await sha256(path.join(output, 'release.json'))}];
+  await writeFile(path.join(output, 'SHA256SUMS'), sums.map(a => `${a.sha256}  ${a.name}\n`).join(''));
+  await verifyAssets(output, manifest);
+  const directory = await promoteBuild(root, version);
+  console.log(`Verified build ready: ${directory}`);
+  return {directory, manifest};
+}
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length > 1 || args.length === 1 && !['--package-only', '--publish-only', '--prepare-release'].includes(args[0])) {
+    throw new Error('Use npm run package, npm run release, or npm run publish.');
+  }
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Desktop releases require Windows x64.');
+  const lockPath = path.join(root, '.frontend-package.lock');
+  const lock = await open(lockPath, 'wx').catch(error => {if (error.code === 'EEXIST') throw new Error('Another package/release is running (.frontend-package.lock).'); throw error;});
+  try {
+    await lock.writeFile(`${process.pid}\n`);
+    const local = await currentBuild(root);
+    const revision = git('rev-parse', 'HEAD');
+    const packageOnly = args[0] === '--package-only';
+    if (!packageOnly) publishPreflight(args[0] === '--publish-only' && local ? local.manifest.sourceRevision : revision);
+    let result;
+    if (args[0] === '--publish-only') {
+      if (!local) throw new Error('No completed build. Run npm run package or npm run release first.');
+      result = local;
+    } else {
+      const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+      const versions = [pkg.version, ...(local ? [local.manifest.version] : [])];
+      if (!packageOnly) versions.push(...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name));
+      result = await build(nextVersion(versions), revision, Boolean(git('status', '--porcelain')));
+    }
+    // The workspace release driver scans the finished assets before publishing.
+    if (!packageOnly && args[0] !== '--prepare-release') await publishBuild(result.directory, result.manifest);
+  } finally {await lock.close(); await unlink(lockPath);}
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error => {console.error(error.message); process.exitCode = 1;});
+}

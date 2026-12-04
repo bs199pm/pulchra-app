@@ -1,0 +1,498 @@
+import {centralHost} from '@core/runtime/central-host.mjs';
+import {reportError} from '@core/services/report-error';
+import {
+  afterNextRender,
+  Component,
+  ChangeDetectionStrategy,
+  computed,
+  effect,
+  inject,
+  OnDestroy,
+  signal,
+  untracked
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import {
+  lucideCheckCheck,
+  lucideMessageCirclePlus,
+  lucideX
+} from '@ng-icons/lucide';
+import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
+import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
+
+import { CHANNEL_NAME_MAX_LENGTH } from '@core/constants/channel.constants';
+import { AppTitleStrategy } from '@core/services/app-title.strategy';
+import { ChannelService } from '@core/services/channel.service';
+import { ApiService } from '@core/services/api.service';
+import { LoginService } from '@core/services/login.service';
+import type { Channel } from '@core/services/channel.service';
+import {
+  UserService,
+  type PublicUserProfile,
+  type UserID
+} from '@core/services/user.service';
+import type { UUIDv4, UUIDv7 } from '@core/types/id.types';
+import { toUUIDv4, toUUIDv7 } from '@core/utils/uuid.utils';
+import {
+  ChannelDisplayComponent,
+  isChannelPage
+} from '@shared/components/channel-display/channel-display';
+import type { ChannelPage } from '@shared/components/channel-display/channel-display';
+import { ChannelListComponent } from '@shared/components/channel-list/channel-list';
+import { MentionUserSearchComponent } from '@shared/components/mention-user-search/mention-user-search';
+import { UserDisplayComponent } from '@shared/components/user-display/user-display';
+import { SidebarSwipe } from '@core/directives/sidebar-swipe';
+
+const SELECTED_CHANNEL_ID_QUERY_PARAM = 'selectedChannelID';
+const CHANNEL_TAB_QUERY_PARAM = 'channelTab';
+const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
+
+@Component({
+  selector: 'app-messages',
+  templateUrl: './messages.html',
+  styleUrl: './messages.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    ChannelDisplayComponent,
+    ChannelListComponent,
+    MentionUserSearchComponent,
+    UserDisplayComponent,
+    NgIcon,
+    HlmAlertImports,
+    HlmButtonImports,
+    HlmEmptyImports,
+    HlmFieldImports,
+    HlmInputImports,
+    HlmSidebarImports,
+    HlmSpinnerImports,
+    SidebarSwipe
+  ],
+  providers: [provideIcons({
+    lucideCheckCheck,
+    lucideMessageCirclePlus,
+    lucideX
+  })]
+})
+export class MessagesComponent implements OnDestroy {
+  private readonly api = inject(ApiService);
+  private readonly login = inject(LoginService);
+  private disposed = false;
+  private invitationWatch?:AbortController;
+  readonly inboxLoading = signal(false);
+  readonly inboxError = signal(false);
+  readonly channelService = inject(ChannelService);
+  private readonly userService = inject(UserService);
+  private readonly appTitle = inject(AppTitleStrategy);
+  readonly channelTab = signal<ChannelPage>('messages');
+  readonly selectedMessageID = signal<UUIDv7 | undefined>(undefined);
+  readonly directMessageStarterOpen = signal(false);
+  readonly userSearchQuery = signal('');
+  readonly selectedUsers = signal<readonly Partial<PublicUserProfile>[]>([]);
+  readonly directMessagePending = signal(false);
+  readonly directMessageError = signal<string | undefined>(undefined);
+  readonly markAllDirectMessagesReadPending = signal(false);
+  readonly hasUnreadDirectMessages = computed(() =>
+    this.channelService.hasUnreadChannels('dm')
+  );
+  readonly selectedUserIDs = computed(() =>
+    this.selectedUsers()
+      .map(user => user.userID)
+      .filter((userID): userID is UserID => userID !== undefined)
+  );
+  readonly excludedUserIDs = computed(() => [
+    ...new Set([
+      ...(this.userService.myUser()?.userID
+        ? [this.userService.myUser()!.userID]
+        : []),
+      ...this.selectedUserIDs()
+    ])
+  ]);
+  readonly canStartDirectMessage = computed(() =>
+    this.selectedUserIDs().length > 0 && !this.directMessagePending()
+  );
+  readonly selectedDMChannel = computed(() => {
+    const channel = this.channelService.selectedChannel();
+    return channel?.kind === 'dm' ? channel : undefined;
+  });
+  private readonly updateDocumentTitle = effect(() => {
+    this.appTitle.setPageTitle(this.selectedDMChannel()?.name || 'Messages');
+  });
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly sidebarService = inject(HlmSidebarService);
+  private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
+
+  constructor() {
+    effect(() => {
+      const session = this.api.sessionToken();
+      this.invitationWatch?.abort();
+      if (this.login.authenticated()) untracked(() => { void this.loadInbox(session); });
+    });
+    afterNextRender(() => this.openMobileSidebarOnEntry());
+
+    this.route.queryParamMap
+      .pipe(takeUntilDestroyed())
+      .subscribe(queryParams => {
+        this.selectedChannelIDQueryParam.set(
+          this.toSelectedChannelID(queryParams.get(SELECTED_CHANNEL_ID_QUERY_PARAM))
+        );
+        const selectedMessageID = this.toSelectedMessageID(
+          queryParams.get(SELECTED_MESSAGE_ID_QUERY_PARAM)
+        );
+        this.selectedMessageID.set(selectedMessageID);
+        this.channelTab.set(selectedMessageID
+          ? 'messages'
+          : this.toChannelTab(queryParams.get(CHANNEL_TAB_QUERY_PARAM))
+        );
+      });
+
+    effect(() => {
+      if (this.directMessageStarterOpen()) {
+        this.channelService.clearSelectedChannel();
+        return;
+      }
+      const selectedChannelID = this.selectedChannelIDQueryParam();
+      const channels = this.channelService.dmChannels();
+      if (!selectedChannelID) {
+        this.channelService.clearSelectedChannel();
+        return;
+      }
+
+      const channel = channels.find(
+        candidate => candidate.channelID === selectedChannelID
+      );
+      if (!channel) {
+        this.channelService.clearSelectedChannel();
+        return;
+      }
+      this.channelService.setSelectedChannel(channel);
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.disposed = true;
+    this.invitationWatch?.abort();
+    if (this.channelService.selectedChannel()?.kind === 'dm') {
+      this.channelService.clearSelectedChannel();
+    }
+  }
+
+  private watchInvitations(session:string):void {
+    this.invitationWatch?.abort();const controller=new AbortController();this.invitationWatch=controller;
+    void (async()=>{
+      for await(const result of centralHost().conversation.watchRequests({signal:controller.signal})){
+        if(this.disposed||session!==this.api.sessionToken()||controller.signal.aborted)return;
+        if(result.processed>0)await this.channelService.refreshDirectChannels();
+      }
+    })().catch(error=>{
+      if(controller.signal.aborted||this.disposed||session!==this.api.sessionToken())return;
+      reportError(error,'messages.invitation-discovery');this.inboxError.set(true);
+    });
+  }
+
+  async loadInbox(session = this.api.sessionToken()): Promise<void> {
+    this.inboxLoading.set(true);
+    this.inboxError.set(false);
+    try {
+      await Promise.all([this.userService.loadMyUser(),
+        this.channelService.refreshDirectChannels(), this.channelService.loadChannelReadStatesFromApi({kind: 'dm'})]);
+      if(!this.disposed&&session===this.api.sessionToken())this.watchInvitations(session);
+    } catch (caughtError) {reportError(caughtError,'messages.ts:190');
+      if (!this.disposed && session === this.api.sessionToken()) this.inboxError.set(true);
+    } finally {
+      if (!this.disposed && session === this.api.sessionToken()) this.inboxLoading.set(false);
+    }
+  }
+
+  async markAllDirectMessagesRead(): Promise<void> {
+    if (
+      this.markAllDirectMessagesReadPending()
+      || !this.hasUnreadDirectMessages()
+    ) {
+      return;
+    }
+
+    this.markAllDirectMessagesReadPending.set(true);
+    try {
+      await this.channelService.markAllChannelsReadInApi('dm');
+    } finally {
+      this.markAllDirectMessagesReadPending.set(false);
+    }
+  }
+
+  private openMobileSidebarOnEntry(): void {
+    if (this.sidebarService.isMobile()) {
+      this.sidebarService.setOpenMobile(true);
+    }
+  }
+
+  handleChannelSelect(channel: Channel): void {
+    const hadSelectedMessage = this.selectedMessageID() !== undefined;
+    this.directMessageStarterOpen.set(false);
+    this.selectedChannelIDQueryParam.set(channel.channelID);
+    this.channelTab.set('messages');
+    this.selectedMessageID.set(undefined);
+    void this.updateQueryParams({
+      [SELECTED_CHANNEL_ID_QUERY_PARAM]: channel.channelID,
+      [CHANNEL_TAB_QUERY_PARAM]: 'messages',
+      ...(hadSelectedMessage ? { [SELECTED_MESSAGE_ID_QUERY_PARAM]: null } : {})
+    });
+  }
+
+  openDirectMessageStarter(): void {
+    const hadSelectedMessage = this.selectedMessageID() !== undefined;
+    this.directMessageStarterOpen.set(true);
+    this.selectedChannelIDQueryParam.set(undefined);
+    this.channelTab.set('messages');
+    this.selectedMessageID.set(undefined);
+    this.channelService.clearSelectedChannel();
+    if (this.sidebarService.isMobile()) {
+      this.sidebarService.setOpenMobile(false);
+    }
+    void this.updateQueryParams({
+      [SELECTED_CHANNEL_ID_QUERY_PARAM]: null,
+      [CHANNEL_TAB_QUERY_PARAM]: 'messages',
+      ...(hadSelectedMessage ? { [SELECTED_MESSAGE_ID_QUERY_PARAM]: null } : {})
+    });
+  }
+
+  handleChannelTabChange(channelTab: ChannelPage): void {
+    this.channelTab.set(channelTab);
+    if (channelTab !== 'messages') {
+      this.selectedMessageID.set(undefined);
+    }
+    void this.updateQueryParams({
+      [CHANNEL_TAB_QUERY_PARAM]: channelTab,
+      ...(channelTab !== 'messages'
+        ? { [SELECTED_MESSAGE_ID_QUERY_PARAM]: null }
+        : {})
+    });
+  }
+
+  handleSelectedMessageIDChange(messageID: UUIDv7 | undefined): void {
+    this.selectedMessageID.set(messageID);
+    void this.updateQueryParams({
+      [SELECTED_MESSAGE_ID_QUERY_PARAM]: messageID ?? null
+    });
+  }
+
+  handleDirectMessageIgnored(channelID: UUIDv4): void {
+    if (this.selectedChannelIDQueryParam() !== channelID) {
+      return;
+    }
+
+    const hadSelectedMessage = this.selectedMessageID() !== undefined;
+    this.selectedChannelIDQueryParam.set(undefined);
+    this.selectedMessageID.set(undefined);
+    this.channelService.clearSelectedChannel();
+    void this.updateQueryParams({
+      [SELECTED_CHANNEL_ID_QUERY_PARAM]: null,
+      ...(hadSelectedMessage ? { [SELECTED_MESSAGE_ID_QUERY_PARAM]: null } : {})
+    });
+  }
+
+  setUserSearchQuery(value: string): void {
+    if (this.directMessagePending()) {
+      return;
+    }
+    this.userSearchQuery.set(value);
+    this.directMessageError.set(undefined);
+  }
+
+  selectUser(user: Partial<PublicUserProfile>): void {
+    const userID = user.userID;
+    if (
+      this.directMessagePending()
+      || !userID
+      || this.selectedUserIDs().includes(userID)
+    ) {
+      return;
+    }
+
+    this.selectedUsers.update(users => [...users, user]);
+    this.userSearchQuery.set('');
+    this.directMessageError.set(undefined);
+  }
+
+  removeSelectedUser(userID: UserID): void {
+    if (this.directMessagePending()) {
+      return;
+    }
+
+    this.selectedUsers.update(users =>
+      users.filter(user => user.userID !== userID)
+    );
+    this.directMessageError.set(undefined);
+  }
+
+  async startDirectMessage(): Promise<void> {
+    const session = this.api.sessionToken();
+    const assertSession = () => {
+      if (session !== this.api.sessionToken()) throw new Error('The account session changed.');
+    };
+    const selectedUsers = this.selectedUsers().filter(
+      (user): user is Partial<PublicUserProfile> & { userID: UserID } =>
+        user.userID !== undefined
+    );
+    if (selectedUsers.length === 0 || this.directMessagePending()) {
+      return;
+    }
+
+    this.directMessagePending.set(true);
+    this.directMessageError.set(undefined);
+    let createdChannel: Channel | undefined;
+
+    try {
+      if (selectedUsers.length === 1) {
+        const existingChannel = await this.existingDirectMessageWithUser(
+          selectedUsers[0].userID
+        );
+        assertSession();
+        if (existingChannel) {
+          if (
+            existingChannel.currentUserAccepted === false
+            || existingChannel.currentUserIgnoredAtMessageSequence !== undefined
+          ) {
+            await this.channelService.acceptChannelMembershipInApi(
+              existingChannel.channelID
+            );
+            assertSession();
+          }
+
+          this.selectedUsers.set([]);
+          this.userSearchQuery.set('');
+          this.channelService.setSelectedChannel(existingChannel);
+          this.handleChannelSelect(existingChannel);
+          return;
+        }
+      }
+
+      createdChannel = await this.channelService.createChannelInApi({
+        kind: 'dm',
+        dmType: selectedUsers.length === 1 ? 'direct' : 'group',
+        name: this.directMessageName(selectedUsers),
+        restricted: true
+      });
+      assertSession();
+      await Promise.all(
+        selectedUsers.map(user =>
+          this.channelService.addChannelMemberInApi(createdChannel!.channelID, {
+            userID: user.userID,
+            historyAccess: { mode: 'all' }
+          })
+        )
+      );
+      assertSession();
+
+      this.selectedUsers.set([]);
+      this.userSearchQuery.set('');
+      this.channelService.setSelectedChannel(createdChannel);
+      this.handleChannelSelect(createdChannel);
+    } catch (error) {reportError(error,'messages.ts:381');
+      if (session !== this.api.sessionToken()) return;
+      if (createdChannel) {
+        try {
+          await this.channelService.deleteChannelFromApi(createdChannel.channelID);
+        } catch (caughtError) {reportError(caughtError,'messages.ts:386');
+          // Preserve the original creation error for the user.
+        }
+      }
+      this.directMessageError.set(
+        this.toErrorMessage(error, 'Failed to start the direct message.')
+      );
+    } finally {
+      this.directMessagePending.set(false);
+    }
+  }
+
+  private async existingDirectMessageWithUser(
+    userID: UserID
+  ): Promise<Channel | undefined> {
+    const currentUserID = this.userService.myUser()?.userID;
+    if (!currentUserID) {
+      return undefined;
+    }
+
+    const directMessages = this.channelService.channels()
+      .filter(channel => channel.kind === 'dm' && channel.dmType === 'direct');
+    await Promise.all(
+      directMessages.map(channel =>
+        this.channelService.loadChannelMembersFromApi(channel.channelID)
+      )
+    );
+
+    return directMessages.find(channel => {
+      const participantUserIDs = new Set(
+        this.channelService.channelMembers()
+          .filter(member => member.channelID === channel.channelID)
+          .map(member => member.userID)
+      );
+      return participantUserIDs.size === 2
+        && participantUserIDs.has(currentUserID)
+        && participantUserIDs.has(userID);
+    });
+  }
+
+  private updateQueryParams(
+    queryParams: Partial<Record<
+      | typeof SELECTED_CHANNEL_ID_QUERY_PARAM
+      | typeof CHANNEL_TAB_QUERY_PARAM
+      | typeof SELECTED_MESSAGE_ID_QUERY_PARAM,
+      string | null
+    >>
+  ): Promise<boolean> {
+    return this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge'
+    });
+  }
+
+  private toSelectedChannelID(value: string | null): UUIDv4 | undefined {
+    if (!value) {
+      return undefined;
+    }
+    try {
+      return toUUIDv4(value);
+    } catch (caughtError) {reportError(caughtError,'messages.ts:447');
+      return undefined;
+    }
+  }
+
+  private toSelectedMessageID(value: string | null): UUIDv7 | undefined {
+    if (!value) {
+      return undefined;
+    }
+    try {
+      return toUUIDv7(value);
+    } catch (caughtError) {reportError(caughtError,'messages.ts:458');
+      return undefined;
+    }
+  }
+
+  private toChannelTab(value: string | null): ChannelPage {
+    return isChannelPage(value) ? value : 'messages';
+  }
+
+  private directMessageName(
+    users: readonly (Partial<PublicUserProfile> & { userID: UserID })[]
+  ): string {
+    const fallback = users.length === 1 ? 'Direct message' : 'Group direct message';
+    const names = users
+      .map(user => user.displayName || user.username)
+      .filter((name): name is NonNullable<typeof name> => Boolean(name));
+    const name = names.length === users.length ? names.join(', ') : fallback;
+    return name.slice(0, CHANNEL_NAME_MAX_LENGTH).trim() || fallback;
+  }
+
+  private toErrorMessage(error: unknown, fallback: string): string {
+    return error instanceof Error && error.message ? error.message : fallback;
+  }
+}

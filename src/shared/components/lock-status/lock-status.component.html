@@ -1,0 +1,11 @@
+<section hlmCard class="lock-panel" aria-labelledby="lock-title">
+  <div>
+    <p class="eyebrow" id="lock-title">Local vault</p>
+    <p class="lock-panel__status" aria-live="polite">{{ label() }}</p>
+  </div>
+  @if (status().phase === 'degraded_locked') {
+    <p hlmAlert variant="destructive" class="lock-panel__warning">Sensitive actions remain blocked until the native core verifies cleanup.</p>
+  } @else {
+    <p class="lock-panel__note">Unlock and user-presence prompts require the future trusted native adapter.</p>
+  }
+</section>

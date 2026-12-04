@@ -1,0 +1,52 @@
+<!-- One audio sink per peer, independent of tile pagination and popout visibility. -->
+@for (peer of calls.peerViews(); track peer.participant.identityID + ':' + peer.participant.deviceID) {
+  @if (peer.remoteStream; as stream) {
+    <audio class="call-peer-audio" [callPeerAudio]="stream" [listenerID]="boards.currentUser()?.userID ?? null" [participantID]="peer.participant.identityID" autoplay aria-label="Participant audio"></audio>
+  }
+}
+@if (visible()) {
+  <aside class="call-popout" aria-label="Active channel call" [class.call-popout-dragging]="dragging()" [style.--dock-x]="position().x" [style.--dock-y]="position().y">
+    <header class="call-popout-header" (pointerdown)="beginDrag($event)" (pointermove)="moveDrag($event)" (pointerup)="endDrag($event)" (pointercancel)="endDrag($event)" (lostpointercapture)="endDrag($event)">
+      <button type="button" class="call-popout-channel" aria-label="Return to active channel call" aria-description="Drag to move the call popout. Alt plus an arrow key docks it to that edge." (keydown)="dockWithKeyboard($event)" (click)="openCall($event)">
+        @if (calls.activeChannelID(); as channelID) {
+          <channel-name [channelID]="channelID" [compact]="true" [showDescription]="false" />
+        }
+        <span class="call-popout-duration">{{ formatDuration(calls.durationSeconds()) }}</span>
+      </button>
+      <div class="call-popout-controls" role="group" aria-label="Call controls">
+        @if (activePeer(); as peer) {
+          <call-participant-volume [listenerID]="boards.currentUser()?.userID ?? null" [participantID]="peer.participant.identityID" [participantName]="boards.userByID(peer.participant.identityID)?.displayName ?? 'Participant'" />
+        }
+        <button hlmBtn type="button" variant="ghost" size="icon-sm" [hlmTooltip]="calls.microphoneEnabled() ? 'Mute microphone' : 'Unmute microphone'" [attr.aria-label]="calls.microphoneEnabled() ? 'Mute microphone' : 'Unmute microphone'" (click)="calls.setMicrophoneEnabled(!calls.microphoneEnabled())"><ng-icon [name]="calls.microphoneEnabled() ? 'lucideMic' : 'lucideMicOff'" size="16px" aria-hidden="true" /></button>
+        <button hlmBtn type="button" variant="destructive" size="icon-sm" aria-label="Leave call" hlmTooltip="Leave call" (click)="calls.leaveCall()"><ng-icon name="lucidePhoneOff" size="16px" aria-hidden="true" /></button>
+      </div>
+    </header>
+
+    <div class="call-popout-preview">
+      @if (activePeer(); as peer) {
+        @if (peer.activity?.page) {
+          @for (activity of [peer.activity!]; track activity) {
+            <call-activity-panel [activity]="activity" [stream]="peer.remoteStream" />
+          }
+        } @else if (peer.remoteStream; as stream) {
+          @if ((peer.cameraEnabled || peer.screenSharing) && hasVideo(stream)) {
+            <video [srcObject]="stream" autoplay playsinline [muted]="true"></video>
+          } @else {
+            <user-display [userID]="peer.participant.identityID" [profilePictureSize]="72" [showDisplayName]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+          }
+        }
+        <span class="call-popout-nameplate">
+          <user-display [userID]="peer.participant.identityID" [showProfilePicture]="false" [showUsername]="false" [showActivityStatus]="false" [clickable]="false" displayNameSize="text-sm" />
+          @if (!peer.microphoneEnabled) { <ng-icon name="lucideMicOff" size="16px" aria-label="Muted" role="img" aria-hidden="false" /> }
+        </span>
+      } @else {
+        <span class="call-popout-placeholder"><ng-icon name="lucideUsers" size="24px" aria-hidden="true" />Waiting for participants</span>
+      }
+      @if (!activePeer()?.activity?.page) {
+        <button type="button" class="call-popout-return" aria-label="Return to active channel call" (click)="openCall()">
+          <span class="call-popout-return-hint" aria-hidden="true">Return to call <ng-icon name="lucideExternalLink" size="16px" aria-hidden="true" /></span>
+        </button>
+      }
+    </div>
+  </aside>
+}

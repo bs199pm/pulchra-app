@@ -1,0 +1,15 @@
+@if (shareCommunity(); as community) {
+  <community-invite-dialog [community]="community" (closed)="shareCommunity.set(null)" />
+}
+<hlm-alert-dialog [state]="leaveDialogState()" (stateChanged)="leaveDialogState.set($event)">
+  <hlm-alert-dialog-content *hlmAlertDialogPortal>
+    <hlm-alert-dialog-header>
+      <h2 hlmAlertDialogTitle>Leave {{ selectedCommunity()?.community_name ?? 'this community' }}?</h2>
+      <p hlmAlertDialogDescription>This removes the community and its encrypted local data from this computer. You will need a new invite to return.</p>
+    </hlm-alert-dialog-header>
+    <hlm-alert-dialog-footer>
+      <button hlmAlertDialogCancel type="button" [disabled]="busy()">Cancel</button>
+      <button hlmAlertDialogAction type="button" variant="destructive" [disabled]="busy()" (click)="confirmLeave()">Leave community</button>
+    </hlm-alert-dialog-footer>
+  </hlm-alert-dialog-content>
+</hlm-alert-dialog>

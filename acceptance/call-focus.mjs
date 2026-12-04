@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {writeFile, readFile} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'node:http';
+import {_electron as electron} from 'playwright-core';
+import {transform} from 'esbuild';
+import {testDirectory,onCleanup} from './test-workspace.mjs';
+
+test('activity focus stays inside the app, external focus locks it', {timeout:30000}, async t=>{
+  const directory=await testDirectory(t,'call-focus-');let desktop,server;
+  onCleanup(t,async attempt=>{await attempt(()=>desktop?.close());await attempt(()=>server?.closeAllConnections());if(server?.listening)await attempt(()=>new Promise(resolve=>server.close(resolve)));});
+  const {code}=await transform(await readFile(new URL('../src/core/services/window-focus.ts',import.meta.url),'utf8'),{loader:'ts',format:'esm'});
+  server=createServer((req,res)=>{if(req.url==='/focus.js'){res.setHeader('Content-Type','text/javascript');return res.end(code);}res.end('<!doctype html><button>Main window</button><iframe sandbox="allow-scripts" srcdoc="<input aria-label=Search>"></iframe><script type=module>import {listenWindowFocus} from "/focus.js";window.shielded=false;listenWindowFocus(window,window.pulchraDesktop.window,focused=>window.shielded=!focused);window.events=[];for(const name of ["blur","focus"])window.addEventListener(name,()=>events.push({name,focused:document.hasFocus(),active:document.activeElement.tagName}));</script>');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin='http://127.0.0.1:'+server.address().port;
+  const main=path.join(directory,'main.cjs');
+  await writeFile(main,'const {app,BrowserWindow,ipcMain}=require("electron");ipcMain.on("desktop:sandbox-origin",event=>event.returnValue=null);app.setPath("userData",'+JSON.stringify(directory)+');app.whenReady().then(async()=>{global.primary=new BrowserWindow({width:800,height:600,webPreferences:{preload:'+JSON.stringify(fileURLToPath(new URL('../desktop/preload.cjs',import.meta.url)))+',sandbox:true,contextIsolation:true,nodeIntegration:false}});const {installDesktopFocus}=await import('+JSON.stringify(new URL('../desktop/focus.mjs',import.meta.url).href)+');installDesktopFocus(primary);await primary.loadURL('+JSON.stringify(origin)+');primary.focus();});');
+  const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
+  desktop=await electron.launch({executablePath:fileURLToPath(new URL('../node_modules/electron/dist/electron.exe',import.meta.url)),args:[main],env});
+  const page=await desktop.firstWindow();await page.getByRole('button').click();
+  await page.frameLocator('iframe').getByRole('textbox').fill('music');
+  const inside=await page.evaluate(()=>({events,shielded:window.shielded}));assert.equal(inside.shielded,false);assert.ok(inside.events.some(event=>event.name==='blur'),'real iframe blur was exercised');
+  await desktop.evaluate(async({BrowserWindow})=>{global.other=new BrowserWindow({width:400,height:300});await global.other.loadURL('about:blank');global.other.show();global.other.focus();});
+  assert.equal(await desktop.evaluate(()=>global.primary.isFocused()),false);
+  await page.waitForFunction(()=>window.shielded===true,null,{polling:100,timeout:3000});
+  await desktop.evaluate(()=>global.primary.focus());
+  await page.waitForFunction(()=>window.shielded===false,null,{polling:100,timeout:3000});
+  assert.equal(await page.frameLocator('iframe').getByRole('textbox').inputValue(),'music');
+  t.diagnostic('Actual iframe blur ignored; native window loss and regain delivered through production preload and focus subscription.');
+});

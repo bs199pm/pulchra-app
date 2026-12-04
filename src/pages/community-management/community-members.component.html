@@ -1,0 +1,265 @@
+@if (error(); as message) { <div class="panel"><p class="error" role="alert">{{ message }}</p></div> }
+@if (busy() && pending()) {<p role="status">Saving role...</p>}
+@if (!detail()) {
+  @if (roleError(); as message) { <p class="error" role="alert">{{ message }}</p> }
+  @if (pending() && !busy()) { <button hlmBtn type="button" (click)="retryRole()">Retry role change</button> }
+}
+@if (context.scope()) {
+  <section class="panel table-panel" aria-labelledby="members-heading">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h3 id="members-heading">Members</h3>
+      <div hlmInputGroup class="w-full sm:w-80">
+        <span hlmInputGroupAddon><ng-icon name="lucideSearch" aria-hidden="true" size="20" /></span>
+        <input hlmInputGroupInput id="member-search" [formControl]="form.controls.search" type="search" maxlength="128"
+        aria-label="Search members" placeholder="Search members..." title="Search names, roles, member status, or presence" />
+      </div>
+    </div>
+    <div class="table-frame overflow-hidden rounded-md border">
+      <div hlmTableContainer class="table-viewport" role="region" aria-label="Member directory table">
+        <table hlmTable aria-labelledby="members-heading">
+          <thead hlmTHead>
+            @for (group of table.getHeaderGroups(); track group.id) {
+              <tr hlmTr>@for (header of group.headers; track header.id) {
+                <th hlmTh scope="col" class="py-2 align-top" [attr.colspan]="header.colSpan"
+                  [attr.aria-sort]="header.column.getCanSort() ? (header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none') : null">
+                  <div class="flex items-center gap-1">
+                    @if (header.column.getCanSort()) {
+                      <button hlmBtn variant="ghost" size="sm" type="button" class="w-fit -ml-2"
+                        [attr.aria-label]="'Sort ' + header.column.columnDef.header + (header.column.getIsSorted() === 'asc' ? ' descending' : ' ascending')"
+                        (click)="header.column.toggleSorting(header.column.getIsSorted() === 'asc')">
+                        {{ header.column.columnDef.header }}
+                        <ng-icon [name]="header.column.getIsSorted() === 'asc' ? 'lucideArrowUp' : header.column.getIsSorted() === 'desc' ? 'lucideArrowDown' : 'lucideArrowUpDown'" aria-hidden="true" />
+                      </button>
+                    } @else { <span class="flex h-7 items-center">{{ header.column.columnDef.header }}</span> }
+                    @if (header.column.id === 'member' || header.column.id === 'membership' || header.column.id === 'roles') {
+                      <hlm-popover align="start" sideOffset="5">
+                        <button hlmPopoverTrigger hlmBtn variant="ghost" size="icon-sm" type="button"
+                          [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                          <ng-icon name="lucideListFilter" aria-hidden="true" />
+                        </button>
+                        <hlm-popover-content *hlmPopoverPortal role="dialog" class="grid w-64 gap-2" [attr.aria-label]="'Filter ' + header.column.columnDef.header">
+                          @switch (header.column.id) {
+                            @case ('member') {
+                              <label>Member type
+                                <select [formControl]="form.controls.memberType" class="w-full rounded border bg-background p-2">
+                                  <option value="all">All members</option>
+                                  <option value="user">Regular users</option>
+                                  <option value="bot">Bots</option>
+                                </select>
+                              </label>
+                            }
+                            @case ('membership') {
+                              <span>Status</span>
+                              @for (state of memberStates; track state) {
+                                <label class="flex items-center gap-2">
+                                  <hlm-checkbox [aria-label]="memberStateFilterLabel(state)"
+                                    [checked]="form.controls.state.value.includes(state)"
+                                    [disabled]="form.controls.state.disabled"
+                                    (checkedChange)="toggleState(state, $event)" />
+                                  <span class="status-option" [attr.data-member-status]="state"><span class="status-dot" aria-hidden="true"></span>{{ memberStateFilterLabel(state) }}</span>
+                                </label>
+                              }
+                            }
+                            @case ('roles') {
+                              <span>Roles</span>
+                              <input hlmInput type="search" aria-label="Search roles" placeholder="Search roles..."
+                                [value]="roleSearch()" (input)="roleSearch.set($any($event.target).value)" />
+                              <div class="flex max-h-64 flex-col gap-2 overflow-y-auto">
+                                @for (role of filteredRoles(); track role.id) {
+                                  <label class="flex items-center gap-2">
+                                    <hlm-checkbox [aria-label]="role.name" [checked]="form.controls.role.value.includes(role.id)"
+                                      [disabled]="form.controls.role.disabled" (checkedChange)="toggleRole(role.id, $event)" />
+                                    <span class="editor-mention role-chip"
+                                      [style.--channel-mention-color]="roleLabels().get(role.id)?.palette?.color"
+                                      [style.--channel-mention-background]="roleLabels().get(role.id)?.palette?.background"
+                                      [style.--channel-mention-hover-background]="roleLabels().get(role.id)?.palette?.hoverBackground">
+                                      @if (roleLabels().get(role.id)?.icon; as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+                                      {{ role.name }}
+                                    </span>
+                                  </label>
+                                } @empty { <span class="text-muted-foreground text-sm">No roles found.</span> }
+                              </div>
+                            }
+                          }
+                        </hlm-popover-content>
+                      </hlm-popover>
+                    }
+                  </div>
+                </th>
+              }</tr>
+            }
+          </thead>
+          <tbody hlmTBody>
+            @for (row of table.getRowModel().rows; track row.id) {
+              <tr hlmTr>@for (cell of row.getAllCells(); track cell.id) {
+                <td hlmTd><ng-container *flexRender="cell.column.columnDef.cell; props: cell.getContext()" /></td>
+              }</tr>
+            } @empty {
+              @if (busy() && !page()) {<tr hlmTr><td hlmTd [attr.colspan]="table.getAllLeafColumns().length"><app-skeleton-layout label="Loading members" layout="table" [columns]="table.getAllLeafColumns().length" /></td></tr>}
+              @else if (!busy() && !error()) { <tr hlmTr><td hlmTd class="h-24 text-center" [attr.colspan]="table.getAllLeafColumns().length">No members match these filters.</td></tr> }
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="table-pagination">
+      <nav hlmPagination aria-label="Member pages" class="ml-auto mr-0 w-auto justify-end">
+        <ul hlmPaginationContent>
+          <li hlmPaginationItem>
+            <button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="isPending() || !history().length" (click)="previous()">
+              <ng-icon name="lucideChevronLeft" aria-hidden="true" /><span class="sr-only">Previous page</span>
+            </button>
+          </li>
+          <li hlmPaginationItem>
+            <span class="pagination-range" aria-live="polite">{{ (page()?.rows?.length ?? 0) ? history().length * 50 + 1 : 0 }}&ndash;{{ (page()?.rows?.length ?? 0) ? history().length * 50 + (page()?.rows?.length ?? 0) : 0 }} of {{ page()?.total_matches ?? 0 }}</span>
+          </li>
+          <li hlmPaginationItem>
+            <button hlmPaginationLink size="icon" type="button" class="disabled:pointer-events-none disabled:opacity-50"
+              [disabled]="isPending() || !page()?.next_cursor" (click)="next()">
+              <span class="sr-only">Next page</span><ng-icon name="lucideChevronRight" aria-hidden="true" />
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </section>
+  @if (detail(); as member) {
+    <hlm-dialog state="open" [disableClose]="!!removalPending()" autoFocus=".member-detail-heading" (stateChanged)="$event === 'closed' ? detail.set(null) : null">
+      <hlm-dialog-content *hlmDialogPortal class="member-detail-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <hlm-dialog-header>
+          <div hlmDialogTitle role="heading" aria-level="3" class="member-detail-heading pr-6" tabindex="-1">
+            <pm-user-display [isBot]="member.isBot === true" [roleIcon]="roleIcons.forMember(member.id)" [userSnapshot]="presentations().get(member.id)" [userID]="presentations().get(member.id)?.userID"
+              [showActivityStatus]="true" [showUsername]="true" [clickable]="false" />
+          </div>
+        </hlm-dialog-header>
+        <dl class="member-facts"><dt>Status</dt><dd><span class="badge member-status" [attr.data-member-status]="member.state"><span class="status-dot" aria-hidden="true"></span>{{ member.banned ? 'Banned' : memberStateFilterLabel(member.state) }}</span></dd>
+          <dt>Roles</dt><dd><div class="role-chips">@if (member.managedBotRole) { @if (catalog()?.highest_position === 4294967295) { <a class="editor-mention role-chip" [routerLink]="['../roles','bot:'+member.id]" title="View bot role permissions">{{ member.display_name }}</a> } @else { <span class="editor-mention role-chip" title="Managed bot role">{{ member.display_name }}</span> } } @for (assignment of displayedAssignments(member); track assignment.role_id) {
+            <span class="editor-mention role-chip"
+              [style.--channel-mention-color]="roleLabels().get(assignment.role_id)?.palette?.color"
+              [style.--channel-mention-background]="roleLabels().get(assignment.role_id)?.palette?.background"
+              [style.--channel-mention-hover-background]="roleLabels().get(assignment.role_id)?.palette?.hoverBackground">
+              @if (roleLabels().get(assignment.role_id)?.icon; as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+              {{ roleName(assignment.role_id) }}
+              @if (canChangeRole(member, assignment.role_id)) {
+                <button hlmBtn variant="ghost" size="icon-xs" class="size-4 p-0" type="button" [disabled]="isPending()"
+                  [attr.aria-label]="'Remove ' + roleName(assignment.role_id)" (click)="changeRole(assignment.role_id, true)"><span aria-hidden="true">×</span></button>
+              }
+            </span>
+          } @empty { @if (!member.managedBotRole) { <span class="hint">No role assignments</span> } }</div></dd>
+          <dt>Community joined</dt><dd>@if (member.joinedAtMs; as joined) { {{ joined | date:'medium' }} } @else {Date unavailable}</dd>
+          <dt>Presence</dt><dd>{{ presenceLabel(member) }}</dd>
+          <dt>Last community activity</dt><dd>@if (member.lastActiveAtMs; as observed) { {{ observed | date:'medium' }} } @else {Unknown or not shared}</dd></dl>
+        @if (member.can_assign_roles && member.state === 'active') {
+          @if (availableRoles().length) {
+            <div class="grid gap-2">
+              <label for="member-add-role">Add role</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <hlm-select [formControl]="addRole" [itemToString]="addRoleLabel" class="min-w-0 flex-1">
+                  <hlm-select-trigger buttonId="member-add-role" aria-label="Role to add" class="w-full">
+                    @if (addRole.value; as selectedRole) { <span class="editor-mention role-chip"
+                      [style.--channel-mention-color]="roleLabels().get(selectedRole)?.palette?.color"
+                      [style.--channel-mention-background]="roleLabels().get(selectedRole)?.palette?.background"
+                      [style.--channel-mention-hover-background]="roleLabels().get(selectedRole)?.palette?.hoverBackground">
+                      @if (roleLabels().get(selectedRole)?.icon; as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+                      {{ roleName(selectedRole) }}
+                    </span> } @else { <hlm-select-value placeholder="Choose a role" /> }
+                  </hlm-select-trigger>
+                  <hlm-select-content *hlmSelectPortal aria-label="Available roles">
+                    @for (role of availableRoles(); track role.id) { <hlm-select-item [value]="role.id"><span class="editor-mention role-chip"
+                      [style.--channel-mention-color]="roleLabels().get(role.id)?.palette?.color"
+                      [style.--channel-mention-background]="roleLabels().get(role.id)?.palette?.background"
+                      [style.--channel-mention-hover-background]="roleLabels().get(role.id)?.palette?.hoverBackground">
+                      @if (roleLabels().get(role.id)?.icon; as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+                      {{ role.name }}
+                    </span></hlm-select-item> }
+                  </hlm-select-content>
+                </hlm-select>
+                <button hlmBtn type="button" aria-label="Add selected role" [disabled]="isPending() || !addRole.value" (click)="changeRole(addRole.value)">Add role</button>
+              </div>
+            </div>
+          } @else { <p class="hint">{{ assignmentLimit() ? 'This member has reached the role assignment limit.' : 'No additional roles are available for you to assign.' }}</p> }
+        }
+        @if (member.can_remove) {
+          <section class="grid gap-3 border-t border-border pt-4" aria-label="Member moderation">
+            @if (removalAction(); as action) {
+              <h3 class="font-semibold">{{ action === 'kick' ? 'Kick member' : action === 'ban' ? 'Ban member' : 'Unban member' }}</h3>
+              <p class="hint">{{ action === 'kick' ? 'Removes this member from the community. They can rejoin with a new invitation.' : action === 'ban' ? 'Removes this account and blocks all its devices from rejoining until unbanned.' : 'Allows this account to join again. Membership and access are not restored automatically.' }}</p>
+              <label for="member-removal-reason">Reason</label>
+              <input hlmInput id="member-removal-reason" [formControl]="removalReason" maxlength="2048" [readonly]="!!removalPending()" />
+              @if (action === 'ban') {
+                <label class="flex items-center gap-2"><hlm-checkbox [formControl]="blockIp" [disabled]="!!removalPending() || !member.can_block_ip" />Also block their IP address</label>
+                <p class="hint">IP blocking is unavailable on this server.</p>
+              }
+              <div class="flex flex-wrap gap-2">
+                <button hlmBtn variant="destructive" type="button" [disabled]="busy() || !removalReason.value.trim()" (click)="moderateMember()">{{ busy() ? 'Saving�' : removalPending() ? 'Retry' : action === 'kick' ? 'Confirm kick' : action === 'ban' ? 'Confirm ban' : 'Confirm unban' }}</button>
+                <button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="removalAction.set(null)">Cancel</button>
+              </div>
+            } @else {
+              <div class="flex flex-wrap gap-2">
+                @if (member.banned) {
+                  <button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="selectRemoval('unban')">Unban member</button>
+                } @else {
+                  @if (member.state !== 'removed') { <button hlmBtn variant="outline" type="button" [disabled]="isPending()" (click)="selectRemoval('kick')">Kick member</button> }
+                  <button hlmBtn variant="destructive" type="button" [disabled]="isPending()" (click)="selectRemoval('ban')">Ban member</button>
+                }
+              </div>
+            }
+          </section>
+        }
+        @if (canTransferOwnership()) {
+          <section class="border-t pt-4 mt-4">
+            <h3 class="font-semibold">Community ownership</h3>
+            <p class="hint">Make this member the only owner of this community.</p>
+            <button hlmBtn variant="destructive" type="button" [disabled]="isPending()" (click)="beginOwnershipTransfer()">Transfer ownership</button>
+          </section>
+        }
+        @if (roleError(); as message) { <p class="error" role="alert">{{ message }}</p> }
+        @if (roleNotice(); as message) { <p role="status">{{ message }}</p> }
+        @if (pending()) {
+          @if (busy()) { <p role="status">Saving role...</p> }
+          @else { <button hlmBtn type="button" (click)="retryRole()">Retry role change</button> }
+        }
+      </hlm-dialog-content>
+    </hlm-dialog>
+  }
+}
+
+<ng-template #memberCell let-cell>
+  @let member = cell.row.original;
+  <pm-user-display [isBot]="member.isBot === true" [roleIcon]="roleIcons.forMember(member.id)" [userSnapshot]="presentations().get(member.id)" [userID]="presentations().get(member.id)?.userID"
+    [showActivityStatus]="true" [showUsername]="true" [clickable]="false" />
+</ng-template>
+<ng-template #membershipCell let-cell><span class="badge member-status" [attr.data-member-status]="cell.row.original.state"><span class="status-dot" aria-hidden="true"></span>{{ cell.row.original.banned ? 'Banned' : memberStateFilterLabel(cell.row.original.state) }}</span></ng-template>
+<ng-template #lastActiveCell let-cell>
+  @if (cell.row.original.lastActiveAtMs; as observed) {
+    <time [attr.datetime]="observed | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'" title="Latest visible community activity">{{ observed | date:'MMM d yyyy &middot; h:mm a' }}</time>
+    <span class="date-elapsed">{{ elapsed(observed) }}</span>
+  } @else { <span class="hint">Unknown</span> }
+</ng-template>
+<ng-template #joinedCell let-cell>
+  @if (cell.row.original.joinedAtMs; as joined) {
+    <time [attr.datetime]="joined | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'">{{ joined | date:'MMM d yyyy &middot; h:mm a' }}</time>
+    <span class="date-elapsed">{{ elapsed(joined) }}</span>
+  } @else { <span class="hint">Unknown</span> }
+</ng-template>
+<ng-template #rolesCell let-cell>
+  <div class="role-chips">@if (cell.row.original.managedBotRole) { <span class="editor-mention role-chip" title="Managed bot role">{{ cell.row.original.display_name }}</span> } @for (assignment of displayedAssignments(cell.row.original); track assignment.role_id) {
+    <span class="editor-mention role-chip"
+              [style.--channel-mention-color]="roleLabels().get(assignment.role_id)?.palette?.color"
+              [style.--channel-mention-background]="roleLabels().get(assignment.role_id)?.palette?.background"
+              [style.--channel-mention-hover-background]="roleLabels().get(assignment.role_id)?.palette?.hoverBackground">
+              @if (roleLabels().get(assignment.role_id)?.icon; as icon) { <img [src]="icon" width="14" height="14" alt="" /> }
+              {{ roleName(assignment.role_id) }}</span>
+  } @empty { @if (!cell.row.original.managedBotRole) { <span class="hint">No role assignments</span> } }</div>
+</ng-template>
+<ng-template #detailsCell let-cell>
+  <button hlmBtn variant="ghost" type="button" [disabled]="isPending()" [attr.aria-label]="'View ' + label(cell.row.original)" (click)="openMember(cell.row.original)">View</button>
+</ng-template>
+
+@if (transferTarget(); as target) {
+  @if (context.scope(); as scope) {
+    <app-ownership-transfer-dialog [communityId]="scope.id" [memberId]="target.member.id"
+      [memberName]="target.name" [ownership]="target.ownership" (closed)="ownershipClosed($event)" />
+  }
+}
