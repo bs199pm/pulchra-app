@@ -1,2 +1,0 @@
-HEIC test image from https://github.com/strukturag/libheif/blob/master/examples/example.heic
-Downloaded 2026-10-24. Used to verify multi-image HEVC/HEIF decoding.

@@ -1,1 +1,0 @@
-These HTTP helpers support older acceptance fixtures only. Production UI calls the SDK directly. Shared UI helpers are imported from src/core/runtime rather than duplicated here. Nothing in this directory is packaged with the desktop application.
