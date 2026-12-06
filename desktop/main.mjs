@@ -61,20 +61,8 @@ else {
     await mkdir(dataRoot,{recursive:true});
     const local=new URL(hostOrigin);
     if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
-    const settings={bind:local.host,data_dir:path.join(dataRoot,'vault'),local_token_stdin:true,browser_origins:['pulchra-ui://app']};
-    if(process.platform==='win32' && process.env.LOCALAPPDATA && !process.env.PULCHRA_SERVER_URL){
-      const addressFile=path.join(process.env.LOCALAPPDATA,'PulchraServer','Server address.txt');
-      const address=await readFile(addressFile,'utf8').then(text=>text.trim()).catch(error=>{
-        if(error.code==='ENOENT')return null;
-        throw error;
-      });
-      if(address!==null){
-        const port=/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.exec(address)?.[1];
-        if(!port || Number(port)>65535)throw Error('Invalid local Pulchra Server installer address.');
-        settings.default_server_url=address;
-        settings.allow_loopback_server_http=true;
-      }
-    }
+    const settings={bind:local.host,data_dir:path.join(dataRoot,'vault'),local_token_stdin:true,
+      browser_origins:['pulchra-ui://app'],default_server_url:'https://d3qecppwfnjvnm.cloudfront.net'};
     await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
   }
   const hostOptions={
