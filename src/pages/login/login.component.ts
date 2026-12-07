@@ -1,3 +1,7 @@
+import {NgTemplateOutlet} from '@angular/common';
+import type {ServerEntry} from '@core/interfaces/desktop';
+import {ServerStatuses, ServerStatusIcon} from './server-status';
+import {ServerSettingsPage} from './server-settings';
 import {newPasswordValid} from '@core/utils/password-requirements';
 import {PasswordRequirements} from '@shared/components/password-requirements/password-requirements';
 import {reportError} from '@core/services/report-error';
@@ -20,9 +24,12 @@ import {AppNotificationService} from '@core/services/app-notification.service';
 import {
   lucideKeyRound,
   lucideLockKeyhole,
+  lucideSettings,
   lucideUser,
 } from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
+import {HlmSelectImports} from '@spartan-ng/helm/select';
+import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {HlmCheckboxImports} from '@spartan-ng/helm/checkbox';
 import {HlmFieldImports} from '@spartan-ng/helm/field';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
@@ -45,13 +52,15 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
 
 @Component({
   selector: 'app-login',
-  imports: [
+  imports: [ServerStatusIcon, ServerSettingsPage, NgTemplateOutlet,
     PasswordRequirements,
     FormsModule,
     NgIcon,
     RouterOutlet,
     BrnInputOtp,
     HlmButtonImports,
+    HlmTooltipImports,
+    HlmSelectImports,
     HlmCheckboxImports,
     HlmFieldImports,
     HlmInputGroupImports,
@@ -61,9 +70,11 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
     AccountTitlebar,
   ],
   providers: [
+    ServerStatuses,
     provideIcons({
       lucideKeyRound,
       lucideLockKeyhole,
+      lucideSettings,
       lucideUser,
     }),
   ],
@@ -72,6 +83,66 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoginPage {
+  protected readonly server = globalThis.window.pulchraDesktop?.server;
+  protected readonly savedServers = globalThis.window.pulchraDesktop?.savedServers;
+  protected readonly needsServer = this.savedServers != null && !this.server;
+  protected readonly serverPage = signal(false);
+  protected readonly serverEntries = signal<ServerEntry[]>([]);
+  protected readonly statuses = inject(ServerStatuses);
+  protected checkPickerServers(state: string): void {
+    if (state === 'open') {
+      for (const entry of this.serverEntries()) void this.statuses.check(entry.url);
+    }
+  }
+
+  protected readonly serverError = signal('');
+  private readonly switchModeKey = 'pulchra.desktop.nextAccountForm';
+
+  protected async loadServers(): Promise<void> {
+    this.serverPage.set(false);
+    if (this.savedServers == null) return;
+    try {
+      const entries = await window.pulchraDesktop!.serverList!();
+      this.serverEntries.set(entries);
+      if (this.server) void this.statuses.check(this.server);
+      if (!entries.some(entry => entry.url === this.failedServer())) {
+        if (this.failedServer()) this.selectedServer.set(this.server ?? null);
+        this.failedServer.set(null);
+      }
+      this.serverError.set('');
+    } catch {
+      this.serverError.set('Could not load saved servers.');
+    }
+  }
+
+  protected readonly failedServer = signal<string | null>(null);
+  protected readonly selectedServer = signal(this.server ?? null);
+  protected readonly serverLabel = (url: string): string => {
+    const nickname = this.serverEntries().find(entry => entry.url === url)?.nickname;
+    return nickname ? nickname + ' (' + url + ')' : url;
+  };
+
+  protected async chooseServer(target: string | null | undefined): Promise<void> {
+    if (!target || this.authenticationBusy()) return;
+    this.failedServer.set(null);
+    this.selectedServer.set(target);
+    if (target === this.server) return;
+    this.authenticationBusy.set(true);
+    this.serverError.set('');
+    try {
+      const mode = this.authenticationStatus()?.kind === 'enrollment_required' ? 'create' : 'login';
+      localStorage.setItem(this.switchModeKey, mode + ' ' + target);
+      await window.pulchraDesktop!.serverChange!('use', target);
+      // Desktop relaunches with the selected server's isolated host.
+    } catch {
+      localStorage.removeItem(this.switchModeKey);
+      this.statuses.set(target, 'Unavailable');
+      this.failedServer.set(target);
+      this.selectedServer.set(null);
+      this.authenticationBusy.set(false);
+    }
+  }
+
   private readonly appNotifications = inject(AppNotificationService);
   readonly authenticatedSessionUsername = input<string | null>(null);
   readonly accountAuthenticationChange = output<string | null>();
@@ -134,13 +205,14 @@ export class LoginPage {
   );
   protected readonly enrollmentCredentialsComplete = computed(() => {
     return (
+      !this.needsServer && !this.failedServer() &&
       /^[a-zA-Z0-9_]{3,32}$/.test(this.username().trim()) &&
       newPasswordValid(this.passphrase(), this.confirmedPassphrase())
     );
   });
   protected readonly unlockSubmissionReady = computed(() => {
     if (this.authenticationStatus() === null && !this.accountCheckFailed() && this.prototype.profile() !== null) return false;
-    if (!this.unlockCredentialsComplete()) return false;
+    if (this.needsServer || this.failedServer() || !this.unlockCredentialsComplete()) return false;
     const profileState = this.prototype.profile()?.state;
     // Password authentication belongs to the local host, independent of a
     // selected community's presentation capabilities.
@@ -153,6 +225,7 @@ export class LoginPage {
     // available, alongside local chat loading rather than after route creation.
     inject(CommunityRulesService);
     void this.loadAppVersion();
+    void this.loadServers();
     effect(() => {
       // Creating a community changes the profile, not the authenticated account.
       if (this.ui.retainingCreationForm()) return;
@@ -394,6 +467,7 @@ export class LoginPage {
   }
 
   private async refreshAuthentication(): Promise<void> {
+    if(this.needsServer){this.authenticationStatus.set({kind:'ready'});return;}
     this.accountCheckFailed.set(false);
     this.authenticationStatus.set(null);
     this.pendingMfa.set(null);
@@ -408,7 +482,14 @@ export class LoginPage {
     this.confirmedFocusPin.set('');
     this.enrollmentStep.set('credentials');
     try {
-      const status = await this.authentication.status();
+      let status = await this.authentication.status();
+      if (this.server && this.savedServers != null) {
+        const mode = localStorage.getItem(this.switchModeKey);
+        if (mode === 'create ' + this.server || mode === 'login ' + this.server) {
+          status = {kind: mode.startsWith('create ') ? 'enrollment_required' : 'ready'};
+          localStorage.removeItem(this.switchModeKey);
+        }
+      }
       this.authenticationStatus.set(status);
       if (status.kind === 'enrollment_required') {
         try {

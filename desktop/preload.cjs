@@ -14,6 +14,11 @@ const subscribe=(name,receive)=>{
   ipcRenderer.on(name,listener);return ()=>ipcRenderer.removeListener(name,listener);
 };
 contextBridge.exposeInMainWorld('pulchraDesktop',{
+  server:ipcRenderer.sendSync('desktop:server'),
+  savedServers:ipcRenderer.sendSync('desktop:saved-servers'),
+  serverList:()=>ipcRenderer.invoke('desktop:server-list'),
+  serverStatus:url=>ipcRenderer.invoke('desktop:server-status',url),
+  serverChange:(action,url,nickname)=>ipcRenderer.invoke('desktop:server-change',action,url,nickname),
   channelSelection:{read:key=>ipcRenderer.sendSync('desktop:channel-selection-read',key),
     save:(key,value)=>ipcRenderer.sendSync('desktop:channel-selection-save',key,value)},
   sandboxOrigin:ipcRenderer.sendSync('desktop:sandbox-origin'),

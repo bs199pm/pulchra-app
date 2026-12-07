@@ -354,3 +354,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.server-gear {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  z-index: 3;
+  color: var(--muted-foreground);
+}
+.server-gear ng-icon { font-size: 1.25rem; }

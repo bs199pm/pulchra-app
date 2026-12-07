@@ -1,6 +1,7 @@
 import {resolveLinkPreview} from './link-preview.mjs';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
+import {serverList,serverDirectory,localServer,serverOrigin,storeServers,serverStatus} from './servers.mjs';
 import {randomUUID} from 'node:crypto';
 import {uiOrigin} from './origin.mjs';
 import {installDesktopPermissions} from './permissions.mjs';
@@ -54,21 +55,27 @@ else {
   app.on('open-url',(event,url)=>{event.preventDefault();acceptLinks([url]);});
   void app.whenReady().then(async()=>{
   app.setAppUserModelId('org.pulchra.desktop');
-  const hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(dataRoot,'host.json'));
+
   const hostCompatibility=JSON.parse(await readFile(path.join(app.isPackaged?process.resourcesPath:root,'node_modules','@pulchra','standard-library','SDK_COMPATIBILITY.json'),'utf8'));
+  const binary=process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host','pulchra-host-v2.exe');
+  const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostSha256;
+  const managed=!process.env.PULCHRA_V2_CONFIG && !process.env.PULCHRA_SERVER_URL;
+  let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
+  if(backgroundHost && managed && !list.active){app.quit();return;}
+  const activeRoot=managed ? (list.active ? serverDirectory(dataRoot,list,list.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
+  const hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(activeRoot,'host.json'));
   try{await readFile(hostConfig);}catch(error){
     if(error.code!=='ENOENT'||process.env.PULCHRA_V2_CONFIG)throw error;
-    await mkdir(dataRoot,{recursive:true});
+    await mkdir(activeRoot,{recursive:true});
     const local=new URL(hostOrigin);
     if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
-    const settings={bind:local.host,data_dir:path.join(dataRoot,'vault'),local_token_stdin:true,
-      browser_origins:['pulchra-ui://app'],default_server_url:'https://d3qecppwfnjvnm.cloudfront.net'};
+    const settings={bind:local.host,data_dir:path.join(activeRoot,'vault'),local_token_stdin:true,
+      browser_origins:['pulchra-ui://app'],default_server_url:list.active,allow_loopback_server_http:!!list.active && localServer(new URL(list.active))};
     await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
   }
   const hostOptions={
-    binary:process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host','pulchra-host-v2.exe'),
-    sha256:process.env.PULCHRA_V2_SHA256??hostCompatibility.hostSha256,
-    config:hostConfig,stateFile:path.join(dataRoot,'host-session.json'),safeStorage,
+    binary,sha256,
+    config:hostConfig,stateFile:path.join(activeRoot,'host-session.json'),safeStorage,
     onStarted:pid=>log.event('host_started',{pid})};
   const hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
@@ -125,10 +132,58 @@ else {
     if(!['desktop:state','desktop:update-state'].includes(name))log.event('desktop_action',{action:name});
     try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
   });
+  ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
+  ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});
+  let switching=false;
+  const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? ''}));
+  invoke('desktop:server-list',()=>managed ? entries() : []);
+  invoke('desktop:server-status',url=>{
+    if(!managed || !list.servers.includes(url))throw Error('Unknown server.');
+    return serverStatus(url);
+  });
+  invoke('desktop:server-change',async(action,input,nickname)=>{
+    if(!managed || switching)throw Error('Server configuration is busy.');
+    const selected=serverOrigin(input.trim());
+    switching=true;
+    try{
+      let updated={...list,nicknames:{...list.nicknames}};
+      if(action==='save'){
+        if(typeof nickname!=='string' || nickname.trim().length>80)throw Error('Invalid nickname.');
+        updated.nicknames[selected]=nickname.trim();
+        updated.servers=[...new Set([...list.servers,selected])];
+      }else if(action==='delete' && list.servers.includes(selected)){
+        updated.servers=list.servers.filter(url=>url!==selected);
+        delete updated.nicknames[selected];
+        if(selected===list.active)updated.active=null;
+      }else if(action==='use' && list.servers.includes(selected)){
+        if(await serverStatus(selected)!=='Reachable')throw Error('Server unavailable.');
+        updated.active=selected;
+      }else throw Error('Unknown server action.');
+      if(updated.active===list.active){
+        list=await storeServers(dataRoot,updated);
+        return entries();
+      }
+      stopSupervision();
+      try{
+        const current=await ensureHost(hostOptions);
+        process.kill(current.pid);
+        for(let attempt=0;attempt<100;attempt++){
+          try{process.kill(current.pid,0);}catch(error){if(error.code==='ESRCH')break;throw error;}
+          if(attempt===99)throw Error('Host did not stop for switching.');
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        list=await storeServers(dataRoot,updated);
+        app.relaunch();app.quit();
+      }catch(error){
+        stopSupervision=superviseHost(hostOptions,{onError:e=>log.error('host_restart',e)});
+        throw error;
+      }
+    }finally{switching=false;}
+  });
   ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
   ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});
   ipcMain.on('desktop:host-token',event=>{event.returnValue=trusted(event)?hostConnection.token:null;});
-  const selectedChannels=channelSelections(path.join(app.getPath('userData'),'channel-selections.json'));
+  const selectedChannels=channelSelections(path.join(managed && activeRoot!==dataRoot ? activeRoot : app.getPath('userData'),'channel-selections.json'));
   ipcMain.on('desktop:channel-selection-read',(event,key)=>{event.returnValue=trusted(event)?selectedChannels.read(key):null;});
   ipcMain.on('desktop:channel-selection-save',(event,key,value)=>{
     try{event.returnValue=trusted(event)&&selectedChannels.save(key,value);}
@@ -217,7 +272,7 @@ else {
     stopSupervision();updates?.stop();tray?.destroy();notifications?.dispose();
     log.event('application_stop');void log.close().finally(()=>app.quit());
   });
-  app.on('window-all-closed',()=>app.quit());
+
   }).catch(async error=>{
     log.error('startup_failed',error);await log.close();console.error('Desktop startup failed:',error);
     if(!backgroundHost)dialog.showErrorBox('Pulchra could not start',

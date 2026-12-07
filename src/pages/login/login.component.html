@@ -8,10 +8,19 @@
   <account-titlebar />
 }
 
+@if (serverPage()) {
+  <server-settings-page (back)="loadServers()" />
+} @else {
 <div
   class="account-backdrop"
   [class.account-backdrop--scrollable]="communitySetupReady()"
 >
+  @if (!communitySetupReady() && savedServers != null) {
+    <button hlmBtn variant="ghost" size="icon" type="button" class="server-gear" aria-label="Servers" hlmTooltip="Servers" position="bottom" (click)="serverPage.set(true)">
+      <ng-icon name="lucideSettings" aria-hidden="true" />
+    </button>
+
+  }
   <div
     class="account-page"
     [class.account-page--wide]="communitySetupReady()"
@@ -105,6 +114,7 @@
 
           <form class="account-form account-form--enrollment" (ngSubmit)="advanceEnrollment()" novalidate>
             @if (enrollmentStep() === 'credentials') {
+            <ng-container *ngTemplateOutlet="serverPicker" />
             <div hlmField>
               <label hlmFieldLabel class="visually-hidden" for="register-username">Username</label>
               <div hlmInputGroup>
@@ -390,6 +400,7 @@
                 </div>
               </div>
             } @else {
+              <ng-container *ngTemplateOutlet="serverPicker" />
               <div hlmField>
                 <label hlmFieldLabel class="visually-hidden" for="login-username">Username</label>
                 <div hlmInputGroup>
@@ -487,3 +498,34 @@
     }
   </div>
 </div>
+
+}
+
+
+<ng-template #serverPicker>
+  @if (savedServers != null) {
+    <div hlmField>
+      <label hlmFieldLabel class="visually-hidden" for="account-server">Server</label>
+      <hlm-select [value]="selectedServer()" [itemToString]="serverLabel"
+        [disabled]="authenticationBusy() || !serverEntries().length" (valueChange)="chooseServer($event)" (stateChanged)="checkPickerServers($event)">
+        <hlm-select-trigger buttonId="account-server" class="w-full">
+          @if (failedServer(); as url) {
+            <span class="flex min-w-0 items-center gap-1.5" role="status">
+              <server-status-icon [status]="statuses.values()[url]" />
+              <span class="truncate">{{ serverLabel(url) }}</span>
+            </span>
+          } @else {
+            @if (selectedServer(); as url) { <server-status-icon [status]="statuses.values()[url]" /> }
+            <hlm-select-value [placeholder]="serverEntries().length ? 'Choose a server' : 'Add a server in settings'" />
+          }
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal aria-label="Servers">
+          @for (entry of serverEntries(); track entry.url) {
+            <hlm-select-item [value]="entry.url"><server-status-icon [status]="statuses.values()[entry.url]" />{{ serverLabel(entry.url) }}</hlm-select-item>
+          }
+        </hlm-select-content>
+      </hlm-select>
+      @if (serverError()) { <p role="alert">{{ serverError() }}</p> }
+    </div>
+  }
+</ng-template>

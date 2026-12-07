@@ -14,4 +14,20 @@ const start = async () => {
   return bootstrapApplication(AppShell, appStandardLibraryConfig);
 };
 start()
-  .catch((err) => {reportError(err,'main.ts:5');return console.error(err);});
+  .catch((err) => {
+    reportError(err,'main.ts:5');
+    const notice = document.createElement('main');
+    notice.setAttribute('role', 'alert');
+    const heading = document.createElement('h1');
+    heading.textContent = 'Pulchra could not start';
+    notice.append(heading);
+    if (err?.code === 'integration_missing' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      const message = document.createElement('p');
+      message.textContent = 'This development preview cannot connect to your account. Open the local Pulchra host to sign in.';
+      const link = document.createElement('a');
+      link.href = 'https://pulchra.mors/';
+      link.textContent = 'Open Pulchra';
+      notice.append(message, link);
+    }
+    document.body.replaceChildren(notice);
+  });

@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-console.log('Pulchra UI connects directly to the running host at http://127.0.0.1:4318.');
+console.log('Angular development server. For browser sign-in, open the host-served UI at https://pulchra.mors/.');
 const angular=spawn(process.execPath,[path.join(root,'node_modules/@angular/cli/bin/ng.js'),'serve'],{
   cwd:root,stdio:'inherit',windowsHide:true,env:{...process.env,NG_CLI_ANALYTICS:'false'},
 });

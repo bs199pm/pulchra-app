@@ -4,6 +4,7 @@
   "scripts": {
     "prestart": "node scripts/sdk-binding.mjs",
     "start": "node scripts/start.mjs",
+    "start:desktop": "node scripts/start-local-desktop.mjs",
     "test": "node --experimental-vm-modules --test acceptance/unit/*.test.mjs desktop/*.test.mjs",
     "test:angular": "node scripts/test-angular.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",

@@ -10,7 +10,7 @@ import {WindowControls} from '../window-controls/window-controls.component';
   template: `@if (window.enabled()) {
     <header class="account-titlebar" data-sdk-drag-region>
       <span class="account-titlebar-brand"><img ngSrc="/logo-colorized.png" width="24" height="24" alt="" draggable="false" /> Pulchra</span>
-      <div class="titlebar-actions"><app-update-button /><window-controls /></div>
+      <div class="titlebar-actions"><ng-content /><app-update-button /><window-controls /></div>
     </header>
   }`,
   styles: `

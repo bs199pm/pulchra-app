@@ -1,0 +1,99 @@
+import {ServerStatuses, ServerStatusIcon} from './server-status';
+﻿import {ChangeDetectionStrategy, Component, inject, OnInit, output, signal} from '@angular/core';
+import {NgIcon, provideIcons} from '@ng-icons/core';
+import {lucideArrowLeft, lucideRefreshCw} from '@ng-icons/lucide';
+import {HlmButtonImports} from '@spartan-ng/helm/button';
+import {HlmInputImports} from '@spartan-ng/helm/input';
+import type {ServerEntry} from '@core/interfaces/desktop';
+
+@Component({
+  selector: 'server-settings-page',
+  imports: [ServerStatusIcon, NgIcon, HlmButtonImports, HlmInputImports],
+  providers: [provideIcons({lucideArrowLeft,lucideRefreshCw})],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <main>
+      <button hlmBtn variant="ghost" type="button" (click)="back.emit()" [disabled]="busy()"><ng-icon name="lucideArrowLeft" />Back</button>
+      <h1>Server configuration</h1>
+      <section>
+        <h2>{{ editing() ? 'Edit server' : 'Add server' }}</h2>
+        <form (submit)="$event.preventDefault(); change('save', address.value, nickname.value)">
+          <label>Server URL<input hlmInput #address type="url" required [readOnly]="!!editing()" [value]="editing()?.url ?? ''" placeholder="https://server.example.org" /></label>
+          <label>Nickname<input hlmInput #nickname maxlength="80" [value]="editing()?.nickname ?? ''" placeholder="Optional" /></label>
+          <div class="actions">
+            @if (editing()) { <button hlmBtn type="button" variant="ghost" (click)="editing.set(null)">Cancel</button> }
+            <button hlmBtn type="submit" [disabled]="busy()">{{ editing() ? 'Save changes' : 'Add server' }}</button>
+          </div>
+        </form>
+      </section>
+      @if (error()) { <p role="alert">{{ error() }}</p> }
+      <section>
+        <header><h2>Saved servers</h2><button hlmBtn variant="ghost" (click)="refresh()" [disabled]="checking() || !entries().length"><ng-icon name="lucideRefreshCw" />Refresh status</button></header>
+        @for (entry of entries(); track entry.url) {
+          <article>
+            <div><div class="flex items-center gap-1.5"><server-status-icon [status]="statuses.values()[entry.url]" /><strong>{{ entry.nickname || entry.url }}</strong></div>
+              @if (entry.nickname) { <small>{{ entry.url }}</small> }
+              @if (active === entry.url) { <small>Current server</small> }
+            </div>
+            <div class="actions">
+              <button hlmBtn variant="ghost" (click)="editing.set(entry)" [disabled]="busy()">Edit</button>
+              <button hlmBtn variant="ghost" (click)="removing.set(entry.url)" [disabled]="busy()">Delete</button>
+            </div>
+            @if (removing() === entry.url) {
+              <p>Remove this server from this device's list?</p>
+              <div class="actions"><button hlmBtn variant="ghost" (click)="removing.set(null)">Cancel</button><button hlmBtn variant="destructive" (click)="change('delete',entry.url)" [disabled]="busy()">Remove server</button></div>
+            }
+          </article>
+        } @empty { <p>No saved servers.</p> }
+      </section>
+    </main>`,
+  styles: `
+    :host {display:block;overflow:auto;flex:1;min-height:0}
+    main {max-width:48rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+    h1 {font-size:1.75rem;font-weight:650;margin:1rem 0}
+    h2 {font-size:1.1rem;font-weight:600}
+    section {border-top:1px solid var(--border);padding:1.25rem 0}
+    form {display:grid;gap:1rem;margin-top:1rem}
+    label,small {display:block} input {width:100%;margin-top:.35rem}
+    small,p {color:var(--muted-foreground)} strong,small {overflow-wrap:anywhere}
+    header,article,.actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+    header,article {justify-content:space-between} article {padding:.85rem 0;border-bottom:1px solid var(--border)}
+    article p {flex-basis:100%} [role=alert] {color:var(--destructive)}
+  `
+})
+export class ServerSettingsPage implements OnInit {
+  readonly back=output<void>();
+  private readonly desktop=window.pulchraDesktop!;
+  readonly active=this.desktop.server;
+  readonly entries=signal<ServerEntry[]>([]);
+  readonly editing=signal<ServerEntry|null>(null);
+  readonly removing=signal<string|null>(null);
+  readonly statuses=inject(ServerStatuses);
+  readonly busy=signal(false);
+  readonly checking=signal(false);
+  readonly error=signal('');
+  async ngOnInit(){
+    try { this.entries.set(await this.desktop.serverList!()); await this.refresh(false); }
+    catch { this.error.set('Could not load saved servers.'); }
+  }
+  async refresh(force = true){
+    if(this.checking())return;
+    this.checking.set(true);
+    try { await Promise.all(this.entries().map(entry=>this.statuses.check(entry.url, force))); }
+    finally { this.checking.set(false); }
+  }
+  async change(action:'save'|'delete',url:string,nickname?:string){
+    if(this.busy())return;
+    this.busy.set(true);this.error.set('');
+    try {
+      const entries=await this.desktop.serverChange!(action,url,nickname);
+      if(entries){
+        this.entries.set(entries);this.editing.set(null);this.removing.set(null);
+        if(action==='save')await this.statuses.check(new URL(url).origin, true);
+      }
+    } catch {
+      this.error.set(action==='save' ? 'Could not save the server. Enter an HTTPS origin without a path.' :
+        'Could not remove this server.');
+    } finally {this.busy.set(false);}
+  }
+}
