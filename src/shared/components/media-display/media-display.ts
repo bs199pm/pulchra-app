@@ -81,7 +81,6 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   readonly renderContent = signal(true);
   readonly renderThumbnail = signal(true);
   readonly spoilerRevealed = signal(false);
-  private readonly refreshAttempt = signal(0);
 
   private observer?: IntersectionObserver;
   private mediaLoadRetryTimer?: ReturnType<typeof setTimeout>;
@@ -265,37 +264,6 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
     }
 
     this.loadMediaAsset(mediaID);
-  });
-
-  private readonly refreshProcessingMediaEffect = effect((onCleanup) => {
-    this.refreshAttempt();
-
-    const mediaID = this.mediaIDSignal();
-    const asset = this.mediaAsset();
-    const needsUploadRefresh =
-      asset?.uploadStatus === 'pending'
-      || asset?.uploadStatus === 'processing';
-    const needsThumbnailRefresh =
-      asset?.uploadStatus === 'ready'
-      && !asset.thumbnailUrl
-      && (asset.thumbnailStatus === 'pending'
-        || asset.thumbnailStatus === 'processing');
-
-    if (
-      !this.hasBeenActivated()
-      || !mediaID
-      || (!needsUploadRefresh && !needsThumbnailRefresh)
-    ) {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      void this.mediaService
-        .APILoadMediaAssetByID(mediaID, { force: true })
-        .catch((caughtError) => {reportError(caughtError,'media-display.ts:284');return this.refreshAttempt.update(value => value + 1);});
-    }, 750);
-
-    onCleanup(() => clearTimeout(timer));
   });
 
   ngAfterViewInit(): void {
@@ -632,8 +600,10 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
         this.clearMediaLoadRetry();
         this.mediaLoadFailed.set(false);
       })
-      .catch(error => {reportError(error,'media-display.ts:631');
-        if (error instanceof ApiError && error.status === 404) {
+      .catch(error => {
+        if (this.destroyed || this.mediaIDSignal() !== mediaID) return;
+        reportError(error,'media-display.ts:631');
+        if (error instanceof ApiError && [401,403,404].includes(error.status)) {
           this.clearMediaLoadRetry();
           this.mediaLoadFailed.set(true);
           return;

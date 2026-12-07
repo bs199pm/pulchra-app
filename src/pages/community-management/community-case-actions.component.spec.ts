@@ -146,14 +146,17 @@ describe('Case punishment controls', () => {
     expect(root.querySelector('#punishment-channel')?.textContent).toContain('General');
     expect(root.textContent).not.toMatch(/Load channels|More channels|More defaults|Reload options/);
   });
-  it('reconnects automatically after a failed refresh and pauses reads during an unconfirmed write', async () => {
+  it('recovers on events after a failed refresh and pauses reads during an unconfirmed write', async () => {
     const f = await mount(true), root = f.nativeElement as HTMLElement;
     input(root, '#punishment-reason', 'Keep this reason'); await f.whenStable();
     defaults.mockRejectedValueOnce(new Error('Offline'));
-    resyncs.next(); await vi.waitFor(async () => {await f.whenStable(); expect(root.textContent).toContain('Reconnecting automatically');});
-    expect(root.textContent).toContain('Reconnecting automatically');
-    resyncs.next(); await vi.waitFor(async () => {await f.whenStable(); expect(root.textContent).not.toContain('Reconnecting automatically');});
-    expect(root.textContent).not.toContain('Reconnecting automatically');
+    resyncs.next(); await vi.waitFor(async () => {await f.whenStable(); expect(root.textContent).toContain('Waiting for an update');});
+    expect(root.textContent).toContain('Waiting for an update');
+    const idleReads=defaults.mock.calls.length;vi.useFakeTimers();
+    try{await vi.advanceTimersByTimeAsync(300_000);expect(defaults).toHaveBeenCalledTimes(idleReads);}
+    finally{vi.useRealTimers();}
+    resyncs.next(); await vi.waitFor(async () => {await f.whenStable(); expect(root.textContent).not.toContain('Waiting for an update');});
+    expect(root.textContent).not.toContain('Waiting for an update');
     expect(root.querySelector<HTMLTextAreaElement>('#punishment-reason')!.value).toBe('Keep this reason');
     f.componentRef.setInput('accessStale', true); await f.whenStable();
     const reads = defaults.mock.calls.length;

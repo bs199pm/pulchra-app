@@ -33,7 +33,7 @@
       <hlm-spinner aria-hidden="true" />
       <h3 hlmEmptyTitle>Connecting to calls</h3>
       <p hlmEmptyDescription>{{ calls.initializationFailure() ?? 'Waiting for the call service.' }}</p>
-      <p hlmEmptyDescription>Retrying automatically.</p>
+      <p hlmEmptyDescription>Waiting for a call update.</p>
     </div>
   } @else if (joinedHere() && !joining()) {
     <div class="call-stage">

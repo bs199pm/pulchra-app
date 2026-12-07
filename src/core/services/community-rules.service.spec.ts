@@ -1,3 +1,6 @@
+import {CentralHostError} from '@pulchra/standard-library';
+import {Subject} from 'rxjs';
+import {NATIVE_CATALOG_CHANGES} from './message-board-native-changes';
 import {TestBed} from '@angular/core/testing';
 import {signal} from '@angular/core';
 import {COMMUNITY_RULES_API, CommunityRules, CommunityRulesService} from './community-rules.service';
@@ -12,6 +15,7 @@ describe('Community rules acceptance', () => {
   const revision = 'op_' + 'a'.repeat(52);
   const wire=(value:CommunityRules)=>({scopeId:community().community_id,revision:value.revision,enabled:value.enabled,markdown:value.markdown,accepted:value.accepted,canManage:value.can_manage,communityRevision:value.policy_revision,publishedAtUnixMs:value.published_at_ms==null?null:Number(value.published_at_ms)});
   const initial: CommunityRules = {kind: 'rules', enabled: false, markdown: '', revision: null, accepted: true, can_manage: true, policy_revision: '1',published_at_ms:null};
+  let catalog: Subject<readonly string[] | null>;
   let state: unknown, service: CommunityRulesService;
   let community: ReturnType<typeof signal<{community_id: string}>>;
   let invoke: ReturnType<typeof vi.fn>;
@@ -21,16 +25,18 @@ describe('Community rules acceptance', () => {
   let refreshBranding: ReturnType<typeof vi.fn>;
   const operations: Record<string, unknown>[] = [];
   beforeEach(() => {
+    catalog = new Subject();
     state = {...initial}; operations.length = 0; community = signal({community_id: 'first'});
     inCall = signal(false); stopCall = vi.fn(async () => {inCall.set(false);});
     unlocked = signal(true);
     refreshBranding = vi.fn(async () => undefined);
     invoke = vi.fn(async () => {
       operations.push({kind:'read_rules'});
-      if((state as {kind:string}).kind==='error')throw new Error('Unavailable rules');
+      if((state as {kind:string}).kind==='error')throw Object.assign(new CentralHostError('unavailable'),{status:503});
       return wire(state as CommunityRules);
     });
     TestBed.configureTestingModule({providers: [
+      {provide:NATIVE_CATALOG_CHANGES,useValue:catalog},
       {provide: COMMUNITY_RULES_API, useValue: {read:invoke,change:async (input:{change:{kind:string;publicationRevision?:string}})=>{
         operations.push({kind:input.change.kind,revision:input.change.publicationRevision});
         if(input.change.kind==='accept')state={...initial,enabled:true,revision,markdown:'# Rules',accepted:true};
@@ -44,6 +50,16 @@ describe('Community rules acceptance', () => {
     service = TestBed.inject(CommunityRulesService);
   });
   afterEach(() => vi.useRealTimers());
+  it('does not retry a permission denial on a timer',async()=>{
+    vi.useFakeTimers();
+    invoke.mockRejectedValue(Object.assign(new CentralHostError('rejected'),{status:403}));
+    TestBed.tick();await service.refresh();TestBed.tick();
+    const reads=invoke.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(300000);TestBed.tick();
+    expect(invoke).toHaveBeenCalledTimes(reads);
+    expect(service.result()).toEqual({kind:'error',code:'unauthorized'});
+    expect(service.blocked()).toBe(true);
+  });
   it('waits for the restored identity before opening a community rules subscription', async () => {
     const profile = signal({state: 'ready', identity_id: null as string | null, device_id: null as string | null, network_id: null as string | null});
     Object.assign(TestBed.inject(PrototypeCoordinator), {profile});
@@ -54,14 +70,18 @@ describe('Community rules acceptance', () => {
     await service.refresh();
     expect(service.blocked()).toBe(false);
   });
-  it('recovers the rules gate when initial admission policy becomes available, without a mutation', async () => {
+  it('recovers the rules gate without another event and stays quiet after success', async () => {
     vi.useFakeTimers();
     state = {kind:'error',code:'unavailable'};
     TestBed.tick(); await service.refresh(); TestBed.tick();
     expect(service.blocked()).toBe(true);
     expect(refreshBranding).not.toHaveBeenCalled();
+    const failedReads = invoke.mock.calls.length;
     state = {...initial};
-    await vi.advanceTimersByTimeAsync(2000); TestBed.tick();
+    catalog.next(['unrelated']);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(invoke).toHaveBeenCalledTimes(failedReads);
+    await vi.advanceTimersByTimeAsync(1000); TestBed.tick();
     expect(service.blocked()).toBe(false);
     expect(refreshBranding).toHaveBeenCalledTimes(1);
     expect(operations.every(operation => operation['kind'] === 'read_rules')).toBe(true);
@@ -71,13 +91,14 @@ describe('Community rules acceptance', () => {
     await service.refresh();
     expect(refreshBranding).toHaveBeenCalledTimes(1);
   });
-  it('cancels unavailable-policy retries when the account locks', async () => {
+  it('ignores rules events when the account locks', async () => {
     vi.useFakeTimers();
     state = {kind:'error',code:'unavailable'};
     TestBed.tick(); await service.refresh(); TestBed.tick();
     unlocked.set(false); TestBed.tick();
     const reads = invoke.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(4000);
+    catalog.next(['first']);
+    await vi.advanceTimersByTimeAsync(300000);
     expect(invoke).toHaveBeenCalledTimes(reads);
     expect(service.rules()).toBeNull();
   });

@@ -20,12 +20,12 @@ describe('central invitation receiving adapter',()=>{
   expect(await client.listJoinRequests()).toEqual([]);
   expect(host.invite.refresh).toHaveBeenCalledExactlyOnceWith(requestId);
  });
- it('bounds decision refreshes and advances past pending requests without starving others',async()=>{
+ it('refreshes every pending decision from one event without relying on later polling',async()=>{
   const {host,client}=setup();
   const items=Array.from({length:6},(_,i)=>({requestId:(i+1).toString(16).padStart(32,'0'),scopeId:scope,observedStatus:'pending_approval',preview:details}));
   host.invite.outgoing.mockResolvedValue({items,next:null});
-  await client.pollAutomaticSetup();expect(host.invite.refresh).toHaveBeenCalledTimes(4);
-  await client.pollAutomaticSetup();expect(host.invite.refresh.mock.calls.map(row=>row[0])).toEqual([0,1,2,3,4,5,0,1].map(i=>items[i].requestId));
+  await client.pollAutomaticSetup();expect(host.invite.refresh).toHaveBeenCalledTimes(6);
+  expect(host.invite.refresh.mock.calls.map(row=>row[0])).toEqual(items.map(item=>item.requestId));
  });
  it('continues admitted key delivery and retains the card until the catalog is usable',async()=>{
   const {host,client}=setup(),requestId='a'.repeat(32);

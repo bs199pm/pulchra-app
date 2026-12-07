@@ -5,9 +5,10 @@ type Presence='online'|'offline'|'away'|'busy'|'unknown';
 export async function watchCentralSignals(scopeId:string,kind:'typing'|'presence',signal:AbortSignal,show:(users:Map<string,Presence>,complete:boolean)=>void):Promise<void>{
   const api=centralHost().signals,options={signal};
   let expiry:ReturnType<typeof setTimeout>|undefined;
-  while(!signal.aborted){
+  const unavailable=()=>{clearTimeout(expiry);if(!signal.aborted)show(new Map(),false);};
    try{
-    for await(const first of api.watch({scopeId,kind,after:''},options)){
+    for await(const first of api.watch({scopeId,kind,after:''},{...options,onError:unavailable})){
+     try{
       const until=new Map<string,number>(),values=new Map<string,Presence>();
       let page=first;
       for(;;){
@@ -28,18 +29,10 @@ export async function watchCentralSignals(scopeId:string,kind:'typing'|'presence
         if(active.length)expiry=setTimeout(render,Math.min(...active.map(([,end])=>end))-now);
       };
       render();
+     }catch{if(signal.aborted)return;unavailable();}
     }
    }catch(error){
      if(signal.aborted)return;
-     const status=(error as {status?:number}).status;
-     if(status!==403&&status!==503)throw error;
-     // A rejected snapshot grants no presence. A later authenticated read
-     // can recover after an account transition or a concurrent lease renewal.
-     await new Promise<void>(resolve=>{
-       const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
-       const timer=setTimeout(done,5000);signal.addEventListener('abort',done,{once:true});
-       clearTimeout(expiry);show(new Map(),false);
-     });
+     unavailable();throw error;
    }finally{clearTimeout(expiry);if(!signal.aborted)show(new Map(),false);}
-  }
 }

@@ -1,3 +1,5 @@
+import {Subject} from 'rxjs';
+import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {MessageBoardService} from '@core/services/message-board.service';
@@ -7,11 +9,14 @@ import {FullSizeMediaViewerComponent, type FullSizeMediaData} from './full-size-
 import type {UUIDv4} from '@core/types/id.types';
 import axe from 'axe-core';
 
+let catalogChanges:Subject<readonly string[]|null>;
+beforeEach(()=>{catalogChanges=new Subject();TestBed.configureTestingModule({providers:[{provide:NATIVE_CATALOG_CHANGES,useValue:catalogChanges}]});});
+
 describe('message attachment viewer', () => {
   const viewerRoot = () => document.body.querySelector<HTMLElement>('.overlay-panel')!;
   it.each(['audio/wav', 'application/pdf', 'image/png', 'video/mp4'])('reserves the %s layout before authorization or bytes finish', async mediaType => {
     TestBed.overrideProvider(MessageBoardService, {useValue: {
-      connected: signal(true), loadMedia: () => new Promise(() => {}),
+      prototype:{activeCommunity:()=>({community_id:'community'})}, connected: signal(true), loadMedia: () => new Promise(() => {}),
     }});
     const fixture = TestBed.createComponent(MediaDisplay);
     fixture.componentRef.setInput('channelID', 'channel');
@@ -27,7 +32,7 @@ describe('message attachment viewer', () => {
   it.each(['audio/wav', 'application/pdf', 'image/png'])('uses %s metadata before bytes finish downloading', async mediaType => {
     let type!: (value: string) => void;
     TestBed.overrideProvider(MessageBoardService, {useValue: {
-      connected: signal(true), loadMedia: (_channel: string, _id: string, _embed: boolean, _ratio: unknown, _preview: boolean, receive: (value: string) => void) => {
+      prototype:{activeCommunity:()=>({community_id:'community'})}, connected: signal(true), loadMedia: (_channel: string, _id: string, _embed: boolean, _ratio: unknown, _preview: boolean, receive: (value: string) => void) => {
         type = receive;
         return new Promise(() => {});
       },
@@ -62,7 +67,7 @@ describe('message attachment viewer', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
     TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {
-      connected: signal(true), loadMedia,
+      prototype:{activeCommunity:()=>({community_id:'community'})}, connected: signal(true), loadMedia,
     }}]});
   });
   afterEach(() => { TestBed.resetTestingModule(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -84,7 +89,7 @@ describe('message attachment viewer', () => {
     return {host, fixture, root, overlays: TestBed.inject(OverlayService)};
   }
 
-  it('recovers a channel icon after a temporary failure without reconnecting', async () => {
+  it('recovers a failed channel icon without an event and stays quiet after success', async () => {
     vi.useFakeTimers();
     const loaded = {bytes:new Uint8Array([1]), presentation:{media_type:'image/png', display_name:'icon.png'}};
     loadMedia.mockResolvedValueOnce(null as never).mockResolvedValueOnce(loaded);
@@ -95,19 +100,31 @@ describe('message attachment viewer', () => {
     fixture.componentRef.setInput('channelIcon', true);
     fixture.detectChanges();
     await Promise.resolve(); await Promise.resolve();
-    expect(fixture.componentInstance.view().state).toBe('loading');
     await vi.advanceTimersByTimeAsync(1000);
+    expect(loadMedia).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300000);
     fixture.detectChanges();
     expect(loadMedia).toHaveBeenCalledTimes(2);
     expect(fixture.nativeElement.querySelector('img')).not.toBeNull();
     fixture.destroy(); vi.useRealTimers();
   });
 
+  it('retains an icon update arriving before a failed read finishes',async()=>{
+    let finish!:(value:any)=>void;
+    loadMedia.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+    const fixture=TestBed.createComponent(MediaDisplay);
+    fixture.componentRef.setInput('channelID','channel');fixture.componentRef.setInput('mediaID','icon');fixture.componentRef.setInput('channelIcon',true);
+    fixture.detectChanges();await Promise.resolve();
+    catalogChanges.next(['channel']);finish(null);
+    await vi.waitFor(()=>{fixture.detectChanges();expect(loadMedia).toHaveBeenCalledTimes(2);});
+    fixture.destroy();
+  });
+
   it('keeps a mounted channel icon when another channel arrives', async () => {
     const channels = signal([{channelID:'general', mediaID:'icon'}]);
     const read = vi.fn(async () => ({bytes:new Uint8Array([1]), presentation:{media_type:'image/png',display_name:'icon.png'}}));
     const boards = Object.assign(Object.create(MessageBoardService.prototype), {
-      connected:signal(true), centralChannels:channels, channelScope:signal('community'),
+      prototype:{activeCommunity:()=>({community_id:'community'})}, connected:signal(true), centralChannels:channels, channelScope:signal('community'),
       pendingMedia:new Map(), ui:{view:{lock:()=>({phase:'unlocked'})}}, readAuthorizedMedia:read,
     });
     TestBed.overrideProvider(MessageBoardService,{useValue:boards});
@@ -133,10 +150,10 @@ describe('message attachment viewer', () => {
     expect(revoke).not.toHaveBeenCalled();
   });
 
-  it('uses a hash after bounded icon retries and cancels retries when destroyed', async () => {
+  it('uses a hash after a failed icon read and stops reacting when destroyed', async () => {
     vi.useFakeTimers();
     const failing = vi.fn().mockResolvedValue(null);
-    TestBed.overrideProvider(MessageBoardService, {useValue:{connected:signal(true), loadMedia:failing}});
+    TestBed.overrideProvider(MessageBoardService, {useValue:{prototype:{activeCommunity:()=>({community_id:'community'})}, connected:signal(true), loadMedia:failing}});
     const fixture = TestBed.createComponent(MediaDisplay);
     fixture.componentRef.setInput('channelID', 'channel');
     fixture.componentRef.setInput('mediaID', 'missing');
@@ -152,7 +169,8 @@ describe('message attachment viewer', () => {
     await vi.advanceTimersByTimeAsync(0);
     fixture.destroy();
     const calls = failing.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(16000);
+    catalogChanges.next(null);
+    await vi.advanceTimersByTimeAsync(300000);
     expect(failing).toHaveBeenCalledTimes(calls);
   });
 
@@ -450,7 +468,7 @@ describe('MediaDisplay connection recovery', () => {
     vi.stubGlobal('URL', class extends URL { static override createObjectURL = create; static override revokeObjectURL = vi.fn(); });
     try {
       TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {
-        connected: signal(true), loadMedia: async () => ({bytes: new Uint8Array([1]), presentation: {media_type: 'image/apng', display_name: 'old.apng'}}),
+        prototype:{activeCommunity:()=>({community_id:'community'})}, connected: signal(true), loadMedia: async () => ({bytes: new Uint8Array([1]), presentation: {media_type: 'image/apng', display_name: 'old.apng'}}),
       }}]});
       const fixture = TestBed.createComponent(MediaDisplay);
       fixture.componentRef.setInput('channelID', 'channel'); fixture.componentRef.setInput('mediaID', 'old');
@@ -466,7 +484,7 @@ describe('MediaDisplay connection recovery', () => {
   it('does not fetch or render spoiler media until revealed, and hides a different attachment again', async () => {
     const loadMedia = vi.fn(async () => null);
     TestBed.configureTestingModule({imports: [MediaDisplay], providers: [
-      {provide: MessageBoardService, useValue: {connected: signal(true), loadMedia}},
+      {provide: MessageBoardService, useValue: {prototype:{activeCommunity:()=>({community_id:'community'})}, connected: signal(true), loadMedia}},
     ]});
     const fixture = TestBed.createComponent(MediaDisplay);
     fixture.componentRef.setInput('channelID', 'channel_test');

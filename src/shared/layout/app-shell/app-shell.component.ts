@@ -1,3 +1,4 @@
+import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {accountLockPending} from '@core/services/standard-library-bridge';
 import {ApiService} from '@core/services/api.service';
 import {reportError} from '@core/services/report-error';
@@ -189,6 +190,7 @@ export class AppShell implements OnInit {
   protected readonly suspendingView = computed(() => this.sessionBootstrapPending() || accountLockPending());
   private accountLifecycle = 0;
   protected readonly focusLockPhase = signal<FocusLockPhase>('locked');
+  private readonly setupChanges = inject(NATIVE_CATALOG_CHANGES);
   protected readonly authenticatedAccountUsername = inject(MessageBoardService).accountUsername;
   private readonly profileLogin = inject(ProfileLoginService);
   private readonly profileOverlays = inject(ProfileOverlayService);
@@ -230,20 +232,6 @@ export class AppShell implements OnInit {
       else this.shieldWhenWindowLosesFocus();
     }));
     this.messageNotifications.start();
-    effect(onCleanup => {
-      const authenticated = this.appReady() || this.authenticatedAccountUsername() !== null;
-      if (!authenticated || this.focusLockActive() || this.sessionBootstrapPending() || this.signingIn()) return;
-      let stopped = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const renew = async () => {
-        if (stopped || this.focusLockActive()) return;
-        try { await this.authentication.keepSessionAlive(); }
-        catch (error) { reportError(error, 'app-shell.session-keep-alive'); }
-        finally { if (!stopped) timer = setTimeout(() => void renew(), 5 * 60_000); }
-      };
-      untracked(() => void renew());
-      onCleanup(() => { stopped = true; clearTimeout(timer); });
-    });
     effect(() => {
       // Account enrollment emits before the profile session's shield is lifted.
       // Resume after that session and its invalidation effects have settled.
@@ -322,16 +310,13 @@ export class AppShell implements OnInit {
       ) {
         return;
       }
-      let closed=false,stop:(()=>void)|undefined;
-      void listenStandardLibrary('pulchra-setup-changed',event=>{
-        if(!closed)this.prototype.receiveAutomaticSetup(event.payload);
-      }).then(value=>{if(closed)value();else stop=value;});
-      // Subscribe before the initial snapshot so a concurrent approval cannot be missed.
-      void this.prototype.pollAutomaticSetup(true);
-      // Recover from transient failures or a missed native wake without requiring a click.
-      const retry = phase === 'waiting_for_approval'
-        ? setInterval(() => void this.prototype.pollAutomaticSetup(true), 5000) : undefined;
-      onCleanup(()=>{closed=true;clearInterval(retry);stop?.();});
+      const subscription = this.setupChanges.subscribe(scopes => {
+        if (scopes !== null && !this.prototype.pendingCommunities().some(row => scopes.includes(row.community_id))) return;
+        void this.prototype.pollAutomaticSetup(true);
+      });
+      // Establish the subscription before reading the initial decision snapshot.
+      untracked(() => void this.prototype.pollAutomaticSetup(true));
+      onCleanup(() => subscription.unsubscribe());
     });
 
     effect(() => {
@@ -596,6 +581,19 @@ export class AppShell implements OnInit {
       // Login/focus resume loads state only after authenticating the session.
       const session = await this.authentication.prepareRendererSession();
       if (lifecycle !== this.accountLifecycle) return;
+      if (session.kind === 'authenticated') {
+        const resumed = await this.ui.resumeSession('authenticated');
+        if (lifecycle !== this.accountLifecycle) return;
+        if (resumed.kind !== 'ready') {await this.returnToSignIn(); return;}
+        this.authenticatedAccountUsername.set(session.username);
+        await this.prototype.refresh();
+        if (lifecycle !== this.accountLifecycle) return;
+        if (this.prototype.profile()?.state === 'ready') this.prototype.startAutomaticConnection();
+        if (this.initialRouteUrl === '/' || this.initialRouteUrl.split(/[?#]/u)[0] === '/login') {
+          await this.router.navigateByUrl(this.appReady() ? '/message-boards' : this.prototype.profile()?.state === 'missing' ? '/profile' : '/community-hub', {replaceUrl: true});
+        }
+        return;
+      }
       if (session.kind === 'focus_required') {
         // A renderer reload loses its label and shield, but does not itself
         // close the native account. Reuse the native one-shot focus boundary,

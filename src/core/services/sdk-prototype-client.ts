@@ -63,7 +63,6 @@ export class SdkPrototypeClient implements PrototypeClient {
   private pendingCreation?: {key:string;rootRequest:string;channelRequest:string;parentRevision?:number};
   private appearanceWrite:{epoch:typeof accountTransition;fingerprint:string;input:Parameters<ReturnType<typeof centralHost>['community']['setAppearance']>[0];assets:{avatar?:string;banner?:string}}|null=null;
   private inspectedJoin: {epoch:typeof accountTransition;uri:string;token:Pick<ReturnType<typeof parseCentralInvite>,'scopeId'|'serverUrl'|'networkId'|'token'|'previewCapability'>;state:AutomaticSetupState;requestId:string|null}|null=null;
-  private decisionScan={epoch:accountTransition,after:""};
   private inviteMutationEpoch=accountTransition;
   private readonly inviteMutations=new Map<string,{args:string;input:Parameters<ReturnType<typeof centralHost>['invite']['change']>[0]}>();
 
@@ -532,15 +531,11 @@ export class SdkPrototypeClient implements PrototypeClient {
 
   async pollAutomaticSetup(): Promise<AutomaticSetupState> {
     const epoch=accountTransition,host=this.catalogHost();
-    if(this.decisionScan.epoch!==epoch)this.decisionScan={epoch,after:''};
     const pending=(await this.outgoingInvitations()).filter(item=>item.observedStatus==='pending_approval'
       ||(item.observedStatus==='admitted'&&item.keyStatus!=='ready'));
-    // Bounded round-robin within the existing setup cadence; no durable queue or timer here.
-    const after=this.decisionScan.after;
-    const batch=[...pending.filter(item=>item.requestId>after),...pending.filter(item=>item.requestId<=after)].slice(0,4);
-    for(const item of batch){
+    // One event must cover every pending decision; there is no later polling tick.
+    for(const item of pending){
       if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');
-      this.decisionScan.after=item.requestId;
       const result=await host.invite.refresh(item.requestId);
       if(epoch!==accountTransition||!('scopeId' in result)||result.scopeId!==item.scopeId
         || !('status' in result)||!['pending_approval','admitted','rejected','withdrawn'].includes(result.status??''))throw new PrototypeBoundaryError('unavailable');

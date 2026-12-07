@@ -1,3 +1,6 @@
+import {LoginService} from '@core/services/login.service';
+import {Subject} from 'rxjs';
+import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {CommunityRoleCatalogService} from '@core/services/community-role-catalog.service';
 import {CommunityDownloads} from '@core/services/community-downloads';
 import {SdkMessageBoardClient} from '@core/testing/sdk-message-board-client';
@@ -46,6 +49,7 @@ const invite = (): CommunityInviteSummary => ({invite_id: 'link-one', invite_uri
   policy: 'registration_limit', issued_at_unix_ms: Date.now(), expires_at_unix_ms: null, use_count: 2, use_limit: 3, revoked: false, route_scope: 'internet'});
 
 describe('Community management workspace', () => {
+  let catalog:Subject<readonly string[]|null>;
   const active = signal<CommunitySummary | null>(null);
   const unlocked = signal(true);
   const releaseUpdates = vi.fn();
@@ -61,9 +65,12 @@ describe('Community management workspace', () => {
   beforeEach(() => {
     if (!HTMLElement.prototype.scrollIntoView) HTMLElement.prototype.scrollIntoView = vi.fn();
     if(!globalThis.ResizeObserver)vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+    catalog=new Subject();
     vi.clearAllMocks(); active.set(summary()); unlocked.set(true);
     capabilities.read.mockReset().mockResolvedValue({kind:'capabilities',effective_permissions:'1099503239167',policy_revision:'1'});
     TestBed.configureTestingModule({providers: [
+      {provide:NATIVE_CATALOG_CHANGES,useValue:catalog},
+      {provide:LoginService,useValue:{account:signal('owner'),sessionActive:signal(true),authenticated:signal(true)}},
       {provide: CommunityDownloads, useValue: {rows: signal([]), unavailable: signal(false)}},
       {provide: SdkMessageBoardClient, useValue: {channelSettings: vi.fn().mockResolvedValue([])}},
       {provide: CommunityRulesService, useValue: {blocked: () => false}},
@@ -555,30 +562,30 @@ describe('Community management workspace', () => {
     await h.navigateByUrl('/community-hub'); await settle(h);
     expect(releaseUpdates).toHaveBeenCalledTimes(2);
   });
-  it('automatically recovers unavailable access and cancels polling when locked', async () => {
-    const timeout = vi.spyOn(window, 'setTimeout');
-    const clear = vi.spyOn(window, 'clearTimeout');
+  it('recovers access on scoped events without scheduling refresh timers', async () => {
     capabilities.read.mockResolvedValue({kind:'error',code:'unavailable'});
-    const h = await RouterTestingHarness.create('/a/c/alpha/community-management/display'); await settle(h);
-    expect(h.routeNativeElement!.textContent).toContain('Retrying automatically.');
-    expect(h.routeNativeElement!.textContent).not.toContain('Refresh access');
-    expect(boards.watchManagementAccess).toHaveBeenCalledTimes(1);
-    const timerIndex = timeout.mock.calls.findIndex(call => call[1] === 1000);
-    const tick = timeout.mock.calls[timerIndex][0] as () => void;
+    const h=await RouterTestingHarness.create('/a/c/alpha/community-management/display');await settle(h);
+    expect(h.routeNativeElement!.textContent).toContain('Waiting for an update.');
+    const reads=capabilities.read.mock.calls.length;
+    vi.useFakeTimers();
+    try{await vi.advanceTimersByTimeAsync(300_000);expect(capabilities.read).toHaveBeenCalledTimes(reads);}
+    finally{vi.useRealTimers();}
+    catalog.next(['unrelated']);await new Promise(resolve=>setTimeout(resolve,150));await settle(h);
+    expect(capabilities.read).toHaveBeenCalledTimes(reads);
     capabilities.read.mockResolvedValue({kind:'capabilities',effective_permissions:'1099503239167',policy_revision:'2'});
-    tick(); await settle(h);
-    expect(h.routeNativeElement!.textContent).not.toContain('Your management access could not be verified.');
+    catalog.next(['alpha']);await new Promise(resolve=>setTimeout(resolve,150));await settle(h);
     expect(h.routeNativeElement!.querySelector('nav')!.textContent).toContain('Display & Accessibility');
-    const timerID = timeout.mock.results[timeout.mock.calls.findIndex(call => call[1] === 30_000)].value;
-    unlocked.set(false); await settle(h);
-    expect(clear).toHaveBeenCalledWith(timerID);
+    unlocked.set(false);await settle(h);const lockedReads=capabilities.read.mock.calls.length;
+    catalog.next(['alpha']);await new Promise(resolve=>setTimeout(resolve,150));await settle(h);
+    expect(capabilities.read).toHaveBeenCalledTimes(lockedReads);
     expect(releaseUpdates).toHaveBeenCalledTimes(1);
   });
   it('restores invite management promptly after a transient permission read fails',async()=>{
     const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');await settle(h);
     capabilities.read.mockResolvedValueOnce({kind:'error',code:'unavailable'});
     TestBed.inject(CommunityAccessEvents).publish(prototype.profile(),'resync');await settle(h);
-    expect(h.routeNativeElement!.textContent).toContain('Retrying automatically.');
+    expect(h.routeNativeElement!.textContent).toContain('Waiting for an update.');
+    catalog.next(['alpha']);
     await vi.waitFor(()=>{
       h.detectChanges();
       expect(h.routeNativeElement!.querySelector('app-community-current-join')).toBeTruthy();

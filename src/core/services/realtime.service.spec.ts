@@ -176,13 +176,19 @@ describe('Account profile event isolation', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(profiles).toHaveBeenCalledTimes(1);
     transport.mockResolvedValue('1:true|5');
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(transport).toHaveBeenCalledTimes(1);
+    service.send({action:'channel.watch',channelID:'chat'});
+    await vi.advanceTimersByTimeAsync(0);
     expect(profiles).toHaveBeenCalledTimes(2);
     expect(chats).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(profiles).toHaveBeenCalledTimes(2);
-    service.reconcileProfileOnNextRenewal('chat');
-    await vi.advanceTimersByTimeAsync(30_000);
+    service.reconcileProfileOnNextEvent('chat');
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(profiles).toHaveBeenCalledTimes(2);
+    service.send({action:'channel.watch',channelID:'chat'});
+    await vi.advanceTimersByTimeAsync(0);
     expect(profiles).toHaveBeenCalledTimes(3);
     expect(chats).toHaveBeenCalledTimes(1);
     native.session({payload: {generation: '7', authenticated: true}});
@@ -209,6 +215,8 @@ describe('Account profile event isolation', () => {
     service.onEvent('profile.account.changed').subscribe(profiles); service.onEvent('profile.chat.changed').subscribe(chats);
     service.publish({type: 'profile.chat.changed', channelID: 'post-owner', occurredAt: 1, payload: {profileChanged: true, refresh: true, messageIDs: []}});
     expect(profiles).toHaveBeenCalledTimes(1); expect(chats).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(transport.mock.calls.filter(([request]) => request.channelID === 'post-owner')).toHaveLength(1);
     releaseOne(); await vi.advanceTimersByTimeAsync(0);
     expect(transport.mock.calls.some(([request]) => request.channelID === 'post-owner' && !request.active)).toBe(false);
     releaseTwo(); await vi.advanceTimersByTimeAsync(0);
@@ -232,7 +240,7 @@ describe('Account profile event isolation', () => {
     expect(transport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({channelID: 'owner-0', active: false}));
   });
 
-  it('coalesces renewals while a watched endpoint is unavailable', async () => {
+  it('does not queue timed reads while a watched endpoint is unavailable', async () => {
     vi.useFakeTimers();
     const service = TestBed.inject(RealtimeService);
     let completeFirst!: (version: string) => void;
@@ -247,11 +255,13 @@ describe('Account profile event isolation', () => {
     expect(transport).toHaveBeenCalledTimes(1);
     completeFirst('1:true');
     await vi.advanceTimersByTimeAsync(0);
+    expect(transport).toHaveBeenCalledTimes(1);
+    native.resync({payload:null});
+    await vi.advanceTimersByTimeAsync(0);
     expect(transport).toHaveBeenCalledTimes(2);
-    expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({channelID: 'chat', active: true, revision: 5}));
   });
 
-  it('renews only the viewed chat and stops sending on account lock', async () => {
+  it('reads on resync and navigation but never on idle time', async () => {
     vi.useFakeTimers();
     const service = TestBed.inject(RealtimeService);
     const transport = vi.fn(async (_request: ProfileWatchRequest) => '1:true');
@@ -263,11 +273,12 @@ describe('Account profile event isolation', () => {
     expect(service.send({action: 'channel.watch', channelID: 'first'})).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(transport).toHaveBeenLastCalledWith(expect.objectContaining({channelID: 'first', active: true}));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(transport).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(transport).toHaveBeenCalledTimes(1);
     expect(changed).toHaveBeenCalledTimes(1);
     transport.mockResolvedValue('2:true');
-    await vi.advanceTimersByTimeAsync(30_000);
+    native.resync({payload:null});
+    await vi.advanceTimersByTimeAsync(0);
     expect(changed).toHaveBeenCalledTimes(2);
     service.send({action: 'channel.watch', channelID: 'second'});
     await vi.advanceTimersByTimeAsync(0);
@@ -311,8 +322,11 @@ describe('Account profile event isolation', () => {
     service.send({action: 'channel.watch', channelID: 'chat'});
     await vi.advanceTimersByTimeAsync(0);
     expect(changed).toHaveBeenCalledTimes(1);
-    service.reconcileOnNextRenewal('chat');
-    await vi.advanceTimersByTimeAsync(30_000);
+    service.reconcileOnNextEvent('chat');
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(changed).toHaveBeenCalledTimes(1);
+    native.resync({payload:null});
+    await vi.advanceTimersByTimeAsync(0);
     expect(changed).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(changed).toHaveBeenCalledTimes(2);

@@ -43,6 +43,7 @@ export type FocusUnlockAttempt =
   | {kind: 'sign_in_required'};
 
 export type RendererSession =
+  | {kind: 'authenticated'; username: string}
   | {kind: 'locked'}
   | {kind: 'focus_required'; username: string; policy: FocusUnlockPolicy};
 
@@ -114,7 +115,10 @@ export class SdkAuthenticationClient implements AuthenticationClient {
   }
 
   prepareRendererSession(): Promise<RendererSession> {
-    return this.call(() => this.observeTransition(() => this.account().prepare()), isRendererSession, true);
+    return this.call(() => this.observeTransition(async () => {
+      const state = await this.account().prepare();
+      return state.kind === 'authenticated' ? {kind: state.kind, username: (await this.account().info()).username} : state;
+    }), isRendererSession, true);
   }
 
   status(): Promise<AuthenticationStatus> {
@@ -154,7 +158,7 @@ export class SdkAuthenticationClient implements AuthenticationClient {
     return this.call(async () => {
       const state = await this.prepareRendererSession();
       if (state.kind === 'locked') throw new AuthenticationBoundaryError('unauthorized');
-      return state.policy;
+      return state.kind === 'authenticated' ? {windows_hello: false, pin: false} : state.policy;
     }, isFocusUnlockPolicy);
   }
 
@@ -162,6 +166,7 @@ export class SdkAuthenticationClient implements AuthenticationClient {
     invalidateAccountWork();
     const state = await this.observeTransition(() => this.account().prepare());
     if (state.kind === 'locked') return {kind: 'sign_in_required'};
+    if (state.kind === 'authenticated') return {kind: 'verified'};
     if (pin === null && !state.policy.windows_hello && state.policy.pin) return {kind: 'pin_required'};
     if (pin === null && !state.policy.windows_hello) {
       await this.observeTransition(() => this.account().focusResume());
@@ -304,10 +309,11 @@ function isAuthenticationStatus(value: unknown): value is AuthenticationStatus {
 
 function isRendererSession(value: unknown): value is RendererSession {
   if (exactObject(value, ['kind'])) return value['kind'] === 'locked';
-  return exactObject(value, ['kind', 'username', 'policy']) && value['kind'] === 'focus_required' &&
+  return ((exactObject(value, ['kind', 'username']) && value['kind'] === 'authenticated') ||
+    (exactObject(value, ['kind', 'username', 'policy']) && value['kind'] === 'focus_required' && isFocusUnlockPolicy(value['policy']))) &&
     typeof value['username'] === 'string' && value['username'].length > 0 &&
     encoder.encode(value['username']).byteLength <= 64 && value['username'].trim() === value['username'] &&
-    !/[\u0000-\u001f\u007f-\u009f]/u.test(value['username']) && isFocusUnlockPolicy(value['policy']);
+    !/[\u0000-\u001f\u007f-\u009f]/u.test(value['username']);
 }
 
 function isAuthenticationEnrollment(value: unknown): value is AuthenticationEnrollment {

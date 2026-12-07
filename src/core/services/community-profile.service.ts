@@ -1,4 +1,5 @@
 import {reportError} from '@core/services/report-error';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {DestroyRef, Injectable, effect, inject, signal, untracked} from '@angular/core';
 import {PrototypeCoordinator} from './orchestration/prototype-coordinator';
 import {UserService} from './user.service';
@@ -10,21 +11,20 @@ export class CommunityProfileService {
   private readonly prototype = inject(PrototypeCoordinator);
   private readonly profiles = inject(UserService);
   private readonly visible = signal<ReadonlyMap<string, number>>(new Map());
-  private readonly retry = signal(0);
   private readonly completed = new Map<string, string>();
   private readonly running = new Set<string>();
-  private readonly retryAt = new Map<string, number>();
   private queue = new Map<string, string>();
+  private readonly wanted = new Map<string,string>();
+  private readonly retries = new Map<string,{timer:ReturnType<typeof setTimeout>;delay:number}>();
   private generation = 0;
   private scope = '';
 
   constructor() {
-    const timer = setInterval(() => {
-      if (this.visible().size) this.retry.update(value => value + 1);
-    }, 15_000);
-    inject(DestroyRef).onDestroy(() => { clearInterval(timer); this.generation++; this.queue.clear(); });
+    inject(DestroyRef).onDestroy(() => {
+      this.generation++;this.queue.clear();this.wanted.clear();
+      for(const id of this.retries.keys())this.clearRetry(id);
+    });
     effect(() => {
-      this.retry();
       const local = this.prototype.profile();
       const scope = `${this.profiles.myUser()?.userID ?? ''}:${local?.network_id ?? ''}:${local?.identity_id ?? ''}`;
       const records = this.prototype.communityRealtime();
@@ -34,19 +34,21 @@ export class CommunityProfileService {
           this.scope = scope;
           this.generation++;
           this.completed.clear();
-          this.retryAt.clear();
           this.queue.clear();
+          for(const id of this.retries.keys())this.clearRetry(id);
         }
         this.queue.clear();
+        this.wanted.clear();
         for (const identity of visible.keys()) {
           const record = records.find(value => value.identity_id === identity && !value.departed);
           const id = record?.account_profile_id;
           const revision = record?.profile_revision;
           if (!id || revision == null || id === this.profiles.myUser()?.userID) continue;
-          if ((this.retryAt.get(id) ?? 0) > Date.now()) continue;
+          this.wanted.set(id,revision);
           if (this.completed.get(id) === revision && this.profiles.getUserByID(toUUID(id))) continue;
           this.queue.set(id, revision);
         }
+        for(const id of this.retries.keys())if(!this.wanted.has(id))this.clearRetry(id);
         this.drain();
       });
     });
@@ -71,19 +73,29 @@ export class CommunityProfileService {
     });
   }
 
+  private clearRetry(id:string):void {
+    clearTimeout(this.retries.get(id)?.timer);this.retries.delete(id);
+  }
+
   private drain(): void {
     for (const [id, revision] of this.queue) {
       if (this.running.size >= 4) break;
       if (this.running.has(id)) continue;
       this.queue.delete(id);
-      if ((this.retryAt.get(id) ?? 0) > Date.now()) continue;
       this.running.add(id);
       const generation = this.generation;
       void this.profiles.getUserProfile(id, undefined, {force: true}).then(() => {
-        if (generation === this.generation) this.completed.set(id, revision);
+        if (generation === this.generation) {this.completed.set(id, revision);this.clearRetry(id);}
       }).catch((caughtError) => {reportError(caughtError,'community-profile.service.ts:83');
-        if (generation !== this.generation) return;
-        this.retryAt.set(id, Date.now() + 15_000);
+        if(generation!==this.generation || !this.wanted.has(id) || !(caughtError instanceof CentralHostError)
+          || (!['transport','unavailable'].includes(caughtError.code) && ![429,502,503,504].includes(caughtError.status ?? 0)))return;
+        const delay=this.retries.get(id)?.delay??1000;
+        this.clearRetry(id);
+        const timer=setTimeout(()=>{
+          const latest=this.wanted.get(id);
+          if(generation===this.generation && latest!==undefined){this.queue.set(id,latest);this.drain();}
+        },delay);
+        this.retries.set(id,{timer,delay:Math.min(delay*2,30000)});
       }).finally(() => {
         this.running.delete(id);
         // A newer revision may have arrived while this request was running.

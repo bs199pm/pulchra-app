@@ -241,29 +241,13 @@ export class ChannelCallTab {
       this.lobbyReady.set(false);
       if (!active || !enabled || !this.canViewRoster()) return;
       let cancelled = false;
-      let stop: (() => void) | undefined;
-      let retryTimer: ReturnType<typeof setTimeout> | undefined;
-      let retryDelay = 1000;
       const clock = setInterval(() => this.now.set(Date.now()), 1000);
-      const connect = async () => {
-        const ready = await this.calls.initialize().catch(error => {
-          reportError(error, 'channel-call-tab.initialize');
-          return false;
-        });
+      const stop = untracked(() => this.calls.observeCall(channel, update => {
         if (cancelled) return;
-        if (!ready) {
-          retryTimer = setTimeout(() => void connect(), retryDelay);
-          retryDelay = Math.min(retryDelay * 2, 10000);
-          return;
-        }
-        stop = this.calls.observeCall(channel, update => {
-          if (cancelled) return;
-          this.lobby.set(update.activeCall?.channelID === channel ? update.activeCall : null);
-          this.lobbyReady.set(true);
-        });
-      };
-      untracked(() => void connect());
-      onCleanup(() => { cancelled = true; clearTimeout(retryTimer); stop?.(); clearInterval(clock); });
+        this.lobby.set(update.activeCall?.channelID === channel ? update.activeCall : null);
+        this.lobbyReady.set(!update.resyncRequired);
+      }));
+      onCleanup(() => {cancelled=true;stop();clearInterval(clock);});
     });
 
   }

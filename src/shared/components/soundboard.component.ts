@@ -1,4 +1,5 @@
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {TablePaginationComponent} from '@shared/components/table-pagination.component';
 import {GoogleIcon} from '@shared/components/google-icon/google-icon.component';
 import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, output, signal, untracked} from '@angular/core';
@@ -48,42 +49,72 @@ export class SoundboardComponent {
   protected readonly validName = computed(() => /^[a-zA-Z0-9_]{1,32}$/u.test(this.name()));
   private token = 0;
   private loadSequence = 0;
-  private retryTimer: ReturnType<typeof setTimeout> | undefined;
-  private retryDelay = 1000;
+  private retryTimer:ReturnType<typeof setTimeout>|undefined;
+  private thumbnailRetry:ReturnType<typeof setTimeout>|undefined;
+  private retryDelay=1000;
+  private thumbnailDelay=1000;
   constructor() {
     effect(() => {
       this.catalog.scopeToken(); const available = this.catalog.available();
       untracked(() => {
-        this.stopLoading(); this.retryDelay = 1000;
+        this.stopLoading();
         this.busy.set(false); this.cancel(); this.notice.set('');
         if (available) void this.load();
       });
     });
+    effect(onCleanup => {
+      const entries=this.catalog.entries(),token=this.catalog.scopeToken();
+      clearTimeout(this.thumbnailRetry);this.thumbnailDelay=1000;
+      onCleanup(()=>clearTimeout(this.thumbnailRetry));
+      if (!this.catalog.available()) return;
+      untracked(() => {void this.loadThumbnails(entries,token);});
+    });
     this.destroy.onDestroy(() => this.stopLoading());
   }
   private stopLoading(): void {
-    clearTimeout(this.retryTimer); this.retryTimer = undefined;
+    clearTimeout(this.retryTimer);clearTimeout(this.thumbnailRetry);
+    this.retryDelay=1000;this.thumbnailDelay=1000;
     this.loadSequence++; this.loading.set(false);
   }
   private current(token: number): boolean {return !this.destroy.destroyed && token === this.catalog.scopeToken();}
+  private transient(error:unknown):boolean {
+    return error instanceof CentralHostError && (['transport','unavailable'].includes(error.code)
+      || [429,502,503,504].includes(error.status ?? 0));
+  }
   protected async load(): Promise<void> {
-    clearTimeout(this.retryTimer); this.retryTimer = undefined;
+    clearTimeout(this.retryTimer);
     const sequence = ++this.loadSequence;
     const token = this.catalog.scopeToken();
     const current = () => this.current(token) && sequence === this.loadSequence;
     this.loading.set(true);
     try {
       await this.catalog.refresh();
-      // Load thumbnails in bounded batches; failed reads retry with the catalog.
-      for (let offset = 0; offset < this.catalog.entries().length && current(); offset += 4) {
-        await Promise.all(this.catalog.entries().slice(offset, offset + 4).map(row => this.catalog.getMedia(row.id)));
-      }
-      if (current()) {this.retryDelay = 1000; this.loading.set(false);}
-    } catch {
+      if (current()) {this.retryDelay=1000;this.loading.set(false);this.error.set('');}
+    } catch(error) {
       if (!current()) return;
-      // Keep existing entries visible and recover without interrupting the picker.
-      this.retryTimer = setTimeout(() => {if (current()) void this.load();}, this.retryDelay);
-      this.retryDelay = Math.min(this.retryDelay * 2, 30000);
+      this.loading.set(false);
+      this.error.set('Soundbites are unavailable.');
+      if(this.transient(error)){
+        this.retryTimer=setTimeout(()=>{if(current())void this.load();},this.retryDelay);
+        this.retryDelay=Math.min(this.retryDelay*2,30000);
+      }
+    }
+  }
+  private async loadThumbnails(entries:readonly {id:string}[],token:number):Promise<void> {
+    clearTimeout(this.thumbnailRetry);
+    const current=()=>this.current(token) && entries===this.catalog.entries();
+    try {
+      for(let offset=0;offset<entries.length && current();offset+=4) {
+        await Promise.all(entries.slice(offset,offset+4).map(row=>this.catalog.getMedia(row.id)));
+      }
+      if(current()){this.thumbnailDelay=1000;this.error.set('');}
+    }catch(error){
+      if(!current())return;
+      this.error.set('Some soundbite previews are unavailable.');
+      if(this.transient(error)){
+        this.thumbnailRetry=setTimeout(()=>{if(current())void this.loadThumbnails(entries,token);},this.thumbnailDelay);
+        this.thumbnailDelay=Math.min(this.thumbnailDelay*2,30000);
+      }
     }
   }
   protected openAdd(): void {this.cancel(); this.token = this.catalog.scopeToken(); this.adding.set(true);}

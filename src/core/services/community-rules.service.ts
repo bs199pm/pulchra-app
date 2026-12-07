@@ -1,5 +1,6 @@
+import {communityCatalogChanges} from './message-board-native-changes';
 import {centralHost} from '@core/runtime/central-host.mjs';
-import {newRequestId} from '@pulchra/standard-library';
+import {CentralHostError,newRequestId} from '@pulchra/standard-library';
 import {reportError} from '@core/services/report-error';
 import {computed, effect, inject, Injectable, InjectionToken, signal, untracked} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -49,6 +50,16 @@ export class CommunityRulesService {
   });
 
   constructor() {
+    let retryScope:string|null=null,retryDelay=1000;
+    effect(onCleanup=>{
+      const scope=this.scope(),result=this.result();
+      if(scope!==retryScope){retryScope=scope;retryDelay=1000;}
+      if(!scope || result?.kind!=='error' || result.code!=='unavailable'){retryDelay=1000;return;}
+      if(this.ui.changingCommunity?.())return;
+      const timer=setTimeout(()=>{void this.refresh();},retryDelay);
+      retryDelay=Math.min(retryDelay*2,30000);
+      onCleanup(()=>clearTimeout(timer));
+    });
     effect(() => {
       const scope = this.scope();
       const navigating = this.ui.changingCommunity?.() === true;
@@ -56,14 +67,6 @@ export class CommunityRulesService {
         this.cacheAccount = accountTransition;
         this.snapshots.set(new Map());
       }
-    });
-    effect(onCleanup => {
-      const scope = this.scope(), result = this.result();
-      if (!scope || result?.kind !== 'error' || result.code !== 'unavailable') return;
-      // Newly admitted members can arrive before native policy synchronization.
-      // Retry only the read; the gate stays closed until native rules are available.
-      const timer = setTimeout(() => {void this.refresh();}, 2000);
-      onCleanup(() => clearTimeout(timer));
     });
     effect(() => {
       const rules = this.rules();
@@ -78,6 +81,8 @@ export class CommunityRulesService {
         void this.refresh();
       });
     });
+    communityCatalogChanges(() => this.scope() ? this.community() : null).pipe(takeUntilDestroyed())
+      .subscribe(() => {void this.refresh();});
     this.events.changes.pipe(takeUntilDestroyed()).subscribe(() => {void this.refresh();});
   }
 
@@ -154,6 +159,11 @@ export class CommunityRulesService {
       const value=await this.api.read(community);
       if(value.scopeId!==community||value.revision===undefined||value.publishedAtUnixMs===undefined||new TextEncoder().encode(value.markdown).length>MAX_RULES_BYTES||value.enabled&&!value.revision||value.publishedAtUnixMs!==null&&(!Number.isSafeInteger(value.publishedAtUnixMs)||value.publishedAtUnixMs<0||value.publishedAtUnixMs>8_640_000_000_000_000))throw new Error('Invalid rules state');
       return {kind:'rules',revision:value.revision,enabled:value.enabled,markdown:value.markdown,accepted:value.accepted,can_manage:value.canManage,policy_revision:value.communityRevision,published_at_ms:value.publishedAtUnixMs===null?null:String(value.publishedAtUnixMs)};
-    }catch(error){reportError(error,'community-rules:read');return {kind:'error',code:'unavailable'};}
+    }catch(error){
+      reportError(error,'community-rules:read');
+      const transient=error instanceof CentralHostError && (['transport','unavailable'].includes(error.code)
+        || [429,502,503,504].includes(error.status ?? 0));
+      return {kind:'error',code:transient?'unavailable':error instanceof CentralHostError&&[401,403].includes(error.status ?? 0)?'unauthorized':'invalid_response'};
+    }
   }
 }

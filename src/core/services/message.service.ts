@@ -889,6 +889,7 @@ export class MessageService implements OnDestroy {
     while (remaining.length > 0) {
       const payload = await this.withMessageBatchRetry(() => {
         this.assertCurrentSession(session);
+        for (const [channel, stamp] of stamps) this.assertChannelStamp(channel, stamp);
         return this.apiService.post<{ items: unknown[]; unprocessedKeys?: BatchMessageReference[] }>(
           '/messages/batch-get', { items: remaining.map(item=>({...item,...(item.channelID.startsWith('scope_')?{sequence:this.messagesSignal().find(row=>row.channelID===item.channelID&&row.messageID===item.messageID)?.messageSequence}:{})})) }
         );
@@ -1564,7 +1565,7 @@ export class MessageService implements OnDestroy {
       if (session === this.apiService.sessionToken() && error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         this.invalidateChannel(channel);
       }
-      if (session === this.apiService.sessionToken()) this.realtimeService?.reconcileOnNextRenewal(channel);
+      if (session === this.apiService.sessionToken()) this.realtimeService?.reconcileOnNextEvent(channel);
     }
     finally {
       if (this.profileRefreshes.get(channel) === session) {
@@ -1681,6 +1682,8 @@ export class MessageService implements OnDestroy {
       });
     }
   }
+
+
 
   private async withMessageBatchRetry<T>(operation: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt += 1) {

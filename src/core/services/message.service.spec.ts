@@ -61,7 +61,7 @@ describe('Profile chat bounded batch responses', () => {
     const get = vi.fn(() => new Promise((_resolve, fail) => {reject = fail;}));
     const api = {get, post:vi.fn().mockResolvedValue({items:[message(0)], unprocessedKeys:[]}),
       sessionToken:() => 'alice', sessionChanged:new Subject<void>()};
-    const realtime = {onEvent:(type: string) => events.pipe(filter(event => event.type === type)), reconcileOnNextRenewal:vi.fn()};
+    const realtime = {onEvent:(type: string) => events.pipe(filter(event => event.type === type)), reconcileOnNextEvent:vi.fn()};
     const channels = {selectedChannel:() => ({channelID})};
     const service = new MessageService(api as unknown as ApiService, realtime as unknown as RealtimeService, channels as unknown as ChannelService);
     await service.loadMessagesByIDBatch(refs.slice(0, 1));
@@ -70,7 +70,7 @@ describe('Profile chat bounded batch responses', () => {
     expect(service.messages().map(message => message.messageID)).toEqual([refs[0].messageID]);
     reject(new ApiError('No longer a member', 403, 'forbidden', '', null));
     await vi.waitFor(() => expect(service.messages()).toEqual([]));
-    expect(realtime.reconcileOnNextRenewal).toHaveBeenCalledWith(channelID);
+    expect(realtime.reconcileOnNextEvent).toHaveBeenCalledWith(channelID);
     service.ngOnDestroy();
   });
 
@@ -104,6 +104,20 @@ describe('Profile chat bounded batch responses', () => {
     expect(service.messages()).toEqual([]);
     service.ngOnDestroy();
   });
+  it.each([429, 502, 503, 504])('bounds retries for a failed message batch (%s)', async status => {
+    const {service, post} = fixture();
+    const error = new ApiError('Unavailable', status, 'unavailable', '/messages/batch-get', null);
+    post.mockRejectedValue(error);
+    vi.useFakeTimers();
+    try {
+      const pending = service.loadMessagesByIDBatch(refs).catch(value => value);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(post).toHaveBeenCalledTimes(4);
+      expect(await pending).toBe(error);
+      expect(service.messages()).toEqual([]);
+    } finally {service.ngOnDestroy(); vi.useRealTimers();}
+  });
+
   it('finishes deferred references before exposing the batch to the cache', async () => {
     const {service, post} = fixture();
     post.mockResolvedValueOnce({items: [message(0)], unprocessedKeys: [refs[1], refs[2]]});

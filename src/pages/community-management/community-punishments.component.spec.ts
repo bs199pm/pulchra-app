@@ -11,7 +11,7 @@ import {CommunityManagementContext} from './community-management-context';
 import {CommunityReportsClient} from '@core/services/community-reports-client';
 import {CasePunishment, PunishmentPage, ReportOperation, ReportResult} from '@core/interfaces/community-reports-api';
 
-const punishment: CasePunishment = {id: 'a'.repeat(64), report_id: 'b'.repeat(64), actor: 'c'.repeat(64), subject: 'd'.repeat(64),
+const punishment: CasePunishment = {id: 'a'.repeat(64), report_id: 'b'.repeat(64), actor: 'c'.repeat(64), subject: 'pid_'+'d'.repeat(51)+'a',
   action: {kind: 'warning'}, reason: 'Be respectful', private_note: 'Private context', default: null, starts_ms: '1003', expires_ms: null, state: 'active', head: 'e'.repeat(64), reversal_reason: null};
 const page = (rows: CasePunishment[] = [punishment], cursor: string | null = null, revision = '3'): PunishmentPage => ({kind: 'punishment_page', revision, next_cursor: cursor, rows});
 const sampleRows = (count: number): CasePunishment[] => Array.from({length: count}, (_, i) => ({
@@ -79,7 +79,7 @@ describe('Community punishment directory', () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
   it('filters status, action and member from column popovers', async () => {
-    request.mockResolvedValue(page([punishment, {...punishment, id: 'f'.repeat(64), subject: '1'.repeat(64), state: 'expired', action: {kind: 'channel_ban', channel: '2'.repeat(64), duration_seconds: '60'}}]));
+    request.mockResolvedValue(page([punishment, {...punishment, id: 'pid_'+'f'.repeat(51)+'a', subject: '1'.repeat(64), state: 'expired', action: {kind: 'channel_ban', channel: '2'.repeat(64), duration_seconds: '60'}}]));
     const f = await mount(), root = f.nativeElement as HTMLElement;
     root.querySelector<HTMLButtonElement>('[aria-label="Filter Status"]')!.click(); await f.whenStable();
     await chooseSelect(document.body, '#punishment-state', 'expired'); await f.whenStable();
@@ -103,7 +103,7 @@ describe('Community punishment directory', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Sort Started ascending"]')!.click(); await f.whenStable();
     button(root, 'Next page').click(); await f.whenStable();
     rows = [...rows.map((row, i) => i === 25 ? {...row, state: 'revoked' as const, reason: 'Reason revoked live'} : row),
-      {...punishment, id: 'f'.repeat(64), starts_ms: '2000', reason: 'Reason new live'}];
+      {...punishment, id: 'pid_'+'f'.repeat(51)+'a', starts_ms: '2000', reason: 'Reason new live'}];
     resyncs.next(); await f.whenStable();
     await vi.waitFor(async () => {await f.whenStable(); expect(root.querySelector('#punishments-heading')?.textContent).toBe('Punishments');});
     expect(root.querySelector('nav')?.textContent).toMatch(/26\u2013\d+ of \d+/);
@@ -112,22 +112,31 @@ describe('Community punishment directory', () => {
     expect(root.querySelector('tbody')?.textContent).toContain('Reason revoked live');
     expect(root.querySelector('tbody')?.textContent).toContain('Reason new live');
   });
-  it('refreshes timed expirations while visible, resumes on visibility and stops on destruction', async () => {
-    const interval = vi.spyOn(window, 'setInterval'), clear = vi.spyOn(window, 'clearInterval');
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    const f = await mount(), root = f.nativeElement as HTMLElement;
-    const index = interval.mock.calls.findIndex(([, delay]) => delay === 5000), update = interval.mock.calls[index][0] as () => void;
-    request.mockResolvedValue(page([{...punishment, state: 'expired', expires_ms: '61003'}]));
-    update(); await f.whenStable();
-    expect(root.querySelector('tbody .list-status')?.textContent).toBe('Expired');
-    const calls = request.mock.calls.length;
-    visibility.mockReturnValue('hidden'); update(); resyncs.next(); await f.whenStable();
-    expect(request).toHaveBeenCalledTimes(calls);
-    visibility.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange')); await f.whenStable();
-    expect(request).toHaveBeenCalledTimes(calls + 1);
-    f.destroy(); expect(clear).toHaveBeenCalledWith(interval.mock.results[index].value);
-    document.dispatchEvent(new Event('visibilitychange')); update();
-    expect(request).toHaveBeenCalledTimes(calls + 1);
+  it('expires rows locally without requests and resumes reads on visibility', async () => {
+    const visibility=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible');
+    const now=Date.now();
+    request.mockResolvedValue(page([{...punishment,expires_ms:String(now+10_000)}]));
+    const f=await mount(),root=f.nativeElement as HTMLElement;
+    expect(root.querySelector('tbody .list-status')?.textContent).toBe('Active');
+    // Remount the snapshot clock under controlled time so its actual expiry timer is tested.
+    f.destroy();vi.useFakeTimers();vi.setSystemTime(now);
+    let timed:Awaited<ReturnType<typeof mount>>|undefined;
+    try{
+      timed=TestBed.createComponent(CommunityPunishmentsComponent);timed.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);timed.detectChanges();
+      const reads=request.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(300_000);timed.detectChanges();
+      expect(timed.nativeElement.querySelector('tbody .list-status')?.textContent).toBe('Expired');
+      expect(request).toHaveBeenCalledTimes(reads);
+      request.mockResolvedValue(page([{...punishment,state:'revoked'}]));resyncs.next();
+      await vi.advanceTimersByTimeAsync(0);timed.detectChanges();
+      expect(timed.nativeElement.querySelector('tbody .list-status')?.textContent).toBe('Revoked');
+      visibility.mockReturnValue('hidden');const before=request.mock.calls.length;resyncs.next();
+      await vi.advanceTimersByTimeAsync(0);expect(request).toHaveBeenCalledTimes(before);
+      visibility.mockReturnValue('visible');document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);expect(request).toHaveBeenCalledTimes(before+1);
+      timed.destroy();document.dispatchEvent(new Event('visibilitychange'));expect(request).toHaveBeenCalledTimes(before+1);
+    }finally{timed?.destroy();vi.useRealTimers();}
   });
   it('coalesces resyncs, rejects superseded reads and clears rows when access is lost', async () => {
     const f = await mount(), root = f.nativeElement as HTMLElement;
@@ -172,8 +181,8 @@ describe('Community punishment directory', () => {
     let resolve!: (value: ReportResult) => void;
     request.mockImplementationOnce(() => new Promise(done => resolve = done));
     resyncs.next();
-    parameters.next(convertToParamMap({subject: 'f'.repeat(64)})); await f.whenStable();
-    resolve(page([{...punishment, subject: 'f'.repeat(64), reason: 'Old link result'}])); await f.whenStable();
+    parameters.next(convertToParamMap({subject: 'pid_'+'f'.repeat(51)+'a'})); await f.whenStable();
+    resolve(page([{...punishment, subject: 'pid_'+'f'.repeat(51)+'a', reason: 'Old link result'}])); await f.whenStable();
     expect(root.textContent).not.toContain('Old link result');
     expect(root.textContent).toContain('No punishments match these filters.');
     scope.set({id: 'beta'}); await f.whenStable();

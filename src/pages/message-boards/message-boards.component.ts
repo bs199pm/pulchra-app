@@ -266,15 +266,17 @@ export class MessageBoards implements OnDestroy {
       const current = () => !this.destroyRef.destroyed && scope === communityScope() &&
         this.boards.ui.unlocked() && !this.boards.ui.changingCommunity() && !!this.boards.prototype.activeCommunity();
       if (!attempts || !current()) return;
-      const timer = setTimeout(async () => {
-        if (!current() || attempts !== this.boards.channelRecoveryAttempts()) return;
-        await this.boards.refreshChannels();
-        if (current() && this.boards.channelLoadState() === 'ready') {
-          this.applyRequestedChannel();
-          await this.boards.ensureMessages();
-        }
+      const timer = setTimeout(() => {
+        if (current() && attempts === this.boards.channelRecoveryAttempts()) void this.boards.refreshChannels();
       }, Math.min(1000 * 2 ** Math.min(attempts - 1, 5), 30000));
       onCleanup(() => clearTimeout(timer));
+    });
+    let recoveringCatalog = false;
+    effect(() => {
+      if (this.boards.channelLoadState() !== 'ready') {recoveringCatalog = true;return;}
+      if (!recoveringCatalog) return;
+      recoveringCatalog = false;
+      untracked(() => {this.applyRequestedChannel();void this.boards.ensureMessages();});
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((queryParams) => {
       this.supportVisible.set(queryParams.get(VIEW_QUERY_PARAM) === 'community-standing');

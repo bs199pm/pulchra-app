@@ -75,6 +75,22 @@ export class ApiService {
   private readonly pendingMessageForwards = new Map<string,Parameters<ReturnType<typeof centralHost>['forward']['send']>[0]>();
   private readonly pendingMessageDeletes = new Map<string,Parameters<ReturnType<typeof centralHost>['message']['remove']>[0]>();
   private pendingConversation?: {key:string;input:Parameters<ReturnType<typeof centralHost>['conversation']['create']>[0]};
+  private identityRead?: {session:string;promise:Promise<string>};
+  private async ownIdentity(options:{signal?:AbortSignal}={}):Promise<string> {
+    options.signal?.throwIfAborted();
+    const session=this.sessionToken();
+    let cached=this.identityRead;
+    if(!cached||cached.session!==session){
+      const promise=centralHost().server.session().then(value=>value.identityId);
+      cached={session,promise};this.identityRead=cached;
+      const current=cached;
+      void promise.catch(()=>{if(this.identityRead===current)this.identityRead=undefined;});
+    }
+    const identity=await cached.promise;
+    options.signal?.throwIfAborted();
+    if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
+    return identity;
+  }
   readonly sessionChanged = new Subject<void>();
   sessionToken(): string { return `${this.instanceID}:${this.login.account() ?? ''}:${this.generation()}:${this.login.sessionActive()}`; }
   constructor() {
@@ -301,7 +317,7 @@ export class ApiService {
           media.push({mediaID:id,url:'',mimeType:file.mimeType,fileSizeBytes:file.plaintextBytes,position,processingProgress:100,processingStage:'ready',processingUpdatedAt:timestamp,uploadStatus:'ready'});
         }
         const reactions=read.reactionCount==='0'?{}:await this.namedReactions(item.scopeId,row.operationId,options.signal);
-        const own=Object.keys(reactions).length?(await host.server.session({signal:options.signal})).identityId:'';
+        const own=Object.keys(reactions).length?await this.ownIdentity({signal:options.signal}):'';
         items.push({reactionSummaries:Object.fromEntries(Object.entries(reactions).map(([label,actors])=>[label,actors.length])),viewerReactions:Object.entries(reactions).filter(([,actors])=>actors.includes(own)).map(([label])=>label),scopeId:item.scopeId,scopeRevision:this.centralSequence(item.revision),userID:profilePosts[1],postID:row.operationId,description:row.text,audience:item.followersOnly?'followers':'anyone',nsfw:read.nsfw,spoilered:read.spoilered,
           state:'posted',progress:100,position:item.position??null,media,reactionCount:this.centralSequence(read.reactionCount),shareCount:this.centralSequence(read.shareCount),viewCount:read.viewCount,
           sharingEnabled:read.sharingEnabled,pinned:row.pinState?.active===true,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)});
@@ -375,7 +391,7 @@ export class ApiService {
         throw new ApiError('Invalid conversation creation.',400,'invalid_input',route,null);
       const host=centralHost(),requestOptions={signal:options.signal};
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
-      const own=(await host.server.session(requestOptions)).identityId;current();
+      const own=await this.ownIdentity(requestOptions);current();
       const key=JSON.stringify([session,body['dmType'],body['name']]);
       if(this.pendingConversation?.key!==key)this.pendingConversation={key,input:{requestId:newRequestId(),kind:body['dmType'] as 'direct'|'group',name:body['name']}};
       const pending=this.pendingConversation,created=await host.conversation.create(pending.input,requestOptions);current();
@@ -387,7 +403,7 @@ export class ApiService {
       const body=options.body as {items?:{channelID:string;messageID:string;sequence?:number}[]}|null;
       if(!Array.isArray(body?.items)||body.items.length>12||body.items.some(item=>!/^scope_[a-z2-7]{51}[aq]$/.test(item.channelID)||!/^op_[a-z2-7]{51}[aq]$/.test(item.messageID)))
         throw new ApiError('Invalid message reference.',400,'invalid_input',route,null);
-      const host=centralHost(),requestOptions={signal:options.signal},own=(await host.server.session(requestOptions)).identityId,items=[];
+      const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions),items=[];
       for(const item of body.items){
         const result=await host.message.get(item.channelID,item.messageID,requestOptions);
         options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
@@ -405,7 +421,7 @@ export class ApiService {
       if(!input){if(this.pendingMessageForwards.size>=32)throw new ApiError('Too many pending forwards.',429,'limit',route,null);input={requestId:newRequestId(),sourceScopeId:forwardMessage[1],sourceOperationId:forwardMessage[2],targetScopeId:body.destinationChannelID};this.pendingMessageForwards.set(key,input);}
       const receipt=await host.forward.send(input,requestOptions);current();
       if(receipt.status!=='accepted'||!receipt.sequence)throw new ApiError('Forward is still pending.',503,'history_pending',route,null);
-      await host.message.sync(input.targetScopeId,requestOptions);current();const own=(await host.server.session(requestOptions)).identityId;current();
+      await host.message.sync(input.targetScopeId,requestOptions);current();const own=await this.ownIdentity(requestOptions);current();
       const rows=await host.message.read(input.targetScopeId,requestOptions);current();const row=rows.messages.find(row=>row.sequence===receipt.sequence);
       if(!row)throw new ApiError('Forward is synchronizing.',503,'history_pending',route,null);
       const message=await this.conversationMessage(input.targetScopeId,own,row);current();this.pendingMessageForwards.delete(key);return {message} as T;
@@ -414,7 +430,7 @@ export class ApiService {
     if(messageObject&&['GET','PATCH','DELETE'].includes(method)){
       const [,scope,operation]=messageObject,host=centralHost(),requestOptions={signal:options.signal};
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
-      const own=(await host.server.session(requestOptions)).identityId;current();
+      const own=await this.ownIdentity(requestOptions);current();
       const key=JSON.stringify([session,route,options.body??null]);
       const retryDelete=method==='DELETE'?this.pendingMessageDeletes.get(key):undefined;
       if(retryDelete){await host.message.remove(retryDelete,requestOptions);current();this.pendingMessageDeletes.delete(key);return undefined as T;}
@@ -469,7 +485,7 @@ export class ApiService {
     const pinnedMessages=route.match(/^\/channels\/(scope_[a-z2-7]{51}[aq])\/messages\/pinned$/);
     if(pinnedMessages&&method==='GET'){
       const scope=pinnedMessages[1],host=centralHost(),requestOptions={signal:options.signal};
-      const own=(await host.server.session(requestOptions)).identityId;
+      const own=await this.ownIdentity(requestOptions);
       const page=await host.message.pins({scopeId:scope,after:query.get('cursor')??''},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       if(page.items.some(item=>item.historyPending||!item.message))throw new ApiError('Pinned history is synchronizing.',503,'history_pending',route,null);
@@ -479,7 +495,7 @@ export class ApiService {
     if(conversationMessages&&(method==='GET'||method==='POST')){
       const scope=conversationMessages[1],host=centralHost(),requestOptions={signal:options.signal};
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
-      const own=(await host.server.session(requestOptions)).identityId;current();
+      const own=await this.ownIdentity(requestOptions);current();
       if(method==='GET'){
         if(query.has('afterSequence')){
           const after=query.get('afterSequence')!;this.centralSequence(after);
@@ -524,12 +540,12 @@ export class ApiService {
       else if(body.active&&!this.conversationWatches.has(scope))await host.message.sync(scope,requestOptions);
       const state=await host.readState.get({scopeId:scope},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      if(conversationWatch[2]==='watch'){const own=(await host.server.session(requestOptions)).identityId;options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();this.watchConversation(scope,own,state.localThrough,session);}
+      if(conversationWatch[2]==='watch'){const own=await this.ownIdentity(requestOptions);options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();this.watchConversation(scope,own,state.localThrough,session);}
       return {watch:{stateVersion:state.localThrough}} as T;
     }
     const conversationDetail=route.match(/^\/channels\/(scope_[a-z2-7]{51}[aq])$/);
     if(conversationDetail&&method==='GET'){
-      const host=centralHost(),requestOptions={signal:options.signal},own=(await host.server.session(requestOptions)).identityId;
+      const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions);
       let after='';
       for(let pageNumber=0;pageNumber<64;pageNumber++){
         const page=await host.conversation.list({after},requestOptions);
@@ -545,7 +561,7 @@ export class ApiService {
     if(departing&&method==='DELETE'){
       const scope=departing[1],host=centralHost(),requestOptions={signal:options.signal};
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
-      const own=(await host.server.session(requestOptions)).identityId;current();
+      const own=await this.ownIdentity(requestOptions);current();
       if(own!==departing[2]){
         const key=JSON.stringify([session,scope,departing[2]]);let input=this.pendingConversationRemovals.get(key);
         if(!input){
@@ -575,7 +591,7 @@ export class ApiService {
       if(!body||Object.keys(body).length!==1||(body.accepted!==true&&body.ignored!==true))throw new ApiError('Invalid membership response.',400,'invalid_input',route,null);
       const scope=membership[1],accept=body.accepted===true,host=centralHost(),requestOptions={signal:options.signal};
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
-      const own=(await host.server.session(requestOptions)).identityId;current();
+      const own=await this.ownIdentity(requestOptions);current();
       const key=JSON.stringify([session,scope,accept]);let input=this.pendingMembershipResponses.get(key);
       if(!input){const state=await host.conversation.state(scope,requestOptions);current();
         if(this.pendingMembershipResponses.size>=32)throw new ApiError('Too many pending responses.',429,'limit',route,null);
@@ -606,7 +622,7 @@ export class ApiService {
       return {invitation:{userID:result.recipientIdentity,pending:result.pending}} as T;
     }
     if(route==='/channel-read-states'&&method==='GET'&&query.get('kind')==='dm'){
-      const host=centralHost(),requestOptions={signal:options.signal},own=(await host.server.session(requestOptions)).identityId;
+      const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions);
       const page=await host.conversation.list({after:query.get('cursor')??''},requestOptions),items=[];
       for(const item of page.items)items.push(this.centralReadState(item.scopeId,own,await host.readState.get({scopeId:item.scopeId},requestOptions)));
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
@@ -616,7 +632,7 @@ export class ApiService {
     if(conversationRead&&method==='PATCH'){
       const body=options.body as {lastReadSequence?:unknown}|null,sequence=body?.lastReadSequence;
       if(!body||Object.keys(body).length!==1||typeof sequence!=='number'||!Number.isSafeInteger(sequence)||sequence<0)throw new ApiError('Invalid read position.',400,'invalid_input',route,null);
-      const host=centralHost(),requestOptions={signal:options.signal},scopeId=conversationRead[1],own=(await host.server.session(requestOptions)).identityId;
+      const host=centralHost(),requestOptions={signal:options.signal},scopeId=conversationRead[1],own=await this.ownIdentity(requestOptions);
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
       let state=await host.readState.get({scopeId},requestOptions);current();
       if(sequence>this.centralSequence(state.read)){
@@ -630,7 +646,7 @@ export class ApiService {
     const contributionRoute=/^\/users\/(me|pid_[a-z2-7]{51}[aq])\/contributions(\/breakdown)?$/.exec(route);
     if(method==='GET'&&contributionRoute){
       const host=centralHost(),requestOptions={signal:options.signal};
-      const identity=contributionRoute[1]==='me'?(await host.server.session(requestOptions)).identityId:contributionRoute[1];
+      const identity=contributionRoute[1]==='me'?await this.ownIdentity(requestOptions):contributionRoute[1];
       const breakdown=Boolean(contributionRoute[2]);
       const result=await host.profile.contributions(identity,requestOptions);
       if(breakdown&&result.visibility!=='all')throw new ApiError('Only you can view your contribution breakdown.',403,'forbidden',route,null);
@@ -660,7 +676,7 @@ export class ApiService {
       const identity=createProfileChat?profileChatBody.profileUserID:query.get('profileUserID');
       if(typeof identity!=='string'||!/^pid_[a-z2-7]{51}[aq]$/.test(identity)||query.get('cursor'))throw new ApiError('Invalid profile chat lookup.',400,'invalid_input',route,null);
       const host=centralHost(),requestOptions={signal:options.signal};
-      const own=(await host.server.session(requestOptions)).identityId;
+      const own=await this.ownIdentity(requestOptions);
       if(createProfileChat&&identity!==own)throw new ApiError('Only the owner can create profile chat.',403,'forbidden',route,null);
       let chat=await host.profileChat.get(identity,requestOptions);
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
@@ -690,7 +706,7 @@ export class ApiService {
     }
     if(route==='/channels'&&method==='GET'&&query.get('kind')==='dm'){
       const host=centralHost(),requestOptions={signal:options.signal};
-      const own=(await host.server.session(requestOptions)).identityId;
+      const own=await this.ownIdentity(requestOptions);
       const page=await host.conversation.list({after:query.get('cursor')??''},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const items=[];
@@ -748,7 +764,7 @@ export class ApiService {
     const removeFollower=route.match(/^\/users\/me\/followers\/(pid_[a-z2-7]{52})$/);
     if((socialTarget&&['GET','POST','DELETE'].includes(method))||(removeFollower&&method==='DELETE')){
       const host=centralHost(),targetIdentity=(socialTarget??removeFollower)![1],requestOptions={signal:options.signal};
-      const own=(await host.server.session(requestOptions)).identityId;
+      const own=await this.ownIdentity(requestOptions);
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
       current();
       if(method!=='GET'){

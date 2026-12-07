@@ -18,6 +18,7 @@ export class CommunityDiscoveryComponent {
   protected readonly value=signal<DiscoverySettings|null>(null);protected readonly error=signal('');protected readonly notice=signal('');protected readonly stale=signal(false);
   protected readonly form=new FormGroup({visibility:new FormControl('private',{nonNullable:true})});
   private refreshEpoch = 0;
+  private retryDelay=2000;
   private readRetry: ReturnType<typeof setTimeout> | null = null;
   constructor(){
     effect(() => {
@@ -34,7 +35,7 @@ export class CommunityDiscoveryComponent {
       void this.load();
     });
     this.destroy.onDestroy(() => this.clearReadRetry());
-    effect(()=>{this.context.scope();untracked(()=>{++this.refreshEpoch;this.clearReadRetry();this.value.set(null);this.busy.set(false);this.pending.set(null);this.error.set('');this.notice.set('');this.stale.set(false);this.form.reset();void this.load();});});}
+    effect(()=>{this.context.scope();untracked(()=>{++this.refreshEpoch;this.clearReadRetry();this.retryDelay=2000;this.value.set(null);this.busy.set(false);this.pending.set(null);this.error.set('');this.notice.set('');this.stale.set(false);this.form.reset();void this.load();});});}
   hasUnsavedChanges():boolean{return this.form.dirty||!!this.pending();}
   protected setVisibility(visibility:'private'|'public'):void {
     if(this.form.disabled||this.form.controls.visibility.value===visibility)return;
@@ -61,6 +62,7 @@ export class CommunityDiscoveryComponent {
     if(this.destroy.destroyed||scope!==this.context.scope())return;this.busy.set(false);
     if(epoch!==this.refreshEpoch){void this.load();return;}
     if(r.kind==='discovery_settings'){
+      this.retryDelay=2000;
       const previous=this.value();
       const visibility=r.value.public===null?'unconfigured':r.value.public?'public':'private';
       this.value.set(r.value);
@@ -75,8 +77,11 @@ export class CommunityDiscoveryComponent {
       if(r.kind==='error'&&r.code==='unauthorized'){
         this.value.set(null);this.form.reset();this.error.set(COMMUNITY_INFRASTRUCTURE_ERRORS[r.code]);
       }else{
-        this.error.set('Visibility could not be loaded. Retrying automatically.');
-        this.readRetry=setTimeout(()=>{this.readRetry=null;void this.load();},2000);
+        this.error.set('Visibility could not be loaded.');
+        if(r.kind==='error' && r.code==='unavailable'){
+          this.readRetry=setTimeout(()=>{this.readRetry=null;void this.load();},this.retryDelay);
+          this.retryDelay=Math.min(this.retryDelay*2,30000);
+        }
       }
     }
   }

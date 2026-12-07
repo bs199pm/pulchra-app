@@ -112,6 +112,7 @@ export class PrototypeCoordinator {
   private initialLoad: Promise<void> | null = null;
   private accountStateLoad: Promise<void> | null = null;
   private automaticSetupPollInFlight = false;
+  private automaticSetupRefreshRequested = false;
   private automaticSetupRevision = 0;
   private readonly incomingSetup = signal<AutomaticSetupState|null>(null);
   private readonly applyIncomingSetup = effect(() => {
@@ -644,13 +645,19 @@ export class PrototypeCoordinator {
 
   async pollAutomaticSetup(silent = false): Promise<void> {
     if (silent) {
-      if (this.busyState() || this.automaticSetupPollInFlight) return;
+      if (this.busyState()) return;
+      if (this.automaticSetupPollInFlight) {this.automaticSetupRefreshRequested=true;return;}
       this.automaticSetupPollInFlight = true;
       const revision=this.automaticSetupRevision;
       try {
-        const state=await this.client.pollAutomaticSetup();
-        if(revision===this.automaticSetupRevision){await this.applyAutomaticSetupState(state);await this.refreshPendingRequests();}
-      } catch (caughtError) {reportError(caughtError,'prototype-coordinator.ts:771');
+        do {
+          this.automaticSetupRefreshRequested=false;
+          try {
+            const state=await this.client.pollAutomaticSetup();
+            if(revision!==this.automaticSetupRevision)break;
+            await this.applyAutomaticSetupState(state);await this.refreshPendingRequests();
+          } catch (caughtError) {reportError(caughtError,'prototype-coordinator:setup-refresh');}
+        } while(this.automaticSetupRefreshRequested && revision===this.automaticSetupRevision && !this.busyState());
       } finally {
         this.automaticSetupPollInFlight = false;
       }

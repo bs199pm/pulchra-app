@@ -25,19 +25,15 @@ beforeEach(() => TestBed.configureTestingModule({providers: [
 ]}));
 
 describe('ChannelCallTab connection readiness', () => {
-  it('renegotiates when opening the voice tab after the peer connects', async () => {
-    let connected = false;
+  it('observes only the active voice tab without a separate session check', async () => {
     const phase = signal('idle');
-    const initialize = vi.fn(async () => {
-      phase.set(connected ? 'idle' : 'unavailable');
-      return connected;
-    });
+    const initialize=vi.fn(),stop=vi.fn(),observeCall=vi.fn(()=>stop);
     TestBed.configureTestingModule({
       imports: [ChannelCallTab],
       providers: [
         {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
         {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
-        {provide: CallRuntimeService, useValue: {initialize, phase, inCall: () => false, observeCall: () => () => undefined}},
+        {provide: CallRuntimeService, useValue: {initialize, phase, inCall: () => false, observeCall}},
         {provide: MessageBoardService, useValue: {hasChannelPermission: () => true,boardChannels: () => [], unreadCountForChannel: () => 0, selectedChannel: () => null, currentUser: () => null}},
       ],
     }).overrideComponent(ChannelCallTab, {set: {template: '{{ calls.phase() }}'}});
@@ -51,16 +47,15 @@ describe('ChannelCallTab connection readiness', () => {
     fixture.componentRef.setInput('active', true);
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('unavailable');
+    expect(observeCall).toHaveBeenCalledOnce();
 
     fixture.componentRef.setInput('active', false);
     fixture.detectChanges();
-    connected = true;
     fixture.componentRef.setInput('active', true);
     fixture.detectChanges();
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('idle');
-    expect(initialize).toHaveBeenCalledTimes(2);
+    expect(initialize).not.toHaveBeenCalled();expect(observeCall).toHaveBeenCalledTimes(2);expect(stop).toHaveBeenCalledOnce();
   });
 });
 
@@ -169,51 +164,26 @@ describe('Adaptive call stage and lobby', () => {
     ]});
     const fixture = TestBed.createComponent(ChannelCallTab);
     fixture.componentRef.setInput('channelID', 'channel_test');
-    return {fixture, calls, peers, unsubscribe, update: (activeCall: CallActiveState | null) => listener?.({activeCall, events: [], resyncRequired: false})};
+    return {fixture, calls, peers, unsubscribe, update: (activeCall: CallActiveState | null,resyncRequired=false) => listener?.({activeCall, events: [], resyncRequired})};
   }
 
-  it('recovers a failed availability check automatically without joining and stops retrying when inactive', async () => {
-    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']});
-    const {fixture, calls, update} = setup(false);
-    let available = false;
-    calls.initialize.mockImplementation(async () => {
-      calls.phase.set(available ? 'idle' : 'unavailable');
-      calls.initializationFailure.set(available ? null : 'The host could not complete call negotiation with community peers (HTTP 503).');
-      return available;
-    });
-    try {
-      fixture.detectChanges();
-      await Promise.resolve();
-      fixture.detectChanges();
-      expect(calls.initialize).toHaveBeenCalledTimes(1);
-      expect(fixture.nativeElement.textContent).not.toContain('Try again');
-      expect(fixture.nativeElement.textContent).toContain('HTTP 503');
-      expect(fixture.nativeElement.textContent).toContain('Retrying automatically');
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(calls.initialize).toHaveBeenCalledTimes(2);
-      available = true;
-      await vi.advanceTimersByTimeAsync(2000);
-      update(null);
-      fixture.detectChanges();
-      expect(fixture.nativeElement.textContent).toContain('No one is here yet');
-      expect(calls.observeCall).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(10000);
-      expect(calls.initialize).toHaveBeenCalledTimes(3);
-      expect(calls.startCall).not.toHaveBeenCalled();
-      expect(calls.joinCall).not.toHaveBeenCalled();
-
-      fixture.componentRef.setInput('active', false);
-      fixture.detectChanges();
-      available = false;
-      fixture.componentRef.setInput('active', true);
-      fixture.detectChanges();
-      await Promise.resolve();
-      fixture.componentRef.setInput('active', false);
-      fixture.detectChanges();
-      const attempts = calls.initialize.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(30000);
-      expect(calls.initialize).toHaveBeenCalledTimes(attempts);
-    } finally { fixture.destroy(); vi.useRealTimers(); }
+  it('waits for authorized roster events without session polling and disables joining on unknown state',async()=>{
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval']});
+    const {fixture,calls,update,unsubscribe}=setup(false);
+    try{
+      fixture.detectChanges();await Promise.resolve();
+      expect(calls.observeCall).toHaveBeenCalledOnce();expect(calls.initialize).not.toHaveBeenCalled();
+      calls.phase.set('unavailable');calls.initializationFailure.set('HTTP 503');update(null,true);fixture.detectChanges();
+      expect(fixture.componentInstance.lobbyReady()).toBe(false);expect(fixture.nativeElement.textContent).toContain('Waiting for a call update');
+      await vi.advanceTimersByTimeAsync(300000);expect(calls.initialize).not.toHaveBeenCalled();expect(calls.observeCall).toHaveBeenCalledOnce();
+      calls.phase.set('idle');update(null);fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('No one is here yet');expect(fixture.componentInstance.lobbyReady()).toBe(true);
+      update(null,true);fixture.detectChanges();expect(fixture.componentInstance.lobbyReady()).toBe(false);
+      expect(calls.startCall).not.toHaveBeenCalled();expect(calls.joinCall).not.toHaveBeenCalled();
+      fixture.componentRef.setInput('active',false);fixture.detectChanges();expect(unsubscribe).toHaveBeenCalledOnce();
+      update(null);expect(fixture.componentInstance.lobbyReady()).toBe(false);
+      await vi.advanceTimersByTimeAsync(300000);expect(calls.observeCall).toHaveBeenCalledOnce();
+    }finally{fixture.destroy();vi.useRealTimers();}
   });
 
   it('keeps focus and call presentation when the focus shield destroys and recreates the view', async () => {

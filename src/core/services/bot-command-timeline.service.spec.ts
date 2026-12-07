@@ -40,6 +40,24 @@ describe('Inline command submission failures', () => {
     return {service, submit, status, boards, displayed, dismiss};
   }
 
+  it('expires a pending receipt locally without fetching and accepts a later commit event', async () => {
+    const {service, status} = await setup();
+    vi.useFakeTimers();
+    try {
+      service.track({...request, action: {...request.action, expires_at_ms: Date.now() + 1000}}, 'channel', command);
+      status.mockResolvedValue({state: 'pending', responseID: null, reply: null});
+      await service.refresh();
+      expect(status).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(status).toHaveBeenCalledTimes(1);
+      expect(service.status('channel')?.state).toBe('expired');
+      status.mockResolvedValue({state: 'completed', responseID: null, reply: {id: '12'.repeat(32), bot: command.bot, scopeId: 'private', body: 'Done'}});
+      (TestBed.inject(MESSAGE_BOARD_NATIVE_CHANGES) as Subject<void>).next();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(status).toHaveBeenCalledTimes(2);
+      expect(service.status('channel')?.state).toBe('completed');
+    } finally {TestBed.resetTestingModule(); vi.useRealTimers();}
+  });
   it('replaces a pending command with its public reply in place without a private duplicate', async () => {
     const {service,status,boards}=await setup();
     service.track(request,'channel',{...command,name:'leaderboard'});

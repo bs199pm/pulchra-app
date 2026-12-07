@@ -3,7 +3,7 @@ import {SessionService} from '@core/services/session.service';
 import {PROFILE_EVENT_LISTEN} from '@core/services/realtime.service';
 import {COMMUNITY_PRESENCE_LISTEN} from '@core/services/community-presence.service';
 import {MESSAGE_BOARD_NATIVE_CHANGES, MESSAGE_BOARD_READINESS_CHANGES, NATIVE_CALL_CHANGES, NATIVE_CATALOG_CHANGES, NATIVE_PRESENCE_CHANGES} from '@core/services/message-board-native-changes';
-import {EMPTY} from 'rxjs';
+import {EMPTY, Subject} from 'rxjs';
 import {Component, signal} from '@angular/core';
 import {OverlayContainer} from '@angular/cdk/overlay';
 import {MessageNotificationService} from '@core/services/message-notification.service';
@@ -468,6 +468,57 @@ class TestCommunityHub {}
 class TestOwnProfile {}
 
 describe('App shell', () => {
+  it('refreshes pending invitations on events without idle polling',async()=>{
+    const changes=new Subject<readonly string[]|null>();
+    TestBed.configureTestingModule({imports:[AppShell],providers:[
+      {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
+      {provide:COMMUNITY_PRESENCE_LISTEN,useValue:async()=>()=>{}},
+      ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
+      {provide:NATIVE_CATALOG_CHANGES,useValue:changes},{provide:ADMIN_HOST,useValue:{}},provideRouter([]),
+      {provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
+      {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
+      {provide:PULCHRA_AUTHENTICATION_CLIENT,useClass:RequiredAuthenticationClient},
+    ]});
+    const coordinator=TestBed.inject(PrototypeCoordinator);
+    vi.spyOn(coordinator,'automatic').mockReturnValue({phase:'waiting_for_approval',invite_uri:null,expires_at_unix_ms:null,preview:null,pending_request:null});
+    const refresh=vi.spyOn(coordinator,'pollAutomaticSetup').mockResolvedValue();
+    const fixture=TestBed.createComponent(AppShell);await fixture.whenStable();
+    TestBed.inject(MessageBoardService).accountUsername.set('alice');await fixture.whenStable();
+    const count=refresh.mock.calls.length;expect(count).toBeGreaterThan(0);
+    vi.useFakeTimers();
+    try {
+      await vi.advanceTimersByTimeAsync(300000);expect(refresh).toHaveBeenCalledTimes(count);
+      changes.next(['unrelated']);expect(refresh).toHaveBeenCalledTimes(count);
+      changes.next(null);expect(refresh).toHaveBeenCalledTimes(count+1);
+      fixture.destroy();changes.next(null);expect(refresh).toHaveBeenCalledTimes(count+1);
+    }finally{vi.useRealTimers();}
+  });
+
+  it('restores an authenticated renderer without showing a disabled focus shield', async () => {
+    TestBed.configureTestingModule({imports:[AppShell],providers:[
+      {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
+      {provide:COMMUNITY_PRESENCE_LISTEN,useValue:async()=>()=>{}},
+      ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_CATALOG_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
+      {provide:ADMIN_HOST,useValue:{}},
+      {provide:AccountSecurityService,useValue:{setAccount:vi.fn(),lockOnBlur:()=>false}},
+      provideRouter([]),{provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
+      {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
+      {provide:PULCHRA_AUTHENTICATION_CLIENT,useClass:RequiredAuthenticationClient},
+    ]});
+    const auth=TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT);
+    vi.spyOn(auth,'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
+    const verify=vi.spyOn(auth,'verifyFocusUnlock');
+    vi.spyOn(TestBed.inject(UiCoordinator),'resumeSession').mockResolvedValue({kind:'ready',api_info:null,node:null});
+    const refresh=vi.spyOn(TestBed.inject(PrototypeCoordinator),'refresh').mockResolvedValue();
+    vi.spyOn(TestBed.inject(PrototypeCoordinator),'profile').mockReturnValue(await TestBed.inject(PROTOTYPE_CLIENT).profileState());
+    const fixture=TestBed.createComponent(AppShell);await fixture.whenStable();
+    expect(TestBed.inject(MessageBoardService).accountUsername()).toBe('alice');
+    expect(refresh).toHaveBeenCalledOnce();expect(verify).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('blur'));await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).not.toContain('Pulchra is currently locked');
+    expect(TestBed.inject(Router).url).toBe('/profile');fixture.destroy();
+  });
+
   it.each(['locked', 'focus_required'] as const)('defers protected startup reads for a %s renderer session', async kind => {
     TestBed.configureTestingModule({imports:[AppShell],providers:[
       {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
@@ -934,14 +985,7 @@ describe('App shell', () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it('renews without input and stops while the focus shield is displayed or destroyed', async () => {
-    const scheduled: Array<() => void> = [];
-    const realTimeout = globalThis.setTimeout;
-    const timeout = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delay?: number, ...args: unknown[]) => {
-      if (delay === 5 * 60_000) { scheduled.push(callback); return 0; }
-      return realTimeout(callback, delay, ...args);
-    }) as typeof setTimeout);
-    onTestFinished(() => timeout.mockRestore());
+  it('does not schedule session reads while idle or when focus changes', async () => {
     let changed!: (focused: boolean) => void;
     TestBed.configureTestingModule({imports: [AppShell], providers: [
       CompletedLockedPrototypeClient, RequiredAuthenticationClient,
@@ -955,26 +999,13 @@ describe('App shell', () => {
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     const renew = TestBed.inject(RequiredAuthenticationClient).keepSessionAlive;
-    expect(renew).toHaveBeenCalled();
-    renew.mockClear();
-    scheduled.at(-1)!();
-    await fixture.whenStable();
-    expect(renew).toHaveBeenCalledOnce();
+    expect(renew).not.toHaveBeenCalled();
     changed(false);
     await fixture.whenStable();
-    expectFocusShield(fixture.nativeElement);
-    renew.mockClear();
-    scheduled.at(-1)!();
-    await fixture.whenStable();
-    expect(renew).not.toHaveBeenCalled();
     changed(true);
     await fixture.whenStable();
-    expect(renew).toHaveBeenCalled();
-    fixture.destroy();
-    renew.mockClear();
-    scheduled.at(-1)!();
-    await Promise.resolve();
     expect(renew).not.toHaveBeenCalled();
+    fixture.destroy();
   });
 
   it('uses native window focus rather than iframe blur in Desktop', async () => {

@@ -40,15 +40,34 @@ it('restores the current host message page and older cursor immediately and resu
   expect(board.refreshMessages).toHaveBeenCalledTimes(1);
 });
 
-it('evicts least recently visited pages by count and byte budget',()=>{
+it('retains hundreds of small pages and evicts by the shared 500 MiB budget',()=>{
   const board=fixture(),page=board.captureMessagePage('session');
-  for(let i=0;i<21;i++)board.messagePages.set(String(i),{...page,bytes:100});
+  for(let i=0;i<300;i++)board.messagePages.set(String(i),{...page,bytes:100});
   board.trimMessagePages();
-  expect(board.messagePages.size).toBe(20);expect(board.messagePages.has('0')).toBe(false);
-  board.messagePages.set('large',{...page,bytes:32*1024*1024});board.trimMessagePages();
+  expect(board.messagePages.size).toBe(300);
+  board.messagePages.set('large',{...page,bytes:500*1024*1024});board.trimMessagePages();
   expect([...board.messagePages.keys()]).toEqual(['large']);
-  board.messagePages.set('oversize',{...page,bytes:32*1024*1024+1});board.trimMessagePages();
+  board.messagePages.set('oversize',{...page,bytes:500*1024*1024+1});board.trimMessagePages();
   expect(board.messagePages.size).toBe(0);
+});
+
+it('includes community metadata in the global budget and counts shared pages once',()=>{
+  const board=fixture(),page={...board.captureMessagePage('session'),bytes:200*1024*1024};
+  board.messagePages.set('a',page);
+  board.communityViews.set('old',{bytes:100*1024*1024,page,pages:new Map([['a',page]])});
+  board.communityViews.set('new',{bytes:100*1024*1024,page,pages:new Map()});
+  board.trimMessagePages();
+  expect(board.communityViews.size).toBe(2);
+  board.messagePages.set('b',{...page,bytes:150*1024*1024});
+  board.trimMessagePages();
+  expect([...board.communityViews.keys()]).toEqual(['new']);
+  expect(board.messagePages.size).toBe(2);
+});
+
+it('accounts for retained metadata, maps, and message presentation objects',()=>{
+  const board=fixture(),before=board.captureMessagePage('session').bytes;
+  board.v05MemberRows.set([{profile_id:'member',name:'x'.repeat(10000)}]);
+  expect(board.captureMessagePage('session').bytes).toBeGreaterThan(before+20000);
 });
 
 it('does not restore a different account session or locked content',()=>{

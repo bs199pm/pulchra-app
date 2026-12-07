@@ -50,7 +50,13 @@ export class CommunityPunishmentsComponent {
   ];
   protected readonly punishmentStateLabel = (value: unknown): string => this.states.find(state => state.value === value)?.label ?? 'All statuses';
   protected readonly actionLabel = (value: unknown): string => this.actions.find(action => action.value === value)?.label ?? 'All actions';
-  protected readonly rows = signal<CasePunishment[]>([]);
+  private readonly snapshotRows = signal<CasePunishment[]>([]);
+  private readonly clock = signal(Date.now());
+  protected readonly rows = computed(() => {
+    const now=Math.max(this.clock(),Date.now());
+    return this.snapshotRows().map(row => row.state==='active' && row.expires_ms!==null && Number(row.expires_ms)<=now
+      ? {...row,state:'expired' as const} : row);
+  });
   protected readonly loading = signal(false);
   protected readonly loaded = signal(false);
   protected readonly error = signal('');
@@ -111,18 +117,25 @@ export class CommunityPunishmentsComponent {
   constructor() {
     this.filters.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.page.set(0));
     this.context.resyncs.pipe(takeUntilDestroyed()).subscribe(() => {++this.epoch; void this.load();});
-    // Punishment writes and timed expirations may have no dedicated notification.
-    // Match the report table's visible-tab refresh alongside native resyncs.
+    // Expiry changes presentation only; permission checks remain server-owned.
+    effect(onCleanup => {
+      this.clock();
+      const now=Date.now(),deadlines=this.snapshotRows()
+        .filter(row=>row.state==='active'&&row.expires_ms!==null)
+        .map(row=>Number(row.expires_ms)).filter(deadline=>Number.isFinite(deadline)&&deadline>now);
+      if(!deadlines.length)return;
+      const timer=setTimeout(()=>this.clock.set(Date.now()),Math.min(2147483647,Math.min(...deadlines)-now));
+      onCleanup(()=>clearTimeout(timer));
+    });
     const update = () => {if (this.document.visibilityState !== 'hidden' && !this.loading()) void this.load();};
-    const timer = window.setInterval(update, 5_000);
     this.document.addEventListener('visibilitychange', update);
-    this.destroy.onDestroy(() => {window.clearInterval(timer); this.document.removeEventListener('visibilitychange', update);});
+    this.destroy.onDestroy(() => this.document.removeEventListener('visibilitychange', update));
     effect(() => {
       this.context.scope();
       const params = this.parameters();
       untracked(() => {
         ++this.generation; ++this.epoch; this.addOpen.set(false); this.notice.set('');
-        this.rows.set([]); this.loaded.set(false); this.loading.set(false); this.error.set(''); this.page.set(0);
+        this.snapshotRows.set([]); this.loaded.set(false); this.loading.set(false); this.error.set(''); this.page.set(0);
         const subject = params.get('subject');
         this.validLink = subject === null || /^pid_[a-z2-7]{51}[aq]$/.test(subject);
         this.filters.reset({search: '', state: '', subject: subject ?? '', action: ''});
@@ -151,7 +164,7 @@ export class CommunityPunishmentsComponent {
           if (!this.current(scope, generation) || epoch !== this.epoch) return;
           if (value.kind !== 'punishment_page') {
             if (value.kind === 'error' && value.code === 'conflict' && attempt === 0) {restart = true; break;}
-            this.rows.set([]); this.loaded.set(false);
+            this.snapshotRows.set([]); this.loaded.set(false);
             this.error.set(REPORT_ERRORS[value.kind === 'error' ? value.code : 'unavailable']);
             return;
           }
@@ -163,13 +176,13 @@ export class CommunityPunishmentsComponent {
           if (cursor) cursors.add(cursor);
         } while (cursor);
         if (restart) continue;
-        this.rows.set([...rows.values()]); this.loaded.set(true); this.error.set('');
+        this.snapshotRows.set([...rows.values()]); this.loaded.set(true); this.error.set('');
         this.page.set(this.currentPage());
         return;
       }
-      this.error.set('Punishments are changing. Retrying automatically.');
+      this.error.set('Punishments are changing. Waiting for an update.');
     } catch (caughtError) {reportError(caughtError,'community-punishments.component.ts:168');
-      if (this.current(scope, generation) && epoch === this.epoch) this.error.set('Punishments could not be updated. Retrying automatically.');
+      if (this.current(scope, generation) && epoch === this.epoch) this.error.set('Punishments could not be updated. Waiting for an update.');
     } finally {
       if (this.current(scope, generation)) {
         this.loading.set(false);

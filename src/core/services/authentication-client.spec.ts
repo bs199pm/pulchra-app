@@ -9,6 +9,14 @@ function clientWith(account: Record<string, unknown>) {
 }
 
 describe('typed central SDK authentication adapter', () => {
+  it('continues an authenticated renderer without requiring a focus factor', async () => {
+    const focusResume=vi.fn(),focusPin=vi.fn();
+    const client=clientWith({prepare:async()=>({kind:'authenticated'}),info:async()=>({username:'alice'}),focusResume,focusPin});
+    await expect(client.prepareRendererSession()).resolves.toEqual({kind:'authenticated',username:'alice'});
+    await expect(client.focusUnlockPolicy()).resolves.toEqual({pin:false,windows_hello:false});
+    await expect(client.verifyFocusUnlock(null)).resolves.toEqual({kind:'verified'});
+    expect(focusResume).not.toHaveBeenCalled();expect(focusPin).not.toHaveBeenCalled();
+  });
   it('retains the session shield until host lock settles',async()=>{
     let resolve!:(value:unknown)=>void;
     const lock=vi.fn(()=>new Promise(value=>{resolve=value;})),client=clientWith({lock});

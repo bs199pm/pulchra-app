@@ -120,7 +120,7 @@ export class BotCommandTimelineService {
   track(request: BotCommandSubmission, channelID: string, command: BotCommand): void {
     const scope = this.scope();
     if (!scope || this.invocations().some(row => row.scope === scope && row.id === request.operation_id)) return;
-    this.refreshAtExpiry(request.operation_id, request.action.expires_at_ms);
+    this.expireLocally(request.operation_id, request.action.expires_at_ms);
     const invoker = this.boards.currentUser();
     const placeholder: BoardMessage = {messageID: `bot-command_${request.operation_id}`, channelID, userID: command.bot,
       message: 'Thinking\u2026', createdAtMs: Date.now(), state: 'pending', validationState: null, localCommandState: 'pending',
@@ -132,7 +132,7 @@ export class BotCommandTimelineService {
   trackInteraction(request: BotInteractionSubmission, messageID: string): void {
     const scope = this.scope();
     if (!scope || this.interactions.some(row => row.scope === scope && row.id === request.operation_id)) return;
-    this.refreshAtExpiry(request.operation_id, request.action.expires_at_ms);
+    this.expireLocally(request.operation_id, request.action.expires_at_ms);
     this.interactions.push({scope, id: request.operation_id, expires: request.action.expires_at_ms,
       channelID: request.channel_id, createdAtMs: Date.now(),
       original: this.visible().find(row => row.message.messageID === messageID)?.id});
@@ -164,10 +164,15 @@ export class BotCommandTimelineService {
     return pending;
   }
 
-  private refreshAtExpiry(id: string, expires: number): void {
+  private expireLocally(id: string, expires: number): void {
+    const scope = this.scope();
     const timer = window.setTimeout(() => {
       this.expiryTimers.delete(id);
-      void this.refresh();
+      if (scope !== this.scope()) return;
+      const invocation = this.visible().find(row => row.id === id);
+      if (invocation && (invocation.state === 'pending' || invocation.state === 'unconfirmed')) {
+        this.applyReceipt(invocation, {state: 'expired', responseID: null, reply: null});
+      }
     }, Math.max(0, expires - Date.now()) + 1);
     this.expiryTimers.set(id, timer);
   }

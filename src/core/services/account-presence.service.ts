@@ -46,11 +46,12 @@ export class AccountPresenceService {
   };
  }
  private async read(id:string,signal:AbortSignal):Promise<void>{
-  while(!signal.aborted){
-   let expiry:ReturnType<typeof setTimeout>|undefined;
+  let expiry:ReturnType<typeof setTimeout>|undefined;
+  const unavailable=()=>{clearTimeout(expiry);if(!signal.aborted)this.values.update(values=>new Map(values).set(id,'unknown'));};
    try{
     const api=this.host().signals;
-    for await(const first of api.watch({scopeId:id,kind:'presence'},{signal})){
+    for await(const first of api.watch({scopeId:id,kind:'presence'},{signal,onError:unavailable})){
+     try{
      let page=first,status:PresenceStatus='offline',remaining=-1;
      for(let count=0;;count++){
       for(const item of page.items)if(item.identityId===id&&item.presence&&item.remainingSeconds>remaining){status=item.presence;remaining=item.remainingSeconds;}
@@ -63,15 +64,9 @@ export class AccountPresenceService {
      if(remaining>0)expiry=setTimeout(()=>{
       if(!signal.aborted)this.values.update(values=>new Map(values).set(id,'offline'));
      },remaining*1000);
+     }catch{if(signal.aborted)return;unavailable();}
     }
-   }catch{
-    if(signal.aborted)return;
-    this.values.update(values=>new Map(values).set(id,'unknown'));
-    await new Promise<void>(resolve=>{
-     const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
-     const timer=setTimeout(done,3000);signal.addEventListener('abort',done,{once:true});
-    });
-   }finally{clearTimeout(expiry);}
-  }
+   }catch{unavailable();}
+   finally{clearTimeout(expiry);}
  }
 }

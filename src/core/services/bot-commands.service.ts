@@ -1,4 +1,5 @@
 import type {Message} from '@pulchra/standard-library/central';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {embedIdentityHex} from '../utils/uuid.utils';
 import {commandSpan} from './command-trace';
 import {jsonByteLength} from '@core/services/sdk-json';
@@ -271,22 +272,32 @@ export class BotCommandsService {
   }
   async *watch(invocation:string,interaction:boolean,submitted:{bot:string;attribution:NonNullable<BoardMessage['commandInvocation']>}|undefined,signal:AbortSignal):AsyncGenerator<BotCommandStatus>{
     if(!id(invocation))throw Error('Invalid invocation.');const epoch=accountTransition;
-    for(let attempt=0; ;attempt++){
+    let recoveryDelay=500;
+    while(true){
       signal.throwIfAborted();
       if(epoch!==accountTransition)throw Error('Account changed.');
-      try {
+      try{
         for await(const state of this.bots.watchStatus(invocation.slice(0,32),{signal,replyScopeOnly:!interaction})){
           const result=await this.readStatus(state,interaction,submitted);
           if(epoch!==accountTransition)throw Error('Account changed.');
+          recoveryDelay=500;
           yield result;
         }
         return;
-      } catch(error) {
-        if(signal.aborted || attempt>=4 || !(error instanceof Error && 'status' in error && error.status===503))throw error;
-        await new Promise(resolve=>setTimeout(resolve,250*2**attempt));
+      }catch(error){
+        signal.throwIfAborted();
+        if(!(error instanceof CentralHostError) || (!['transport','unavailable'].includes(error.code)
+          && ![429,502,503,504].includes(error.status ?? 0)))throw error;
+        await new Promise<void>(resolve=>{
+          const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+          const timer=setTimeout(done,recoveryDelay);signal.addEventListener('abort',done,{once:true});
+          if(signal.aborted)done();
+        });
+        recoveryDelay=Math.min(recoveryDelay*2,30000);
       }
     }
   }
+
   async *watchSubmitted(context:SubmittedBotReply,attribution:NonNullable<BoardMessage['commandInvocation']>|undefined,signal:AbortSignal):AsyncGenerator<BotCommandStatus>{
     const host=centralHost(), epoch=accountTransition, {scopeId,bot,sourceScopeId,invocation,expiresAtMs}=context;
     const deadline=new AbortController();

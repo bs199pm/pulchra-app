@@ -1,3 +1,4 @@
+import {CommunityListPresence} from '@core/services/community-list-presence.service';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
@@ -24,12 +25,51 @@ describe('Message boards startup ownership', () => {
       {provide: MessageBoardService, useValue: {initialize, releaseMessageView: vi.fn(), cancelNsfwChannel: vi.fn(),
         channelLoadState: signal('ready'), channelRecoveryAttempts: signal(0), ui: {unlocked: signal(true), changingCommunity: handoff, authenticatedTransition}, prototype: {activeCommunity: community,
           profile: () => ({identity_id: 'identity', device_id: 'device', network_id: 'network'})}}},
-      ...[AppNotificationService, CallRuntimeService, ChannelNotificationPreferencesService,
+      ...[CommunityListPresence, AppNotificationService, CallRuntimeService, ChannelNotificationPreferencesService,
         CommunityRoleIconsService, CommunityRulesService, NotificationCountService, PinnedChannelsService,
         HlmSidebarService, TRUSTED_OPAQUE_HANDLE_PICKER].map(provide => ({provide, useValue: {}})),
     ]}).overrideComponent(MessageBoards, {set: {template: '', imports: []}});
     return {fixture: TestBed.createComponent(MessageBoards), handoff, community, authenticatedTransition, initialize};
   }
+
+  it('recovers a failed channel catalog without an event and stops after success',async()=>{
+    const {fixture}=setup();await fixture.whenStable();
+    const boards=TestBed.inject(MessageBoardService),refresh=vi.fn().mockResolvedValue(undefined);
+    Object.assign(boards,{refreshChannels:refresh});
+    refresh.mockImplementation(async()=>{boards.channelRecoveryAttempts.set(0);});
+    vi.useFakeTimers();
+    try {
+      boards.channelRecoveryAttempts.set(1);TestBed.tick();
+      await vi.advanceTimersByTimeAsync(1000);TestBed.tick();
+      expect(refresh).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300000);
+      expect(refresh).toHaveBeenCalledOnce();
+    }finally{fixture.destroy();vi.useRealTimers();}
+  });
+
+  it('restores requested selection and messages when an event recovers the catalog',async()=>{
+    const {fixture}=setup();await fixture.whenStable();
+    const boards=TestBed.inject(MessageBoardService) as any;
+    const select=vi.spyOn(fixture.componentInstance as any,'applyRequestedChannel').mockImplementation(()=>{});
+    boards.ensureMessages=vi.fn().mockResolvedValue(undefined);
+    boards.channelLoadState.set('unavailable');TestBed.tick();
+    expect(boards.ensureMessages).not.toHaveBeenCalled();
+    boards.channelLoadState.set('ready');TestBed.tick();
+    expect(select).toHaveBeenCalledOnce();expect(boards.ensureMessages).toHaveBeenCalledOnce();
+    fixture.destroy();
+  });
+
+  it('cancels catalog recovery when the board page closes',async()=>{
+    const {fixture}=setup();await fixture.whenStable();
+    const boards=TestBed.inject(MessageBoardService),refresh=vi.fn().mockResolvedValue(undefined);
+    Object.assign(boards,{refreshChannels:refresh});
+    vi.useFakeTimers();
+    try{
+      boards.channelRecoveryAttempts.set(1);TestBed.tick();fixture.destroy();
+      await vi.advanceTimersByTimeAsync(300000);
+      expect(refresh).not.toHaveBeenCalled();
+    }finally{vi.useRealTimers();}
+  });
 
   it('waits for community creation to finish before starting the boards', async () => {
     const {fixture, handoff, initialize} = setup(true);

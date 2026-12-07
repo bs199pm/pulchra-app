@@ -1,6 +1,6 @@
 import {computed, Injectable, signal} from '@angular/core';
 import {centralHost} from '@core/runtime/central-host.mjs';
-import {newRequestId} from '@pulchra/standard-library/browser';
+import {CentralHostError,newRequestId} from '@pulchra/standard-library/browser';
 import {soundbiteBase64, validSoundbiteId} from './soundbite-audio';
 
 export interface CommunitySoundbite {id: string; name: string;}
@@ -87,7 +87,7 @@ export class CommunitySoundbiteService {
           return {bytes:Uint8Array.from(atob(value.contentBase64),c=>c.charCodeAt(0)), mime:value.mimeType};
         }
       }
-      throw new Error('Soundbite download is still pending.');
+      throw new CentralHostError('unavailable');
     };
     const audio = await content(clip.audioId,960044);
     const picture = clip.imageId ? await content(clip.imageId,2*1024*1024) : null;

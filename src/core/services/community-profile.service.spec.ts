@@ -1,3 +1,4 @@
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {CommunityProfileService} from './community-profile.service';
@@ -40,7 +41,7 @@ describe('CommunityProfileService', () => {
     expect(service.isBot(identity)).toBe(false);
   });
 
-  it('deduplicates visible authors, refreshes changed revisions and retries failures', async () => {
+  it('deduplicates authors and recovers failed profiles without another event', async () => {
     const release = service.retain(identity);
     service.retain(identity);
     expect(service.accountID(identity)).toBe(account);
@@ -49,10 +50,12 @@ describe('CommunityProfileService', () => {
     expect(getUserProfile).toHaveBeenCalledTimes(1);
     records.set([record(identity, account)]); await flush();
     expect(getUserProfile).toHaveBeenCalledTimes(1);
-    getUserProfile.mockRejectedValueOnce(new Error('offline'));
+    getUserProfile.mockRejectedValueOnce(new CentralHostError('transport'));
     records.set([record(identity, account, '2')]); await flush();
     expect(getUserProfile).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(15_000); await flush();
+    await vi.advanceTimersByTimeAsync(300_000); await flush();
+    expect(getUserProfile).toHaveBeenCalledTimes(3);
+    records.set([record(identity, account, '2')]); await flush();
     expect(getUserProfile).toHaveBeenCalledTimes(3);
     release(); records.set([record(identity, account, '3')]); await flush();
     expect(getUserProfile).toHaveBeenCalledTimes(4);
@@ -70,6 +73,20 @@ describe('CommunityProfileService', () => {
     pending[0](); await flush(); expect(getUserProfile).toHaveBeenCalledTimes(5);
     pending.slice(1).forEach(resolve => resolve()); await flush();
     expect(getUserProfile).toHaveBeenCalledTimes(5);
+  });
+
+  it('cancels failed profile recovery when the author is no longer displayed',async()=>{
+    getUserProfile.mockRejectedValue(new CentralHostError('transport'));
+    const release=service.retain(identity);await flush();
+    release();await flush();await vi.advanceTimersByTimeAsync(300000);await flush();
+    expect(getUserProfile).toHaveBeenCalledOnce();
+  });
+
+  it('does not retry a denied public profile on a timer',async()=>{
+    getUserProfile.mockRejectedValue(Object.assign(new CentralHostError('rejected'),{status:403}));
+    service.retain(identity);await flush();
+    await vi.advanceTimersByTimeAsync(300000);await flush();
+    expect(getUserProfile).toHaveBeenCalledOnce();
   });
 
   it('reads an uncached visible profile once without a redundant summary fetch', async () => {

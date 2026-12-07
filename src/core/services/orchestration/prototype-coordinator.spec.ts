@@ -428,6 +428,20 @@ describe('PrototypeCoordinator community switching', () => {
     expect(coordinator.profile()).toEqual(profile);
   });
 
+  it.each([false,true])('retains an invitation event during a decision read (failure=%s)',async failure=>{
+    const {coordinator,client}=setup(true,true);
+    let finish!:(value:{phase:string})=>void;
+    client.pollAutomaticSetup.mockImplementationOnce(()=>new Promise((resolve,reject)=>{finish=value=>failure?reject(new Error('Transient decision read failure')):resolve(value);}));
+    const first=coordinator.pollAutomaticSetup(true);
+    await coordinator.pollAutomaticSetup(true);
+    expect(client.pollAutomaticSetup).toHaveBeenCalledTimes(1);
+    finish({phase:'unavailable'});await first;
+    expect(client.pollAutomaticSetup).toHaveBeenCalledTimes(2);
+    vi.useFakeTimers();
+    try{await vi.advanceTimersByTimeAsync(300000);expect(client.pollAutomaticSetup).toHaveBeenCalledTimes(2);}
+    finally{vi.useRealTimers();}
+  });
+
   it('preserves a submitted join while opening another community', async () => {
     const {coordinator, client} = setup(true, true);
     client.profileState.mockResolvedValueOnce({...profile, state: 'missing', community_name: null,

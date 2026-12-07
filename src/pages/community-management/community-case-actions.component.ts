@@ -109,13 +109,12 @@ export class CommunityCaseActionsComponent {
         if (scope) void this.load();
       });
       if (!scope) return;
-      // Definition changes have no dedicated event; use management's live refresh cadence.
+      // Template and report commits arrive through management's scope subscription.
       const refresh = () => {if (this.document.visibilityState !== 'hidden') void this.load();};
-      const timer = window.setInterval(refresh, 5_000);
       const resync = this.context.resyncs.subscribe(refresh);
       this.document.addEventListener('visibilitychange', refresh);
       onCleanup(() => {
-        window.clearInterval(timer); resync.unsubscribe();
+        resync.unsubscribe();
         this.document.removeEventListener('visibilitychange', refresh);
       });
     });
@@ -149,7 +148,7 @@ export class CommunityCaseActionsComponent {
         if (channels.status === 'fulfilled') this.channels.set(channels.value);
         else failed = true;
       }
-      this.loadError.set(failed ? 'Punishment options could not be updated. Reconnecting automatically...' : '');
+      this.loadError.set(failed ? 'Punishment options could not be updated. Waiting for an update...' : '');
     } finally {
       if (this.current(scope, report)) {this.reading = false; this.setBusy(false);}
     }

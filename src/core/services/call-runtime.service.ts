@@ -1,6 +1,6 @@
 import {openCentralVoice} from '@core/runtime/central-voice.mjs';
 import {centralHost} from '@core/runtime/central-host.mjs';
-import {newRequestId} from '@pulchra/standard-library/browser';
+import {CentralHostError, newRequestId} from '@pulchra/standard-library/browser';
 import {CallOutgoingAudio} from './call-outgoing-audio';
 import {MessageBoardService} from './message-board.service';
 import {CallVolumePreferencesService} from './call-volume-preferences.service';
@@ -299,15 +299,26 @@ export class CallRuntimeService implements OnDestroy {
     const controller=new AbortController();
     const {signal}=controller;
     const host = centralHost();
-    let retryDelay = 250;
-    let retryTimer: ReturnType<typeof setTimeout>;
+    const failed = (error:unknown) => {
+      if(signal.aborted)return;
+      if(!this.inCall()){
+        this.initializationFailureValue.set(callInitializationFailure(error));
+        this.negotiatedValue.set(false);this.phaseValue.set('unavailable');
+      }
+      listener({events:[],resyncRequired:true,activeCall:null});
+      reportError(error,'call.lobby');
+    };
     const watch = async () => {
-      for await (const page of host.signals.watch({scopeId:channelID,kind:'call',after:''},{signal})) {
+      for await (const page of host.signals.watch({scopeId:channelID,kind:'call',after:''},{signal,onError:failed})) {
+        let recoveryDelay=500,recovering=false;
+        while(!signal.aborted){
+        try {
+        const snapshot=recovering?await host.signals.list({scopeId:channelID,kind:'call',after:''},{signal}):page;
         const {callId,generation,startedAtUnixMs} = await host.media.active(channelID,{signal});
         const participants: CallParticipant[] = [];
         const participantStates: CallParticipantState[] = [];
         if (callId) {
-          let batch = page;
+          let batch = snapshot;
           while (true) {
             for (const row of batch.items) {
               const participant = {identityID:row.identityId,deviceID:row.deviceId};
@@ -318,29 +329,32 @@ export class CallRuntimeService implements OnDestroy {
             batch = await host.signals.list({scopeId:channelID,kind:'call',after:batch.next},{signal});
           }
         }
-        if (!signal.aborted) listener({events:[],resyncRequired:false,activeCall:callId ? {
+        if(signal.aborted)return;
+        // The authorized roster and active-call reads establish availability.
+        this.initializationFailureValue.set(null);this.negotiatedValue.set(true);
+        if(this.phaseValue()==='unavailable')this.phaseValue.set('idle');
+        listener({events:[],resyncRequired:false,activeCall:callId ? {
           callID:callId,channelID,generation,startedBy:null,participants,participantStates,
           ...(startedAtUnixMs ? {startedAtUnixMs:Number(startedAtUnixMs)} : {}),
         } : null});
-        retryDelay = 250;
-      }
-    };
-    const subscribe = async () => {
-      try { await watch(); } catch (error) {
-        if (signal.aborted) return;
-        listener({events:[],resyncRequired:true,activeCall:null});
-        // A newer publication can invalidate an in-flight signed snapshot.
-        // Check access and give the publication time to finish before resubscribing.
-        try { await host.media.active(channelID,{signal}); }
-        catch { if (!signal.aborted) reportError(error,'call.lobby'); return; }
-        if (!signal.aborted) {
-          retryTimer = setTimeout(() => void subscribe(), retryDelay);
-          retryDelay = Math.min(5000, retryDelay * 2);
+        break;
+        } catch(error) {
+          failed(error);
+          if(signal.aborted)return;
+          if(!(error instanceof CentralHostError) || (!['transport','unavailable'].includes(error.code)
+            && ![429,502,503,504].includes(error.status ?? 0)))break;
+          await new Promise<void>(resolve=>{
+            const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+            const timer=setTimeout(done,recoveryDelay);signal.addEventListener('abort',done,{once:true});
+            if(signal.aborted)done();
+          });
+          recovering=true;recoveryDelay=Math.min(recoveryDelay*2,30000);
+        }
         }
       }
     };
-    void subscribe();
-    return ()=>{controller.abort();clearTimeout(retryTimer);};
+    void watch().catch(failed);
+    return ()=>controller.abort();
   }
 
   async moderate(participant: CallParticipant, action: CallModerationAction): Promise<void> {

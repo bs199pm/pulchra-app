@@ -157,7 +157,8 @@ export class UserDisplayComponent {
   private readonly accountPresence=inject(AccountPresenceService);
   private readonly observePresence=effect(onCleanup=>{
     const id=this.userIDSignal()??this.userSnapshotSignal()?.userID;
-    if(id&&this.showActivityStatus)onCleanup(untracked(()=>this.accountPresence.retain(id)));
+    const ownID=this.userService.myUser()?.userID;
+    if(id&&id!==ownID&&this.showActivityStatus)onCleanup(untracked(()=>this.accountPresence.retain(id)));
   });
   readonly activityStatus = computed(() => {
     const supplied = this.presenceStatus();

@@ -29,7 +29,6 @@ export class RealtimeService {
   private profileChannel?: string;
   private subscriptionID = crypto.randomUUID();
   private watchRevision = 0;
-  private renewal?: ReturnType<typeof setInterval>;
   private readonly pendingWatches = new Map<string, {request: ProfileWatchRequest; session: string | null}>();
   private draining = false;
   private drainID = 0;
@@ -38,7 +37,6 @@ export class RealtimeService {
   private profileVersion?: string;
   private profileNeedsReconciliation = false;
   private readonly retainedProfiles = new Map<string, {references: number; version?: string; reconcile: boolean}>();
-  private retainedRenewal?: ReturnType<typeof setInterval>;
 
   constructor() {
     const destroy = inject(DestroyRef);
@@ -47,7 +45,7 @@ export class RealtimeService {
     let stopResync: (() => void) | undefined;
     let stopSession: (() => void) | undefined;
     destroy.onDestroy(() => { disposed = true; this.pendingTyping = undefined; this.typingDrainID += 1;
-      clearInterval(this.renewal); clearInterval(this.retainedRenewal); unlisten?.(); stopResync?.(); stopSession?.(); this.events.complete(); });
+      unlisten?.(); stopResync?.(); stopSession?.(); this.events.complete(); });
     // The SDK host tags pushed batches with its account generation, not the
     // renderer's request/cache token. The stream announces this before each batch.
     void inject(PROFILE_EVENT_LISTEN)<{generation: string; authenticated: boolean}>('pulchra-notification-session', event => {
@@ -89,8 +87,6 @@ export class RealtimeService {
   }
   setSession(session: string | null): void {
     if (session === this.session) return;
-    clearInterval(this.renewal);
-    clearInterval(this.retainedRenewal);
     this.retainedProfiles.clear();
     this.pendingWatches.clear();
     this.pendingTyping = undefined;
@@ -114,10 +110,10 @@ export class RealtimeService {
   }
   setTransport(transport: (request: ProfileWatchRequest) => Promise<string>): void { this.transport = transport; }
   setTypingTransport(transport: (request: ProfileTypingRequest) => Promise<void>): void { this.typingTransport = transport; }
-  reconcileOnNextRenewal(channelID: string): void {
+  reconcileOnNextEvent(channelID: string): void {
     if (this.watchedChannel === channelID) this.needsReconciliation = true;
   }
-  reconcileProfileOnNextRenewal(channelID: string): void {
+  reconcileProfileOnNextEvent(channelID: string): void {
     if (this.watchedChannel === channelID) this.profileNeedsReconciliation = true;
     const retained = this.retainedProfiles.get(channelID);
     if (retained) retained.reconcile = true;
@@ -140,13 +136,6 @@ export class RealtimeService {
     }
     retained.references += 1;
     if (retained.references === 1 && this.isConnected()) this.queueWatch(channelID, true);
-    if (this.retainedProfiles.size === 1 && retained.references === 1) {
-      this.retainedRenewal = setInterval(() => {
-        if (this.isConnected()) for (const id of this.retainedProfiles.keys()) {
-          if (id !== this.watchedChannel) this.queueWatch(id, true);
-        }
-      }, 30_000);
-    }
     let released = false;
     return () => {
       if (released || session !== this.session) return;
@@ -155,7 +144,6 @@ export class RealtimeService {
       if (!current || --current.references > 0) return;
       this.retainedProfiles.delete(channelID);
       if (channelID !== this.watchedChannel && this.isConnected()) this.queueWatch(channelID, false);
-      if (this.retainedProfiles.size === 0) clearInterval(this.retainedRenewal);
     };
   }
   send(message: {action: string; channelID?: string; active?: boolean; revision?: number}): boolean {
@@ -171,7 +159,6 @@ export class RealtimeService {
     if (message.action === 'channel.unwatch') {
       if (this.profileChannel === message.channelID) return true;
       if (this.watchedChannel !== message.channelID) return true;
-      clearInterval(this.renewal);
       this.watchedChannel = undefined;
       if (!this.retainedProfiles.has(message.channelID)) this.queueWatch(message.channelID, false);
     } else {
@@ -181,9 +168,7 @@ export class RealtimeService {
       }
       if (this.watchedChannel && this.watchedChannel !== message.channelID && !this.retainedProfiles.has(this.watchedChannel)) this.queueWatch(this.watchedChannel, false);
       this.watchedChannel = message.channelID;
-      clearInterval(this.renewal);
       this.queueWatch(message.channelID, true);
-      this.renewal = setInterval(() => { if (this.watchedChannel) this.queueWatch(this.watchedChannel, true); }, 30_000);
     }
     return true;
   }
@@ -191,9 +176,7 @@ export class RealtimeService {
     const session = this.session;
     const request = {channelID, active, revision: ++this.watchRevision, subscriptionID: this.subscriptionID};
     this.pendingWatches.set(channelID, {request, session});
-    // Bound the primary lease plus retained embed owners and their releases.
-    // Older leases expire natively;
-    // an offline endpoint must not accumulate an unbounded renewal queue.
+    // Bound the selected channel plus retained owners and their releases.
     while (this.pendingWatches.size > 34) this.pendingWatches.delete(this.pendingWatches.keys().next().value!);
     if (this.draining) return;
     this.draining = true;

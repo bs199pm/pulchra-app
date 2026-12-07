@@ -995,7 +995,7 @@ export class UserProfileComponent {
     const session = this.apiService.sessionToken();
     const channelID = this.profileChat()?.channelID;
     const stale = () => this.destroyRef.destroyed || userID !== this.validUserID() || session !== this.apiService.sessionToken();
-    const retry = () => { if (!stale() && channelID) this.realtimeService.reconcileProfileOnNextRenewal(channelID); };
+    const retry = () => { if (!stale() && channelID) this.realtimeService.reconcileProfileOnNextEvent(channelID); };
     const ownProfile = this.isOwnProfile();
     const [followSummary, blockStatus] = await Promise.all([
       this.followService.getFollowSummary(userID, { force: true }).catch((caughtError) => {reportError(caughtError,'user-profile.ts:873'); retry(); return undefined; }),

@@ -58,6 +58,7 @@ export class BotEmbed {
   private attempts = new Map<string, BotCommandSubmission | BotInteractionSubmission>();
   private destroyed = false;
   private instance = 0;
+  private receipts = new AbortController();
   private controls?: ReturnType<typeof createBotEmbedControls>;
 
   private view?: ReturnType<typeof createBotEmbedView>;
@@ -71,7 +72,7 @@ export class BotEmbed {
       const channel = this.viewerChannel();
       if (channel) onCleanup(untracked(() => this.injector.get(BotEmbedViewerService).watch(channel)));
     });
-    inject(DestroyRef).onDestroy(() => {this.destroyed = true; this.disposeScripts(); this.controls?.dispose(); this.view?.dispose(); this.presentation?.dispose(); this.images?.dispose(); this.images = undefined;});
+    inject(DestroyRef).onDestroy(() => {this.destroyed = true; this.receipts.abort(); this.disposeScripts(); this.controls?.dispose(); this.view?.dispose(); this.presentation?.dispose(); this.images?.dispose(); this.images = undefined;});
     effect(() => {
       const target = this.content()?.nativeElement, tree = this.message().state === 'ready' && !this.concealed() ? this.tree() : undefined;
       const identity = this.identity();
@@ -81,7 +82,7 @@ export class BotEmbed {
       if (identity !== this.renderedIdentity || !tree) {
         this.optimistic = undefined;
         if (this.message().state !== 'ready') this.revealed.set('');
-        ++this.instance;
+        this.receipts.abort(); this.receipts = new AbortController(); ++this.instance;
         this.disposeScripts();
         this.busy.set(false); this.status.set('');
         this.controls?.dispose(); this.view?.dispose(); this.presentation?.dispose(); this.images?.dispose(); this.images = undefined; this.presentation = undefined; this.view = undefined; this.checked = undefined; this.queue = []; this.attempts.clear();
@@ -92,7 +93,7 @@ export class BotEmbed {
         const validated = validateBotEmbed(tree);
         if (this.checked && (this.checked.revision !== validated.revision || this.checked.script_authorized !== validated.script_authorized)) {
           const continuing = continuesCanvasScript(this.checked, validated);
-          ++this.instance; this.optimistic = undefined;
+          this.receipts.abort(); this.receipts = new AbortController(); ++this.instance; this.optimistic = undefined;
           this.queue = continuing ? this.queue.filter(item => item.event.startsWith('pointer')) : [];
           this.attempts.clear();
           this.busy.set(false); this.status.set(''); this.controls?.setDisabled(false);
@@ -113,13 +114,22 @@ export class BotEmbed {
         this.updateScripts(checked);
         untracked(() => {void this.drain();});
       } catch (caughtError) {reportError(caughtError,'bot-embed.component.ts:112');
-        ++this.instance;
+        this.receipts.abort(); this.receipts = new AbortController(); ++this.instance;
         this.disposeScripts();
         this.busy.set(false);
         this.controls?.dispose(); this.view?.dispose(); this.presentation?.dispose(); this.images?.dispose(); this.images = undefined; this.presentation = undefined; this.view = undefined; this.checked = undefined; this.queue = []; this.attempts.clear();
         target.replaceChildren(); this.status.set('This embed could not be displayed.');
       }
     });
+  }
+
+  private async *watchReceipt(attempt: BotCommandSubmission | BotInteractionSubmission) {
+    const deadline = new AbortController();
+    const signal = AbortSignal.any([this.receipts.signal, deadline.signal]);
+    const timer = setTimeout(() => deadline.abort(), Math.max(0, attempt.action.expires_at_ms - Date.now()));
+    try {
+      yield* this.commands.watch(attempt.operation_id, attempt.action.kind === 'interact', undefined, signal);
+    } finally {clearTimeout(timer);}
   }
 
   private disposeScripts() {this.scripts?.dispose(); this.scripts = undefined; this.scriptRevision = undefined; this.scriptTree = undefined;}
@@ -218,7 +228,7 @@ export class BotEmbed {
         if (this.optimistic && !attempt) {this.status.set('The previous change is not confirmed. Retry that action first.'); return;}
         const key = this.identity(), tree = this.checked, instance = this.instance;
         const current = () => !this.destroyed && this.identity() === key && this.instance === instance
-          // Private timeline polling replaces objects even when the signed card is unchanged.
+          // Private timeline updates replace objects even when the signed card is unchanged.
           && (this.checked === tree || !!tree?.revision && this.checked?.revision === tree.revision
             && this.checked?.script_authorized === tree.script_authorized);
         let values;
@@ -238,8 +248,8 @@ export class BotEmbed {
             this.injector.get(BotCommandTimelineService).trackInteraction(attempt as BotInteractionSubmission, source.messageID);
             this.startOptimistic(optimistic);
             await this.commands.submit(attempt);
-            while (current()) {
-              const result = await this.commands.status(attempt.operation_id, true);
+            if (!current()) return;
+            for await (const result of this.watchReceipt(attempt)) {
               if (!current()) return;
               if (result.state === 'completed' || result.state === 'dismissed') {
                 await this.confirmInteraction(source, current);
@@ -252,7 +262,6 @@ export class BotEmbed {
               if (result.state === 'expired' || Date.now() >= attempt.action.expires_at_ms) {
                 throw new Error('Interaction expired.');
               }
-              await new Promise(resolve => window.setTimeout(resolve, 500));
             }
             return;
           }
@@ -271,8 +280,8 @@ export class BotEmbed {
           this.startOptimistic(optimistic);
           await this.commands.submit(attempt);
           if (this.optimistic) {
-            while (current()) {
-              const result = await this.commands.status(attempt.operation_id);
+            if (!current()) return;
+            for await (const result of this.watchReceipt(attempt)) {
               if (!current()) return;
               if (result.state === 'completed' || result.state === 'dismissed' || result.state === 'failed') {
                 this.rollbackOptimistic(); attempt = undefined;
@@ -280,7 +289,6 @@ export class BotEmbed {
                 return;
               }
               if (result.state === 'expired' || Date.now() >= attempt.action.expires_at_ms) throw new Error('Interaction unconfirmed.');
-              await new Promise(resolve => window.setTimeout(resolve, 500));
             }
             return;
           }
@@ -345,8 +353,8 @@ export class BotEmbed {
       timeline.trackInteraction(attempt, source.messageID);
       this.startOptimistic(pending.optimistic);
       await this.commands.submit(attempt);
-      while (current()) {
-        const result = await this.commands.status(attempt.operation_id, true);
+      if (!current()) return;
+      for await (const result of this.watchReceipt(attempt)) {
         if (!current()) return;
         if (result.state === 'completed' || result.state === 'dismissed') {
           await this.confirmInteraction(source, current);
@@ -359,7 +367,6 @@ export class BotEmbed {
         if (result.state === 'expired' || Date.now() >= attempt.action.expires_at_ms) {
           throw new Error('Interaction expired.');
         }
-        await new Promise(resolve => window.setTimeout(resolve, 500));
       }
     } catch (caughtError) {reportError(caughtError,'bot-embed.component.ts:355');
       if (current()) {

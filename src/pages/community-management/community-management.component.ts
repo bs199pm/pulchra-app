@@ -1,3 +1,4 @@
+import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
 import {CommunityRulesService} from '@core/services/community-rules.service';
@@ -128,20 +129,9 @@ export class CommunityManagementComponent {
     effect(onCleanup => {
       if (this.context.scope()) untracked(() => onCleanup(this.boards.watchManagementAccess()));
     });
-    let retryDelay = 1000;
-    effect(onCleanup => {
-      const scope = this.context.scope();
-      const result = this.capabilities();
-      if (!scope || result?.kind !== 'error' || result.code !== 'unavailable') retryDelay = 1000;
-      if (!scope || !result) return;
-      const unavailable = result.kind === 'error' && result.code === 'unavailable';
-      const delay = unavailable ? retryDelay : 30_000;
-      const timer = window.setTimeout(() => {
-        if (scope !== this.context.scope()) return;
-        if (unavailable) retryDelay = Math.min(delay * 2, 30_000);
-        void this.refreshAccess();
-      }, delay);
-      onCleanup(() => window.clearTimeout(timer));
+    communityCatalogChanges(() => this.context.scope()?.id).pipe(takeUntilDestroyed()).subscribe(() => {
+      ++this.accessEpoch;
+      void this.refreshAccess();
     });
     inject(CommunityAccessEvents).changes.pipe(takeUntilDestroyed()).subscribe(change => {
       const scope = this.context.scope();

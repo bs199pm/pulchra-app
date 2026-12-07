@@ -82,7 +82,7 @@
       <button hlmSidebarTrigger type="button" class="management-sidebar-trigger" srOnlyText="Toggle management sidebar"></button>
     <section #content id="management-content" class="workspace-content" tabindex="-1" aria-label="Management content">
       @if (capabilities(); as access) {
-        @if (access.kind === 'error' && access.code !== 'activation_required') {<p role="status">Your management access could not be verified. Retrying automatically.</p>}
+        @if (access.kind === 'error' && access.code !== 'activation_required') {<p role="status">Your management access could not be verified. Waiting for an update.</p>}
         @if (contentAllowed()) {@for (scope of context.scopes(); track scope) { <router-outlet (activate)="sectionOpened()" /> }}
       } @else {<app-skeleton-layout label="Checking community access" layout="form" />}
     </section>

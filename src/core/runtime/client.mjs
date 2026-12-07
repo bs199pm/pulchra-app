@@ -39,15 +39,18 @@ async function observeInbox(generation,signal){
 function observe() {
   if (observation || refresh || !listeners.size) return;
   const controller = new AbortController(); observation = controller;
+  const unavailable = () => {
+    if (!controller.signal.aborted) {latest = undefined; publish({event: 'session-unavailable'});}
+  };
   void (async () => {
     try {
-      for await (const state of centralHost().account.watch({signal: controller.signal})) {
+      for await (const state of centralHost().account.watch({signal: controller.signal, onError: unavailable})) {
         if (controller.signal.aborted) break;
         if (latest?.state.generation === state.generation && latest.state.phase === state.phase) continue;
         latest = {event: 'account-state', state}; publish(latest);
       }
     } catch (error) {
-      if (!controller.signal.aborted) {latest = undefined; publish({event: 'session-unavailable'}); setTimeout(observe,1000);}
+      unavailable();
     } finally {if (observation === controller) observation = undefined;}
   })();
 }
@@ -71,7 +74,7 @@ async function observedTransition(operation) {
     if (current === revision) {latest = {event: 'account-state', state}; publish(latest);}
     return {value, state, failure, failed};
   } catch (error) {
-    if (current === revision) {latest = undefined; publish({event: 'session-unavailable'}); setTimeout(observe,1000);}
+    if (current === revision) {latest = undefined; publish({event: 'session-unavailable'});}
     throw error;
   } finally {
     if (current === revision) {refresh = undefined; observe();}
@@ -98,12 +101,12 @@ export async function updateCommunityPresence({generation,communityID,audience,p
   if(latest?.state.generation!==generation || latest.state.phase!=='authenticated')return;
   const host=centralHost(), options={signal:sessionWork.signal};
   if(presenceAudience?.presence===presence && Date.now()<presenceAudience.until)return presenceAudience.until;
-  const {identityId}=await host.server.session(options);
+  const {identityId}=presenceAudience??await host.server.session(options);
   options.signal.throwIfAborted();
   const receipt=await host.signals.publish({scopeId:identityId,kind:'presence',active:presence!=='offline',...(presence==='offline'?{}:{presence})},options);
   options.signal.throwIfAborted();
   const until=presence==='offline'?Infinity:Number(receipt.expiresAt)*1000;
-  presenceAudience={presence,until};
+  presenceAudience={identityId,presence,until};
   return until;
 }
 
@@ -136,43 +139,48 @@ async function* notificationScopes(host,options) {
 // The SDK supplies an initial catch-up and coalesces changes during delivery.
 async function observeNotifications(host,signal){
   const options={signal};
-  let delay=500;
-  while(!signal.aborted){
-    try{
-      let scopes=new Map();
-      for await(const changed of host.notification.scopeChanges(options)){
-        const requested=new Set(changed);
-        if(changed===null || changed.some(id=>!scopes.has(id))){
-          const catalog=new Map();
-          for await(const scope of notificationScopes(host,options)){
-            catalog.set(scope.id,scope);
-            if(changed===null || !scopes.has(scope.id))requested.add(scope.id);
+  let scopes=new Map();
+  try{
+    for await(const changed of host.notification.scopeChanges(options)){
+      const requested=new Set(changed);
+      let needsCatalog=changed===null || changed.some(id=>!scopes.has(id));
+      let recoveryDelay=500;
+      while(!signal.aborted){
+        try{
+          if(needsCatalog){
+            const catalog=new Map();
+            for await(const scope of notificationScopes(host,options)){
+              catalog.set(scope.id,scope);
+              if(changed===null || !scopes.has(scope.id))requested.add(scope.id);
+            }
+            scopes=catalog;
+            needsCatalog=false;
           }
-          scopes=catalog;
-        }
-        for(const id of requested){
-          const scope=scopes.get(id);
-          if(!scope)continue;
-          try{
-            while(await deliverScopeNotifications(host,scope,notificationView,options))signal.throwIfAborted();
-          }catch(error){
-            if(error?.status!==403 && !['scope_deleted','history_unavailable'].includes(error?.code))throw error;
+          for(const id of requested){
+            const scope=scopes.get(id);
+            if(!scope)continue;
+            try{
+              while(await deliverScopeNotifications(host,scope,notificationView,options))signal.throwIfAborted();
+            }catch(error){
+              if(error?.status!==403 && !['scope_deleted','history_unavailable'].includes(error?.code))throw error;
+            }
+            requested.delete(id);
           }
+          break;
+        }catch(error){
+          if(signal.aborted)return;
+          console.warn('Notification delivery interrupted',error?.code??error?.name);
+          if(!['transport','unavailable'].includes(error?.code) && ![429,502,503,504].includes(error?.status))break;
+          await new Promise(resolve=>{
+            const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+            const timer=setTimeout(done,recoveryDelay);signal.addEventListener('abort',done,{once:true});
+            if(signal.aborted)done();
+          });
+          recoveryDelay=Math.min(recoveryDelay*2,30000);
         }
-        delay=500;
       }
-    }catch(error){
-      if(signal.aborted)return;
-      console.warn('Notification delivery interrupted',error?.code??error?.name);
     }
-    if(signal.aborted)return;
-    await new Promise(resolve=>{
-      const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
-      const timer=setTimeout(done,delay);
-      signal.addEventListener('abort',done,{once:true});
-    });
-    delay=Math.min(30000,delay*2);
-  }
+  }catch(error){if(!signal.aborted)console.warn('Notification event stream ended',error?.code??error?.name);}
 }
 export async function updateNotificationPresence(view) {
   if(latest?.state.generation!==view.generation || latest.state.phase!=='authenticated')return;

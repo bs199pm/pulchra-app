@@ -44,17 +44,20 @@ describe('Community discovery policy',()=>{
   await f.componentInstance.save();await f.whenStable();
   expect(request.mock.calls[4][1]).toMatchObject({kind:'set_discovery_policy',public:false,expected_policy_revision:'3'});
  });
- it('retries a failed read automatically and preserves the draft',async()=>{
+ it('recovers a failed read without another event and preserves the draft',async()=>{
   const f=TestBed.createComponent(CommunityDiscoveryComponent);await f.whenStable();
   f.nativeElement.querySelector('[data-visibility="public"]').click();await f.whenStable();
-  request.mockResolvedValueOnce({kind:'error',code:'unavailable'});
-  resyncs.next();await f.whenStable();
-  expect(f.nativeElement.textContent).toContain('Retrying automatically');
-  expect(f.componentInstance.canSave()).toBe(false);
-  await vi.waitFor(()=>expect(request).toHaveBeenCalledTimes(3),{timeout:3000});await f.whenStable();
+  vi.useFakeTimers();
+  try{
+   request.mockResolvedValueOnce({kind:'error',code:'unavailable'});
+   resyncs.next();TestBed.tick();await vi.advanceTimersByTimeAsync(0);TestBed.tick();
+   expect(f.componentInstance.canSave()).toBe(false);
+   await vi.advanceTimersByTimeAsync(2000);TestBed.tick();expect(request).toHaveBeenCalledTimes(3);
+   await vi.advanceTimersByTimeAsync(300000);expect(request).toHaveBeenCalledTimes(3);
+  }finally{vi.useRealTimers();}
   expect(f.nativeElement.querySelector('#community-discovery-visibility [aria-pressed=true]').getAttribute('data-visibility')).toBe('public');
   expect(f.componentInstance.canSave()).toBe(true);
-  expect(f.nativeElement.textContent).not.toContain('Retrying automatically');
+  expect(f.nativeElement.textContent).not.toContain('Waiting for an update');
   expect(ConfirmationService.prototype.confirm).not.toHaveBeenCalled();
  });
  it('reloads after a save conflict without silently resubmitting the draft',async()=>{

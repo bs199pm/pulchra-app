@@ -174,7 +174,7 @@ export class PostEmbedCardComponent {
       if (sequence === this.loadSequence) {
         this.unavailable.set(true);
         const channel = this.watchedOwnerChannel();
-        if (channel && (!(error instanceof ApiError) || ![403, 404].includes(error.status))) this.realtime.reconcileProfileOnNextRenewal(channel);
+        if (channel && (!(error instanceof ApiError) || ![403, 404].includes(error.status))) this.realtime.reconcileProfileOnNextEvent(channel);
       }
     } finally {
       if (sequence === this.loadSequence) {

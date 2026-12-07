@@ -5,7 +5,7 @@ import {CommunityCleanupClient, type CleanupRequest, type CleanupSettings} from 
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {accountTransition} from '@core/services/standard-library-bridge';
 import {newRequestId} from '@pulchra/standard-library/browser';
-import {MESSAGE_BOARD_NATIVE_CHANGES} from '@core/services/message-board-native-changes';
+import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 
 @Component({
   selector: 'app-channel-retention',
@@ -51,7 +51,7 @@ export class ChannelRetentionComponent {
   private readonly prototype = inject(PrototypeCoordinator);
   private readonly client = inject(CommunityCleanupClient);
   private readonly destroy = inject(DestroyRef);
-  private readonly changes = inject(MESSAGE_BOARD_NATIVE_CHANGES);
+  private readonly changes = inject(NATIVE_CATALOG_CHANGES);
   private readonly community = computed(() => this.prototype.activeCommunity()?.community_id);
   private readonly identity = computed(() => {const profile = this.prototype.profile();
     return profile?.state === 'ready' ? `${profile.identity_id}:${profile.device_id}` : null;});
@@ -76,24 +76,35 @@ export class ChannelRetentionComponent {
   private retryAutomatically(): void {
     this.clearRetry();
     if (!this.active() || this.destroy.destroyed) return;
+    const scope=this.scope();
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
+      if(!this.active() || this.destroy.destroyed || scope!==this.scope())return;
       if (this.pending()) void this.save(); else void this.load();
     }, this.retryDelay);
     this.retryDelay = Math.min(this.retryDelay * 2, 30000);
   }
+  private readonly refreshRequested = signal(false);
   constructor() {
     effect(() => {this.scope(); untracked(() => {
-      this.clearRetry(); this.retryDelay = 1000;
+      this.clearRetry();this.retryDelay=1000;
+      this.refreshRequested.set(false);
       this.state.set(null); this.denied.set(false); this.dirty.set(false); this.busy.set(false);
       this.pending.set(null); this.error.set(''); this.notice.set(''); void this.load();
     });});
     effect(() => {const active = this.active(); untracked(() => {
-      if (!active) this.clearRetry();
-      else if (this.pending()) void this.save(); else void this.load();
+      if (!active) {this.clearRetry();return;}
+      if (this.pending()) void this.save(); else void this.load();
     });});
-    const sub = this.changes.subscribe(() => {if (this.active() && !this.busy() && !this.pending()) void this.load();});
-    this.destroy.onDestroy(() => {sub.unsubscribe(); this.clearRetry();});
+    effect(() => {
+      if (!this.refreshRequested() || this.busy() || !this.active()) return;
+      untracked(() => {this.refreshRequested.set(false);if (this.pending()) void this.save();else void this.load();});
+    });
+    const sub = this.changes.subscribe(scopes => {
+      const scope=this.scope();
+      if (scopes===null || scopes.includes(scope.channel) || scopes.includes(scope.community??'')) this.refreshRequested.set(true);
+    });
+    this.destroy.onDestroy(() => {sub.unsubscribe();this.clearRetry();});
   }
   async load(): Promise<void> {
     const scope = this.scope(), epoch = ++this.readEpoch;
@@ -102,13 +113,13 @@ export class ChannelRetentionComponent {
     const result = await this.client.request(scope.community, {kind: 'read_channel_retention', channel_id: scope.channel});
     if (this.destroy.destroyed || scope !== this.scope() || epoch !== this.readEpoch) return;
     if (result.kind === 'cleanup') {
-      this.retryDelay = 1000; this.state.set(result); this.denied.set(false); this.error.set('');
+      this.retryDelay=1000;this.state.set(result); this.denied.set(false); this.error.set('');
       if (!this.dirty()) this.reset();
     } else if (result.kind === 'error' && result.code === 'unauthorized') {
       this.state.set(null); this.denied.set(true); this.pending.set(null); this.dirty.set(false);
     } else {
-      this.error.set('Waiting for the retention policy. Reconnecting automatically...');
-      this.retryAutomatically();
+      this.error.set('Retention policy is unavailable.');
+      if(result.kind==='error' && result.code==='unavailable')this.retryAutomatically();
     }
   }
   reset(): void {
@@ -121,18 +132,19 @@ export class ChannelRetentionComponent {
     const request = this.pending() ?? {kind: 'request_cleanup', recurring: true, operation_id: newRequestId(),
       expected_policy_revision: state.policy_revision, kinds: 15, channel_id: scope.channel,
       requested_ms: state.observed_ms, older_than_days: this.enabled() ? Number(this.days()) : null} satisfies CleanupRequest;
-    this.clearRetry(); this.pending.set(request); this.busy.set(true); this.error.set(''); this.notice.set(''); ++this.readEpoch;
+    this.clearRetry();this.pending.set(request); this.busy.set(true); this.error.set(''); this.notice.set(''); ++this.readEpoch;
     const result = await this.client.request(scope.community, request);
     if (this.destroy.destroyed || scope !== this.scope()) return;
     this.busy.set(false);
     if (result.kind === 'saved') {
-      this.retryDelay = 1000; this.pending.set(null); this.dirty.set(false); await this.load();
+      this.retryDelay=1000;this.pending.set(null); this.dirty.set(false); await this.load();
       if (scope === this.scope() && !this.destroy.destroyed) this.notice.set('Retention policy saved.');
     } else {
       const code = result.kind === 'error' ? result.code : 'unavailable';
       if (code === 'unavailable' || code === 'commit_ambiguous') {
-        this.error.set('Connection interrupted. Saving your changes automatically when it returns...');
-        this.retryAutomatically(); return;
+        this.error.set('Connection interrupted. Your changes will be retried automatically.');
+        this.retryAutomatically();
+        return;
       }
       this.pending.set(null);
       if (code === 'conflict' || code === 'unauthorized') await this.load();

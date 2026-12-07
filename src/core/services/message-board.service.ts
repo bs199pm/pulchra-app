@@ -50,6 +50,25 @@ import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 
 export type MessageBoardLoadState = 'loading' | 'ready' | 'unavailable';
 type LoadedMedia = {readonly presentation: Pick<MediaPresentation, 'display_name' | 'media_type' | 'byte_length'> & Partial<MediaPresentation>; readonly bytes: Uint8Array; readonly thumbnailUrl?: string | null};
+// On-demand renderer memory, never persisted. This is an accounting budget,
+// not a hard JavaScript heap limit; engine object overhead varies.
+const COMMUNITY_CACHE_BYTES = 500 * 1024 * 1024;
+function retainedBytes(value: unknown, seen = new Set<object>()): number {
+  if (typeof value === 'string') return 24 + value.length * 2;
+  if (typeof value === 'number' || typeof value === 'bigint') return 16;
+  if (typeof value === 'boolean') return 4;
+  if (value === null || typeof value !== 'object' || seen.has(value)) return 0;
+  seen.add(value);
+  if (ArrayBuffer.isView(value)) return 64 + value.byteLength;
+  if (value instanceof ArrayBuffer) return 32 + value.byteLength;
+  if (value instanceof Map) {
+    let bytes = 64;
+    for (const [key, item] of value) bytes += 32 + retainedBytes(key, seen) + retainedBytes(item, seen);
+    return bytes;
+  }
+  if (Array.isArray(value)) return 32 + value.reduce((bytes, item) => bytes + 8 + retainedBytes(item, seen), 0);
+  return 64 + Object.entries(value).reduce((bytes, [key, item]) => bytes + 16 + key.length * 2 + retainedBytes(item, seen), 0);
+}
 interface CachedMessagePage {
   session: string;
   messages: readonly BoardMessage[];
@@ -70,6 +89,7 @@ interface CachedMessagePage {
 }
 
 interface CachedCommunityView {
+  bytes: number;
   scope: string;
   community: string;
   catalogDirty: boolean;
@@ -734,14 +754,16 @@ export class MessageBoardService {
   }
 
   private trimMessagePages(): void {
-    const retained=()=>new Set([...this.messagePages.values(),...[...this.communityViews.values()].flatMap(view=>[view.page,...view.pages.values()])]);
-    let pages=retained();
-    while(pages.size>20 || [...pages].reduce((total,page)=>total+page.bytes,0)>32*1024*1024){
-      // Community snapshots also own page references; evict those before the
-      // active community's least-recently-used channel so the budget is global.
-      if(this.communityViews.size)this.communityViews.delete(this.communityViews.keys().next().value!);
-      else this.messagePages.delete(this.messagePages.keys().next().value!);
-      pages=retained();
+    const retained = () => new Set([...this.messagePages.values(),
+      ...[...this.communityViews.values()].flatMap(view => [view.page, ...view.pages.values()])]);
+    const bytes = () => [...retained()].reduce((total, page) => total + page.bytes, 0)
+      + [...this.communityViews.values()].reduce((total, view) => total + view.bytes, 0);
+    while (bytes() > COMMUNITY_CACHE_BYTES) {
+      // Inactive communities own page references too. Drop the oldest snapshot
+      // first, then the current community's least recently visited channels.
+      if (this.communityViews.size) this.communityViews.delete(this.communityViews.keys().next().value!);
+      else if (this.messagePages.size) this.messagePages.delete(this.messagePages.keys().next().value!);
+      else break;
     }
   }
 
@@ -777,7 +799,7 @@ export class MessageBoardService {
             if(!current()||!this.boardChannels().some(row=>row.channelID===channel.channelID&&this.canOpenChannel(row)))continue;
             const anonymous=page.messages.filter(row=>row.anonymous);
             this.messagePages.set(channel.channelID,{session,messages,anonymous,through:page.localThrough,before:page.nextBefore??null,
-              bytes:2*JSON.stringify([messages,anonymous]).length,posts:[],members:[],pins:[],reactions:[],attributions:new Map(),embeds:new Map(),
+              bytes:retainedBytes([messages,anonymous])+512,posts:[],members:[],pins:[],reactions:[],attributions:new Map(),embeds:new Map(),
               hasOlder:page.nextBefore!=null,dirty:false,metadataReady:false,pageCount:1});
             this.trimMessagePages();
           }catch{if(!current())return;/* Optional warming must not disrupt navigation. */}
@@ -789,9 +811,9 @@ export class MessageBoardService {
   private captureMessagePage(session: string): CachedMessagePage {
     const posts = this.v05PostRows();
     const ids = new Set(posts.map(post => post.post_id));
-    return {
+    const page: CachedMessagePage = {
       messages:this.centralMessages(),anonymous:this.centralAnonymous,through:this.centralThrough,before:this.centralHistory?.before??null,
-      bytes:2*JSON.stringify([this.centralMessages(),this.centralAnonymous]).length,
+      bytes:0,
       session, posts, members: this.v05MemberRows(),
       pins: this.v05PinRows().filter(row => ids.has(row.post_id)),
       reactions: this.v05ReactionRows().filter(row => ids.has(row.post_id)),
@@ -800,6 +822,8 @@ export class MessageBoardService {
       hasOlder: this.hasOlderMessages() || this.v05PostRows().length > posts.length,
       dirty: this.messagesNeedRefresh, metadataReady: this.messageMetadataReady, pageCount: this.messagePageCount,
     };
+    page.bytes = retainedBytes(page);
+    return page;
   }
 
   /** Navigation can use the live session's retained page; explicit refreshes still read. */
@@ -908,21 +932,25 @@ export class MessageBoardService {
       || this.loadedMessagesSession !== session || this.channelLoadStateValue() !== 'ready'
       || this.messageLoadStateValue() !== 'ready' || this.v05ChannelRows().find(row => row.channel_id === channelID)?.internal) return;
     this.communityViews.delete(session);
-    this.communityViews.set(session, {
+    const view: CachedCommunityView = {
+      bytes: 0,
       community: this.cachedCatalogCommunity,
       catalogDirty: this.catalogDirty, centralChannels: this.centralChannels(),
       scope, channels: this.v05ChannelRows(), groups: this.v05ChannelGroupRows(), settings: this.channelSettings(),
       icons: new Map(this.initialIconPresentations), capabilities: this.v05Capabilities(), profileID: this.selectedProfileID(),
       creationAccess: this.creationAccess(), communityAccess: this.communityAccess(), unread: this.unreadCounts(),
       channelID, page: this.captureMessagePage(session), pages: new Map(this.messagePages),
-    });
+    };
+    // Pages have their own accounting and can be shared by several snapshots.
+    const {page, pages, ...metadata} = view;
+    view.bytes = retainedBytes(metadata) + 64 + pages.size * 96;
+    this.communityViews.set(session, view);
     this.trimMessagePages();
   }
 
   private restoreCommunityView(session: string): boolean {
     const cached = this.communityViews.get(session);
     this.communityViews.delete(session);
-    while (this.communityViews.size > 4) this.communityViews.delete(this.communityViews.keys().next().value!);
     if (!cached || !this.ui.unlocked() || this.cacheAccount !== accountTransition) return false;
     this.centralChannels.set(cached.centralChannels);
     this.cachedCatalogCommunity = cached.community;
@@ -1107,15 +1135,17 @@ export class MessageBoardService {
 
   private async watchChannelCatalog(signal: AbortSignal) {
     try {
-      for await (const scopes of centralHost().notification.scopeChanges({signal})) {
+      for await (const scopes of this.readHost().notification.scopeChanges({signal})) {
         if (signal.aborted) return;
         for (const cached of this.communityViews.values()) {
           if (scopes === null || scopes.includes(cached.community) || cached.centralChannels.some(channel => scopes.includes(channel.channelID))) cached.catalogDirty = true;
         }
-        const community = this.cachedCatalogCommunity;
+        const community = this.prototype.activeCommunity()?.community_id;
+        if (!community) continue;
         if (scopes !== null && !scopes.includes(community) && !scopes.some(id => this.pendingChannelScopes.has(id))) continue;
         this.catalogDirty = true;
-        if (this.ui.changingCommunity?.() || !this.ui.unlocked() || this.channelCatalogScope() !== this.channelScope()) continue;
+        if (this.ui.changingCommunity?.() || !this.ui.unlocked() ||
+            (!this.boardProjectionObserved && this.channelCatalogScope() !== this.channelScope())) continue;
         await this.refreshChannels(true);
       }
     } catch (error) {
@@ -1137,7 +1167,7 @@ export class MessageBoardService {
     if (!community) {this.v05ChannelGroupRows.set([]);this.groupCatalogRevision=null;this.centralChannels.set([]);this.channelLoadStateValue.set('unavailable');return;}
     try {
       const client = this.readHost();
-      let retryMetadata = false;
+      let retryMetadata = false, retryGroups = false;
       const readChannelPage = async (after: number) => {
         const query = {parentScopeId: community, after};
         const page = await client.channel.list(query);
@@ -1163,6 +1193,8 @@ export class MessageBoardService {
         // channels whose independent access and catalog reads still succeed.
         this.readChannelGroups(community).catch(error => {
           if (current()) reportError(error, 'message-board.channel-groups');
+          retryGroups = error instanceof CentralHostError &&
+            (['unavailable','transport','catalog_changed'].includes(error.code) || error.status === 429 || (error.status ?? 0) >= 500);
           return null;
         }),
         readChannelPage(0),
@@ -1202,7 +1234,7 @@ export class MessageBoardService {
       this.retainValidSelection();
       this.pendingChannelScopes = pendingChannels;
       this.channelLoadStateValue.set(pendingChannels.size && channels.length === 0 ? 'unavailable' : 'ready');
-      this.channelRecoveryAttempts.update(attempts => !groupPage || retryMetadata && pendingChannels.size ? attempts + 1 : 0);
+      this.channelRecoveryAttempts.update(attempts => retryGroups || retryMetadata && pendingChannels.size ? attempts + 1 : 0);
       // Newly discovered channels need a read state even when the catalog was
       // refreshed in the background (for example, a bot creating channels).
       // Preserve known counts on unrelated category/role changes.
@@ -1217,7 +1249,7 @@ export class MessageBoardService {
         this.communityAccess.set(null);
         this.v05ChannelGroupRows.set([]);this.groupCatalogRevision=null;this.centralChannels.set([]);this.channelLoadStateValue.set('unavailable');
       }
-      this.channelRecoveryAttempts.update(n => n + 1);
+      this.channelRecoveryAttempts.update(n => transient ? n + 1 : 0);
       reportError(error,'message-board.central-channels');
     }
   }
@@ -1253,41 +1285,62 @@ export class MessageBoardService {
       && session === accountTransition && this.ui.unlocked() && channel?.channelID === this.selectedChannel()?.channelID;
     if (!channel) {this.anonymous.select('');this.stopCentralMessages();this.centralMessages.set([]);this.messageLoadStateValue.set('ready');return;}
     if (this.loadedMessagesChannelID !== channel.channelID) {this.clearCentralReactions();this.messageLoadStateValue.set('loading');}
-    try {
-      const client = centralHost();
-      if (syncFirst) {
-        const options={signal:read.signal,catchUp:true};
-        const cold=this.loadedMessagesChannelID!==channel.channelID || this.loadedMessagesSession!==this.boardSession();
-        const first=await client.message.sync(channel.channelID,options);
+    let recoveryDelay=500;
+    while(current()) {
+      try {
+        const client = centralHost();
+        if (syncFirst) {
+          const options={signal:read.signal,catchUp:true};
+          const cold=this.loadedMessagesChannelID!==channel.channelID || this.loadedMessagesSession!==this.boardSession();
+          const first=await client.message.sync(channel.channelID,options);
+          if (!current()) return;
+          // On a cold open, include the next available window in the initial
+          // history view. The live watcher continues any larger backlog.
+          if (cold && 'hasMore' in first && first.hasMore) await client.message.sync(channel.channelID,options);
+          syncFirst=false;
+        }
+        let before:string|null=null;
+        let through='0';const messages:CentralMessage[]=[];
+        for(let i=0;i<this.messagePageCount;i++){
+          const page=await client.message.history({scopeId:channel.channelID,before},{signal:read.signal});
+          if(!current())return;
+          messages.unshift(...page.messages);through=page.localThrough;before=page.nextBefore??null;
+          if(before===null)break;
+        }
         if (!current()) return;
-        // On a cold open, include the next available window in the initial
-        // history view. The live watcher continues any larger backlog.
-        if (cold && 'hasMore' in first && first.hasMore) await client.message.sync(channel.channelID,options);
-      }
-      let before:string|null=null;
-      let through='0';const messages:CentralMessage[]=[];
-      for(let i=0;i<this.messagePageCount;i++){
-        const page=await client.message.history({scopeId:channel.channelID,before},{signal:read.signal});
+        this.centralHistory={scope:channel.channelID,session,before};this.hasOlderMessages.set(before!==null);
+        this.centralThrough=through;this.centralAnonymous=messages.filter(row=>row.anonymous);
+        this.anonymous.select(this.conversationChannel()?.channelID===channel.channelID?'':channel.channelID);this.anonymous.acceptMessages(channel.channelID,messages);
+        const projected=await this.channelMessages(channel.channelID,messages,read.signal);
         if(!current())return;
-        messages.unshift(...page.messages);through=page.localThrough;before=page.nextBefore??null;
-        if(before===null)break;
+        this.centralMessages.set(projected);this.reconcileSentMessages(projected);
+        this.loadedMessagesChannelID=channel.channelID;this.loadedMessagesSession=this.boardSession();
+        this.messagesNeedRefresh=false;this.messageLoadStateValue.set('ready');
+        void this.refreshUnreadCounts([channel.channelID]);
+        this.watchCentralMessages(channel.channelID,through);
+        this.schedulePreload();
+        return;
+      } catch(error) {
+        if (!current()) return;
+        if(error instanceof CentralHostError && (['transport','unavailable'].includes(error.code)
+          || [429,502,503,504].includes(error.status ?? 0))) {
+          this.messageLoadStateValue.set('unavailable');
+          reportError(error,'message-board.central-messages');
+          // Only an unfinished history load retries. Navigation/locking cancels
+          // its wait; a completed load returns to the live event subscription.
+          await new Promise<void>(resolve=>{
+            const done=()=>{clearTimeout(timer);read.signal.removeEventListener('abort',done);resolve();};
+            const timer=setTimeout(done,recoveryDelay);
+            read.signal.addEventListener('abort',done,{once:true});
+            if(read.signal.aborted)done();
+          });
+          recoveryDelay=Math.min(recoveryDelay*2,30000);
+          continue;
+        }
+        this.anonymous.invalidateMessages(channel.channelID);this.stopCentralMessages();this.centralMessages.set([]);this.messageLoadStateValue.set('unavailable');
+        reportError(error,'message-board.central-messages');
+        return;
       }
-      if (!current()) return;
-      this.centralHistory={scope:channel.channelID,session,before};this.hasOlderMessages.set(before!==null);
-      this.centralThrough=through;this.centralAnonymous=messages.filter(row=>row.anonymous);
-      this.anonymous.select(this.conversationChannel()?.channelID===channel.channelID?'':channel.channelID);this.anonymous.acceptMessages(channel.channelID,messages);
-      const projected=await this.channelMessages(channel.channelID,messages,read.signal);
-      if(!current())return;
-      this.centralMessages.set(projected);this.reconcileSentMessages(projected);
-      this.loadedMessagesChannelID=channel.channelID;this.loadedMessagesSession=this.boardSession();
-      this.messagesNeedRefresh=false;this.messageLoadStateValue.set('ready');
-      void this.refreshUnreadCounts([channel.channelID]);
-      this.watchCentralMessages(channel.channelID,through);
-      this.schedulePreload();
-    } catch(error) {
-      if (!current()) return;
-      this.anonymous.invalidateMessages(channel.channelID);this.stopCentralMessages();this.centralMessages.set([]);this.messageLoadStateValue.set('unavailable');
-      reportError(error,'message-board.central-messages');
     }
   }
 

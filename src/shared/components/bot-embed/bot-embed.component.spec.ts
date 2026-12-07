@@ -30,12 +30,18 @@ describe('Bot embed security boundary', () => {
     }
   });
   const command = {bot, revision: 'cd'.repeat(32), name: 'ping', description: 'Ping', options: []};
-  let commands: {embeds: ReturnType<typeof vi.fn>; prepareInteraction: ReturnType<typeof vi.fn>; status: ReturnType<typeof vi.fn>; catalog: ReturnType<typeof vi.fn>; prepare: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; embedChannels: ReturnType<typeof vi.fn>};
+  let commands: {watch: ReturnType<typeof vi.fn>; embeds: ReturnType<typeof vi.fn>; prepareInteraction: ReturnType<typeof vi.fn>; status: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>; catalog: ReturnType<typeof vi.fn>; prepare: ReturnType<typeof vi.fn>; submit: ReturnType<typeof vi.fn>; embedChannels: ReturnType<typeof vi.fn>};
   beforeEach(() => {
-    commands = {embeds: vi.fn().mockResolvedValue(new Map()), prepareInteraction: vi.fn().mockImplementation((_channel, bot, source, action_id, arguments_) =>
+    commands = {watch: vi.fn(async function*(invocation: string, interaction: boolean, _submitted: unknown, signal: AbortSignal) {
+      yield await commands.status(invocation, interaction);
+      await new Promise<void>(resolve => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', () => resolve(), {once: true});
+      });
+    }), embeds: vi.fn().mockResolvedValue(new Map()), prepareInteraction: vi.fn().mockImplementation((_channel, bot, source, action_id, arguments_) =>
       ({kind: 'write', operation_id: 'interaction', action: {kind: 'interact', bot, source, action_id, arguments: arguments_, expires_at_ms: Date.now() + 60_000}})),
       status: vi.fn().mockResolvedValue({state: 'completed', responseID: 'updated', reply: null}), catalog: vi.fn().mockResolvedValue({canUse: true, commands: [command]}),
-      prepare: vi.fn().mockImplementation((_channel, _command, values) => ({operation_id: 'stable-attempt', action: {kind: 'invoke', arguments: values}})),
+      prepare: vi.fn().mockImplementation((_channel, _command, values) => ({operation_id: 'stable-attempt', action: {kind: 'invoke', arguments: values, expires_at_ms: Date.now() + 60_000}})),
       submit: vi.fn().mockResolvedValue('accepted'), embedChannels: vi.fn().mockResolvedValue({rows: [{id: '34'.repeat(32), name: 'General'}], next: null})};
     TestBed.configureTestingModule({providers: [{provide: BotCommandsService, useValue: commands}, {provide: BotCommandTimelineService, useValue: {track: vi.fn(), trackInteraction: vi.fn(), refreshCard: vi.fn().mockResolvedValue(undefined)}}]});
   });
@@ -68,6 +74,12 @@ describe('Bot embed security boundary', () => {
     } finally {fixture.destroy();for(const resolve of pending)resolve({state:'completed'});vi.unstubAllGlobals();}
   });
   it('keeps a pending callback busy through unchanged private-card refreshes until the reset preview arrives', async () => {
+    let receiptEvent!: () => void;
+    commands.watch.mockImplementation(async function*() {
+      yield await commands.status();
+      await new Promise<void>(resolve => {receiptEvent = resolve;});
+      yield {state: 'completed'};
+    });
     let pending!: (value: {state: string}) => void;
     commands.status.mockReturnValueOnce(new Promise(resolve => {pending = resolve;}));
     const card = node('div', [node('button', [text('Reset community')], {id: 'reset', action: {id: 'reset', required_permissions: '0'}})],
@@ -85,6 +97,7 @@ describe('Bot embed security boundary', () => {
       await fixture.whenStable();
       expect(fixture.componentInstance.busy()).toBe(true);
       expect(root.querySelector<HTMLButtonElement>('button')!.disabled).toBe(true);
+      receiptEvent();
       await vi.waitFor(() => expect(root.textContent).toContain('Review reset'));
       expect(fixture.componentInstance.busy()).toBe(false);
     } finally {fixture.destroy();}
@@ -235,7 +248,7 @@ describe('Bot embed security boundary', () => {
       expect(root.querySelector('#embed-out')?.textContent).toBe('Calculated');
       complete(kind === 'action' ? {state: 'completed'} : {canUse: true, commands: [command]}); await fixture.whenStable();
       expect(commands.submit).toHaveBeenCalledOnce();
-      if (kind === 'action') expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledOnce();
+      if (kind === 'action') await vi.waitFor(() => expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledOnce());
       fixture.destroy();
     } finally {vi.restoreAllMocks(); vi.unstubAllGlobals();}
   });
@@ -435,6 +448,30 @@ describe('Bot embed security boundary', () => {
     const reset = structuredClone(next); reset.children[0].value_revision = 'reply';
     fixture.componentRef.setInput('message', message(reset)); await fixture.whenStable();
     expect(select.value).toBe('a');
+  });
+  it('waits for a receipt event without polling a pending interaction', async () => {
+    const {fixture, root} = await mount(message(eventCard()));
+    let complete!: () => void;
+    let watching!: AbortSignal;
+    commands.watch.mockImplementation(async function*(_id: string, _interaction: boolean, _submitted: unknown, signal: AbortSignal) {
+      watching = signal;
+      yield {state: 'pending'};
+      await new Promise<void>(resolve => {complete = resolve;});
+      yield {state: 'completed', responseID: 'updated', reply: null};
+    });
+    vi.useFakeTimers();
+    try {
+      root.querySelector('input')!.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(commands.watch).toHaveBeenCalledTimes(1);
+      expect(commands.status).not.toHaveBeenCalled();
+      expect(TestBed.inject(BotCommandTimelineService).refreshCard).not.toHaveBeenCalled();
+      complete();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledOnce();
+      fixture.destroy();
+      expect(watching.aborted).toBe(true);
+    } finally {fixture.destroy(); vi.useRealTimers();}
   });
   it('rejects an event response from an invalidated instance after its message becomes ready again', async () => {
     let resolve!: (value: unknown) => void;

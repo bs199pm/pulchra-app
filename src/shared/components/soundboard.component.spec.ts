@@ -1,3 +1,4 @@
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {CommunitySoundbiteService} from '@core/services/community-soundbite.service';
@@ -6,6 +7,43 @@ import {NativeDialogTracker} from '@core/services/native-dialog-tracker';
 import {SoundboardComponent} from './soundboard.component';
 
 describe('Soundboard upload dialogs', () => {
+  it('recovers previews without repeating a successful catalog read and cancels on close',async()=>{
+    vi.useFakeTimers();
+    const entries=signal([{id:'sound',name:'chime'}]),refresh=vi.fn().mockResolvedValue(undefined);
+    const getMedia=vi.fn().mockRejectedValueOnce(new CentralHostError('unavailable')).mockResolvedValue({audio:new Uint8Array([1]),image:''});
+    TestBed.configureTestingModule({providers:[
+      {provide:CommunitySoundbiteService,useValue:{scopeToken:signal(0),available:signal(true),entries,images:signal(new Map()),refresh,getMedia}},
+      {provide:CallAudioPlaybackService,useValue:{}},
+    ]});
+    const fixture=TestBed.createComponent(SoundboardComponent);
+    try{
+      TestBed.tick();await vi.advanceTimersByTimeAsync(1000);TestBed.tick();
+      expect(getMedia).toHaveBeenCalledTimes(2);expect(refresh).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(300000);expect(getMedia).toHaveBeenCalledTimes(2);
+      getMedia.mockRejectedValue(new CentralHostError('unavailable'));
+      entries.set([{id:'next',name:'next'}]);TestBed.tick();await vi.advanceTimersByTimeAsync(0);
+      fixture.destroy();const count=getMedia.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(300000);expect(getMedia).toHaveBeenCalledTimes(count);
+    }finally{fixture.destroy();vi.useRealTimers();}
+  });
+  it('recovers a failed catalog without an event and keeps successful thumbnails idle',async()=>{
+    vi.useFakeTimers();
+    const entries=signal<{id:string;name:string}[]>([]),refresh=vi.fn().mockRejectedValueOnce(new CentralHostError('unavailable')).mockResolvedValue(undefined);
+    const getMedia=vi.fn().mockResolvedValue({audio:new Uint8Array([1]),image:''});
+    TestBed.configureTestingModule({providers:[
+      {provide:CommunitySoundbiteService,useValue:{scopeToken:signal(0),available:signal(true),entries,images:signal(new Map()),refresh,getMedia}},
+      {provide:CallAudioPlaybackService,useValue:{}},
+    ]});
+    const fixture=TestBed.createComponent(SoundboardComponent);TestBed.tick();await vi.advanceTimersByTimeAsync(0);
+    try{
+      await vi.advanceTimersByTimeAsync(1000);TestBed.tick();expect(refresh).toHaveBeenCalledTimes(2);
+      const count=refresh.mock.calls.length;await vi.advanceTimersByTimeAsync(300000);expect(refresh).toHaveBeenCalledTimes(count);
+      entries.set([{id:'sound',name:'chime'}]);TestBed.tick();await vi.advanceTimersByTimeAsync(0);
+      expect(getMedia).toHaveBeenCalledWith('sound');expect(refresh).toHaveBeenCalledTimes(count);
+      fixture.destroy();entries.set([{id:'late',name:'late'}]);TestBed.tick();expect(getMedia).not.toHaveBeenCalledWith('late');
+    }finally{fixture.destroy();vi.useRealTimers();}
+  });
+
   it('offers a visible preview that plays locally without sending to the call', async () => {
     const audio = new Uint8Array([1, 2, 3]);
     const playback = {prepare: vi.fn(), playSoundbite: vi.fn().mockResolvedValue(undefined)};

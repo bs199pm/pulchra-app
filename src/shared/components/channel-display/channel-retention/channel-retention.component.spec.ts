@@ -1,13 +1,42 @@
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {EMPTY} from 'rxjs';
+import {EMPTY, Subject} from 'rxjs';
 import {describe, it, expect, vi} from 'vitest';
 import {ChannelRetentionComponent} from './channel-retention.component';
 import {CommunityCleanupClient} from '@core/services/community-cleanup-client';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
-import {MESSAGE_BOARD_NATIVE_CHANGES} from '@core/services/message-board-native-changes';
+import {MESSAGE_BOARD_NATIVE_CHANGES, NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 
 describe('Channel retention settings', () => {
+  it('recovers failed reads and uncertain saves without another event then stays idle',async()=>{
+    const changes=new Subject<readonly string[]|null>();
+    let available=false, saved=false, failSave=true;
+    const request=vi.fn(async(_community:string,operation:any)=>{
+      if(operation.kind==='read_channel_retention')return available?{kind:'cleanup',policy_revision:'1',observed_ms:'0',channels:[],retention_days:{channel:saved?7:null}}:{kind:'error',code:'unavailable'};
+      if(failSave)return {kind:'error',code:'commit_ambiguous'};
+      saved=true;return {kind:'saved',operation_id:operation.operation_id};
+    });
+    TestBed.configureTestingModule({imports:[ChannelRetentionComponent],providers:[
+      {provide:CommunityCleanupClient,useValue:{request}},
+      {provide:PrototypeCoordinator,useValue:{activeCommunity:signal({community_id:'community'}),profile:signal(null)}},
+      {provide:MESSAGE_BOARD_NATIVE_CHANGES,useValue:EMPTY},{provide:NATIVE_CATALOG_CHANGES,useValue:changes},
+    ]});
+    vi.useFakeTimers();
+    const fixture=TestBed.createComponent(ChannelRetentionComponent);fixture.componentRef.setInput('channelID','channel');
+    TestBed.tick();await vi.advanceTimersByTimeAsync(0);TestBed.tick();
+    try{
+      const initial=request.mock.calls.length;
+      available=true;changes.next(['unrelated']);await vi.advanceTimersByTimeAsync(0);expect(request).toHaveBeenCalledTimes(initial);
+      await vi.advanceTimersByTimeAsync(1000);TestBed.tick();expect(fixture.componentInstance.state()).not.toBeNull();
+      fixture.componentInstance.enabled.set(true);fixture.componentInstance.days.set('7');await fixture.componentInstance.save();
+      const pending=fixture.componentInstance.pending(),count=request.mock.calls.length;expect(pending).not.toBeNull();
+      failSave=false;await vi.advanceTimersByTimeAsync(1000);TestBed.tick();
+      expect(saved).toBe(true);expect(fixture.componentInstance.pending()).toBeNull();
+      expect(request.mock.calls.filter(([,op])=>op.kind==='request_cleanup').map(([,op])=>op)).toEqual([pending,pending]);
+      const healthy=request.mock.calls.length;await vi.advanceTimersByTimeAsync(300000);expect(request).toHaveBeenCalledTimes(healthy);
+      fixture.destroy();const final=request.mock.calls.length;changes.next(null);expect(request).toHaveBeenCalledTimes(final);
+    }finally{fixture.destroy();vi.useRealTimers();}
+  });
   it('starts off, saves a limit, reloads it, and disables future expiration', async () => {
     const channel = '11'.repeat(32);
     let days: number | null = null, revision = 1;
@@ -22,6 +51,7 @@ describe('Channel retention settings', () => {
       {provide: CommunityCleanupClient, useValue: {request}},
       {provide: PrototypeCoordinator, useValue: {activeCommunity: signal({community_id: 'community'}), profile: signal(null)}},
       {provide: MESSAGE_BOARD_NATIVE_CHANGES, useValue: EMPTY},
+      {provide: NATIVE_CATALOG_CHANGES, useValue: EMPTY},
     ]});
     const fixture = TestBed.createComponent(ChannelRetentionComponent);
     fixture.componentRef.setInput('channelID', 'channel05_' + channel);

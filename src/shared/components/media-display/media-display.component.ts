@@ -1,3 +1,4 @@
+import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {mediaUrl} from '@core/runtime/client.mjs';
 import {mediaTransitionOrigin} from './media-transition-origin';
 import {reportError} from '@core/services/report-error';
@@ -374,6 +375,16 @@ export class MediaDisplay {
   retry(): void { this.retrySequence.update(value => value + 1); }
 
   constructor() {
+    let retryAfterRead=false;
+    const changes=inject(NATIVE_CATALOG_CHANGES).subscribe(scopes=>{
+      if(!this.channelIcon() || !['unavailable','loading'].includes(this.view().state))return;
+      const channel=this.channelID()?.replace(/^channel05_/,'');
+      const community=this.boards.prototype.activeCommunity()?.community_id;
+      if(scopes===null || scopes.includes(channel??'') || scopes.includes(community??'')) {
+        if(this.view().state==='loading')retryAfterRead=true;else this.retry();
+      }
+    });
+    this.destroyRef.onDestroy(()=>changes.unsubscribe());
     this.destroyRef.onDestroy(() => this.stopAudioAnimation());
     effect(onCleanup => {
       const media = this.readyView();
@@ -401,6 +412,7 @@ export class MediaDisplay {
     });
     this.destroyRef.onDestroy(() => this.closeViewer?.());
     effect((onCleanup) => {
+      retryAfterRead=false;
       const mediaID = this.mediaID();
       const channelID = this.channelID();
       const animate = this.animate();
@@ -459,6 +471,7 @@ export class MediaDisplay {
         for (let attempt = 0; !cancelled; attempt++) {
           const loaded = await read().catch(error => { reportError(error, 'media-display:read'); return null; });
           if (loaded !== null || cancelled || attempt === retryDelays.length) return loaded;
+          if(retryAfterRead){retryAfterRead=false;continue;}
           await new Promise<void>(resolve => {
             const timer = window.setTimeout(resolve, retryDelays[attempt]);
             cancelRetry = () => { window.clearTimeout(timer); resolve(); };
@@ -472,6 +485,7 @@ export class MediaDisplay {
         if (loaded === null) {
           this.view.set({state: 'unavailable'});
           this.sizeReady.set(true);
+          if(retryAfterRead){retryAfterRead=false;this.retry();}
           return;
         }
         if (mediaKind(loaded.presentation.media_type) === 'image') {
