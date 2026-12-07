@@ -1,4 +1,5 @@
 import {CommunityInvitePolicyClient} from '@core/services/community-invite-policy-client';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {CommunityDownloads} from '@core/services/community-downloads';
 import {provideFixtureAuthenticationClient} from '@core/services/authentication-client';
 import { TestBed } from '@angular/core/testing';
@@ -611,6 +612,39 @@ describe('Prototype', () => {
     expect(TestBed.inject(Router).url).toBe('/a/c/community_garden');
   });
 
+  it('automatically opens the empty hub after a transient profile read failure', async () => {
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
+    });
+    fake.profile = {...fake.profile, state: 'ready', network_id: null};
+    fake.communities = [];
+    const read = vi.spyOn(fake, 'profileState').mockRejectedValueOnce(new CentralHostError('transport'));
+    const fixture = TestBed.createComponent(Prototype);
+    await fixture.whenStable();
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(fixture.nativeElement.querySelector('app-community-hub')).not.toBeNull();
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).not.toContain('Try again');
+    expect(TestBed.inject(PrototypeCoordinator).error()).toBeNull();
+  });
+
+  it('opens the empty hub for a signed-in account with no communities', async () => {
+    TestBed.overrideProvider(ActivatedRoute, {
+      useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
+    });
+    fake.profile = {...fake.profile, state: 'ready', network_id: null};
+    fake.communities = [];
+    const fixture = TestBed.createComponent(Prototype);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('app-community-hub')).not.toBeNull();
+    expect(root.querySelector('.community-load-state')).toBeNull();
+    expect(root.textContent).not.toContain('Checking this computer');
+    expect(TestBed.inject(PrototypeCoordinator).error()).toBeNull();
+  });
+
   it('uses the community hub as the authenticated prototype route', async () => {
     TestBed.overrideProvider(ActivatedRoute, {
       useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
@@ -904,7 +938,10 @@ describe('Prototype', () => {
     expect(root.textContent).not.toContain('Nothing was changed');
     expect(root.textContent).not.toContain('hostile native detail');
     expect(root.textContent).not.toContain('C:\\private');
-    expect(root.textContent).toContain('Checking this computer');
+    expect(root.textContent).not.toContain('Checking this computer');
+    expect(root.querySelector('.loading-card')).toBeNull();
+    expect(root.textContent).toContain('Communities are temporarily unavailable.');
+    expect(findOptionalButton(root, 'Retry')).toBeUndefined();
     expect(findOptionalButton(root, 'Create community')).toBeUndefined();
     expect(findOptionalButton(root, 'Open invitation file')).toBeUndefined();
     expect(findOptionalButton(root, 'Connect to other computer')).toBeUndefined();

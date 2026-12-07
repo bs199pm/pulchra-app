@@ -403,8 +403,16 @@ summary {
   margin: 0.3rem 0 0;
 }
 
-.completion-card,
-.loading-card {
+.community-load-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem;
+  color: var(--muted-foreground);
+}
+
+.completion-card {
   max-width: 42rem;
   text-align: center;
   justify-self: center;

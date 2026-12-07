@@ -244,8 +244,8 @@ export class AppShell implements OnInit {
       if (!authenticated && !onLogin) {
         untracked(() => void this.router.navigateByUrl('/login', {replaceUrl: true}));
       } else if (authenticated && onLogin) {
-        const destination = this.appReady() ? '/message-boards'
-          : this.prototype.profile()?.state === 'missing' ? '/profile' : '/community-hub';
+        const destination = this.appReady() && this.prototype.profile()?.network_id ? '/message-boards'
+          : this.prototype.communities().length === 0 ? '/profile' : '/community-hub';
         untracked(() => void this.router.navigateByUrl(destination, {replaceUrl: true}));
       }
     });
@@ -492,14 +492,14 @@ export class AppShell implements OnInit {
 
   private async restoreFromFocusShield(retainedSession: boolean): Promise<void> {
     this.focusLockPhase.set('unlocking');
-    const hasNoActiveCommunity = this.prototype.profile()?.state === 'missing';
+    const hasNoActiveCommunity = this.prototype.communities().length === 0;
     // Resume already authenticated and opened Core. Metadata is not an unlock gate.
     if (!retainedSession) void this.prototype.refresh();
     if (this.prototype.profile()?.state === 'ready') this.prototype.startAutomaticConnection();
     this.focusLockActive.set(false);
     this.retainFocusView.set(false);
     if (this.focusReturnUrl === '/' || this.focusReturnUrl?.split(/[?#]/u)[0] === '/login') {
-      this.focusReturnUrl = this.appReady() ? '/message-boards' : hasNoActiveCommunity ? '/profile' : '/community-hub';
+      this.focusReturnUrl = this.appReady() && this.prototype.profile()?.network_id ? '/message-boards' : hasNoActiveCommunity ? '/profile' : '/community-hub';
     }
     await this.restorePreviousRoute();
     if (!this.focusLockActive()) await this.calls.resumeFromFocus();
@@ -590,7 +590,7 @@ export class AppShell implements OnInit {
         if (lifecycle !== this.accountLifecycle) return;
         if (this.prototype.profile()?.state === 'ready') this.prototype.startAutomaticConnection();
         if (this.initialRouteUrl === '/' || this.initialRouteUrl.split(/[?#]/u)[0] === '/login') {
-          await this.router.navigateByUrl(this.appReady() ? '/message-boards' : this.prototype.profile()?.state === 'missing' ? '/profile' : '/community-hub', {replaceUrl: true});
+          await this.router.navigateByUrl(this.appReady() && this.prototype.profile()?.network_id ? '/message-boards' : this.prototype.communities().length === 0 ? '/profile' : '/community-hub', {replaceUrl: true});
         }
         return;
       }

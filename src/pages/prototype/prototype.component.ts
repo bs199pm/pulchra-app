@@ -71,7 +71,7 @@ export class Prototype implements OnInit {
       this.lastHubError = null;
       return;
     }
-    if (this.communityHubVisible() && error !== this.lastHubError) {
+    if (this.communityHubVisible() && this.prototype.profile() && error !== this.lastHubError) {
       this.lastHubError = error;
       this.appNotifications.sendAppNotification({level: 'error', message: error, important: true});
     }

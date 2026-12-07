@@ -510,7 +510,7 @@ describe('App shell', () => {
     const verify=vi.spyOn(auth,'verifyFocusUnlock');
     vi.spyOn(TestBed.inject(UiCoordinator),'resumeSession').mockResolvedValue({kind:'ready',api_info:null,node:null});
     const refresh=vi.spyOn(TestBed.inject(PrototypeCoordinator),'refresh').mockResolvedValue();
-    vi.spyOn(TestBed.inject(PrototypeCoordinator),'profile').mockReturnValue(await TestBed.inject(PROTOTYPE_CLIENT).profileState());
+    vi.spyOn(TestBed.inject(PrototypeCoordinator),'profile').mockReturnValue({...await TestBed.inject(PROTOTYPE_CLIENT).profileState(), state:'ready', network_id:null});
     const fixture=TestBed.createComponent(AppShell);await fixture.whenStable();
     expect(TestBed.inject(MessageBoardService).accountUsername()).toBe('alice');
     expect(refresh).toHaveBeenCalledOnce();expect(verify).not.toHaveBeenCalled();

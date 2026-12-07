@@ -112,6 +112,7 @@ class FakeAuthenticationClient implements AuthenticationClient {
 }
 
 class FakePrototypeCoordinator {
+  readonly communities = signal<readonly {community_id: string}[]>([]);
   readonly requestedSetupView = signal('home').asReadonly();
   private readonly profileState = signal<PrototypeProfileState | null>(READY_PROFILE);
   readonly profile = this.profileState.asReadonly();
@@ -428,8 +429,8 @@ describe('LoginPage', () => {
         focusPin: null,
       },
     ]);
-    expect(TestBed.inject(Router).url).toBe('/community-hub');
-    expect(fixture.nativeElement.textContent).toContain('Community setup marker');
+    expect(TestBed.inject(Router).url).toBe('/profile');
+    expect(fixture.nativeElement.textContent).toContain('Own profile marker');
     const root = fixture.nativeElement as HTMLElement;
     const backdrop = root.querySelector<HTMLElement>('.account-backdrop');
     const onboarding = root.querySelector<HTMLElement>('.account-onboarding');
@@ -540,8 +541,9 @@ describe('LoginPage', () => {
     expect(TestBed.inject(Router).url).toBe('/login');
   });
 
-  it('returns an authenticated account without a selected community to its hub',async()=>{
+  it.each([0, 1])('opens the correct account destination with %i communities and no selection',async count=>{
     prototype.setProfile({...MISSING_PROFILE,state:'ready',disposable:false});
+    prototype.communities.set(count ? [{community_id:'joined'}] : []);
     ui.unlockCapability = false;
     vi.spyOn(ui,'unlock').mockResolvedValue(true);
     const fixture=TestBed.createComponent(LoginPage);await fixture.whenStable();
@@ -550,7 +552,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.account-form button[type="submit"]').disabled).toBe(false);
     clickButton(fixture.nativeElement,'Login');await fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe('/community-hub');
+    expect(TestBed.inject(Router).url).toBe(count ? '/community-hub' : '/profile');
     expect(TestBed.inject(MessageBoardService).initialize).not.toHaveBeenCalled();
   });
 

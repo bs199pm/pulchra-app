@@ -1,4 +1,5 @@
 import {AccountPresenceService} from '../account-presence.service';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {TestBed} from '@angular/core/testing';
 import {signal} from '@angular/core';
 import {PROTOTYPE_CLIENT, type CommunitySummary, type PrototypeProfileState, type PublicCommunitySearch} from '@core/interfaces/prototype-api';
@@ -32,6 +33,52 @@ describe('PrototypeCoordinator community switching', () => {
     const reads = client.profileState.mock.calls.length;
     await coordinator.initialize();
     expect(client.profileState).toHaveBeenCalledTimes(reads);
+  });
+
+  it('automatically recovers a transient profile failure without reloading successful metadata', async () => {
+    const {coordinator, client} = setup(true, true);
+    client.profileState.mockRejectedValueOnce(new CentralHostError('transport'));
+    await coordinator.initialize();
+    expect(coordinator.profile()).toEqual(profile);
+    expect(coordinator.error()).toBeNull();
+    expect(client.profileState).toHaveBeenCalledTimes(2);
+    expect(client.listCommunities).toHaveBeenCalledOnce();
+    expect(client.nodeStatus).toHaveBeenCalledOnce();
+    await coordinator.initialize();
+    expect(client.profileState).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not permanently memoize failed initialization and recovers on a catalog event', async () => {
+    const {coordinator, client} = setup(true, true);
+    client.profileState.mockRejectedValueOnce(new CentralHostError('rejected'));
+    await coordinator.initialize();
+    expect(coordinator.profile()).toBeNull();
+    expect(client.profileState).toHaveBeenCalledOnce();
+    TestBed.tick();
+    catalogChanges.next(null);
+    await vi.waitFor(() => expect(coordinator.profile()).toEqual(profile));
+    expect(client.profileState).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds transient recovery and stops retrying after protected state is cleared', async () => {
+    const {coordinator, client} = setup(true, true);
+    vi.useFakeTimers();
+    try {
+      client.profileState.mockRejectedValue(new CentralHostError('transport'));
+      const load = coordinator.initialize();
+      await vi.runAllTimersAsync();
+      await load;
+      expect(client.profileState).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(client.profileState).toHaveBeenCalledTimes(4);
+      const retry = coordinator.initialize();
+      await vi.advanceTimersByTimeAsync(0);
+      coordinator.clearProtectedState();
+      await vi.runAllTimersAsync();
+      await retry;
+      expect(client.profileState).toHaveBeenCalledTimes(5);
+      expect(coordinator.profile()).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('keeps hub controls enabled while refreshing read-only metadata', async () => {

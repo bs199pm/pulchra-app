@@ -234,7 +234,7 @@ export class LoginPage {
       // Native network startup otherwise queues ahead of the first channel reads.
       if (openBoards) await this.boards.initialize();
       await this.router.navigateByUrl(openBoards ? '/message-boards'
-        : this.prototype.profile()?.state === 'missing' ? '/profile' : '/community-hub');
+        : this.prototype.communities().length === 0 ? '/profile' : '/community-hub');
       this.prototype.startAutomaticConnection();
     }
   }
@@ -343,7 +343,7 @@ export class LoginPage {
         this.authenticatedUsername.set(username);
         this.setAccountAuthenticated(true);
         this.username.set('');
-        await this.router.navigateByUrl('/community-hub');
+        await this.router.navigateByUrl('/profile');
       }
     } catch (error: unknown) {reportError(error,'login.component.ts:372');
       if (error instanceof AuthenticationBoundaryError && error.fieldPath === 'username') {
@@ -368,7 +368,7 @@ export class LoginPage {
       this.pendingMfa.set(null);
       this.username.set('');
       this.mfaCode.set('');
-      await this.router.navigateByUrl('/community-hub');
+      await this.router.navigateByUrl('/profile');
     } catch (caughtError) {reportError(caughtError,'login.component.ts:396');
       if (caughtError instanceof AuthenticationBoundaryError && caughtError.fieldPath === 'username') {
         this.pendingMfa.set(null);

@@ -1,4 +1,4 @@
-@if (!communityHubVisible()) {
+@if (!communityHubVisible() && prototype.profile()) {
   <header class="page-heading" [class.page-heading--setup]="communityChoiceAvailable() && setupView() === 'join'">
     <h1>{{ communityChoiceAvailable() && setupView() === 'join' ? 'Join a community' :
       (prototype.bootstrapComplete() ? (prototype.profile()?.community_name ?? 'Your community') : 'Set up your community') }}</h1>
@@ -292,12 +292,13 @@
       </details>
   }
 } @else {
-  <section hlmCard class="panel loading-card" aria-live="polite">
-    <hlm-spinner aria-hidden="true" />
-    <h2>Checking this computer...</h2>
-    <p>Pulchra is reading the local profile state. No setup action is available until that check completes.</p>
-    <button hlmBtn type="button" variant="outline" class="secondary" (click)="prototype.refresh()" [disabled]="prototype.busy()">
-      Try again
-    </button>
-  </section>
+  @if (prototype.error()) {
+    <div class="community-load-state" role="alert">
+        <span>Communities are temporarily unavailable.</span>
+    </div>
+  } @else {
+    <div class="community-load-state" role="status" aria-label="Loading communities">
+      <hlm-spinner aria-hidden="true" />
+    </div>
+  }
 }

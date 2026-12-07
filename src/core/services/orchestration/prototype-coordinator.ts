@@ -1,4 +1,5 @@
 import {AccountPresenceService} from '../account-presence.service';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {accountTransition} from '@core/services/standard-library-bridge';
 import {CommunityBranding} from './community-branding';
 import {CommunityDiscovery} from './community-discovery';
@@ -110,6 +111,8 @@ export class PrototypeCoordinator {
   private readonly requestedSetupViewState = signal<CommunitySetupView>('home');
 
   private initialLoad: Promise<void> | null = null;
+  private readonly lifetime = inject(DestroyRef);
+  private recoveryGeneration = 0;
   private accountStateLoad: Promise<void> | null = null;
   private automaticSetupPollInFlight = false;
   private automaticSetupRefreshRequested = false;
@@ -173,6 +176,13 @@ export class PrototypeCoordinator {
   });
   private readonly accountPresence=inject(AccountPresenceService);
   constructor() {
+    effect(onCleanup => {
+      if (!this.ui.unlocked()) return;
+      const recovery = this.catalogChanges.subscribe(() => {
+        if (!this.profileState() && !this.initialLoad) void this.initialize();
+      });
+      onCleanup(() => recovery.unsubscribe());
+    });
     // The selected community's presence summary displays these accounts even
     // when individual member rows are not mounted.
     const readers = new Map<string, () => void>();
@@ -260,19 +270,41 @@ export class PrototypeCoordinator {
   /** Loads protected community and connection metadata only after local unlock. */
   refreshLoginProfile(): Promise<void> {
     return this.transitions.run(async () => {
-      this.profileState.set(await this.client.profileState());
+      this.profileState.set(await this.readWithRecovery(() => this.client.profileState()));
     }, undefined, undefined, false);
   }
 
+  private async readWithRecovery<T>(read: () => Promise<T>): Promise<T> {
+    const account = accountTransition, generation = this.recoveryGeneration;
+    for (let attempt = 0; ; attempt++) {
+      if (this.lifetime.destroyed || account !== accountTransition || generation !== this.recoveryGeneration) {
+        throw new Error('Account loading was cancelled');
+      }
+      try {
+        const result = await read();
+        if (account !== accountTransition || generation !== this.recoveryGeneration) throw new Error('Account changed');
+        return result;
+      } catch (error) {
+        const transient = error instanceof CentralHostError &&
+          (['unavailable', 'transport', 'catalog_changed'].includes(error.code) || error.status === 429 || (error.status ?? 0) >= 500);
+        if (!transient || attempt >= 3) throw error;
+        await new Promise<void>(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+      }
+    }
+  }
+
   refresh(): Promise<void> {
+    const account = accountTransition, generation = this.recoveryGeneration;
+    const current = () => !this.lifetime.destroyed && account === accountTransition && generation === this.recoveryGeneration;
     // Metadata reads share the action queue without disabling the current view.
     const refresh = this.transitions.run(async () => {
       const [profile, node, communities, automatic] = await Promise.allSettled([
-        this.client.profileState(),
-        this.client.nodeStatus(),
-        this.client.listCommunities(),
-        this.client.pollAutomaticSetup(),
+        this.readWithRecovery(() => this.client.profileState()),
+        this.readWithRecovery(() => this.client.nodeStatus()),
+        this.readWithRecovery(() => this.client.listCommunities()),
+        this.readWithRecovery(() => this.client.pollAutomaticSetup()),
       ]);
+      if (!current()) return;
       if (profile.status === 'fulfilled') this.profileState.set(profile.value);
       if (node.status === 'fulfilled') this.nodeState.set(node.value);
       if (communities.status === 'fulfilled') {
@@ -288,15 +320,19 @@ export class PrototypeCoordinator {
       }
       await this.refreshPendingRequests();
       this.messageState.set('Status refreshed.');
-    }, undefined, undefined, false);
+    }, undefined, current, false);
     // Login already refreshes this scope before opening the boards route.
     // Initialization must reuse that work instead of queuing the same reads again.
     this.initialLoad = refresh;
+    void refresh.then(() => {
+      if (!this.profileState() && this.initialLoad === refresh) this.initialLoad = null;
+    });
     return refresh;
   }
 
   /** Removes protected metadata from the webview while retaining only account existence. */
   clearProtectedState(): void {
+    this.recoveryGeneration++;
     this.joinRequestsRevision++;
     this.joinRequestsState.set([]);
     this.realtimeRequest += 1;

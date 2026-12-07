@@ -21,6 +21,18 @@ describe('central community catalog pending counts',()=>{
    TestBed.configureTestingModule({providers:[...provideSdkPrototypeClient(),{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
  });
  afterEach(()=>TestBed.resetTestingModule());
+ it('opens an authenticated account with zero communities without needing a server identity',async()=>{
+   const remote=vi.fn().mockRejectedValue(new Error('No server identity'));
+   const host={account:{status:async()=>({kind:'ready'}),session:async()=>({phase:'authenticated'})},
+     community:{list:async()=>({communities:[]}),selection:async()=>({scopeId:null}),appearance},
+     server:{session:remote}};
+   TestBed.overrideProvider(COMMUNITY_CATALOG_HOST,{useValue:()=>host});
+   const client=TestBed.inject(PROTOTYPE_CLIENT);
+   expect(await client.profileState()).toMatchObject({state:'ready',network_id:null});
+   expect(await client.listCommunities()).toEqual([]);
+   expect(remote).not.toHaveBeenCalled();
+   expect(appearance).not.toHaveBeenCalled();
+ });
  it('keeps a verified community and profile usable while child unread totals are pending',async()=>{
    const client=TestBed.inject(PROTOTYPE_CLIENT);
    const rows=await client.listCommunities();expect(rows).toHaveLength(1);expect(rows[0].unread_count).toBeNull();
