@@ -5,6 +5,7 @@ import {HlmSelectImports} from '@spartan-ng/helm/select';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {ADMIN_HOST} from '@core/services/community-admin-client';
+import {reportError} from '@core/services/report-error';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {ChannelName} from '@shared/components/channel-name/channel-name.component';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
@@ -37,6 +38,7 @@ export class CommunityInsightsComponent {
   private readonly now=signal(new Date());
   protected readonly currentHeatCell=computed(()=>((this.now().getUTCDay()+6)%7)*24+this.now().getUTCHours());
   private generation=0;
+  private refreshPending=false;
   protected readonly summaries=computed(()=>{
     const d=this.data();
     return [
@@ -62,8 +64,19 @@ export class CommunityInsightsComponent {
   }))??[]);
   protected readonly heatMaximum=computed(()=>Math.max(1,...(this.data()?.heatmap_ms??[])));
   constructor(){
-    effect(()=>{this.context.scope();this.period();untracked(()=>{++this.generation;this.busy.set(false);this.data.set(null);void this.refresh();});});
+    effect(()=>{this.context.scope();this.period();untracked(()=>{++this.generation;this.refreshPending=false;this.busy.set(false);this.data.set(null);void this.refresh();});});
     this.context.resyncs.pipe(takeUntilDestroyed()).subscribe(()=>void this.refresh());
+    effect(onCleanup=>{
+      const scope=this.context.scope();
+      if(!scope)return;
+      const controller=new AbortController();
+      onCleanup(()=>controller.abort());
+      void (async()=>{
+        for await(const _ of this.host.insights.changes(scope.id,{signal:controller.signal})){
+          await this.refresh();
+        }
+      })().catch(error=>{if(!controller.signal.aborted)reportError(error,'community-insights:watch');});
+    });
     const refresh=()=>{this.now.set(new Date());void this.refresh();};
     const clock=setInterval(()=>this.now.set(new Date()),60000);
     this.document.addEventListener('visibilitychange',refresh);
@@ -71,7 +84,9 @@ export class CommunityInsightsComponent {
   }
   protected async refresh():Promise<void>{
     const scope=this.context.scope(),generation=this.generation,period=this.period();
-    if(!scope||this.busy()||this.document.hidden)return;
+    if(!scope||this.document.hidden)return;
+    if(this.busy()){this.refreshPending=true;return;}
+    this.refreshPending=false;
     this.busy.set(true);this.error.set('');
     try {
       const data=await this.host.insights.read(scope.id,period);
@@ -83,7 +98,7 @@ export class CommunityInsightsComponent {
       if(this.destroy.destroyed||generation!==this.generation)return;
       this.data.set(null);
       this.error.set((error as {status?:number}).status===403?'You no longer have permission to view community insights.':'Community insights could not be loaded. Try again.');
-    }finally{if(generation===this.generation)this.busy.set(false);}
+    }finally{if(generation===this.generation){this.busy.set(false);if(this.refreshPending&&!this.destroy.destroyed)void this.refresh();}}
   }
   protected duration(ms:number):string{
     return ms>=3600000?(ms/3600000).toLocaleString(undefined,{maximumFractionDigits:1})+' h':ms>=60000?(ms/60000).toLocaleString(undefined,{maximumFractionDigits:1})+' min':Math.round(ms/1000)+' s';

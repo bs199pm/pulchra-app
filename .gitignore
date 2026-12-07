@@ -96,3 +96,4 @@ installer-output/
 /acceptance/
 /src/acceptance/
 !/vendor/pulchra-standard-library-0.2.243.tgz
+!/vendor/pulchra-standard-library-0.2.245.tgz
