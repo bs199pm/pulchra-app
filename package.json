@@ -4,7 +4,7 @@
   "scripts": {
     "prestart": "node scripts/sdk-binding.mjs",
     "start": "node scripts/start.mjs",
-    "test": "node --test acceptance/unit/*.test.mjs desktop/*.test.mjs",
+    "test": "node --experimental-vm-modules --test acceptance/unit/*.test.mjs desktop/*.test.mjs",
     "test:angular": "node scripts/test-angular.mjs",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "test:acceptance": "node --test --test-force-exit acceptance/direct-host.mjs",
