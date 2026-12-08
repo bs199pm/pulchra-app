@@ -6,12 +6,17 @@ import {EventEmitter} from 'node:events';
 import {testDirectory} from '../acceptance/test-workspace.mjs';
 import {downloadInstaller,launchInstaller} from './update-installer.mjs';
 import {repository} from './update-release.mjs';
-const bytes=Buffer.from('verified installer fixture');
+const engine=Buffer.from('verified native installer fixture'),footer=Buffer.alloc(56);
+createHash('sha256').update(engine).digest().copy(footer);
+footer.writeBigInt64LE(BigInt(engine.length),32);
+footer.write('PULCHRA-SETUP-v1',40);
+const bytes=Buffer.concat([Buffer.from('wrapper'),engine,footer]);
 const release={version:'1.0.0',size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),downloadUrl:`https://github.com/${repository}/releases/download/v1.0.0/Pulchra-Desktop-1.0.0-Windows-x64-Setup.exe`};
 test('downloads and verifies installer, reuses verified cache and rechecks before launch',async t=>{
  const directory=await testDirectory(t,'installer-'),progress=[];
  const file=await downloadInstaller(release,{directory,fetcher:async()=>new Response(bytes),onProgress:value=>progress.push(value)});
  assert.deepEqual(await readFile(file),bytes);assert.equal(progress.at(-1),100);
+ assert.deepEqual(await readFile(file+'.prepared'),engine);
  assert.equal(await downloadInstaller(release,{directory,fetcher:()=>{throw Error('cached');}}),file);
  let launched=false;
  await launchInstaller(file,release,{executable:'C:\\Apps\\Pulchra Desktop\\Pulchra Desktop.exe',spawnProcess:(file,args,options)=>{

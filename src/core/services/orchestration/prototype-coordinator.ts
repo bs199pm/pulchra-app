@@ -141,14 +141,18 @@ export class PrototypeCoordinator {
   async refreshPendingRequests(refreshCommunities = false): Promise<void> {
     const revision = ++this.joinRequestsRevision;
     try {
-      const rows = await this.client.listJoinRequests();
+      // A request can disappear when this catalog confirms admission. Publish
+      // that same catalog alongside the remaining requests, including on login.
+      let catalog: Promise<readonly CommunitySummary[]> | undefined;
+      const loadCatalog = () => catalog ??= this.client.listCommunities();
+      const rows = await this.client.listJoinRequests(loadCatalog);
+      if (revision !== this.joinRequestsRevision) return;
+      const communities = catalog || refreshCommunities
+        ? await this.branding.loadCommunityImages(await loadCatalog()) : null;
       if (revision !== this.joinRequestsRevision) return;
       const previous = new Map(this.joinRequestsState().map(row => [row.request_id, row]));
+      if (communities) this.communitiesState.set(communities);
       this.joinRequestsState.set(rows.map(row => row.state === null ? previous.get(row.request_id) ?? row : row));
-      if (refreshCommunities) {
-        const communities = await this.branding.loadCommunityImages(await this.client.listCommunities());
-        if (revision === this.joinRequestsRevision) this.communitiesState.set(communities);
-      }
     } catch (error) { reportError(error, 'pending-community-requests'); }
   }
 

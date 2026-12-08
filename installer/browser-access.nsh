@@ -44,15 +44,21 @@
       !insertmacro addDesktopLink "false"
     ${EndIf}
   ${EndIf}
-  !insertmacro PulchraProgress 0 "Starting background host"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\browser-access\start-background-host.ps1" -Executable "$INSTDIR\Pulchra Desktop.exe"'
-  Pop $0
-  ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "Pulchra was installed, but its background host could not start. Review the desktop debug log and retry."
-    SetErrorLevel 1
-    Abort
+  ${If} ${isUpdated}
+  ${AndIf} ${isForceRun}
+    ; The relaunched desktop starts its host as part of normal startup.
+    !insertmacro PulchraProgress 100 "Opening Pulchra Desktop"
+  ${Else}
+    !insertmacro PulchraProgress 0 "Starting background host"
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\browser-access\start-background-host.ps1" -Executable "$INSTDIR\Pulchra Desktop.exe"'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_ICONSTOP|MB_OK "Pulchra was installed, but its background host could not start. Review the desktop debug log and retry."
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    !insertmacro PulchraProgress 100 "Windows configuration complete"
   ${EndIf}
-  !insertmacro PulchraProgress 100 "Windows configuration complete"
 !macroend
 
 !macro customUnInstall

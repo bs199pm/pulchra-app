@@ -25,7 +25,12 @@ it('loads unread state for background-synced channels and renders empty ones mut
   host.channel.list.mockResolvedValue({channels,hasMore:false});
   host.channel.postingMode.mockImplementation(async(scopeId:string)=>({scopeId,scopeRevision:'1',anonymousOnly:scopeId==='empty'}));
   host.readState.get.mockImplementation(async({scopeId})=>({unreadState:'available',unreadCount:scopeId==='empty'?0:2}));
+  host.channel.list.mockResolvedValueOnce({channels:[{scopeId:'empty',keyStatus:'pending_client_grant'}],hasMore:false});
   await service.refreshChannels(true);
+  expect(service.channelLoadStateValue()).toBe('unavailable');
+  expect(service.channelRecoveryAttempts()).toBe(1);
+  await service.refreshChannels(true);
+  expect(service.channelRecoveryAttempts()).toBe(0);
   await vi.waitFor(()=>expect(service.isChannelRead('empty')).toBe(true));
   await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='empty')?.anonymousEnabled).toBe(true));
   expect(service.unreadCountForChannel('unread')).toBe(2);

@@ -495,13 +495,13 @@ export class SdkPrototypeClient implements PrototypeClient {
     throw new PrototypeBoundaryError('unavailable');
   }
 
-  async listJoinRequests(): Promise<CommunityJoinRequest[]> {
+  async listJoinRequests(loadCatalog: () => Promise<readonly CommunitySummary[]> = () => this.listCommunities()): Promise<CommunityJoinRequest[]> {
     const epoch=accountTransition;
     const items=(await this.outgoingInvitations()).filter(item=>!['rejected','withdrawn'].includes(item.observedStatus));
     // Key possession alone is not a usable community. Reuse the catalog's
     // verified metadata/summary checks before retiring its pending card.
     const communities=items.some(item=>item.observedStatus==='admitted'&&item.keyStatus==='ready')
-      ?await this.listCommunities():[];
+      ?await loadCatalog():[];
     if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');
     return items.filter(item=>!(item.observedStatus==='admitted'&&item.keyStatus==='ready'
       &&communities.some(row=>row.community_id===item.scopeId&&row.admission_state==='active')))

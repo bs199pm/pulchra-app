@@ -1242,8 +1242,9 @@ export class MessageBoardService {
       this.channelCatalogScope.set(scope);
       this.retainValidSelection();
       this.pendingChannelScopes = pendingChannels;
-      this.channelLoadStateValue.set(pendingChannels.size && channels.length === 0 ? 'unavailable' : 'ready');
-      this.channelRecoveryAttempts.update(attempts => retryGroups || retryMetadata && pendingChannels.size ? attempts + 1 : 0);
+      const waitingForChannels = pendingChannels.size > 0 && channels.length === 0;
+      this.channelLoadStateValue.set(waitingForChannels ? 'unavailable' : 'ready');
+      this.channelRecoveryAttempts.update(attempts => waitingForChannels || retryGroups || (retryMetadata && pendingChannels.size > 0) ? attempts + 1 : 0);
       // Newly discovered channels need a read state even when the catalog was
       // refreshed in the background (for example, a bot creating channels).
       // Preserve known counts on unrelated category/role changes.

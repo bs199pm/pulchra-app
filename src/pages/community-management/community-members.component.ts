@@ -153,7 +153,7 @@ export class CommunityMembersComponent {
     const id = this.accountLinks().get(member.id);
     const own = member.id === this.context.prototype.profile()?.identity_id ? this.profiles.myUser() : null;
     const profile: UserDisplaySnapshot = own ?? (id ? this.profiles.getUserByID(toUUID(id)) : undefined)
-      ?? {displayName: this.observations().get(member.id)?.username || member.display_name || 'Unknown user'};
+      ?? {displayName: (member.display_name!==member.id && member.display_name) || this.observations().get(member.id)?.username || member.display_name || 'Unknown user'};
     return [member.id, {...profile, userID: profile.userID ?? toUUID(id ?? member.id)}];
   })));
   protected readonly form = new FormGroup({
@@ -435,6 +435,13 @@ export class CommunityMembersComponent {
       }
       if(this.destroyRef.destroyed||generation!==this.loadGeneration)return {kind:'error',code:'conflict'};
       if(rows.length!==first.total_matches||new Set(rows.map(row=>row.id)).size!==rows.length)return {kind:'error',code:'conflict'};
+      const unnamed=rows.filter(row=>row.state==='active' && row.display_name===row.id);
+      if(unnamed.length){
+        const current=()=>!this.destroyRef.destroyed && generation===this.loadGeneration;
+        const names=await this.client.approvedUsernames(communityId,new Set(unnamed.map(row=>row.id)),current);
+        if(!current())return {kind:'error',code:'conflict'};
+        for(const member of unnamed)member.display_name=names.get(member.id)??member.display_name;
+      }
       this.dateDirectory={...first,rows,next_cursor:null};
       this.botRoleFilters.set(rows.filter(member=>member.managedBotRole).map(member=>({id:'bot:'+member.id,name:member.display_name})));
     }

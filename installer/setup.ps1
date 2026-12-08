@@ -31,6 +31,12 @@ $runName='Pulchra Background Host'
 
 function Set-LocalAddress([string]$Operation) {
   $script=Join-Path $PSScriptRoot 'hosts.ps1'
+  $needsChange=& $script -Action $Operation -CheckOnly -ErrorFile $env:PULCHRA_SETUP_ERROR_FILE
+  if ($needsChange -isnot [bool]) {
+    if ($env:PULCHRA_SETUP_ERROR_FILE -and (Test-Path -LiteralPath $env:PULCHRA_SETUP_ERROR_FILE)) { throw ([IO.File]::ReadAllText($env:PULCHRA_SETUP_ERROR_FILE)) }
+    throw 'Could not check the local browser address.'
+  }
+  if (!$needsChange) { return }
   $arguments=@('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$script+'"'),'-Action',$Operation)
   if ($env:PULCHRA_SETUP_ERROR_FILE) { $arguments+=@('-ErrorFile',('"'+$env:PULCHRA_SETUP_ERROR_FILE+'"')) }
   $admin=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -63,8 +69,7 @@ function Remove-OwnedCertificate($config) {
 
 function Remove-BrowserAccess($config) {
   if (!$TestOnly) {
-    $hostsPath=Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
-    if (Select-String -LiteralPath $hostsPath -SimpleMatch '# Pulchra browser access' -Quiet) { Set-LocalAddress 'Remove' }
+    Set-LocalAddress 'Remove'
   }
   Remove-OwnedCertificate $config
   foreach ($file in @($configPath,$pfxPath,(Join-Path $StateDirectory 'port'))) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } }

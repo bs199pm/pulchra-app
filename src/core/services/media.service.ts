@@ -690,14 +690,19 @@ export class MediaService implements OnDestroy {
         current();
         if(!(error instanceof CentralHostError)||error.code!=='rejected'||error.status!==403)throw error;
         if(avatarOwner?.startsWith('pid_')){
-          // A new reader may receive the profile media key after the initial directory lookup.
+          // Refresh the owner's signed selection before downloading their avatar.
           const profile=await host.identity.get(avatarOwner,options);current();
           const picture=centralProfileAppearance(profile.appearance)['profilePicture'];
           if(!profile.keyBindingVerified || profile.identityId!==avatarOwner || !picture || typeof picture!=='object' || !('imageMediaID' in picture) || picture.imageMediaID!==mediaID)throw error;
         }
-        const downloaded=await host.file.download(mediaID,options);current();
-        if(downloaded.fileId!==mediaID||!downloaded.availableLocally)throw error;
-        return host.file.contentPiece(mediaID,0,options);
+        // The host transfers up to 8 MiB per call, for files up to 100 MiB.
+        for(let batch=0;batch<13;batch++){
+          const downloaded=await host.file.download(mediaID,options);current();
+          if(downloaded.fileId!==mediaID)throw error;
+          if(downloaded.availableLocally)return host.file.contentPiece(mediaID,0,options);
+          if(downloaded.status!=='downloading')throw error;
+        }
+        throw error;
       });
       current();
       const size=first.plaintextBytes,count=first.totalPieces,mimeType=this.toSupportedMediaMimeType(first.mimeType);

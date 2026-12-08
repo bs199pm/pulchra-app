@@ -185,6 +185,28 @@ export class CommunityAdminClient {
       reportError(error,'community-admin.central-moderation');return {kind:'error',code:'unavailable'};
     }
   }
+  async approvedUsernames(scopeId:string, identities:ReadonlySet<string>, current:()=>boolean):Promise<Map<string,string>> {
+    const epoch=accountTransition,names=new Map<string,string>();
+    let after=0;
+    try {
+      while(current() && epoch===accountTransition && names.size<identities.size && after<=10000){
+        const page=await this.host.invite.pending({scopeId,after,includeDecided:true});
+        if(!current() || epoch!==accountTransition)return new Map();
+        for(const request of page.requests){
+          if(request.scopeId===scopeId && request.verified && request.decision===true && identities.has(request.identityId)
+            && 'username' in request && typeof request.username==='string' && request.username){
+            names.set(request.identityId,request.username);
+          }
+        }
+        if(!page.hasMore || page.next<=after)break;
+        after=page.next;
+      }
+    }catch(error){
+      // Reading the member directory and reviewing join requests are separate permissions.
+      if((error as {status?:number}).status!==403)reportError(error,'community-admin.approved-usernames');
+    }
+    return names;
+  }
   async members(communityId: string, operation: CommunityMemberOperation): Promise<CommunityMemberResult> {
     if(operation.kind==='moderate_member')return this.moderate(communityId,operation);
     if(operation.kind==='assign_role'||operation.kind==='unassign_role'){const result=await this.roles(communityId,operation);return result.kind==='saved'||result.kind==='error'?result:{kind:'error',code:'unavailable'};}

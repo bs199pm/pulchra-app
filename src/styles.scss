@@ -95,8 +95,10 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --card-foreground: oklch(0.97 0.012 300);
   --popover: oklch(0.18 0.04 296);
   --popover-foreground: oklch(0.97 0.012 300);
-  --primary: oklch(0.57 0.245 299);
-  --primary-foreground: oklch(0.985 0 0);
+  --app-primary: oklch(0.57 0.245 299);
+  --app-primary-foreground: oklch(0.985 0 0);
+  --primary: var(--app-primary);
+  --primary-foreground: var(--app-primary-foreground);
   --secondary: oklch(0.235 0.045 296);
   --secondary-foreground: oklch(0.97 0.012 300);
   --muted: oklch(0.225 0.035 296);

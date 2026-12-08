@@ -14,9 +14,9 @@ export class DesktopUpdates {
   readonly busy = computed(() => ['downloading', 'installing'].includes(this.state()?.phase ?? ''));
   readonly label = computed(() => {
     const state = this.state();
-    if (state?.phase === 'downloading') return `Downloading ${state.progress}%`;
+    if (state?.phase === 'downloading') return state.progress === 100 ? 'Preparing update\u2026' : `Downloading ${state.progress}%`;
     if (state?.phase === 'downloaded') return 'Restart to update';
-    if (state?.phase === 'installing') return 'Restarting…';
+    if (state?.phase === 'installing') return 'Restarting\u2026';
     return 'Update';
   });
   constructor() {

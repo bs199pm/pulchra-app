@@ -34,16 +34,21 @@ namespace Pulchra.Setup {
                 }
             }
         }
+        static long ReadFooter(FileStream source, out byte[] expected) {
+            if (source.Length < 56) throw new InvalidDataException("The installer is incomplete. Download it again.");
+            source.Position = source.Length - 56;
+            var reader = new BinaryReader(source);
+            expected = reader.ReadBytes(32);
+            long length = reader.ReadInt64();
+            if (System.Text.Encoding.ASCII.GetString(reader.ReadBytes(16)) != Magic || length <= 0 || length > source.Length - 56)
+                throw new InvalidDataException("The installer is incomplete. Download it again.");
+            source.Position = source.Length - 56 - length;
+            return length;
+        }
         public static void CopyPayload(string executable, Stream output, Action<double, string> progress = null) {
             using (var source = File.OpenRead(executable)) {
-                if (source.Length < 56) throw new InvalidDataException("The installer is incomplete. Download it again.");
-                source.Position = source.Length - 56;
-                var reader = new BinaryReader(source);
-                byte[] expected = reader.ReadBytes(32);
-                long length = reader.ReadInt64();
-                if (System.Text.Encoding.ASCII.GetString(reader.ReadBytes(16)) != Magic || length <= 0 || length > source.Length - 56)
-                    throw new InvalidDataException("The installer is incomplete. Download it again.");
-                source.Position = source.Length - 56 - length;
+                byte[] expected;
+                long length = ReadFooter(source, out expected);
                 using (var hash = SHA256.Create()) {
                     byte[] buffer = new byte[1024 * 1024];
                     long remaining = length;
@@ -60,20 +65,41 @@ namespace Pulchra.Setup {
                 }
             }
         }
-        public static int Run(string arguments, Action<double, string> status) {
+        static Process StartEngine(ProcessStartInfo start, bool update, Action<double, string> status) {
+            string engine = start.FileName, prepared = Executable + ".prepared";
+            if (update && File.Exists(prepared)) {
+                bool moved = false;
+                try { File.Move(prepared, engine); moved = true; }
+                catch (IOException) { /* The embedded engine is available if staging was interrupted. */ }
+                if (moved) {
+                    if ((File.GetAttributes(engine) & FileAttributes.ReparsePoint) == 0) {
+                        using (var locked = File.OpenRead(engine))
+                        using (var source = File.OpenRead(Executable))
+                        using (var hash = SHA256.Create()) {
+                            byte[] expected;
+                            if (ReadFooter(source, out expected) == locked.Length && hash.ComputeHash(locked).SequenceEqual(expected))
+                                return Process.Start(start);
+                        }
+                    }
+                    File.Delete(engine);
+                }
+            }
+            using (var output = new FileStream(engine, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                CopyPayload(Executable, output, status);
+            return Process.Start(start);
+        }
+        public static int Run(string arguments, Action<double, string> status, bool update = false) {
             string directory = Path.Combine(Path.GetTempPath(), "Pulchra-Setup-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             try {
                 string engine = Path.Combine(directory, "Pulchra-Install.exe");
                 status(0, "Checking and preparing your installer\u2026");
-                using (var output = new FileStream(engine, FileMode.CreateNew, FileAccess.Write, FileShare.None)) CopyPayload(Executable, output, status);
-                status(0, "Preparing to install application files\u2026");
                 string progressFile = Path.Combine(directory, "progress.txt");
                 string errorFile = Path.Combine(directory, "browser-error.txt");
                 var start = new ProcessStartInfo(engine, arguments) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory };
                 start.EnvironmentVariables["PULCHRA_SETUP_ERROR_FILE"] = errorFile;
                 start.EnvironmentVariables["PULCHRA_SETUP_PROGRESS_FILE"] = progressFile;
-                using (var process = Process.Start(start)) {
+                using (var process = StartEngine(start, update, status)) {
                     long position = 0;
                     string pending = "";
                     Action readProgress = () => {
@@ -88,14 +114,19 @@ namespace Pulchra.Setup {
                             pending += System.Text.Encoding.Unicode.GetString(bytes, 0, read);
                         }
                         int newline;
+                        string latestMessage = null;
+                        double latestPercent = 0;
                         while ((newline = pending.IndexOf('\n')) >= 0) {
                             string line = pending.Substring(0, newline);
                             pending = pending.Substring(newline + 1);
                             int separator = line.IndexOf('|');
                             double percent;
-                            if (separator > 0 && Double.TryParse(line.Substring(0, separator), out percent) && percent >= 0 && percent <= 100)
-                                status(percent, line.Substring(separator + 1).TrimEnd('\r'));
+                            if (separator > 0 && Double.TryParse(line.Substring(0, separator), out percent) && percent >= 0 && percent <= 100) {
+                                latestPercent = percent;
+                                latestMessage = line.Substring(separator + 1).TrimEnd('\r');
+                            }
                         }
+                        if (latestMessage != null) status(latestPercent, latestMessage);
                     };
                     while (!process.WaitForExit(100)) readProgress();
                     readProgress();
@@ -284,6 +315,26 @@ namespace Pulchra.Setup {
                 : percent.ToString("F0") + "% of current stage" + count.Value;
             Control<ProgressBar>("ProgressBar").Value = percent;
         }
+        public int RunUpdate(string arguments) {
+            var app = new Application();
+            int result = 1;
+            Window.Title = "Updating Pulchra";
+            Control<TextBlock>("ProgressHeading").Text = "Updating Pulchra";
+            Show(2);
+            UpdateProgress(0, "Preparing the update");
+            Window.ContentRendered += async delegate {
+                try {
+                    result = await Task.Run(() => Engine.Run(arguments, (percent, text) =>
+                        Window.Dispatcher.Invoke(new Action(() => UpdateProgress(percent, text))), true));
+                    if (result != 0) throw new InvalidOperationException("The installer exited with code " + result + ".");
+                } catch (Exception error) {
+                    result = 1;
+                    MessageBox.Show(Window, error.Message, "Pulchra update failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                } finally { Page = 3; Window.Close(); }
+            };
+            app.Run(Window);
+            return result;
+        }
         async Task Install() {
             string location;
             try { location = Engine.ValidateLocation(Control<TextBox>("Location").Text); }
@@ -326,7 +377,10 @@ namespace Pulchra.Setup {
                         // Preserve the original NSIS command line, especially its unquoted final /D= path.
                         string raw = Environment.CommandLine;
                         int start = raw[0] == '"' ? raw.IndexOf('"', 1) + 1 : raw.IndexOf(' ');
-                        return Engine.Run(start < 0 ? "/S" : raw.Substring(start).Trim(), (percent, text) => {});
+                        string arguments = start < 0 ? "/S" : raw.Substring(start).Trim();
+                        if (args.Contains("--updated") && args.Contains("--force-run"))
+                            return new SetupWindow().RunUpdate(arguments);
+                        return Engine.Run(arguments, (percent, text) => {});
                     }
                     var app = new Application();
                     return app.Run(new SetupWindow().Window);

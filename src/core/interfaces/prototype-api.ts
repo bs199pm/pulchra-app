@@ -336,7 +336,7 @@ export interface PrototypeClient {
   previewCommunityInvite(inviteUri: string): Promise<CommunityJoinPreview>;
   confirmAutomaticJoin(): Promise<AutomaticSetupState>;
   cancelAutomaticJoin(): Promise<PrototypeProfileState>;
-  listJoinRequests(): Promise<CommunityJoinRequest[]>;
+  listJoinRequests(loadCatalog?: () => Promise<readonly CommunitySummary[]>): Promise<CommunityJoinRequest[]>;
   cancelJoinRequest(requestId: string): Promise<{cancelled: string}>;
   pollAutomaticSetup(): Promise<AutomaticSetupState>;
   importInvitation(): Promise<string | null>;

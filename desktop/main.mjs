@@ -20,7 +20,7 @@ import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
 import {createUpdateMonitor} from './update-monitor.mjs';
 import {loadLatestRelease} from './update-release.mjs';
-import {downloadInstaller,launchInstaller,verifyInstaller} from './update-installer.mjs';
+import {downloadInstaller,launchInstaller} from './update-installer.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
@@ -92,7 +92,6 @@ else {
     remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
     download:(release,options)=>downloadInstaller(release,{...options,directory:path.join(app.getPath('userData'),'updates'),fetcher:net.fetch}),
     install:async(file,release)=>{
-      await verifyInstaller(file,release);
       stopSupervision();
       try {
         // Resolve the current authenticated host record, not the startup PID:
@@ -113,7 +112,7 @@ else {
       }
     },
     onChange:state=>{if(!window.isDestroyed())window.webContents.send('desktop:update-state',state);}});
-  await updates.start();
+  void updates.start().catch(error=>log.error('update_check',error));
   powerMonitor.on('resume',()=>void updates.check());
   const unreadIcon=nativeImage.createFromPath(path.join(root,'desktop','taskbar-unread.png'));
   let unread=false;
