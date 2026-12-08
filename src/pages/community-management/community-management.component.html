@@ -28,6 +28,9 @@
             routerLinkActive="selected" #active="routerLinkActive" [isActive]="active.isActive"
             [ariaCurrentWhenActive]="section.path === 'reports' && reportSettingsActive() || section.path === 'roles' && roleSettingsActive() ? false : 'page'">
             <ng-icon aria-hidden="true" class="nav-icon" [name]="section.icon" size="18" /><span>{{ section.label }}</span>
+            @if (section.path === 'invites' && pendingJoins.rows().length; as count) {
+              <span class="pending-count"><span aria-hidden="true">{{ count > 99 ? '99+' : count }}</span><span class="sr-only">{{ count }} pending join {{ count === 1 ? 'request' : 'requests' }}</span></span>
+            }
           </a>
           @if (section.path === 'roles' && roleSubmenu().length) {
             <button hlmSidebarMenuAction type="button" class="report-settings-toggle"

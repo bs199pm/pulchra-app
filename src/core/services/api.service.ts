@@ -368,7 +368,12 @@ export class ApiService {
           const response=await host.inbox.list({before,limit:Math.min(4,limit-items.length)},requestOptions);
           if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
           if(response.cursor===undefined)throw new ApiError('Invalid notification cursor.',502,'invalid_response',route,null);
-          items.push(...response.items);cursor=response.cursor;
+          for (const item of response.items) {
+            if ('scopeId' in item && typeof item.scopeId === 'string') {
+              items.push({...item, community:{id:item.scopeId}});
+            } else items.push(item);
+          }
+          cursor=response.cursor;
           if(cursor===null||items.length>=limit)break;
           if(cursor===before)throw new ApiError('Invalid notification cursor.',502,'invalid_response',route,null);
           before=cursor;

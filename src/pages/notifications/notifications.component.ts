@@ -109,7 +109,7 @@ interface NotificationPage {items: ProfileNotification[]; cursor: string | null;
                       <user-display [userID]="person.userID" [userSnapshot]="person" [profilePicturePreviewUrl]="details.avatarUrl ?? null"
                         [profilePictureSize]="24" [clickable]="false" [showUsername]="false" [showActivityStatus]="false" [animateDisplayName]="true" />
                     }
-                    @if (row.kind === 'community_join_request') {<span>requested to join.</span>}
+                    @if (row.kind === 'community_join_request') {<span>{{details.person ? 'requested to join.' : 'Someone requested to join.'}}</span>}
                   </div>
                   <span class="message-unavailable">{{row.community?.name}}</span>
                 </div>
@@ -278,7 +278,7 @@ export class NotificationsComponent {
 
   description(row: ProfileNotification): string {
     switch (row.kind) {
-      case 'community_join_request': return `A new join request is waiting in ${row.community?.name}.`;
+      case 'community_join_request': return `A new join request is waiting in ${row.community?.name ?? 'your community'}.`;
       case 'community_report_sustained': return `You broke the rules in ${row.community?.name} and have been issued a warning. No restrictions were applied to your account.`;
       case 'community_appeal_granted': return `Your appeal was granted in ${row.community?.name}.`;
       case 'community_appeal_denied': return `Your appeal was denied in ${row.community?.name}.`;
@@ -443,7 +443,17 @@ export class NotificationsComponent {
         cursor = page.cursor;
         if (!cursor) break;
       }
-      await this.users.loadUserSummaries([...new Set(items.flatMap(row => row.actorId ? [row.actorId] : []))]);
+      await this.users.loadUserSummaries([...new Set(items.flatMap(row => row.kind !== 'community_join_request' && row.actorId ? [row.actorId] : []))]);
+      for (const row of items) {
+        if (row.kind !== 'community_join_request' || !row.community) continue;
+        const community = this.prototype.communities().find(c => c.community_id === row.community?.id);
+        row.community = {...row.community, name:community?.community_name ?? row.community.name ?? 'Your community'};
+        if (!row.managementPreview) {
+          const person = row.actorId ? await this.users.getUserProfile(row.actorId).catch(() => null) : null;
+          row.managementPreview = {person};
+        }
+        if (!current()) return;
+      }
       if (!current()) return;
       this.rows.set([...new Map([...(more ? this.rows() : []), ...items].map(row => [row.id, row])).values()]);
       this.cursor.set(cursor ?? null);

@@ -412,7 +412,8 @@ export class SdkPrototypeClient implements PrototypeClient {
     if(epoch!==accountTransition||result.scopeId!==token.scopeId||result.inviteId!==token.inviteId||!result.preview||result.expiresAtUnixMs===undefined)throw new PrototypeBoundaryError('unavailable');
     const preview:CommunityJoinPreview={community_id:result.scopeId,community_name:result.preview.name,
       description:result.preview.description,created_at_unix_ms:uri.includes('/join/#')||uri.includes('/central-v1.')?result.preview.createdAtUnixMs:null,
-      approval_required:result.approvalRequired,approximate_member_count:null,avatar_data_url:null,banner_data_url:null};
+      approval_required:result.approvalRequired,approximate_member_count:null,
+      avatar_data_url:result.preview.avatarDataUrl??null,banner_data_url:result.preview.bannerDataUrl??null};
     if(!isCommunityJoinPreview(preview))throw new PrototypeBoundaryError('unavailable');
     return {token,state:{phase:'invite_preview',invite_uri:null,expires_at_unix_ms:result.expiresAtUnixMs,preview,pending_request:null}};
   }
@@ -522,7 +523,8 @@ export class SdkPrototypeClient implements PrototypeClient {
     if(!details.preview)return null;
     const preview:CommunityJoinPreview={community_id:details.scopeId,community_name:details.preview.name,
       description:details.preview.description,created_at_unix_ms:details.preview.createdAtUnixMs,
-      approval_required:details.approvalRequired,approximate_member_count:null,avatar_data_url:null,banner_data_url:null};
+      approval_required:details.approvalRequired,approximate_member_count:null,
+      avatar_data_url:details.preview.avatarDataUrl??null,banner_data_url:details.preview.bannerDataUrl??null};
     if(!isCommunityJoinPreview(preview))throw new PrototypeBoundaryError('unavailable');
     // Retained server acknowledgement and verified snapshot are sufficient for
     // a pending card. Neither admission nor this snapshot supplies content keys.

@@ -1,3 +1,4 @@
+import {PendingJoinRequests} from './pending-join-requests';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
@@ -22,7 +23,7 @@ import {CommunityManagementContext, MANAGEMENT_ACCESS_REDIRECT} from './communit
 @Component({
   selector: 'app-community-management',
   imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
-  providers: [CommunityManagementContext],
+  providers: [CommunityManagementContext, PendingJoinRequests],
   viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideDatabase, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
   templateUrl: './community-management.component.html',
   styleUrl: './community-management.component.css',
@@ -33,6 +34,7 @@ export class CommunityManagementComponent {
     source: () => ({community: this.context.community()?.community_id, blocked: this.rulesGate.blocked()}),
     computation: (current, previous) => !current.blocked || (!!current.community && current.community === previous?.source.community && previous.value),
   });
+  protected readonly pendingJoins = inject(PendingJoinRequests);
   readonly rulesGate = inject(CommunityRulesService);
   protected readonly context = inject(CommunityManagementContext);
   private readonly router = inject(Router);

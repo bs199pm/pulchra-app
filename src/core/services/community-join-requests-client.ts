@@ -38,7 +38,7 @@ export class CommunityJoinRequestsClient {
     for(const request of page.requests){
      if(request.scopeId!==scope||!request.verified||seen.has(request.operationId)||request.expiresAtUnixMs===undefined||request.registeredAtUnixMs===undefined||request.decision===undefined)return null;
      seen.add(request.operationId);
-     let profile:JoinProfilePreview|null=null,username=request.identityId;
+     let profile:JoinProfilePreview|null=null,username='username' in request && typeof request.username==='string' ? request.username : request.identityId;
      try {
        const applicant=await this.profiles.getUserProfile(request.identityId);
        if(applicant.userID!==request.identityId || !applicant.username || !applicant.displayName)return null;

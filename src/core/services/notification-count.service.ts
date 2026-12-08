@@ -1,6 +1,7 @@
 import {computed, DestroyRef, effect, inject, Injectable, signal, untracked} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {auditTime, merge} from 'rxjs';
+import {AppNotificationService} from './app-notification.service';
 import {ApiService} from './api.service';
 import {LoginService} from './login.service';
 import {RealtimeService} from './realtime.service';
@@ -21,6 +22,8 @@ interface InboxItem {
 
 @Injectable({providedIn: 'root'})
 export class NotificationCountService {
+  private readonly notifications = inject(AppNotificationService);
+  private initialized = false;
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private readonly destroy = inject(DestroyRef);
@@ -39,6 +42,7 @@ export class NotificationCountService {
       const authenticated = this.login.authenticated() && centralConnectionRevision()>0;
       untracked(() => {
         this.generation++;
+        this.initialized = false;
         this.rows.set([]);
         if (authenticated) void this.refresh();
       });
@@ -100,6 +104,11 @@ export class NotificationCountService {
           resourceId: row.resourceId, actorId: row.actorId, community: row.community && {id: row.community.id}});
         cursor = page.cursor;
       } while (cursor !== null);
+      const previous = new Set(this.rows().map(row => row.id));
+      if (this.initialized && [...rows.values()].some(row => row.kind === 'community_join_request' && !row.read && !previous.has(row.id))) {
+        this.notifications.sendAppNotification({message:'A new community join request is waiting in Invite Management.'});
+      }
+      this.initialized = true;
       this.rows.set([...rows.values()]);
       void this.readVisible();
     } catch (error) {

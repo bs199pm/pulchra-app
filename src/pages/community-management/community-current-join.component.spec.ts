@@ -1,3 +1,4 @@
+import {PendingJoinRequests} from './pending-join-requests';
 import {MESSAGE_BOARD_NATIVE_CHANGES} from '@core/services/message-board-native-changes';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {HlmToaster} from '@spartan-ng/helm/sonner';
@@ -33,7 +34,7 @@ describe('Shared pending join review',()=>{
     vi.restoreAllMocks();scope.set({id:'alpha'});capabilities.set({kind:'capabilities',effective_permissions:String(1<<17)});
     list.mockReset().mockResolvedValue({rows:[request()],can_review:true});review.mockReset().mockResolvedValue(true);
     TestBed.configureTestingModule({providers:[{provide:MESSAGE_BOARD_NATIVE_CHANGES,useValue:changes},provideRouter([]),{provide:CommunityManagementContext,useValue:{scope,capabilities,resyncs}},{provide:CommunityJoinRequestsClient,useValue:{list,review}}]});
-    TestBed.overrideComponent(CommunityCurrentJoinComponent,{remove:{imports:[UserDisplay]},add:{imports:[UserStub]}});
+    TestBed.overrideComponent(CommunityCurrentJoinComponent,{remove:{imports:[UserDisplay]},add:{providers:[PendingJoinRequests],imports:[UserStub]}});
   });
   afterEach(()=>vi.restoreAllMocks());
   const button=(text:string)=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()===text)!;
@@ -89,6 +90,7 @@ describe('Shared pending join review',()=>{
     const f=TestBed.createComponent(CommunityCurrentJoinComponent);
     await f.whenStable();
     const display=f.debugElement.query(By.directive(UserStub)).componentInstance as UserStub;
+    expect(display.profilePreview()?.userID).toBe(identity);
     expect(display.profilePreview()?.profilePicture?.backgroundColor).toBe(defaultAvatarColor(identity));
   });
   it('shows the requested bot permissions and approves the exact displayed set',async()=>{
