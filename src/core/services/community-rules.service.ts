@@ -140,8 +140,19 @@ export class CommunityRulesService {
 
   async publish(community: string, rules: CommunityRules, enabled: boolean, markdown: string): Promise<string | null> {
     const scope=this.scope();
+    if(!scope || community!==this.community())return 'unauthorized';
     try {
-      await this.api.change({requestId:newRequestId(),scopeId:community,revision:this.policyRevision(rules.policy_revision),change:{kind:'publish',enabled,markdown}});
+      const current=await this.read(community);
+      if(scope!==this.scope())return 'unauthorized';
+      if(current.kind==='error')return current.code;
+      if(!current.can_manage)return 'unauthorized';
+      // Role and channel updates can advance the community revision while the
+      // editor is open. Only a new rules publication invalidates the draft.
+      if(current.revision!==rules.revision){
+        await this.refresh();
+        return 'conflict';
+      }
+      await this.api.change({requestId:newRequestId(),scopeId:community,revision:this.policyRevision(current.policy_revision),change:{kind:'publish',enabled,markdown}});
       if(scope!==this.scope())return 'unauthorized';
       await this.refresh();
       this.events.publish(this.prototype.profile(), 'resync');

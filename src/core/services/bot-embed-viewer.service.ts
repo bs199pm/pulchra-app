@@ -2,6 +2,7 @@ import {reportError} from '@core/services/report-error';
 import {computed, effect, inject, Injectable, signal, untracked} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CommunityAccessEvents} from './community-access-events';
+import {CommunityRoleCatalogService} from './community-role-catalog.service';
 import {BotCommandsService} from './bot-commands.service';
 import {MessageBoardService} from './message-board.service';
 import {PrototypeCoordinator} from './orchestration/prototype-coordinator';
@@ -12,6 +13,7 @@ import type {EmbedViewer} from '../interfaces/bot-embed-visibility';
 @Injectable({providedIn: 'root'})
 export class BotEmbedViewerService {
   private readonly commands = inject(BotCommandsService);
+  private readonly catalog = inject(CommunityRoleCatalogService);
   private readonly boards = inject(MessageBoardService);
   private readonly prototype = inject(PrototypeCoordinator);
   private readonly ui = inject(UiCoordinator);
@@ -38,6 +40,9 @@ export class BotEmbedViewerService {
       onCleanup(() => {cancelled = true;});
       this.snapshots.set({scope, rows: new Map()});
       if (!scope || !channels) return;
+      // Role assignments arrive on the community stream, independently of the
+      // public embed. Read the viewer again after the role catalog catches up.
+      this.catalog.roles();
       for (const channel of channels.split(',')) void untracked(() => this.commands.viewer(channel,this.prototype.activeCommunity()?.community_id)).then(viewer => {
         if (!cancelled && viewer && this.scope() === scope && this.epoch() === epoch && this.channels() === channels)
           this.snapshots.update(s => ({scope, rows: new Map(s.rows).set(channel, viewer)}));

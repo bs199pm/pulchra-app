@@ -43,7 +43,6 @@ import {CommunityManagementContext} from './community-management-context';
         <p class="hint character-count">{{characters()}} of {{limit}} characters</p>
         <label class="rules-switch"><hlm-checkbox [formControl]="enabled" />Require members to accept rules &amp; terms</label>
         @if (bytes() > limit) {<p role="alert">Rules text is too long. Shorten it before saving.</p>}
-        @if (error()) {<p role="alert">{{error()}}</p>}
       </section>
     </div>
     @if (rules.can_manage) {
@@ -71,7 +70,6 @@ export class CommunityRulesComponent {
   readonly bytes = computed(() => new TextEncoder().encode(this.markdown()).length);
   readonly limit = MAX_RULES_BYTES;
   readonly busy = signal(false);
-  readonly error = signal('');
   constructor() {
     effect(onCleanup => {
       const scope = this.context.scope();
@@ -84,8 +82,7 @@ export class CommunityRulesComponent {
       const rules = this.service.rules();
       const busy = this.busy();
       if (rules) untracked(() => {
-        // Keep the draft on unrelated policy updates. Publication keeps the loaded
-        // native revision so concurrent edits still fail instead of overwriting.
+        // Keep the draft and its original rules publication until save or discard.
         if (!busy && !this.hasUnsavedChanges()) this.load(rules);
         if (busy || !rules.can_manage) this.enabled.disable({emitEvent: false});
         else this.enabled.enable({emitEvent: false});
@@ -99,7 +96,6 @@ export class CommunityRulesComponent {
     const rules = this.service.rules();
     if (!rules || this.busy()) return;
     this.load(rules);
-    this.error.set('');
   }
   private load(rules: CommunityRules): void {
     this.loaded.set(rules);
@@ -109,10 +105,18 @@ export class CommunityRulesComponent {
   async publish(): Promise<void> {
     const scope = this.context.scope(), rules = this.loaded();
     if (!scope || !rules || !this.service.rules()?.can_manage || this.busy() || !this.hasUnsavedChanges()) return;
-    if (this.bytes() > this.limit || this.enabled.value && !this.markdown().trim()) {this.error.set('Add rules text within the size limit before enabling acceptance.');return;}
-    this.busy.set(true); this.error.set('');
+    if (this.bytes() > this.limit || this.enabled.value && !this.markdown().trim()) {
+      this.notifications.sendAppNotification({level: 'error', message: 'Add rules text within the size limit before enabling acceptance.'});
+      return;
+    }
+    this.busy.set(true);
     const error = await this.service.publish(scope.id, rules, this.enabled.value, this.markdown());
-    if (error) this.error.set(error === 'conflict' ? 'Community settings changed. Reload this page and review the current rules before publishing.' : 'Could not publish the rules. Check your permissions and try again.');
+    if (error) {
+      const message = error === 'conflict' ? 'The published rules changed while you were editing. Copy your draft, then choose Discard changes to load the latest rules.'
+        : error === 'unauthorized' ? 'You no longer have access to edit these rules.'
+        : 'Could not save the community rules. Your draft is still here. Try again.';
+      this.notifications.sendAppNotification({level: 'error', message});
+    }
     else {this.loaded.set(this.service.rules() ?? {...rules, enabled: this.enabled.value, markdown: this.markdown()});this.notifications.sendAppNotification({level: 'success', message: 'Community rules saved.'});}
     this.busy.set(false);
   }

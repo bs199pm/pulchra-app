@@ -4,6 +4,7 @@ import {Subject} from 'rxjs';
 import {BotEmbedViewerService} from './bot-embed-viewer.service';
 import {BotCommandsService} from './bot-commands.service';
 import {CommunityAccessEvents} from './community-access-events';
+import {CommunityRoleCatalogService} from './community-role-catalog.service';
 import {PrototypeCoordinator} from './orchestration/prototype-coordinator';
 import {UiCoordinator} from './orchestration/ui-coordinator';
 import {MessageBoardService} from './message-board.service';
@@ -15,8 +16,10 @@ describe('Trusted embed viewer snapshots', () => {
     const pending: ((value: EmbedViewer | null) => void)[] = [], release = vi.fn();
     const viewer = vi.fn(() => new Promise<EmbedViewer | null>(done => pending.push(done)));
     const initial: EmbedViewer = {member_id: 'ab'.repeat(32), role_ids: ['cd'.repeat(32)], permissions: '129'};
+    const roles = signal<readonly unknown[]>([]);
     TestBed.configureTestingModule({providers: [
       {provide: BotCommandsService, useValue: {viewer}}, {provide: CommunityAccessEvents, useValue: {changes}},
+      {provide: CommunityRoleCatalogService, useValue: {roles}},
       {provide: PrototypeCoordinator, useValue: {activeCommunity: community, profile: () => ({state: 'ready', identity_id: 'me', device_id: 'device', network_id: 'network'})}},
       {provide: UiCoordinator, useValue: {unlocked, unlockReceipt: () => 'session'}},
       {provide: MessageBoardService, useValue: {watchManagementAccess: () => release}},
@@ -29,6 +32,9 @@ describe('Trusted embed viewer snapshots', () => {
     pending.shift()!(initial); await Promise.resolve(); expect(service.forChannel('channel')).toBeNull();
     TestBed.tick(); pending.shift()!({...initial, role_ids: [], permissions: '1'}); await Promise.resolve();
     expect(service.forChannel('channel')?.role_ids).toEqual([]);
+    roles.set([{members: [initial.member_id]}]); TestBed.tick();
+    pending.shift()!(initial); await Promise.resolve();
+    expect(service.forChannel('channel')?.role_ids).toEqual(initial.role_ids);
     unlocked.set(false); expect(service.forChannel('channel')).toBeNull(); TestBed.tick(); expect(release).toHaveBeenCalled();
     unlocked.set(true); TestBed.tick(); community.set({community_id: 'second'});
     pending.shift()!(initial); await Promise.resolve(); expect(service.forChannel('channel')).toBeNull();
