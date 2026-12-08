@@ -2,6 +2,10 @@ import {DatePipe} from '@angular/common';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
 import {NotificationCountService} from '@core/services/notification-count.service';
+import {firstPendingJoinExpiry, JOIN_REVIEW_HOST} from '@core/services/community-join-requests-client';
+import {communityCatalogChanges} from '@core/services/message-board-native-changes';
+import {RealtimeService} from '@core/services/realtime.service';
+import {merge} from 'rxjs';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityStandingComponent} from './community-standing.component';
 import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
@@ -11,7 +15,7 @@ import {reportError} from '@core/services/report-error';
 import {canOpenManagementSection, MANAGEMENT_SECTIONS} from '@core/services/community-management-access';
 import {CommunityRulesService} from '@core/services/community-rules.service';
 import {CommunityRulesGateComponent} from '@shared/components/community-rules-gate.component';
-import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, linkedSignal, OnDestroy, signal, untracked, viewChild} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, Injector, linkedSignal, OnDestroy, resource, signal, untracked, viewChild} from '@angular/core';
 import {ChannelNotificationPreferencesService, NOTIFICATION_MUTE_DURATIONS} from '@core/services/channel-notification-preferences.service';
 import {CdkDrag, CdkDragDrop, CdkDropList, moveItemInArray} from '@angular/cdk/drag-drop';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -97,6 +101,18 @@ export class MessageBoards implements OnDestroy {
   });
   readonly rulesGate = inject(CommunityRulesService);
   readonly boards = inject(MessageBoardService);
+  private readonly injector = inject(Injector);
+  private readonly reviewScope = computed(() => this.boards.hasCommunityPermission(16) || this.boards.hasCommunityPermission(17)
+    ? this.boards.prototype.activeCommunity()?.community_id : undefined);
+  private readonly reviewRevision = signal(0);
+  private readonly pendingJoinExpiry = resource({
+    params: () => {
+      const scope = this.reviewScope();
+      return scope ? {scope, revision:this.reviewRevision()} : undefined;
+    },
+    loader: ({params,abortSignal}) => firstPendingJoinExpiry(this.injector.get(JOIN_REVIEW_HOST),params.scope,abortSignal),
+  });
+  protected readonly managementAttention = computed(() => this.pendingJoinExpiry.hasValue() && this.pendingJoinExpiry.value()>Date.now());
   readonly communityPresence = inject(CommunityListPresence);
   readonly supportVisible = signal(false);
   readonly membersVisible = signal(false);
@@ -243,6 +259,20 @@ export class MessageBoards implements OnDestroy {
   });
 
   constructor() {
+    const refreshAttention = () => this.reviewRevision.update(n => n+1);
+    const reviewChanges = merge(communityCatalogChanges(this.reviewScope), inject(RealtimeService).onEvent('profile.notifications.changed'));
+    effect(onCleanup => {
+      if (!this.reviewScope()) return;
+      const subscription = reviewChanges.subscribe(refreshAttention);
+      onCleanup(() => subscription.unsubscribe());
+    });
+    effect(onCleanup => {
+      const expires = this.pendingJoinExpiry.hasValue() ? this.pendingJoinExpiry.value() : 0;
+      if (expires && Number.isFinite(expires)) {
+        const timer=setTimeout(refreshAttention,Math.min(2147483647,Math.max(0,expires-Date.now())));
+        onCleanup(()=>clearTimeout(timer));
+      }
+    });
     const communityScope = computed(() => {
       const profile = this.boards.prototype.profile();
       return JSON.stringify([this.boards.ui.authenticatedTransition(), profile?.identity_id, profile?.device_id, profile?.network_id,

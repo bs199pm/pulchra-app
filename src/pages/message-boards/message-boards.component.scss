@@ -136,6 +136,8 @@ channel-list {
 .community-menu-trigger {
   top: 0.5rem;
 }
+.management-dot { flex:none; width:.5rem; height:.5rem; border-radius:50%; background:var(--destructive); margin-inline-start:auto; }
+.community-menu-trigger .management-dot { position:absolute; inset-block-start:-2px; inset-inline-end:-2px; box-shadow:0 0 0 2px var(--background); pointer-events:none; }
 
 .community-support-trigger {
   bottom: 0.5rem;

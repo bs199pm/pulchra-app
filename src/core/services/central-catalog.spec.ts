@@ -30,13 +30,13 @@ describe('central community catalog adapter',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:unknown,init?:RequestInit)=>{
    expect(new URL(String(url)).pathname).toBe('/v1/invites/outgoing');
    const body=JSON.parse(String(init?.body));requests.push(body);
-   const data=body.after?{items:[{requestId:second,scopeId:scope,observedStatus:'admitted'}],next:null}:
-    {items:[{requestId,scopeId:scope,observedStatus:'pending_approval'}],next:requestId};
+   const data=body.after?{items:[{requestId:second,scopeId:scope,observedStatus:'admitted',keyStatus:'pending_client_grant',preview:null}],next:null}:
+    {items:[{requestId,scopeId:scope,observedStatus:'pending_approval',keyStatus:'pending_client_grant',preview:null}],next:requestId};
    return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
   }));
   TestBed.configureTestingModule({providers:provideSdkPrototypeClient()});
   expect(await TestBed.inject(PROTOTYPE_CLIENT).listJoinRequests()).toEqual([{request_id:requestId,state:null},{request_id:second,state:null}]);
-  expect(requests).toEqual([{limit:32},{limit:32,after:requestId}]);
+  expect(requests).toEqual([{limit:8},{limit:8,after:requestId}]);
  });
 
  it.each([false,true])('reads central automatic setup without assuming approval (pending=%s)',async pending=>{

@@ -21,6 +21,22 @@ export interface PendingCommunityJoin {
   identity_created_at_unix_ms:number|null; expires_at_unix_ms:number|null; decision:boolean|null;
 }
 export interface PendingCommunityJoins {rows:readonly PendingCommunityJoin[]; can_review:boolean}
+export function isPendingJoin(decision:boolean|null|undefined, expires:number|null|undefined):boolean {
+ return decision===null && (expires===null || (expires!==undefined && expires>Date.now()));
+}
+
+/** One live request is sufficient for the menu indicator. No applicant profiles are needed. */
+export async function firstPendingJoinExpiry(host:ReturnType<typeof centralHost>,scope:string,signal:AbortSignal):Promise<number> {
+ let after=0;
+ for(let pageNumber=0;pageNumber<256;pageNumber++){
+  const page=await host.invite.pending({scopeId:scope,after,includeDecided:false},{signal});
+  const pending=page.requests.find(row=>row.scopeId===scope && row.verified && isPendingJoin(row.decision,row.expiresAtUnixMs));
+  if(pending)return pending.expiresAtUnixMs??Infinity;
+  if(!page.hasMore || page.next<=after)break;
+  after=page.next;
+ }
+ return 0;
+}
 export type JoinDecision = Pick<PendingCommunityJoin,'host_device'|'request_id'|'identity_id'|'device_id'> & {approve:boolean;botPermissions?:number};
 @Injectable({providedIn:'root'})
 export class CommunityJoinRequestsClient {

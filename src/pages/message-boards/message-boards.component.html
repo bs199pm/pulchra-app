@@ -33,8 +33,9 @@
             <ng-icon [name]="supportVisible() ? 'lucideArrowLeft' : 'lucideShieldAlert'" size="16" aria-hidden="true" />
           </button>
           }
-          <button hlmBtn type="button" variant="ghost" size="icon-xs" class="community-menu-trigger" aria-label="Community menu" [hlmDropdownMenuTrigger]="communityMenu" (hlmDropdownMenuOpened)="loadNotificationPreferences()">
+          <button hlmBtn type="button" variant="ghost" size="icon-xs" class="community-menu-trigger" aria-label="Community menu" [attr.aria-describedby]="managementAttention() ? 'community-menu-attention' : null" [hlmDropdownMenuTrigger]="communityMenu" (hlmDropdownMenuOpened)="loadNotificationPreferences()">
             <ng-icon name="lucideMenu" size="16" aria-hidden="true" />
+            @if (managementAttention()) {<span class="management-dot" aria-hidden="true"></span><span class="sr-only" id="community-menu-attention">Community management needs attention</span>}
           </button>
           <ng-template #communityMenu>
             <section aria-label="Community actions">
@@ -87,6 +88,7 @@
               <a hlmDropdownMenuItem [routerLink]="['/a/c', community.community_id, 'community-management']">
                 <ng-icon name="lucideSettings" aria-hidden="true" />
                 Manage community
+                @if (managementAttention()) {<span class="management-dot" aria-hidden="true"></span><span class="sr-only">Needs attention</span>}
               </a>
               }
               }

@@ -1,7 +1,7 @@
 import {DOCUMENT} from '@angular/common';
 import {computed, DestroyRef, effect, inject, Injectable, PendingTasks, signal, untracked} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {CommunityJoinRequestsClient, type PendingCommunityJoin, type JoinDecision} from '@core/services/community-join-requests-client';
+import {CommunityJoinRequestsClient, isPendingJoin, type PendingCommunityJoin, type JoinDecision} from '@core/services/community-join-requests-client';
 import {MESSAGE_BOARD_NATIVE_CHANGES} from '@core/services/message-board-native-changes';
 import {RealtimeService} from '@core/services/realtime.service';
 import {CommunityManagementContext} from './community-management-context';
@@ -70,7 +70,7 @@ export class PendingJoinRequests {
       if(this.destroy.destroyed||scope!==this.context.scope()||epoch!==this.epoch){this.readAgain=true;return;}
       this.loaded.set(true);
       if(!result){this.rows.set([]);this.nativeCanReview.set(false);this.loadError.set('Pending requests could not be loaded. Retrying automatically.');return;}
-      this.rows.set(result.rows.filter(r=>r.decision===null&&(r.expires_at_unix_ms===null||r.expires_at_unix_ms>Date.now())));this.nativeCanReview.set(result.can_review);this.loadError.set('');
+      this.rows.set(result.rows.filter(r=>isPendingJoin(r.decision,r.expires_at_unix_ms)));this.nativeCanReview.set(result.can_review);this.loadError.set('');
     }finally{this.reading=false;if(this.readAgain&&!this.destroy.destroyed){this.readAgain=false;void this.load();}done();}
   }
   async decide(scope: NonNullable<ReturnType<CommunityManagementContext['scope']>>, request: JoinDecision): Promise<boolean> {

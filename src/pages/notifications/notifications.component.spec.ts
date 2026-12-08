@@ -8,6 +8,7 @@ import {ApiService} from '@core/services/api.service';
 import {LoginService} from '@core/services/login.service';
 import {RealtimeService} from '@core/services/realtime.service';
 import {UserService} from '@core/services/user.service';
+import {CommunityJoinRequestsClient} from '@core/services/community-join-requests-client';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {NotificationsComponent} from './notifications.component';
 
@@ -42,6 +43,7 @@ describe('notification scrolling', () => {
     });
     TestBed.configureTestingModule({providers:[
       provideRouter([]),
+      {provide:CommunityJoinRequestsClient, useValue:{list:vi.fn()}},
       {provide:ApiService, useValue:{get, sessionToken:signal('session')}},
       {provide:LoginService, useValue:{authenticated:signal(true)}},
       {provide:RealtimeService, useValue:{onEvent:(type:string) => events.pipe(filter(event=>event.type===type))}},

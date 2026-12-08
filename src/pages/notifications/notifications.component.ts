@@ -13,6 +13,7 @@ import {RealtimeService} from '@core/services/realtime.service';
 import {UserService} from '@core/services/user.service';
 import {reportError} from '@core/services/report-error';
 import {UserDisplayComponent, type UserDisplaySnapshot} from '@shared/components/user-display/user-display';
+import {CommunityJoinRequestsClient, type PendingCommunityJoins} from '@core/services/community-join-requests-client';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {MarkdownRendererComponent} from '@shared/components/markdown-renderer/markdown-renderer';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
@@ -28,7 +29,7 @@ interface ProfileNotification {
   occurredAt: number;
   pending: boolean;
   read: boolean;
-  managementPreview?: {person: UserDisplaySnapshot | null; avatarUrl?: string | null; offenceName?: string; targetKind?: string | null} | null;
+  managementPreview?: {person: UserDisplaySnapshot | null; applicantName?: string; avatarUrl?: string | null; offenceName?: string; targetKind?: string | null} | null;
   messagePreview?: {body: string; attachmentCount: number; nsfw: boolean; authorName: string | null; author: UserDisplaySnapshot | null; userMentions: Record<string, string>} | null;
   community?: {id: string; name: string; channelId: string | null; roleName: string | null};
 }
@@ -109,7 +110,10 @@ interface NotificationPage {items: ProfileNotification[]; cursor: string | null;
                       <user-display [userID]="person.userID" [userSnapshot]="person" [profilePicturePreviewUrl]="details.avatarUrl ?? null"
                         [profilePictureSize]="24" [clickable]="false" [showUsername]="false" [showActivityStatus]="false" [animateDisplayName]="true" />
                     }
-                    @if (row.kind === 'community_join_request') {<span>{{details.person ? 'requested to join.' : 'Someone requested to join.'}}</span>}
+                    @if (row.kind === 'community_join_request') {
+                      @if (!details.person) {<span>{{details.applicantName || 'Someone'}}</span>}
+                      <span>requested to join.</span>
+                    }
                   </div>
                   <span class="message-unavailable">{{row.community?.name}}</span>
                 </div>
@@ -194,6 +198,7 @@ export class NotificationsComponent {
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private readonly users = inject(UserService);
+  private readonly joinRequests = inject(CommunityJoinRequestsClient);
   private readonly destroy = inject(DestroyRef);
   private readonly header = inject(HeaderContent);
   private readonly searchTemplate = viewChild.required<TemplateRef<unknown>>('notificationSearch');
@@ -209,7 +214,7 @@ export class NotificationsComponent {
       const text = [this.description(row), row.community?.name, row.community?.roleName,
         row.messagePreview?.nsfw ? '' : row.messagePreview?.body,
         row.messagePreview?.authorName, author?.displayName, author?.username,
-        person?.displayName, person?.username, row.managementPreview?.offenceName].join(' ').toLowerCase();
+        person?.displayName, person?.username, row.managementPreview?.applicantName, row.managementPreview?.offenceName].join(' ').toLowerCase();
       return text.includes(query) || (row.actorId !== null && people.has(row.actorId));
     });
   });
@@ -444,13 +449,24 @@ export class NotificationsComponent {
         if (!cursor) break;
       }
       await this.users.loadUserSummaries([...new Set(items.flatMap(row => row.kind !== 'community_join_request' && row.actorId ? [row.actorId] : []))]);
+      const pendingByCommunity = new Map<string, PendingCommunityJoins | null>();
       for (const row of items) {
         if (row.kind !== 'community_join_request' || !row.community) continue;
         const community = this.prototype.communities().find(c => c.community_id === row.community?.id);
         row.community = {...row.community, name:community?.community_name ?? row.community.name ?? 'Your community'};
-        if (!row.managementPreview) {
+        if (!row.managementPreview?.person && !row.managementPreview?.applicantName) {
           const person = row.actorId ? await this.users.getUserProfile(row.actorId).catch(() => null) : null;
-          row.managementPreview = {person};
+          if (!current()) return;
+          row.managementPreview = {...row.managementPreview, person};
+          if (!person && row.actorId && row.resourceId) {
+            const scope = row.community.id;
+            if (!pendingByCommunity.has(scope)) pendingByCommunity.set(scope, await this.joinRequests.list(scope));
+            const applicant = pendingByCommunity.get(scope)?.rows.find(request =>
+              request.request_id === row.resourceId && request.identity_id === row.actorId);
+            if (applicant && applicant.username !== applicant.identity_id) {
+              row.managementPreview.applicantName = applicant.profile?.display_name || applicant.username;
+            }
+          }
         }
         if (!current()) return;
       }

@@ -480,8 +480,9 @@ export class SdkPrototypeClient implements PrototypeClient {
   private async outgoingInvitations(): Promise<HostResponse<'POST /v1/invites/outgoing'>['items']> {
     const transition=accountTransition,host=this.catalogHost(),rows:HostResponse<'POST /v1/invites/outgoing'>['items']=[];
     let after:string|undefined;
-    for(let page=0;page<4;page++){
-      const result=await host.invite.outgoing({limit:32,...(after?{after}:{})});
+    // Eight previews with both images fit within the SDK's 1 MiB response limit.
+    for(let page=0;page<16;page++){
+      const result=await host.invite.outgoing({limit:8,...(after?{after}:{})});
       if(transition!==accountTransition||result.next===undefined)throw new PrototypeBoundaryError('unavailable');
       for(const item of result.items){
         if(rows.some(row=>row.requestId===item.requestId))throw new PrototypeBoundaryError('unavailable');
