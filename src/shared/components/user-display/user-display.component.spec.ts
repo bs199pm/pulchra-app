@@ -112,7 +112,8 @@ describe('UserDisplay', () => {
     }
     expect(navigate).not.toHaveBeenCalled();
     expect(root.querySelector('.display-name .bot-indicator')?.getAttribute('aria-label')).toBe('Bot (automated system)');
-    expect(root.querySelector('img.role-icon')).not.toBeNull();
+    expect(root.querySelector('img.role-icon')).toBeNull();
+    expect(root.querySelector('.display-name--role')).toBeNull();
     badge.set(null); await fixture.whenStable();
     expect(root.querySelector('img.role-icon')).toBeNull();
     expect(root.querySelector('.bot-indicator')).not.toBeNull();

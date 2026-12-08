@@ -1,3 +1,4 @@
+@if (rulesGate.blocked()) {<community-rules-gate />}
 <div class="community-gated-content" [inert]="rulesGate.blocked()" [attr.aria-hidden]="rulesGate.blocked() ? 'true' : null">
 @if (rulesContentVisible()) {
 <hlm-sidebar-wrapper>
@@ -484,4 +485,3 @@
 }
  @else {<app-skeleton-layout layout="community" label="Loading community" />}
 </div>
-@if (rulesGate.blocked()) {<community-rules-gate />}

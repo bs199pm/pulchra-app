@@ -1,4 +1,10 @@
-@if (!required() || service.result()) {
+@if (required() && service.result()?.kind === 'error') {
+  <section class="rules-recovery">
+    <p role="alert">The community could not be opened yet. Please try again.</p>
+    <button hlmBtn type="button" (click)="service.refresh()">Try again</button>
+    <a hlmBtn variant="outline" routerLink="/community-hub">Back to communities</a>
+  </section>
+} @else if (!required() || (service.rules()?.enabled && !service.rules()?.accepted)) {
 <hlm-dialog [state]="required() ? 'open' : state()" (stateChanged)="onState($event)"
   [disableClose]="required()" [closeOnOutsidePointerEvents]="!required()" autoFocus=".community-rules-heading">
   <hlm-dialog-content *hlmDialogPortal class="community-rules-dialog [&>button]:bg-popover [&>button]:text-popover-foreground" [showCloseButton]="!required()">
@@ -24,7 +30,7 @@
         <a hlmBtn variant="outline" routerLink="/community-hub">Back to communities</a>
         @if (service.rules(); as rules) {
           <button hlmBtn type="button" [disabled]="busy() || !rules.revision" (click)="accept(rules.revision!)">{{busy() ? 'Accepting...' : 'I accept the rules & terms'}}</button>
-        } @else if (service.result()?.kind === 'error') {<button hlmBtn type="button" (click)="service.refresh()">Try again</button>}
+        }
       } @else {<button hlmBtn hlmDialogClose type="button">Close</button>}
     </hlm-dialog-footer>
   </hlm-dialog-content>

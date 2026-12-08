@@ -1142,7 +1142,16 @@ export class MessageBoardService {
         }
         const community = this.prototype.activeCommunity()?.community_id;
         if (!community) continue;
-        if (scopes !== null && !scopes.includes(community) && !scopes.some(id => this.pendingChannelScopes.has(id))) continue;
+        if (scopes !== null && !scopes.includes(community) && !scopes.some(id => this.pendingChannelScopes.has(id))) {
+          const scope = this.channelScope(), session = accountTransition;
+          const current = () => !signal.aborted && this.ui.unlocked() && !this.ui.changingCommunity?.()
+            && session === accountTransition && this.channelScope() === scope && this.channelCatalogScope() === scope;
+          if (current()) {
+            const changed = this.centralChannels().filter(row => scopes.includes(row.channelID) && row.anonymousEnabled !== true);
+            await this.refreshChannelPostingBadges(changed, current);
+          }
+          continue;
+        }
         this.catalogDirty = true;
         if (this.ui.changingCommunity?.() || !this.ui.unlocked() ||
             (!this.boardProjectionObserved && this.channelCatalogScope() !== this.channelScope())) continue;
@@ -1222,12 +1231,12 @@ export class MessageBoardService {
       const previousChannels = new Map(this.centralChannels().map(row => [row.channelID, row]));
       for (const channel of channels) {
         const previous = previousChannels.get(channel.channelID);
-        if (previous?.revision === channel.revision) channel.anonymousEnabled = previous?.anonymousEnabled;
+        if (previous?.anonymousEnabled || previous?.revision === channel.revision) channel.anonymousEnabled = previous?.anonymousEnabled;
       }
       this.centralChannels.set(channels);
       this.cachedCatalogCommunity = community;
       this.catalogDirty = false;
-      void this.refreshChannelPostingBadges(channels, current);
+      void this.refreshChannelPostingBadges(channels.filter(channel => channel.anonymousEnabled === undefined), current);
       const visible=new Set(channels.filter(row=>this.canOpenChannel(row)).map(row=>row.channelID));
       for(const [id,page] of this.messagePages)if(page.session===this.boardSession()&&!visible.has(id))this.messagePages.delete(id);
       this.channelCatalogScope.set(scope);
@@ -1258,8 +1267,7 @@ export class MessageBoardService {
     return this.loadChannelHistory(true);
   }
 
-  private async refreshChannelPostingBadges(channels: readonly BoardChannel[], current: () => boolean): Promise<void> {
-    const pending = channels.filter(channel => channel.anonymousEnabled === undefined);
+  private async refreshChannelPostingBadges(pending: readonly BoardChannel[], current: () => boolean): Promise<void> {
     // Posting mode is separate from the channel catalog. Bound these reads and
     // retain known flags across unchanged catalogs instead of polling every row.
     for (let index = 0; index < pending.length && current(); index += 4) {
@@ -1267,8 +1275,10 @@ export class MessageBoardService {
         try {
           const mode = await this.readHost().channel.postingMode(channel.channelID);
           if (!current()) return;
-          if (mode.scopeId !== channel.channelID || mode.scopeRevision !== String(channel.revision)) return;
-          this.centralChannels.update(rows => rows.map(row => row.channelID === channel.channelID && row.revision === channel.revision
+          // Anonymous-only mode is permanent. A verified enable remains valid across catalog revisions.
+          if (mode.scopeId !== channel.channelID || (!mode.anonymousOnly && mode.scopeRevision !== String(channel.revision))) return;
+          this.centralChannels.update(rows => rows.map(row => row.channelID === channel.channelID && row.anonymousEnabled !== true
+            && (mode.anonymousOnly || row.revision === channel.revision)
             ? {...row, anonymousEnabled: mode.anonymousOnly} : row));
         } catch (error) {
           if (current()) reportError(error, 'message-board.channel-posting-badge');

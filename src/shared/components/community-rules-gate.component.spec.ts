@@ -34,14 +34,21 @@ describe('Community rules dialog',()=>{
     expect(dialog().textContent).toContain('Updated rules');button().click();await fixture.whenStable();
     expect(accept).toHaveBeenLastCalledWith('cd'.repeat(32));fixture.destroy();
   });
-  it('waits for the rules check before opening the recovery dialog',async()=>{
+  it('keeps a failed rules refresh recoverable without opening an acceptance dialog',async()=>{
     const {fixture,result,refresh}=setup(null);await fixture.whenStable();
     expect(dialog()).toBeNull();
     expect(document.querySelector('.cdk-overlay-backdrop')).toBeNull();
     result.set({kind:'error',code:'unavailable'});await fixture.whenStable();
-    expect(dialog().querySelector('app-skeleton-layout')).toBeNull();
-    expect(dialog().querySelector('[role="alert"]')?.textContent).toContain('could not be opened');
-    Array.from(dialog().querySelectorAll('button')).find(b=>b.textContent?.includes('Try again'))!.click();
-    expect(refresh).toHaveBeenCalledOnce();fixture.destroy();
+    expect(dialog()).toBeNull();
+    const root:HTMLElement=fixture.nativeElement;
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('could not be opened');
+    root.querySelector('button')!.click();
+    expect(refresh).toHaveBeenCalledOnce();
+    result.set({...published,accepted:true});await fixture.whenStable();
+    expect(dialog()).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    result.set(published);await fixture.whenStable();
+    expect(dialog().textContent).toContain('I accept the rules & terms');
+    fixture.destroy();
   });
 });

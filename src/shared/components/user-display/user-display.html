@@ -70,11 +70,12 @@
   @if (showDisplayName || showUsername) {
     <div class="identifier-container">
       @if (showDisplayName) {
+        @let visibleRoleIcon = !concealIdentity && !isBot() ? roleIcon() : null;
         <a
           class="display-name font-semibold"
           [class.display-name--blocked]="concealIdentity"
           [class.display-name--bot]="isBot() && !concealIdentity"
-          [class.display-name--role]="!!roleIcon() && !concealIdentity"
+          [class.display-name--role]="!!visibleRoleIcon"
           [class.display-name--styled]="!!displayNameLayers"
           [ngClass]="displayNameSize"
           [routerLink]="clickable ? profileRoute() : null"
@@ -91,7 +92,7 @@
             }
             <span class="display-name-fill" [ngStyle]="displayNameLayers?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user') }}</span>
           </span>
-          @if (!concealIdentity && roleIcon(); as icon) {
+          @if (visibleRoleIcon; as icon) {
             <img class="role-icon" [src]="icon.url" (mouseenter)="roleIconImage.src = icon.animatedUrl || icon.url" (mouseleave)="roleIconImage.src = icon.url" #roleIconImage [alt]="'Role: ' + icon.name" [attr.data-role-id]="icon.roleId" [hlmTooltip]="icon.name" position="top" width="16" height="16" />
           }
           @if (isBot() && !concealIdentity) {
