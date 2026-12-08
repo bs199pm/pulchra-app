@@ -9,6 +9,7 @@ export function createEmbedImages(
   load: (id: string) => Promise<Uint8Array | null>,
   allowed: (id: string) => Promise<boolean>,
   assets?:EmbedAssetReader,
+  communityArtwork?: (kind: 'community_icon' | 'community_banner') => string | null,
 ) {
   const entries = new Map<HTMLImageElement, Entry>();
   let disposed = false;
@@ -18,6 +19,7 @@ export function createEmbedImages(
     entry.url = undefined;
   };
   const refresh = async (image: HTMLImageElement, entry: Entry) => {
+    if (communityArtwork && (entry.asset?.kind === 'community_icon' || entry.asset?.kind === 'community_banner')) return;
     if (disposed || entry.busy || Date.now() < entry.next || !entry.visible && !entry.url) return;
     entry.busy = true;
     const live = () => !disposed && entries.get(image) === entry;
@@ -66,6 +68,13 @@ export function createEmbedImages(
             entries.set(image, entry); image.alt = `Loading image: ${entry.alt}`; image.decoding = 'async';
             observer?.observe(image); void refresh(image, entry);
           } else {entry.alt = node.image.alt; if (entry.url) image.alt = entry.alt;}
+          if (communityArtwork && (asset?.kind === 'community_icon' || asset?.kind === 'community_banner')) {
+            const source = communityArtwork(asset.kind);
+            if (source && source !== image.getAttribute('src')) image.src = source;
+            if (!source) image.removeAttribute('src');
+            image.alt = source ? node.image.alt : '';
+            image.dataset['embedImageState'] = source ? 'loaded' : 'unavailable';
+          }
         }
         node.children.forEach(visit);
       };

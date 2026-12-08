@@ -190,7 +190,11 @@ export class BotEmbed {
       this.images = createEmbedImages(
         id => board.loadMedia(source.channelID, `attachment05_${id}`, true).then(value => value?.bytes ?? null),
         id => board.canReadEmbedImage(source.channelID, `attachment05_${id}`),
-        assets);
+        assets, kind => {
+          if (!board.communityChannels().some(channel => channel.channelID === source.channelID)) return null;
+          const community = board.prototype.activeCommunity();
+          return (kind === 'community_icon' ? community?.avatar_url : community?.banner_url) ?? null;
+        });
     }
     this.images?.update(checked, node => embedMemberAvatar(node) ? undefined : this.view?.element(node));
 
