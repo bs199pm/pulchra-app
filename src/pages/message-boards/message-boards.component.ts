@@ -296,7 +296,7 @@ export class MessageBoards implements OnDestroy {
         this.boards.ui.unlocked() && !this.boards.ui.changingCommunity() && !!this.boards.prototype.activeCommunity();
       if (!attempts || !current()) return;
       const timer = setTimeout(() => {
-        if (current() && attempts === this.boards.channelRecoveryAttempts()) void this.boards.refreshChannels();
+        if (current() && attempts === this.boards.channelRecoveryAttempts()) void this.boards.refreshChannels(true);
       }, Math.min(1000 * 2 ** Math.min(attempts - 1, 5), 30000));
       onCleanup(() => clearTimeout(timer));
     });

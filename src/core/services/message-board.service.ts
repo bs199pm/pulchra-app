@@ -1206,7 +1206,10 @@ export class MessageBoardService {
         const pending = page.channels.filter(row => row.keyStatus === 'metadata_pending_sync');
         for (const row of pending) {
           if (!current()) return page;
-          try {await client.message.sync(row.scopeId);}
+          try {
+            const sync = await client.message.sync(row.scopeId,{catchUp:true});
+            if (sync.received > 0 && 'hasMore' in sync && sync.hasMore) retryMetadata = true;
+          }
           catch (error) {
             if (error instanceof CentralHostError && (error.code === 'transport' || error.code === 'unavailable'
               || error.status === 429 || (error.status ?? 0) >= 500)) retryMetadata = true;
@@ -1266,7 +1269,12 @@ export class MessageBoardService {
       this.pendingChannelScopes = pendingChannels;
       const waitingForChannels = pendingChannels.size > 0 && channels.length === 0;
       this.channelLoadStateValue.set(waitingForChannels ? 'unavailable' : 'ready');
-      this.channelRecoveryAttempts.update(attempts => waitingForChannels || retryGroups || (retryMetadata && pendingChannels.size > 0) ? attempts + 1 : 0);
+      this.channelRecoveryAttempts.update(attempts => {
+        if (waitingForChannels || retryGroups || (retryMetadata && pendingChannels.size > 0)) return attempts + 1;
+        // A partially usable catalog may precede the remaining grants or metadata.
+        // Give it a short recovery window, then rely on scope change notifications.
+        return pendingChannels.size > 0 && attempts < 4 ? attempts + 1 : 0;
+      });
       // Newly discovered channels need a read state even when the catalog was
       // refreshed in the background (for example, a bot creating channels).
       // Preserve known counts on unrelated category/role changes.
