@@ -1421,7 +1421,7 @@ export class MessageBoardService {
       ...(row.replyTo ? {parentMessageID:row.replyTo} : {})};
   }
   private stopCentralMessages():void {this.centralRead?.abort();this.centralRead=null;this.centralWatch?.abort();this.centralWatch=null;this.centralWatchScope=null;this.centralTyping.set(new Set());}
-  private watchCentralMessages(channelID:string,after:string):void {
+  private watchCentralMessages(channelID:string,after:string,recheckAccess=true):void {
     const scope=JSON.stringify([accountTransition,this.boardSession(),channelID]);
     if(this.centralWatchScope===scope)return;
     this.stopCentralMessages();const controller=new AbortController();this.centralWatch=controller;this.centralWatchScope=scope;
@@ -1442,17 +1442,25 @@ export class MessageBoardService {
       try {
         for await(const event of centralHost().message.events(channelID,{after,signal:controller.signal})) {
           if(!current())break;
+          after=event.type==='message'?event.message.sequence:event.through;
           if(event.type==='message'&&!event.message.anonymous){const projected=await this.channelMessages(channelID,[event.message],controller.signal);if(!current())break;this.centralMessages.update(rows=>[...rows.filter(row=>row.messageID!==event.message.operationId),...projected]);this.reconcileSentMessages(projected);void updateUnread();}
           // The event iterator has already synchronized this change with the host.
           else await this.loadChannelHistory(false);
         }
       }catch(error){if(current()){
-        if(error instanceof CentralHostError&&(error.code==='scope_deleted'||error.status===403)){
+        if(error instanceof CentralHostError&&error.code==='scope_deleted'){
           // An authenticated scope tombstone is a lifecycle transition, not an unknown transport failure.
           this.stopCentralMessages();this.centralMessages.set([]);
           this.messagePages.delete(channelID);this.anonymous.invalidateMessages(channelID);
           this.centralChannels.update(rows=>rows.filter(row=>row.channelID!==channelID));
           this.messageLoadStateValue.set('unavailable');
+        }else if(error instanceof CentralHostError&&error.status===403&&recheckAccess){
+          // A denied history read does not establish that the channel was deleted.
+          await this.refreshChannels(true);
+          if(current() && this.channelLoadStateValue()==='ready' && this.centralChannels().some(row=>row.channelID===channelID && this.canOpenChannel(row))){
+            this.stopCentralMessages();
+            this.watchCentralMessages(channelID,after,false);
+          }
         }else reportError(error,'message-board.central-watch');
       }}
       finally{if(this.centralWatch===controller)this.stopCentralMessages();}
