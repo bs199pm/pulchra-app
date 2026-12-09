@@ -22,7 +22,8 @@ import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coord
 import {BlockService} from '@core/services/block.service';
 import {CommunityOrderService} from '@core/services/community-order.service';
 import {NotificationCountService} from '@core/services/notification-count.service';
-import {CommunityHub} from '@pages/prototype/community-hub/community-hub.component';
+import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
+import {CommunityHub} from '@pages/community-hub/community-hub.component';
 import {CommunityDownloads} from '@core/services/community-downloads';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
 
@@ -79,7 +80,7 @@ describe('SiteHeader shared user presentation', () => {
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {lockAccount}},
       {provide: MessageBoardService, useValue: {
         prototype: {stopAutomaticConnection: vi.fn(), clearProtectedState: vi.fn(),
-          setRequestedSetupView: vi.fn(), resetCommunityCreationDraft: vi.fn()},
+          resetCommunityCreationDraft: vi.fn()},
         ui: {closeEvents: vi.fn(() => closing), shieldImmediately},
       }},
     ]});
@@ -100,8 +101,16 @@ describe('SiteHeader shared user presentation', () => {
   });
 
   it('renders the hub search in the title bar and removes it when the hub closes', async () => {
+    const search = vi.fn();
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
+      {provide: PrototypeCoordinator, useValue: {
+        initialize: vi.fn(), profile: () => ({}), communities: () => [], pendingCommunities: () => [],
+        busy: () => false, error: () => null, communityActionError: () => null,
+        publicSearchBusy: () => false, publicSearchError: () => null, publicListings: () => [],
+        searchPublicCommunities: search,
+      }},
+      {provide: UiCoordinator, useValue: {initialize: vi.fn(), unlocked: () => false}},
       {provide: DesktopUpdates, useValue: {available: () => true, busy: () => false, label: () => 'Update', error: () => null, activate: vi.fn()}},
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
@@ -110,9 +119,6 @@ describe('SiteHeader shared user presentation', () => {
     ]});
     const header = TestBed.createComponent(SiteHeader);
     const hub = TestBed.createComponent(CommunityHub);
-    hub.componentRef.setInput('communities', []);
-    const search = vi.fn();
-    hub.componentInstance.searchPublicCommunities.subscribe(search);
     await header.whenStable();
     const root = header.nativeElement as HTMLElement;
     const update = root.querySelector('app-update-button')!;

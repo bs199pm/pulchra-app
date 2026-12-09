@@ -6,7 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import {Component, inject, signal} from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
-import { ActivatedRoute, Router, provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import axe from 'axe-core';
 import { PULCHRA_APP_CLIENT } from '@core/services/client-port';
 import { FixturePresentationClient } from '@core/services/fixture-client';
@@ -29,7 +29,7 @@ import {
   PrototypeSyncEvidence,
   RelayTransferResult,
 } from '@core/interfaces/prototype-api';
-import { Prototype } from '@pages/prototype/prototype.component';
+import { CommunityHub } from './community-hub.component';
 import {CreateCommunity} from '@pages/create-community/create-community.component';
 import {CommunityInvitePreview} from '@pages/community-invite-preview/community-invite-preview.component';
 
@@ -408,7 +408,7 @@ class FakePrototypeClient implements PrototypeClient {
   }
 }
 
-describe('Prototype', () => {
+describe('CommunityHub', () => {
   let fake: FakePrototypeClient;
 
   beforeEach(() => {
@@ -419,11 +419,11 @@ describe('Prototype', () => {
         {provide:CommunityInvitePolicyClient,useValue:{request:async()=>({kind:'invite_policy',value:{enabled:true,allow_approval_required:true,allow_automatic:false,maximum_duration_ms:null,maximum_uses:null,default_duration_ms:86400000,default_uses:1,allow_no_expiry:true,allow_unlimited_uses:true},policy_revision:'1',can_manage:true,public:false})}},
         provideRouter([
           {path: 'create-community', component: CreateCommunity},
-          {path: 'community-hub', component: Prototype},
-          {path: 'message-boards', component: Prototype},
-          {path: 'a/c/:communityId', component: Prototype},
-          {path: 'a/c/:communityId/community-management', component: Prototype},
-          {path: 'a/c/:communityId/community-management/:section', component: Prototype},
+          {path: 'community-hub', component: CommunityHub},
+          {path: 'message-boards', component: CommunityHub},
+          {path: 'a/c/:communityId', component: CommunityHub},
+          {path: 'a/c/:communityId/community-management', component: CommunityHub},
+          {path: 'a/c/:communityId/community-management/:section', component: CommunityHub},
           {path: 'community-invite', component: CommunityInvitePreview},
           {path: 'join/:code', component: CommunityInvitePreview},
         ]),
@@ -445,13 +445,13 @@ describe('Prototype', () => {
   });
 
   it('shows an open community discovery hub before setup', async () => {
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('.page-heading')).toBeNull();
     expect(root.textContent).toContain('Community discovery');
     expect(root.textContent).toContain('My Communities');
-    expect(getComputedStyle(root.querySelector('.hub-content')!).width).toBe('100%');
+    expect(getComputedStyle(root.querySelector('.community-hub')!).width).toBe('100%');
     expect(root.textContent).toContain('Communities you join or create will appear here');
     expect(root.textContent).not.toContain('Coming soon');
     expect(root.textContent).toContain('Public communities available in your network will appear here.');
@@ -486,7 +486,7 @@ describe('Prototype', () => {
   });
 
   it('uses one discovery field for public searches and private invite links', async () => {
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const search = root.querySelector<HTMLInputElement>('#community-discovery-query');
@@ -513,7 +513,7 @@ describe('Prototype', () => {
   });
 
   it('navigates to the invite URL before inspecting it in the routed page', async () => {
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     submitCommunityDiscovery(root, 'https://pulchra.mors/join/private-community');
@@ -527,7 +527,7 @@ describe('Prototype', () => {
     fake.communities = [{community_id: 'community_garden', community_name: 'Garden Club', description: '',
       created_at_unix_ms: 1, has_avatar: false, has_banner: false, active: true,
       member_count: 2, unread_count: 0, admission_state: 'pending'}];
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('[aria-label="Open Garden Club"]')).toBeNull();
@@ -544,7 +544,7 @@ describe('Prototype', () => {
     fake.communities = [{community_id: 'community_garden', community_name: 'Garden Club', description: '',
       created_at_unix_ms: 1, has_avatar: false, has_banner: false, active: true,
       member_count: 2, unread_count: 0, admission_state: 'syncing'}];
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('.community-card-entry [role="progressbar"]')?.getAttribute('aria-label')).toBe('Syncing Garden Club');
@@ -582,7 +582,7 @@ describe('Prototype', () => {
     ];
     fake.communityImages.set('community_friends:avatar', 'data:image/webp;base64,YXZhdGFy');
     fake.communityImages.set('community_friends:banner', 'data:image/webp;base64,YmFubmVy');
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -613,17 +613,14 @@ describe('Prototype', () => {
   });
 
   it('automatically opens the empty hub after a transient profile read failure', async () => {
-    TestBed.overrideProvider(ActivatedRoute, {
-      useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
-    });
     fake.profile = {...fake.profile, state: 'ready', network_id: null};
     fake.communities = [];
     const read = vi.spyOn(fake, 'profileState').mockRejectedValueOnce(new CentralHostError('transport'));
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     await vi.waitFor(async () => {
       await fixture.whenStable();
-      expect(fixture.nativeElement.querySelector('app-community-hub')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('.community-hub')).not.toBeNull();
     });
     expect(read).toHaveBeenCalledTimes(2);
     expect(fixture.nativeElement.textContent).not.toContain('Try again');
@@ -631,24 +628,18 @@ describe('Prototype', () => {
   });
 
   it('opens the empty hub for a signed-in account with no communities', async () => {
-    TestBed.overrideProvider(ActivatedRoute, {
-      useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
-    });
     fake.profile = {...fake.profile, state: 'ready', network_id: null};
     fake.communities = [];
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('app-community-hub')).not.toBeNull();
+    expect(root.querySelector('.community-hub')).not.toBeNull();
     expect(root.querySelector('.community-load-state')).toBeNull();
     expect(root.textContent).not.toContain('Checking this computer');
     expect(TestBed.inject(PrototypeCoordinator).error()).toBeNull();
   });
 
-  it('uses the community hub as the authenticated prototype route', async () => {
-    TestBed.overrideProvider(ActivatedRoute, {
-      useValue: {snapshot: {routeConfig: {path: 'community-hub'}}},
-    });
+  it('opens community creation from the signed-in hub', async () => {
     fake.profile = {
       state: 'ready',
       disposable: true,
@@ -669,7 +660,7 @@ describe('Prototype', () => {
       bootstrap: {phase: 'complete', next_action: 'complete', disposable: true},
     };
 
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -686,7 +677,7 @@ describe('Prototype', () => {
   });
 
   it('stays on the community hub when focus shielding temporarily clears setup state', async () => {
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -704,7 +695,7 @@ describe('Prototype', () => {
   });
 
   it('labels every operator control and passes automated accessibility checks', async () => {
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(
@@ -720,7 +711,7 @@ describe('Prototype', () => {
     fake.publicSearchResults = [{listing_id: 'a'.repeat(64),
       community_name: 'Gardeners', description: 'Share gardening ideas', member_count: 3,
       created_at_unix_ms: Date.now()}];
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     submitCommunityDiscovery(root, 'Garden');
@@ -931,7 +922,7 @@ describe('Prototype', () => {
   it('renders fail closed when native bootstrap status is unavailable', async () => {
     fake.profileState = async () => Promise.reject(new Error('hostile native detail'));
     fake.nodeStatus = async () => Promise.reject(new Error('C:\\private\\profile'));
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('.status-message--error')).toBeNull();
@@ -948,7 +939,7 @@ describe('Prototype', () => {
   });
 
   it('does not expose manual setup-file exchange from invite discovery', async () => {
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     submitCommunityDiscovery(root, 'https://pulchra.mors/join/private-community');
@@ -958,34 +949,8 @@ describe('Prototype', () => {
     expect(findOptionalButton(root, 'Connect to other computer')).toBeUndefined();
   });
 
-  it('shows that file three completes this computer and requires only one restart', async () => {
-    fake.profile = {
-      state: 'locked',
-      disposable: true,
-      community_name: 'Pulchras Corner',
-      network_id: 'network_public-test',
-      identity_id: 'identity_public-test',
-      device_id: 'device_public-test',
-      default_channel_id: DEFAULT_CHANNEL_ID,
-      relay_configured: false,
-      relay_setup: 'not_configured',
-    };
-    fake.node = {
-      ...fake.node,
-      bootstrap: { phase: 'complete', next_action: 'unlock_profile', disposable: true },
-    };
-    const fixture = TestBed.createComponent(Prototype);
-    await fixture.whenStable();
-    const root = fixture.nativeElement as HTMLElement;
-
-    expect(root.textContent).toContain('Close and reopen Pulchra');
-    expect(root.textContent).toContain('There is no fourth setup file');
-    expect(root.textContent).not.toContain('Pulchra is waiting for the next setup file');
-    expect(findOptionalButton(root, 'Open final approval')).toBeUndefined();
-  });
-
   it('opens a pasted invite on the dedicated review route', async () => {
-    const fixture = createPrototypeWithHeader();
+    const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     submitCommunityDiscovery(root, `https://pulchra.mors/join/${'a'.repeat(128)}`);
@@ -999,7 +964,7 @@ describe('Prototype', () => {
   it('shows a delivered request as an awaiting-approval community card on the hub', async () => {
     await fake.joinAutomaticInvite(`https://pulchra.mors/join/${'a'.repeat(128)}`);
     fake.automatic = {...fake.automatic, phase: 'waiting_for_approval'};
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
@@ -1028,7 +993,7 @@ describe('Prototype', () => {
   it('keeps pending joins quiet and accepts background recovery without a button', async () => {
     await fake.joinAutomaticInvite(`https://pulchra.mors/join/${'a'.repeat(128)}`);
     fake.automatic = {...fake.automatic, phase: 'waiting_for_approval'};
-    const fixture = TestBed.createComponent(Prototype);
+    const fixture = TestBed.createComponent(CommunityHub);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const coordinator = TestBed.inject(PrototypeCoordinator);
@@ -1065,114 +1030,6 @@ describe('Prototype', () => {
     expect(root.textContent).not.toContain('relay setup file');
   });
 
-  it('renders the approved server presentation after a connection status refresh', async () => {
-    fake.profile = {
-      state: 'ready',
-      disposable: true,
-      community_name: 'Friends',
-      network_id: 'network_public-test',
-      identity_id: 'identity_public-test',
-      device_id: 'device_public-test',
-      default_channel_id: DEFAULT_CHANNEL_ID,
-      relay_configured: true,
-      relay_setup: 'provisioned',
-    };
-    fake.node = {
-      ...fake.node,
-      phase: 'offline',
-      local_peer_id: 'peer_public-test',
-      relay: { phase: 'authorization_required', expires_at_unix_ms: 9_999_999_999 },
-      bootstrap: { phase: 'complete', next_action: 'complete', disposable: true },
-    };
-    const fixture = TestBed.createComponent(Prototype);
-    await fixture.whenStable();
-    const root = fixture.nativeElement as HTMLElement;
-
-    expect(findOptionalButton(root, 'Post message')).toBeUndefined();
-    await new Promise((resolve) => window.setTimeout(resolve, 1_050));
-    await fixture.whenStable();
-    expect(fake.connectAttempts).toBe(1);
-    expect(fake.node.peer_configured).toBe(false);
-    expect(fake.relayPreparations).toBe(0);
-    await TestBed.inject(PrototypeCoordinator).refresh();
-    await fixture.whenStable();
-    expect(root.textContent).not.toContain('QUIC v1');
-    expect(root.textContent).toContain('Connected to the server');
-    expect(root.textContent).not.toContain('Relay expires');
-    expect(findOptionalButton(root, 'Disconnect')).toBeUndefined();
-    expect(root.textContent).toContain('Go to message boards');
-    expect(root.textContent).not.toContain('Channel identifier');
-  });
-
-  it('renders unavailable then connected server presentation on explicit status refresh', async () => {
-    fake.profile = {
-      state: 'ready',
-      disposable: true,
-      community_name: 'Friends',
-      network_id: 'network_public-test',
-      identity_id: 'identity_public-test',
-      device_id: 'device_public-test',
-      default_channel_id: DEFAULT_CHANNEL_ID,
-      relay_configured: false,
-      relay_setup: 'not_configured',
-    };
-    fake.node = {
-      ...fake.node,
-      phase: 'offline',
-      local_peer_id: 'peer_public-test',
-      bootstrap: {phase: 'complete', next_action: 'complete', disposable: true},
-    };
-    fake.connectFailuresRemaining = 1;
-
-    const fixture = TestBed.createComponent(Prototype);
-    await fixture.whenStable();
-    expect(fake.connectAttempts).toBe(1);
-    expect(fixture.nativeElement.textContent).toContain('Try again now');
-    expect(fixture.nativeElement.querySelector('.connection-checks')).toBeNull();
-    expect(fixture.nativeElement.textContent).not.toContain('Ready to connect');
-    expect(fixture.nativeElement.textContent).not.toContain('Has not answered yet');
-
-    await new Promise((resolve) => window.setTimeout(resolve, 1_050));
-    await fixture.whenStable();
-    await TestBed.inject(PrototypeCoordinator).connect();
-    expect(fake.connectAttempts).toBe(2);
-    expect(fake.node.phase).toBe('authenticated');
-    await TestBed.inject(PrototypeCoordinator).refresh();
-    await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('Connected to the server');
-  });
-
-  it('shows server connection help without claiming a firewall failure', async () => {
-    fake.profile = {
-      state: 'ready',
-      disposable: true,
-      community_name: 'Friends',
-      network_id: 'network_public-test',
-      identity_id: 'identity_public-test',
-      device_id: 'device_public-test',
-      default_channel_id: DEFAULT_CHANNEL_ID,
-      relay_configured: false,
-      relay_setup: 'not_configured',
-    };
-    fake.node = {
-      ...fake.node,
-      phase: 'offline',
-      local_peer_id: 'peer_public-test',
-      bootstrap: {phase: 'complete', next_action: 'complete', disposable: true},
-    };
-    fake.connectionFailureStage = 'connection_failed';
-    fake.connectFailuresRemaining = 100;
-
-    const fixture = createPrototypeWithHeader();
-    await fixture.whenStable();
-    await new Promise((resolve) => window.setTimeout(resolve, 1_050));
-    await fixture.whenStable();
-    const copy = fixture.nativeElement.textContent as string;
-    expect(copy).toContain('Try again now');
-    expect(copy).toContain('Check that the server is running and reachable');
-    expect(copy).not.toContain('Windows or the Wi-Fi blocked the secure connection');
-    fixture.destroy();
-  });
 });
 
 function setValue(root: HTMLElement, selector: string, value: string): void {
@@ -1209,9 +1066,9 @@ class SearchHeaderHarness {
   readonly content = inject(HeaderContent);
 }
 
-function createPrototypeWithHeader() {
+function createHubWithHeader() {
   const header = TestBed.createComponent(SearchHeaderHarness);
-  const fixture = TestBed.createComponent(Prototype);
+  const fixture = TestBed.createComponent(CommunityHub);
   fixture.nativeElement.prepend(header.nativeElement);
   return fixture;
 }

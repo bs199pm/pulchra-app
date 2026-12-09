@@ -172,7 +172,7 @@ export class AppShell implements OnInit {
 
   protected readonly communityEntryBlocked = computed(() => {
     const route = this.routeUrl();
-    if (!/^\/(?:a\/c\/[^/?#]+|message-boards|community-management|administration|network)(?:[/?#]|$)/u.test(route)) return false;
+    if (!/^\/(?:a\/c\/[^/?#]+|message-boards|community-management)(?:[/?#]|$)/u.test(route)) return false;
     const id = /^\/(?:a\/c|community-(?:management|notices))\/([^/?#]+)/u.exec(route)?.[1];
     const community = id ? this.prototype.communities().find(row => row.community_id === id) : this.prototype.activeCommunity();
     return community?.admission_state === 'syncing';
@@ -252,7 +252,7 @@ export class AppShell implements OnInit {
     effect(() => {
       const pending = this.prototype.activeCommunity()?.admission_state === 'pending' || this.communityEntryBlocked();
       const accountWithoutCommunity = this.authenticatedAccountUsername() !== null && this.prototype.profile()?.state === 'missing';
-      const communityRoute = /^\/(?:a\/c\/[^/?#]+|message-boards|community-management|administration|network)(?:[/?#]|$)/u.test(this.routeUrl());
+      const communityRoute = /^\/(?:a\/c\/[^/?#]+|message-boards|community-management)(?:[/?#]|$)/u.test(this.routeUrl());
       if ((pending || accountWithoutCommunity) && communityRoute && !this.ui.changingCommunity()) {
         untracked(() => void this.router.navigateByUrl('/community-hub'));
       }

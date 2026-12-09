@@ -79,16 +79,6 @@ export const routes: Routes = [
     loadComponent: () => import('@pages/community-management/community-management.component').then((module) => module.CommunityManagementComponent),
   },
   {
-    path: 'administration',
-    title: 'Administration - Pulchra',
-    loadComponent: () => import('@pages/administration/administration.component').then((module) => module.Administration),
-  },
-  {
-    path: 'network',
-    title: 'Network - Pulchra',
-    loadComponent: () => import('@pages/network/network.component').then((module) => module.Network),
-  },
-  {
     path: 'create-community',
     title: 'Create a community - Pulchra',
     // The protected shell may have already unmounted this outlet.
@@ -98,7 +88,7 @@ export const routes: Routes = [
   {
     path: 'community-hub',
     title: 'Community hub - Pulchra',
-    loadComponent: () => import('@pages/prototype/prototype.component').then((module) => module.Prototype),
+    loadComponent: () => import('@pages/community-hub/community-hub.component').then((module) => module.CommunityHub),
   },
   {
     path: 'community-invite',

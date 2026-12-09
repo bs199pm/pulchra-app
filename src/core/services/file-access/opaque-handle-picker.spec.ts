@@ -5,7 +5,6 @@ import {CommandOutcome, CommandRequest, QueryRequest, QueryResult, ResourceId} f
 import {PULCHRA_APP_CLIENT} from '@core/services/client-port';
 import {FixturePresentationClient} from '@core/services/fixture-client';
 import {synthetic} from '@core/services/synthetic';
-import {Administration} from '@pages/administration/administration.component';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {SendMessage} from '@shared/components/send-message/send-message.component';
@@ -102,18 +101,6 @@ describe('trusted opaque-handle picker presentation port', () => {
       synthetic('file_picker-attachment'), synthetic('12'), 'attachment', 'application/octet-stream',
     );
     expect(client.commands).toEqual([]);
-  });
-
-  it('submits rendered backup export through one-use confirmation with the selected destination', async () => {
-    const fixture = TestBed.createComponent(Administration);
-    await fixture.whenStable();
-    findButton(fixture.nativeElement, 'Choose destination and confirm export').click();
-    await fixture.whenStable();
-    expect(client.commands.at(-1)?.command).toEqual({
-      kind: 'begin_confirmation',
-      args: {action: {kind: 'export_backup', args: {destination: synthetic('file_picker-backup')}}},
-    });
-    expect(fixture.nativeElement.textContent).toContain('opaque backup destination was submitted');
   });
 
   it('renders cancel, unavailable, and error outcomes without emitting a command', async () => {

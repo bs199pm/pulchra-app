@@ -27,7 +27,6 @@ import {isAutomaticSetupState} from '@core/services/sdk-prototype-client';
 import {UiCoordinator} from './ui-coordinator';
 import {LOCAL_DELETION_CHANGES, MESSAGE_BOARD_NATIVE_CHANGES, NATIVE_PRESENCE_CHANGES, NATIVE_CATALOG_CHANGES} from '../message-board-native-changes';
 
-export type CommunitySetupView = 'home' | 'join';
 @Injectable({ providedIn: 'root' })
 export class PrototypeCoordinator {
   private readonly client = inject(PROTOTYPE_CLIENT);
@@ -108,7 +107,6 @@ export class PrototypeCoordinator {
   private readonly syncEvidenceState = this.connection.syncEvidenceState;
   private readonly automaticState = signal<AutomaticSetupState | null>(null);
   private readonly automaticConnectionState = this.connection.automaticConnectionState;
-  private readonly requestedSetupViewState = signal<CommunitySetupView>('home');
 
   private initialLoad: Promise<void> | null = null;
   private readonly lifetime = inject(DestroyRef);
@@ -222,7 +220,6 @@ export class PrototypeCoordinator {
   readonly syncEvidence = this.syncEvidenceState.asReadonly();
   readonly automatic = this.automaticState.asReadonly();
   readonly automaticConnection = this.automaticConnectionState.asReadonly();
-  readonly requestedSetupView = this.requestedSetupViewState.asReadonly();
   readonly communityImageProgress = this.branding.communityImageProgress;
   readonly connectionExplanation = this.connection.connectionExplanation;
   readonly canStartConnection = this.connection.canStartConnection;
@@ -232,7 +229,7 @@ export class PrototypeCoordinator {
   readonly bootstrapComplete = this.connection.bootstrapComplete;
   readonly canCreateOffer = this.connection.canCreateOffer;
   readonly nextActionCopy = this.connection.nextActionCopy;
-  readonly setupModel = signal({displayName: '', description: '', visibility: 'private' as 'private' | 'public', inviteUri: ''});
+  readonly setupModel = signal({displayName: '', description: '', visibility: 'private' as 'private' | 'public'});
   readonly publicListings = this.discovery.listings;
   readonly publicSearchBusy = this.discovery.busy;
   readonly publicSearchError = this.discovery.error;
@@ -450,7 +447,6 @@ export class PrototypeCoordinator {
         this.syncEvidenceState.set(null);
         if (this.automaticState()?.phase !== 'waiting_for_approval') this.automaticState.set(null);
         this.automaticConnectionState.set('idle');
-        this.requestedSetupViewState.set('home');
         this.messageState.set(`Opened ${profile.community_name ?? 'the selected community'}.`);
       });
       selected = true;
@@ -521,13 +517,13 @@ export class PrototypeCoordinator {
     this.invitations.error.set(null);
   }
 
-  async beginAddCommunity(requestedView: CommunitySetupView = 'home'): Promise<boolean> {
+  async beginAddCommunity(): Promise<boolean> {
     let started = false;
-    await this.run(async () => { await this.prepareAddCommunity(requestedView); started = true; });
+    await this.run(async () => { await this.prepareAddCommunity(); started = true; });
     return started;
   }
 
-  private async prepareAddCommunity(requestedView: CommunitySetupView): Promise<void> {
+  private async prepareAddCommunity(): Promise<void> {
     this.connection.stopConnectionObservation();
     this.invitations.clear();
     this.profileState.set(await this.client.beginAddCommunity());
@@ -535,12 +531,7 @@ export class PrototypeCoordinator {
     this.automaticState.set(null);
     this.syncEvidenceState.set(null);
     this.automaticConnectionState.set('idle');
-    this.requestedSetupViewState.set(requestedView);
     this.messageState.set(null);
-  }
-
-  setRequestedSetupView(view: CommunitySetupView): void {
-    this.requestedSetupViewState.set(view);
   }
 
   resetCommunityCreationDraft(): void {
@@ -583,7 +574,6 @@ export class PrototypeCoordinator {
       this.automaticState.set(null);
       this.syncEvidenceState.set(null);
       this.automaticConnectionState.set('idle');
-      this.requestedSetupViewState.set('home');
       created = true;
     });
     return created;
@@ -594,7 +584,6 @@ export class PrototypeCoordinator {
       this.profileState.set(await this.client.cancelSetup());
       this.nodeState.set(await this.client.nodeStatus());
       this.automaticState.set(null);
-      this.requestedSetupViewState.set('home');
       this.resetCommunityCreationDraft();
       this.messageState.set('The unfinished setup was cancelled. Nothing was saved.');
     });
@@ -612,8 +601,7 @@ export class PrototypeCoordinator {
   async previewPublicCommunity(listingId: string): Promise<void> {
     await this.run(async () => {
       this.joinRequestSubmissionState.set('idle');
-      await this.prepareAddCommunity('home');
-      this.requestedSetupViewState.set('home');
+      await this.prepareAddCommunity();
       if (!this.client.joinPublicCommunity) throw new Error('Unavailable');
       this.automaticState.set(await this.client.joinPublicCommunity(listingId));
       if (this.automaticState()?.phase === 'waiting_for_approval') {
@@ -628,8 +616,7 @@ export class PrototypeCoordinator {
   async previewAutomaticInvite(inviteUri: string): Promise<void> {
     await this.run(async () => {
       this.joinRequestSubmissionState.set('idle');
-      await this.prepareAddCommunity('home');
-      this.requestedSetupViewState.set('home');
+      await this.prepareAddCommunity();
       this.automaticState.set(await this.client.joinAutomaticInvite(inviteUri.trim()));
       if (this.automaticState()?.phase === 'waiting_for_approval') {
         this.joinRequestSubmissionState.set('sent');
@@ -667,7 +654,6 @@ export class PrototypeCoordinator {
       await this.client.cancelAutomaticJoin();
       cancelled = true;
       this.automaticState.set(null);
-      this.requestedSetupViewState.set('home');
       const [profile, node, communities] = await Promise.all([
         this.client.profileState(),
         this.client.nodeStatus(),
@@ -679,7 +665,6 @@ export class PrototypeCoordinator {
     });
     if (cancelled) {
       this.joinRequestSubmissionState.set('idle');
-      this.setupModel.update((value) => ({...value, inviteUri: ''}));
     }
   }
 

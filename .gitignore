@@ -92,6 +92,7 @@ installer-output/
 !/vendor/pulchra-standard-library-0.2.232.tgz
 !/vendor/pulchra-standard-library-0.2.234.tgz
 
+/AGENTS.md
 # Acceptance suites are maintained locally, outside the public repository.
 /acceptance/
 /src/acceptance/

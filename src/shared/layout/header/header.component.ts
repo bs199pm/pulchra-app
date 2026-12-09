@@ -85,7 +85,7 @@ export class SiteHeader {
   readonly reorderAnnouncement = signal('');
   protected suppressCommunityClick = false;
   readonly currentCommunity = computed(() => {
-    if (!/^\/(?:a\/c\/[^/?#]+|message-boards|community-management|community-notices|administration|network)(?:[/?#]|$)/u.test(this.routeUrl())) return null;
+    if (!/^\/(?:a\/c\/[^/?#]+|message-boards|community-management|community-notices)(?:[/?#]|$)/u.test(this.routeUrl())) return null;
     const profile = this.boards.prototype.profile();
     if (profile?.state !== 'ready') return null;
     const community = this.boards.prototype.activeCommunity();
@@ -185,7 +185,6 @@ export class SiteHeader {
     this.accountLocked.emit();
     this.boards.prototype.stopAutomaticConnection();
     this.boards.prototype.clearProtectedState();
-    this.boards.prototype.setRequestedSetupView('home');
     this.boards.prototype.resetCommunityCreationDraft();
     const closingEvents = this.boards.ui.closeEvents();
     this.boards.ui.shieldImmediately();

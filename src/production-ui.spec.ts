@@ -19,8 +19,6 @@ describe('production UI routes', () => {
     for (const [path, title] of [
       ['/status', 'What this device can truthfully report'],
       ['/message-boards', 'Message boards'],
-      ['/administration', 'Administration'],
-      ['/network', 'Network'],
       ['/community-hub', 'Community Hub'],
     ] as const) {
       await harness.navigateByUrl(path);
@@ -72,7 +70,7 @@ describe('production UI routes', () => {
   it('passes automated accessibility checks on every loaded route', async () => {
     const getContext = mockCanvasForAxe();
     const harness = await RouterTestingHarness.create();
-    for (const path of ['/status', '/message-boards', '/administration', '/network', '/community-hub']) {
+    for (const path of ['/status', '/message-boards', '/community-hub']) {
       await harness.navigateByUrl(path);
       await harness.fixture.whenStable();
       const result = await axe.run(harness.routeNativeElement as HTMLElement);
@@ -92,7 +90,7 @@ describe('production UI routes', () => {
 
   it('does not render raw secret, key, receipt, ciphertext, or filesystem-path fields', async () => {
     const harness = await RouterTestingHarness.create();
-    for (const path of ['/message-boards', '/administration', '/network', '/community-hub']) {
+    for (const path of ['/message-boards', '/community-hub']) {
       await harness.navigateByUrl(path);
       await harness.fixture.whenStable();
       const root = harness.routeNativeElement as HTMLElement;
@@ -106,32 +104,8 @@ describe('production UI routes', () => {
     }
   });
 
-  it('disables every rendered membership and governance mutation while last-common reads remain available', async () => {
-    const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/administration');
-    await harness.fixture.whenStable();
-    const root = harness.routeNativeElement as HTMLElement;
-    for (const copy of [
-      'Create invitation',
-      'Accept invitation',
-      'Create proposal',
-      'Confirm proposal approval',
-      'Confirm device enrollment',
-      'Confirm device revocation',
-      'Confirm recovery',
-      'Choose destination and confirm export',
-    ]) {
-      expect(findButton(root, copy).disabled).toBe(true);
-    }
-    expect(findButton(root, 'Refresh view').disabled).toBe(false);
-  });
-});
 
-function findButton(root: HTMLElement, copy: string): HTMLButtonElement {
-  const button = Array.from(root.querySelectorAll('button')).find((item) => item.textContent?.includes(copy));
-  if (button === undefined) throw new Error(`Missing button: ${copy}`);
-  return button;
-}
+});
 
 function mockCanvasForAxe() {
   const canvas = document.createElement('canvas');

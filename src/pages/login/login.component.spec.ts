@@ -113,7 +113,6 @@ class FakeAuthenticationClient implements AuthenticationClient {
 
 class FakePrototypeCoordinator {
   readonly communities = signal<readonly {community_id: string}[]>([]);
-  readonly requestedSetupView = signal('home').asReadonly();
   private readonly profileState = signal<PrototypeProfileState | null>(READY_PROFILE);
   readonly profile = this.profileState.asReadonly();
   readonly busy = signal(false).asReadonly();
@@ -126,7 +125,6 @@ class FakePrototypeCoordinator {
 
   stopAutomaticConnection(): void {}
 
-  setRequestedSetupView(): void {}
 
   resetCommunityCreationDraft(): void {}
 

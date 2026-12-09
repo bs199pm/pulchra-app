@@ -191,7 +191,6 @@ export class MessageBoards implements OnDestroy {
 
   async leaveCommunity(communityId: string): Promise<void> {
     if (await this.boards.prototype.leaveCommunity(communityId)) {
-      this.boards.prototype.setRequestedSetupView('home');
       await this.router.navigate(['/community-hub']);
     } else {
       this.appNotifications.sendAppNotification({level: 'error', message: this.boards.prototype.error() ?? 'Could not leave the community. Please try again.'});

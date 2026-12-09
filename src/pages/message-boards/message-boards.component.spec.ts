@@ -266,7 +266,7 @@ describe('MessageBoards', () => {
     Object.assign(prototype, {
       activeCommunity: signal(community), communityInvites: signal([]),
       communityActionError: signal(null), inviteCreationPending: signal(false),
-      loadCommunityInvites: loadInvites, leaveCommunity: leave, setRequestedSetupView: vi.fn(), startAutomaticConnection: vi.fn(),
+      loadCommunityInvites: loadInvites, leaveCommunity: leave, startAutomaticConnection: vi.fn(),
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(MessageBoards);
