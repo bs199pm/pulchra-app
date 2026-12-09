@@ -1328,18 +1328,24 @@ export class MessageBoardService {
     if (this.loadedMessagesChannelID !== channel.channelID) {this.clearCentralReactions();this.messageLoadStateValue.set('loading');}
     let recoveryDelay=500;
     while(current()) {
+      let operation='message-board.history-sync';
       try {
         const client = centralHost();
         if (syncFirst) {
           const options={signal:read.signal,catchUp:true};
           const cold=this.loadedMessagesChannelID!==channel.channelID || this.loadedMessagesSession!==this.boardSession();
-          const first=await client.message.sync(channel.channelID,options);
-          if (!current()) return;
-          // On a cold open, include the next available window in the initial
-          // history view. The live watcher continues any larger backlog.
-          if (cold && 'hasMore' in first && first.hasMore) await client.message.sync(channel.channelID,options);
+          try {
+            const first=await client.message.sync(channel.channelID,options);
+            if (!current()) return;
+            if (cold && 'hasMore' in first && first.hasMore) await client.message.sync(channel.channelID,options);
+          } catch(error) {
+            if(!current() || !(error instanceof CentralHostError) || error.status!==403) throw error;
+            operation='message-board.history-recovery';
+            await this.receiveChannelHistory(channel.channelID,read.signal);
+          }
           syncFirst=false;
         }
+        operation='message-board.history-read';
         let before:string|null=null;
         let through='0';const messages:CentralMessage[]=[];
         for(let i=0;i<this.messagePageCount;i++){
@@ -1352,6 +1358,7 @@ export class MessageBoardService {
         this.centralHistory={scope:channel.channelID,session,before};this.hasOlderMessages.set(before!==null);
         this.centralThrough=through;this.centralAnonymous=messages.filter(row=>row.anonymous);
         this.anonymous.select(this.conversationChannel()?.channelID===channel.channelID?'':channel.channelID);this.anonymous.acceptMessages(channel.channelID,messages);
+        operation='message-board.history-display';
         const projected=await this.channelMessages(channel.channelID,messages,read.signal);
         if(!current())return;
         this.centralMessages.set(projected);this.reconcileSentMessages(projected);
@@ -1366,7 +1373,7 @@ export class MessageBoardService {
         if(error instanceof CentralHostError && (['transport','unavailable'].includes(error.code)
           || [429,502,503,504].includes(error.status ?? 0))) {
           this.messageLoadStateValue.set('unavailable');
-          reportError(error,'message-board.central-messages');
+          reportError(error,operation);
           // Only an unfinished history load retries. Navigation/locking cancels
           // its wait; a completed load returns to the live event subscription.
           await new Promise<void>(resolve=>{
@@ -1379,7 +1386,7 @@ export class MessageBoardService {
           continue;
         }
         this.anonymous.invalidateMessages(channel.channelID);this.stopCentralMessages();this.centralMessages.set([]);this.messageLoadStateValue.set('unavailable');
-        reportError(error,'message-board.central-messages');
+        reportError(error,operation);
         return;
       }
     }
@@ -1421,6 +1428,19 @@ export class MessageBoardService {
       ...(row.replyTo ? {parentMessageID:row.replyTo} : {})};
   }
   private stopCentralMessages():void {this.centralRead?.abort();this.centralRead=null;this.centralWatch?.abort();this.centralWatch=null;this.centralWatchScope=null;this.centralTyping.set(new Set());}
+  private async receiveChannelHistory(scopeId:string,signal:AbortSignal):Promise<void> {
+    const client=centralHost();
+    let cursor: string|undefined;
+    while(!signal.aborted){
+      const page=await client.history.refresh({scopeId,produce:false},{signal});
+      if(!('hasMore' in page)) throw new Error('Channel history is awaiting a key grant.');
+      if(!page.hasMore) return;
+      if(page.cursor===cursor) throw new Error('Channel history cursor did not advance.');
+      cursor=page.cursor;
+    }
+    signal.throwIfAborted();
+  }
+
   private watchCentralMessages(channelID:string,after:string,recheckAccess=true):void {
     const scope=JSON.stringify([accountTransition,this.boardSession(),channelID]);
     if(this.centralWatchScope===scope)return;
@@ -1454,12 +1474,20 @@ export class MessageBoardService {
           this.messagePages.delete(channelID);this.anonymous.invalidateMessages(channelID);
           this.centralChannels.update(rows=>rows.filter(row=>row.channelID!==channelID));
           this.messageLoadStateValue.set('unavailable');
-        }else if(error instanceof CentralHostError&&error.status===403&&recheckAccess){
+        }else if(error instanceof CentralHostError&&error.status===403){
           // A denied history read does not establish that the channel was deleted.
           await this.refreshChannels(true);
           if(current() && this.channelLoadStateValue()==='ready' && this.centralChannels().some(row=>row.channelID===channelID && this.canOpenChannel(row))){
+            try {
+              await this.receiveChannelHistory(channelID,controller.signal);
+              if(!current())return;
+              await this.loadChannelHistory(false);
+            } catch(recoveryError) {
+              if(current())reportError(recoveryError,'message-board.history-recovery');
+            }
+            if(!current() || !recheckAccess)return;
             this.stopCentralMessages();
-            this.watchCentralMessages(channelID,after,false);
+            this.watchCentralMessages(channelID,this.centralThrough,false);
           }
         }else reportError(error,'message-board.central-watch');
       }}

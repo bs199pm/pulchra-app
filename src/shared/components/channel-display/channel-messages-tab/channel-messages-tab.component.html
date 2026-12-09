@@ -15,10 +15,6 @@
               <h2 hlmAlertTitle>
                 Message history is not available{{ channel()?.name ? ' for ' + channel()?.name : '' }}
               </h2>
-              <p hlmAlertDescription>
-                The current native protocol transport can list channels, but does not expose
-                verified message bodies and authors.
-              </p>
             </div>
             <button hlmBtn type="button" variant="outline" (click)="boards.refreshMessages()">
               Retry
