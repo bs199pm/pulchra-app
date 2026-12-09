@@ -6,6 +6,7 @@ export interface ScreenShareSources {
 export interface DesktopUpdateState {
   currentVersion:string;
   latestVersion:string|null;
+  publishedAt?:string|null;
   available:boolean;
   phase: 'idle'|'available'|'downloading'|'downloaded'|'installing';
   progress:number;

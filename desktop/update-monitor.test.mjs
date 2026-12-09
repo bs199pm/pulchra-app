@@ -9,7 +9,8 @@ test('stable numeric versions and trusted installer URLs only',async()=>{
   for(const version of ['v1.0.0','1.0.0-beta','01.0.0','1.0','9007199254740992.0.0']) assert.throws(()=>compareVersions(version,'1.0.0'));
   assert.throws(()=>validateUpdate({...update('1.0.0'),downloadUrl:'https://evil.example/setup.exe'}));
   const release={tag_name:'v1.0.0',draft:false,prerelease:false,assets:[{name:'Pulchra-Desktop-1.0.0-Windows-x64-Setup.exe',state:'uploaded',size:1,digest:'sha256:'+'a'.repeat(64),browser_download_url:update('1.0.0').downloadUrl}]};
-  assert.deepEqual(await loadLatestRelease({},async()=>Response.json(release)),update('1.0.0'));
+  release.published_at='2026-12-08T12:00:00Z';
+  assert.deepEqual(await loadLatestRelease({},async()=>Response.json(release)),{...update('1.0.0'),publishedAt:'2026-12-08T12:00:00.000Z'});
   for(const invalid of [{...release,prerelease:true},{...release,draft:true},{...release,assets:[]}]) {
     await assert.rejects(loadLatestRelease({},async()=>Response.json(invalid)));
   }
@@ -36,6 +37,18 @@ test('remembered update survives unavailable feed; installed version clears it',
       loadLatest:async()=>{throw new Error('Offline');}});
     await monitor.start();assert.equal(monitor.state().available,currentVersion==='0.1.9');monitor.stop();
   }
+});
+
+test('the next normal check fills the release date of a cached update',async()=>{
+  const release=update('0.1.10'),publishedAt='2026-12-08T12:00:00.000Z';
+  let saved;
+  const monitor=createUpdateMonitor({currentVersion:'0.1.9',validate:validateUpdate,readRemembered:async()=>release,
+    loadLatest:async()=>({...release,publishedAt}),remember:async value=>{saved=value;}});
+  try {
+    await monitor.start();
+    assert.equal(monitor.state().publishedAt,publishedAt);
+    assert.equal(saved.publishedAt,publishedAt);
+  } finally {monitor.stop();}
 });
 
 test('bounded checks coalesce, recover from synchronous failures and stop in-flight work',async()=>{

@@ -20,11 +20,22 @@ async function readOptional(file) {
 
 export async function serverList(root) {
   const saved = await readOptional(path.join(root, 'servers.json'));
-  if (saved) return saved;
+  if (saved) {
+    const nicknames = {...saved.nicknames};
+    const used = new Set(Object.values(nicknames));
+    let number = 1;
+    for (const url of saved.servers) {
+      if (nicknames[url]?.trim()) continue;
+      while (used.has('Server '+number)) number++;
+      nicknames[url] = 'Server '+number++;
+      used.add(nicknames[url]);
+    }
+    return {...saved,nicknames};
+  }
   const legacy = await readOptional(path.join(root, 'host.json'));
   const override = legacy && await readOptional(path.join(legacy.data_dir, 'server.json'));
   const active = override?.serverUrl ?? legacy?.default_server_url ?? null;
-  return {active, legacy:active, servers:active ? [active] : []};
+  return {active, legacy:active, servers:active ? [active] : [],nicknames:active ? {[active]:'Server 1'} : {}};
 }
 
 export function serverDirectory(root, list, origin) {
@@ -40,9 +51,9 @@ export async function storeServers(root, updated) {
   return updated;
 }
 
-export async function serverStatus(origin) {
+export async function serverStatus(origin, fetcher) {
   try {
-    const response = await fetch(origin+'/v1/capabilities', {redirect:'error',credentials:'omit',signal:AbortSignal.timeout(5000)});
+    const response = await fetcher(origin+'/v1/capabilities', {cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(5000)});
     if (!response.ok) { await response.body?.cancel(); return 'Unavailable'; }
     const chunks=[]; let size=0;
     for await (const chunk of response.body) {

@@ -91,7 +91,9 @@ export class LoginPage {
   protected readonly statuses = inject(ServerStatuses);
   protected checkPickerServers(state: string): void {
     if (state === 'open') {
-      for (const entry of this.serverEntries()) void this.statuses.check(entry.url);
+      for (const entry of this.serverEntries()) {
+        void this.statuses.check(entry.url, this.statuses.values()[entry.url] !== 'Reachable');
+      }
     }
   }
 
@@ -119,7 +121,7 @@ export class LoginPage {
   protected readonly selectedServer = signal(this.server ?? null);
   protected readonly serverLabel = (url: string): string => {
     const nickname = this.serverEntries().find(entry => entry.url === url)?.nickname;
-    return nickname ? nickname + ' (' + url + ')' : url;
+    return nickname || 'Saved server';
   };
 
   protected async chooseServer(target: string | null | undefined): Promise<void> {
@@ -226,6 +228,17 @@ export class LoginPage {
     inject(CommunityRulesService);
     void this.loadAppVersion();
     void this.loadServers();
+    let retriedServer: string | undefined;
+    effect(onCleanup => {
+      const url = this.selectedServer();
+      const status = url && this.statuses.values()[url];
+      if (!url || !status || status === 'Reachable' || status === 'Incompatible' || retriedServer === url) return;
+      const timer = window.setTimeout(() => {
+        retriedServer = url;
+        void this.statuses.check(url, true);
+      }, 5000);
+      onCleanup(() => window.clearTimeout(timer));
+    });
     effect(() => {
       // Creating a community changes the profile, not the authenticated account.
       if (this.ui.retainingCreationForm()) return;

@@ -138,7 +138,7 @@ else {
   invoke('desktop:server-list',()=>managed ? entries() : []);
   invoke('desktop:server-status',url=>{
     if(!managed || !list.servers.includes(url))throw Error('Unknown server.');
-    return serverStatus(url);
+    return serverStatus(url,net.fetch);
   });
   invoke('desktop:server-change',async(action,input,nickname)=>{
     if(!managed || switching)throw Error('Server configuration is busy.');
@@ -147,7 +147,7 @@ else {
     try{
       let updated={...list,nicknames:{...list.nicknames}};
       if(action==='save'){
-        if(typeof nickname!=='string' || nickname.trim().length>80)throw Error('Invalid nickname.');
+        if(typeof nickname!=='string' || !nickname.trim() || nickname.trim().length>80)throw Error('Invalid nickname.');
         updated.nicknames[selected]=nickname.trim();
         updated.servers=[...new Set([...list.servers,selected])];
       }else if(action==='delete' && list.servers.includes(selected)){
@@ -155,7 +155,7 @@ else {
         delete updated.nicknames[selected];
         if(selected===list.active)updated.active=null;
       }else if(action==='use' && list.servers.includes(selected)){
-        if(await serverStatus(selected)!=='Reachable')throw Error('Server unavailable.');
+        if(await serverStatus(selected,net.fetch)!=='Reachable')throw Error('Server unavailable.');
         updated.active=selected;
       }else throw Error('Unknown server action.');
       if(updated.active===list.active){

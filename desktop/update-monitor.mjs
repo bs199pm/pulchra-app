@@ -25,12 +25,19 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
   let latest = null, pending, timer, stopped = false, revision = 0, checking = false;
   let phase='idle',progress=0,error=null,downloaded=null,operation=null;
   const lifetime = new AbortController();
-  const state = () => ({currentVersion, latestVersion: latest?.version ?? null,
+  const state = () => ({currentVersion, latestVersion: latest?.version ?? null, publishedAt: latest?.publishedAt ?? null,
     available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision,phase,progress,error});
   const emit = () => {revision++; onChange(state());};
   async function accept(value, persist) {
     if (stopped || value === null) return;
     const candidate = validate(value);
+    if (latest?.version === candidate.version && !latest.publishedAt && candidate.publishedAt) {
+      // Older cache entries have the installer details but no publication date.
+      latest = {...latest, publishedAt: candidate.publishedAt};
+      emit();
+      if (persist) await remember(latest);
+      return;
+    }
     if (latest && compareVersions(candidate.version, latest.version) <= 0) return;
     if (compareVersions(candidate.version,currentVersion)<=0 || ['downloading','downloaded','installing'].includes(phase)) return;
     latest = candidate;phase='available';error=null;
