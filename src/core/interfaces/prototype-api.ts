@@ -128,6 +128,7 @@ export interface CommunityRealtimeProfile {
   account_profile_id?: string | null;
   profile_revision?: string | null;
   username: string;
+  display_name?: string;
   presence: 'online' | 'away' | 'busy' | 'offline' | 'unknown';
   last_observed_at_unix_ms?: number | null;
   last_active_at_unix_ms?: number | null;

@@ -13,6 +13,7 @@ import { UUIDv4, type UserID } from '../types/id.types';
 import { EpochSecond } from '../types/datetime.types';
 import { toUUID, toUUIDv4 } from '../utils/uuid.utils';
 import {centralHost} from '@core/runtime/central-host.mjs';
+import {newRequestId} from '@pulchra/standard-library/browser';
 import {centralConnectionRevision} from './standard-library-bridge';
 
 
@@ -756,12 +757,28 @@ export class UserService implements OnDestroy {
     this.myUserError.set(null);
 
     try {
-      const own=await centralHost().account.profile();
+      const host = centralHost();
+      const own = await host.account.profile();
       if(generation!==this.cacheGeneration)return null;
       if(own.phase==='not_enrolled'){this.myUser.set(null);return null;}
       if(own.identityId==null||own.registeredAtUnixMs==null||!['absent','present'].includes(own.avatarState))throw new Error('Own profile presentation is pending verified metadata.');
-      const publicProfile=own.phase==='published'?own.profile:null;
-      if(own.phase==='published'&&(!publicProfile||!publicProfile.keyBindingVerified||publicProfile.identityId!==own.identityId))throw new Error('Invalid own public profile.');
+      let snapshot = own;
+      if (own.phase === 'unpublished') {
+        try {
+          await host.profile.setPublic({
+            requestId: newRequestId(), revision: 0, username: own.username.toLowerCase(),
+            displayName: own.username, bio: '', listed: true
+          });
+        } catch (error) {
+          // Another session may have published first. Read the signed profile either way.
+          reportError(error, 'Publishing initial account profile');
+        }
+        if (generation !== this.cacheGeneration) return null;
+        snapshot = await host.account.profile();
+        if (generation !== this.cacheGeneration || snapshot.identityId !== own.identityId) return null;
+      }
+      const publicProfile=snapshot.phase==='published'?snapshot.profile:null;
+      if(snapshot.phase==='published'&&(!publicProfile||!publicProfile.keyBindingVerified||publicProfile.identityId!==own.identityId))throw new Error('Invalid own public profile.');
       const profile=this.toPublicUserProfilePatch({userID:own.identityId,username:publicProfile?.username??own.username,
         displayName:publicProfile?.displayName??own.username,creationTimestamp:Math.floor(own.registeredAtUnixMs/1000),
         profilePicture:{},...centralProfileAppearance(publicProfile?.appearance),...(publicProfile?.bio?{description:publicProfile.bio}:{})});

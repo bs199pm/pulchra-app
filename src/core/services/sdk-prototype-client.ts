@@ -321,7 +321,7 @@ export class SdkPrototypeClient implements PrototypeClient {
       revision=page.communityRevision;
       for(const member of page.items){
         if(seen.has(member.identityId))throw new PrototypeBoundaryError('unavailable');seen.add(member.identityId);
-        rows.push({identity_id:member.identityId,is_bot:member.isBot,username:member.profile?.username??member.identityId,presence:'unknown',typing_channel_ids:[],departed:false,account_profile_id:member.profile?member.identityId:null,profile_revision:member.profile?.revision??null});
+        rows.push({identity_id:member.identityId,is_bot:member.isBot,username:member.profile?.username??'',display_name:member.profile?.displayName,presence:'unknown',typing_channel_ids:[],departed:false,account_profile_id:member.profile?member.identityId:null,profile_revision:member.profile?.revision??null});
       }
       if(!page.hasMore)break;
       if(!page.next||page.next===after||pageIndex===255)throw new PrototypeBoundaryError('unavailable');after=page.next;

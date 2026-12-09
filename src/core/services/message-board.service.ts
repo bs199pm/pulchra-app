@@ -19,7 +19,8 @@ import {CommunityEmojiService} from './community-emoji.service';
 import {communityMentionIDs} from '../../shared/utils/message-mentions';
 import {silentMentionWarning} from './silent-mentions';
 import {CommunityPresenceService} from './community-presence.service';
-import {computed, effect, untracked, inject, Injectable, signal, DestroyRef} from '@angular/core';
+import {computed, effect, untracked, inject, Injectable, Injector, resource, signal, DestroyRef} from '@angular/core';
+import {CommunityAdminClient} from './community-admin-client';
 import {LOCAL_DELETION_CHANGES, MESSAGE_BOARD_NATIVE_CHANGES, MESSAGE_BOARD_READINESS_CHANGES, NATIVE_CATALOG_CHANGES} from './message-board-native-changes';
 import {attachmentSpoilerWarning, spoilerAttachmentIDs} from './attachment-spoilers';
 
@@ -571,11 +572,31 @@ export class MessageBoardService {
       .filter(summary => summary.count > 0);
   });
 
+  private readonly injector = inject(Injector);
+  private readonly unnamedMembers = computed(() => {
+    if (!this.hasCommunityPermission(16) && !this.hasCommunityPermission(17)) return undefined;
+    const scope = this.prototype.activeCommunity()?.community_id;
+    const ids = this.prototype.communityRealtime()
+      .filter(row => !row.departed && !row.display_name && (!row.username || row.username === row.identity_id))
+      .map(row => row.identity_id).sort();
+    return scope && ids.length ? {scope, ids} : undefined;
+  }, {equal: (a, b) => a === b || (!!a && !!b && a.scope === b.scope &&
+    a.ids.length === b.ids.length && a.ids.every((id, index) => id === b.ids[index]))});
+  private readonly approvedNames = resource({
+    params: this.unnamedMembers,
+    loader: ({params, abortSignal}) => this.injector.get(CommunityAdminClient)
+      .approvedUsernames(params.scope, new Set(params.ids), () => !abortSignal.aborted),
+  });
+
   readonly communityUsers = computed<readonly BoardUser[]>(() => {
+    const names = this.approvedNames.hasValue() ? this.approvedNames.value() : undefined;
     const users: BoardUser[] = this.prototype.communityRealtime()
       .filter(profile => !profile.departed)
-      .map(profile => ({userID: profile.identity_id, username: profile.username,
-        displayName: profile.username, status: profile.presence}));
+      .map(profile => {
+        const username = profile.username && profile.username !== profile.identity_id
+          ? profile.username : names?.get(profile.identity_id) ?? '';
+        return {userID: profile.identity_id, username, displayName: profile.display_name || username, status: profile.presence};
+      });
     const local = this.currentUser();
     if (local && !users.some(user => user.userID === local.userID)) users.push(local);
     const order = {online: 0, away: 1, busy: 2, offline: 3, unknown:4};
@@ -858,6 +879,7 @@ export class MessageBoardService {
     // A post/member ID alone is not a resolved profile. Do not expose the
     // synthetic ID label or an invented offline status while metadata loads.
     const identity = profileID.replace(/^profile05_/u, '');
+    if (identity.startsWith('pid_')) return this.communityUsers().find(user => user.userID === identity) ?? null;
     if (!this.prototype.communityRealtime().some(profile => profile.identity_id === identity && !profile.departed)) return null;
     return this.users().find((user) => user.userID === profileID) ?? null;
   }

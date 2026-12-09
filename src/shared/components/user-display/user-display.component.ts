@@ -95,7 +95,7 @@ export class UserDisplay {
     }
     return {
       presenceVisible: !!user,
-      userID, username: user?.username, displayName: user?.displayName,
+      userID, username: user?.username, displayName: user?.displayName || user?.username || undefined,
       profilePicture: {
         backgroundColor: user?.profilePicture?.backgroundColor ?? (identity?.startsWith('pid_') ? defaultAvatarColor(identity) : DEFAULT_PROFILE_PICTURE_BACKGROUND_COLOR),
         ...(imageMediaID ? {imageMediaID} : {}),

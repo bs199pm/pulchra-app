@@ -103,14 +103,14 @@ describe('SdkPrototypeClient', () => {
 
   describe('central realtime',()=>{
     function setup(){
-      const host={server:{session:vi.fn(async()=>({identityId:'pid_alice'}))},community:{selection:vi.fn(async()=>({scopeId:'scope_current'})),members:vi.fn(async()=>({scopeId:'scope_current',communityRevision:'1',items:[{identityId:'pid_alice',isBot:false,profile:{username:'Alice',revision:'1'}},{identityId:'pid_bob',isBot:true,profile:null}],next:'pid_bob',hasMore:false}))},signals:{list:vi.fn(async()=>({items:[],next:null} as {items:Array<{identityId:string;presence:'busy';remainingSeconds:number}>;next:string|null})),publish:vi.fn(async()=>({}))}};
+      const host={server:{session:vi.fn(async()=>({identityId:'pid_alice'}))},community:{selection:vi.fn(async()=>({scopeId:'scope_current'})),members:vi.fn(async()=>({scopeId:'scope_current',communityRevision:'1',items:[{identityId:'pid_alice',isBot:false,profile:{username:'Alice',displayName:'Alice Example',revision:'1'}},{identityId:'pid_bob',isBot:true,profile:null}],next:'pid_bob',hasMore:false}))},signals:{list:vi.fn(async()=>({items:[],next:null} as {items:Array<{identityId:string;presence:'busy';remainingSeconds:number}>;next:string|null})),publish:vi.fn(async()=>({}))}};
       TestBed.configureTestingModule({providers:[...provideSdkPrototypeClient(),{provide:REALTIME_HOST,useValue:()=>host},{provide:SDK_REQUEST,useValue:vi.fn(()=>{throw new Error('Legacy transport used');})}]});
       return {host,client:TestBed.inject(PROTOTYPE_CLIENT)};
     }
     it('maps verified profiles without deriving account presence from membership',async()=>{
       const {client}=setup();const rows=await client.communityRealtimeSnapshot();
-      expect(rows[0]).toMatchObject({identity_id:'pid_alice',username:'Alice',presence:'unknown'});
-      expect(rows[1]).toMatchObject({identity_id:'pid_bob',username:'pid_bob',is_bot:true,presence:'unknown',profile_revision:null});
+      expect(rows[0]).toMatchObject({identity_id:'pid_alice',username:'Alice',display_name:'Alice Example',presence:'unknown'});
+      expect(rows[1]).toMatchObject({identity_id:'pid_bob',username:'',is_bot:true,presence:'unknown',profile_revision:null});
       expect(rows[0].sync_status).toBeUndefined();expect(rows[0].last_active_at_unix_ms).toBeUndefined();
     });
     it('does not subscribe to every account in a community roster',async()=>{

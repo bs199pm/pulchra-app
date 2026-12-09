@@ -17,8 +17,12 @@ export class ChannelMembersService {
   readonly failed=signal(false);
   private reload?:()=>Promise<void>;
   readonly users=computed(()=>{
-    const presence=new Map(this.boards.communityUsers().map(user=>[user.userID,user.status]));
-    return this.rows().map(user=>({...user,status:presence.get(user.userID)??'unknown' as const}));
+    const community=new Map(this.boards.communityUsers().map(user=>[user.userID,user]));
+    return this.rows().map(user=>{
+      const member=community.get(user.userID);
+      return {...user, username:user.username || member?.username || '',
+        displayName:user.displayName || member?.displayName || '', status:member?.status ?? user.status};
+    });
   });
   constructor(){
     effect(onCleanup=>{
@@ -41,7 +45,7 @@ export class ChannelMembersService {
             if(page.scopeId!==channel||revision&&revision!==page.communityRevision)throw Error('Channel roster changed during loading');
             revision=page.communityRevision;
             for(const row of page.items)if(row.state==='active'&&!row.banned)users.set(row.identityId,{
-              userID:row.identityId,username:row.profile?.username??'',displayName:row.profile?.displayName||row.profile?.username||'Unknown user',status:'unknown',
+              userID:row.identityId,username:row.profile?.username??'',displayName:row.profile?.displayName||row.profile?.username||'',status:'unknown',
             });
             if(!page.hasMore)break;
             if(!page.next||page.next===after)throw Error('Channel roster continuation did not advance');

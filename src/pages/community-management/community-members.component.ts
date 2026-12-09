@@ -152,8 +152,9 @@ export class CommunityMembersComponent {
   protected readonly presentations = computed(() => new Map(this.displayedMembers().map(member => {
     const id = this.accountLinks().get(member.id);
     const own = member.id === this.context.prototype.profile()?.identity_id ? this.profiles.myUser() : null;
+    const observed = this.observations().get(member.id);
     const profile: UserDisplaySnapshot = own ?? (id ? this.profiles.getUserByID(toUUID(id)) : undefined)
-      ?? {displayName: (member.display_name!==member.id && member.display_name) || this.observations().get(member.id)?.username || member.display_name || 'Unknown user'};
+      ?? {displayName: (member.display_name!==member.id && member.display_name) || observed?.display_name || observed?.username || undefined};
     return [member.id, {...profile, userID: profile.userID ?? toUUID(id ?? member.id)}];
   })));
   protected readonly form = new FormGroup({
@@ -281,7 +282,7 @@ export class CommunityMembersComponent {
   hasUnsavedChanges(): boolean { return !!this.pending() || !!this.removalPending(); }
   protected label(member: CommunityMember): string {
     const profile = this.presentations().get(member.id);
-    return profile?.displayName || profile?.username || member.display_name || 'Unknown user';
+    return profile?.displayName || profile?.username || (member.display_name !== member.id && member.display_name) || 'Unknown user';
   }
   protected openMember(member: CommunityMember): void {
     if (this.isPending()) return;

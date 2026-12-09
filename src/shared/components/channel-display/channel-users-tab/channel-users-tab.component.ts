@@ -82,7 +82,7 @@ export class ChannelUsersTab {
     const query = this.search().trim().toLocaleLowerCase();
     if (query.length === 0) return this.members.users();
     return this.members.users().filter((user) =>
-      `${user.displayName} ${user.username}`.toLocaleLowerCase().includes(query),
+      `${user.displayName || user.username || 'Unknown user'} ${user.username}`.toLocaleLowerCase().includes(query),
     );
   });
 }
