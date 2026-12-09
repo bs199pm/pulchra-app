@@ -42,6 +42,7 @@ yarn-error.log
 testem.log
 /typings
 __screenshots__/
+/.vitest-attachments/
 
 # System files
 .DS_Store
@@ -105,3 +106,5 @@ installer-output/
 !/vendor/pulchra-standard-library-0.2.250.tgz
 !/vendor/pulchra-standard-library-0.2.251.tgz
 !/vendor/pulchra-standard-library-0.2.252.tgz
+/agents.md
+!/vendor/pulchra-standard-library-0.2.253.tgz
