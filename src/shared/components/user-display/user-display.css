@@ -201,3 +201,51 @@
 }
 
 .role-icon { display: inline-block; width: var(--user-role-icon-size, 1em); height: var(--user-role-icon-size, 1em); min-width: var(--user-role-icon-size, 16px); min-height: var(--user-role-icon-size, 16px); object-fit: contain; vertical-align: middle; flex-shrink: 0; margin-inline-start: 0.25em; }
+.mini-profile-trigger {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.mini-profile {
+    --background: var(--app-profile-background);
+    --foreground: var(--app-profile-foreground);
+    --muted-foreground: var(--app-profile-secondary);
+    --primary: var(--app-primary);
+    --member-accent: var(--foreground);
+    --member-secondary: var(--muted-foreground);
+    --member-surface: var(--background);
+    width: min(20rem, calc(100vw - 1rem));
+    max-height: calc(100dvh - 1rem);
+    overflow: auto;
+    scrollbar-width: none;
+    border: 1px solid color-mix(in srgb, var(--member-accent) 24%, var(--member-surface));
+    border-radius: .9rem;
+    background: var(--member-surface);
+    color: var(--member-accent);
+    box-shadow: var(--profile-card-shadow);
+}
+
+.mini-profile-cover {
+    height: 3.5rem;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(115deg, color-mix(in srgb, var(--member-accent) 35%, var(--member-surface)), color-mix(in srgb, var(--member-secondary) 12%, var(--member-surface)));
+}
+.mini-profile-cover > * { position: absolute; inset: 0; pointer-events: none; }
+.mini-profile-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .85rem;
+    padding: .9rem 1rem 1rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+:host(.mini-profile-identity) :is(.username, .display-name, .display-name-fill, .display-name-outline) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+.mini-profile-about h3 { color: var(--member-secondary); font-size: .75rem; font-weight: 600; }
+.mini-profile-about p { margin: .25rem 0 0; font-size: .875rem; white-space: pre-wrap; }

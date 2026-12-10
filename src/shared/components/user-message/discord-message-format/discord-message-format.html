@@ -63,7 +63,7 @@
     }
 
     <ng-template #avatar>
-        <user-display [userID]="message()?.userID" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
+        <user-display [miniProfile]="true" [previewChannel]="message()?.channelID" [userID]="message()?.userID" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
     </ng-template>
     <ng-template #author>
         <user-display [userID]="message()?.userID" [showProfilePicture]="false" [showUsername]="false" />

@@ -471,7 +471,8 @@ export class UserService implements OnDestroy {
         if(value.identityId!==normalizedUserID||!value.keyBindingVerified)throw new Error('Invalid verified public identity.');
         // Appearance is part of the verified public profile; validate it with the retained presentation parsers.
         const profile=this.toPublicUserProfilePatch({userID:value.identityId,username:value.username,
-          displayName:value.displayName,description:value.bio,creationTimestamp:null,
+          displayName:value.displayName,description:value.bio,
+          creationTimestamp:this.getUserByID(normalizedUserID)?.creationTimestamp ?? null,
           profilePicture:{},...centralProfileAppearance(value.appearance)});
         this.cacheUserProfile(profile,true);
         return fields?Object.fromEntries(fields.filter(field=>profile[field]!==undefined).map(field=>[field,profile[field]])):profile;

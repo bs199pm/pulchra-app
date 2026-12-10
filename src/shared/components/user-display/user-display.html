@@ -9,13 +9,7 @@
   [class.user-display-container--clickable]="clickable && !!profileRoute()"
 >
   @if (showProfilePicture) {
-    <a
-      class="profile-picture-container"
-      [style.--size.px]="profilePictureSize"
-      [routerLink]="clickable ? profileRoute() : null"
-      [attr.aria-label]="clickable && profileRoute() ? 'View user profile' : null"
-      (click)="handleProfileLinkClick($event)"
-    >
+    <ng-template #picture>
       <div
         class="pfp"
         [class.pfp--blocked]="concealIdentity"
@@ -64,7 +58,55 @@
           [attr.title]="activityStatus()"
         ></div>
       }
-    </a>
+    </ng-template>
+    @if (miniProfile() && !isBlocked && (displayUser?.username || displayUser?.displayName)) {
+      <button type="button" class="profile-picture-container mini-profile-trigger" #trigger cdkOverlayOrigin #origin="cdkOverlayOrigin"
+        [style.--size.px]="profilePictureSize" [attr.aria-label]="'Show profile for ' + (displayUser?.displayName || displayUser?.username)"
+        aria-haspopup="dialog" [attr.aria-expanded]="previewOpen()"
+        (pointerenter)="previewEnter($event)" (pointerleave)="previewLeave()" (click)="togglePreview($event)">
+        <ng-container [ngTemplateOutlet]="picture" />
+      </button>
+      <ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="previewOpen()"
+        [cdkConnectedOverlayPositions]="previewPositions" [cdkConnectedOverlayPush]="true" [cdkConnectedOverlayViewportMargin]="8"
+        (overlayOutsideClick)="closePreview()" (overlayKeydown)="previewKey($event, trigger)">
+        <section #previewPanel class="mini-profile" role="dialog" [attr.aria-label]="(displayUser?.displayName || displayUser?.username) + ' profile'"
+          [style.--member-surface]="displayUser?.profileTheme?.pageBackgroundColor"
+          [style.--member-accent]="displayUser?.profileTheme?.accentColor"
+          [style.--member-secondary]="displayUser?.profileTheme?.secondaryAccentColor"
+          tabindex="-1" (pointerenter)="cancelPreviewTimer()" (pointerleave)="previewLeave()"
+          (focusout)="previewFocusOut($event, trigger)">
+          <div class="mini-profile-cover" aria-hidden="true">
+            @if (displayUser?.profileTheme?.pageBackgroundMediaID; as image) {
+              <media-display [mediaID]="image" [loadImmediately]="true" alt="" fallbackLabel="" />
+            }
+            <span [style.background]="displayUser?.profileTheme?.pageBackgroundOverlay"></span>
+          </div>
+          <div class="mini-profile-body" [style.background]="displayUser?.profileTheme?.contentBackground">
+            <pm-user-display class="mini-profile-identity" [userSnapshot]="displayUser" [userID]="displayUser?.userID" [isBot]="isBot()" [roleIcon]="roleIcon()"
+              [profilePictureSize]="56" [presenceStatus]="activityStatus()" [clickable]="false" />
+            <pm-mini-profile-membership [channel]="previewChannel()" [identity]="previewIdentity() ?? displayUser?.userID"
+              [accountCreatedSeconds]="displayUser?.creationTimestamp" [displayName]="displayUser?.displayName || displayUser?.username">
+              @if (displayUser?.description?.trim(); as bio) {
+                <section class="mini-profile-about">
+                  <h3>About me</h3>
+                  <p>{{ bio }}</p>
+                </section>
+              }
+            </pm-mini-profile-membership>
+          </div>
+        </section>
+      </ng-template>
+    } @else {
+      <a
+        class="profile-picture-container"
+        [style.--size.px]="profilePictureSize"
+        [routerLink]="clickable ? profileRoute() : null"
+        [attr.aria-label]="clickable && profileRoute() ? 'View user profile' : null"
+        (click)="handleProfileLinkClick($event)"
+      >
+        <ng-container [ngTemplateOutlet]="picture" />
+      </a>
+    }
   }
 
   @if (showDisplayName || showUsername) {

@@ -1,7 +1,10 @@
-import { NgClass, NgStyle } from '@angular/common';
+import { NgClass, NgStyle, NgTemplateOutlet } from '@angular/common';
+import {OverlayModule, type ConnectedPosition} from '@angular/cdk/overlay';
 import {
   Component,
   Input,
+  ElementRef,
+  viewChild,
   booleanAttribute,
   computed,
   effect,
@@ -11,6 +14,7 @@ import {
   numberAttribute,
   signal
 } from '@angular/core';
+import {MiniProfileMembership} from './mini-profile-membership';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBot } from '@ng-icons/lucide';
@@ -21,6 +25,7 @@ import {
   UserService,
   type UserID,
   type UserProfilePicture,
+  type UserProfileTheme,
 } from '@core/services/user.service';
 import {defaultAvatarColor} from '@core/utils/profile-color';
 import { toUUID } from '@core/utils/uuid.utils';
@@ -34,10 +39,13 @@ import { displayNameStyleLayers, synchronizeDisplayNameAnimation } from './displ
 import {NameFontReadinessDirective} from './name-font-readiness.directive';
 
 export interface UserDisplaySnapshot {
+  creationTimestamp?: number | null;
   presenceVisible?: boolean;
   userID?: UserID;
   username?: string;
   displayName?: string;
+  description?: string;
+  profileTheme?: UserProfileTheme;
   profilePicture?: UserProfilePicture;
   displayNameStyle?: DisplayNameStyle;
 }
@@ -48,8 +56,11 @@ export interface UserDisplaySnapshot {
   styleUrls: ['./user-display.css', './user-display.desktop.css'],
   imports: [
     NameFontReadinessDirective,
+    MiniProfileMembership,
     NgClass,
     NgStyle,
+    NgTemplateOutlet,
+    OverlayModule,
     NgIcon,
     HlmTooltipImports,
     GoogleIconComponent,
@@ -59,6 +70,52 @@ export interface UserDisplaySnapshot {
   providers: [provideIcons({ lucideBot })],
 })
 export class UserDisplayComponent {
+  readonly previewChannel = input<string>();
+  readonly previewIdentity = input<string | null>();
+  readonly miniProfile = input(false);
+  readonly previewOpen = signal(false);
+  readonly previewPositions: ConnectedPosition[] = [
+    {originX:'end', originY:'top', overlayX:'start', overlayY:'top', offsetX:8},
+    {originX:'start', originY:'bottom', overlayX:'start', overlayY:'top', offsetY:6},
+    {originX:'start', originY:'top', overlayX:'start', overlayY:'bottom', offsetY:-6},
+  ];
+  private readonly panel = viewChild<ElementRef<HTMLElement>>('previewPanel');
+  private previewTimer?: ReturnType<typeof setTimeout>;
+  private previewPinned = false;
+
+  cancelPreviewTimer() { clearTimeout(this.previewTimer); }
+  previewEnter(event: PointerEvent) {
+    this.cancelPreviewTimer();
+    if(event.pointerType==='mouse') this.previewTimer=setTimeout(()=>this.previewOpen.set(true),250);
+  }
+  previewLeave() {
+    this.cancelPreviewTimer();
+    if(!this.previewPinned) this.previewTimer=setTimeout(()=>this.closePreview(),180);
+  }
+  togglePreview(event: MouseEvent) {
+    event.stopPropagation();
+    this.cancelPreviewTimer();
+    if(this.previewPinned){this.closePreview();return;}
+    this.previewPinned=true;
+    this.previewOpen.set(true);
+    if(!event.detail) this.previewTimer=setTimeout(()=>this.panel()?.nativeElement.focus(),0);
+  }
+  previewFocusOut(event: FocusEvent, trigger: HTMLElement) {
+    if(event.relatedTarget!==trigger && !this.panel()?.nativeElement.contains(event.relatedTarget as Node | null)) this.closePreview();
+  }
+  previewKey(event: KeyboardEvent, trigger: HTMLElement) {
+    if(event.key!=='Escape') return;
+    event.stopPropagation();
+    const restore=this.panel()?.nativeElement.contains(document.activeElement);
+    this.closePreview();
+    if(restore) trigger.focus();
+  }
+  closePreview() {
+    this.cancelPreviewTimer();
+    this.previewPinned=false;
+    this.previewOpen.set(false);
+  }
+  ngOnDestroy() { this.cancelPreviewTimer(); }
   private readonly userService = inject(UserService);
   private readonly presenceService = inject(PresenceService);
   private readonly blockService = inject(BlockService);

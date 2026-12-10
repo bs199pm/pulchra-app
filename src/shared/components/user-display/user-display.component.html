@@ -1,4 +1,5 @@
 <pm-user-display
+  [miniProfile]="miniProfile()" [previewChannel]="previewChannel()" [previewIdentity]="userID() ?? user()?.userID"
   [userID]="profile()?.userID" [userSnapshot]="profile()"
   [profilePicturePreviewUrl]="profilePreview()?.avatarUrl ?? null"
   [presenceStatus]="user()?.status"

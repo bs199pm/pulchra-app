@@ -126,6 +126,8 @@ export interface CommunityRealtimeProfile {
   identity_id: string;
   is_bot?: boolean;
   account_profile_id?: string | null;
+  joined_at_ms?: number | null;
+  registered_at_ms?: number | null;
   profile_revision?: string | null;
   username: string;
   display_name?: string;

@@ -24,9 +24,9 @@ import {DeepLinkInbox} from '@core/services/deep-link-inbox';
 import {CommunityForwardAttribution} from '../../community-forward-attribution/community-forward-attribution';
 
 beforeEach(() => TestBed.configureTestingModule({providers: [
-  {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
+  {provide: CommunityRoleIconsService, useValue: {forMember: () => null, assignedRoles: () => [{id:'artist', name:'Artist'}]}},
   {provide: CommunityRoleCatalogService, useValue: {roles: () => []}},
-  {provide: CommunityProfileService, useValue: {isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
+  {provide: CommunityProfileService, useValue: {member: (identity_id: string) => ({identity_id, registered_at_ms: Date.UTC(2025, 0, 2, 12), joined_at_ms: Date.UTC(2026, 1, 4, 12)}), isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
 ]}));
 
 describe('DiscordMessageFormat', () => {
@@ -144,9 +144,94 @@ describe('DiscordMessageFormat', () => {
         {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => undefined}},
         {provide: ChannelService, useValue: {getChannelByID: () => undefined, cacheInvalidated: new Subject()}},
         {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
-        {provide: MessageBoardService, useValue: {messages, userByID: () => user(), currentUser: () => null}},
+        {provide: MessageBoardService, useValue: {messages, prototype: {activeCommunity: () => ({community_name:'Test community', avatar_url:'/test-community.png'})}, communityChannels: () => [{channelID: message.channelID}], userByID: () => user(), currentUser: () => null}},
       ],
     });
+  });
+
+  it('keeps the author mini profile open while the pointer moves from the avatar onto the card', async () => {
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', message);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]') as HTMLButtonElement;
+    trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+    const panel = await vi.waitFor(() => {
+      const card=document.querySelector('[role="dialog"][aria-label="Alice profile"]');
+      expect(card).toBeTruthy();
+      return card!;
+    });
+    trigger.dispatchEvent(new PointerEvent('pointerleave'));
+    panel.dispatchEvent(new PointerEvent('pointerenter'));
+    await new Promise(resolve=>setTimeout(resolve,220));
+    expect(panel.isConnected).toBe(true);
+    panel.dispatchEvent(new PointerEvent('pointerleave'));
+    await vi.waitFor(()=>expect(panel.isConnected).toBe(false));
+  });
+
+  it('uses the author mini profile colors over the community palette', async () => {
+    const identity = "pid_" + "a".repeat(52);
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({...user(), userID: identity, username: 'morsbot_' + 'a'.repeat(40),
+        description: 'MORS.BOT - developed and maintained by the community.', profileTheme: {
+        pageBackgroundColor: '#16403f', accentColor: '#d7fcda', secondaryAccentColor: '#9bc4b8',
+      }}),
+      getUserByID: () => undefined,
+    }});
+    TestBed.overrideProvider(CommunityRoleIconsService, {useValue: {
+      forMember: () => null, assignedRoles: () => [
+        {id: 'team', name: 'Research'.repeat(8), color: '#42b883'},
+        {id: 'bot:' + identity, name: identity},
+      ],
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID: identity});
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const card = document.querySelector<HTMLElement>('.mini-profile')!;
+    card.parentElement!.style.setProperty('--background', 'red');
+    const badges = card.querySelectorAll<HTMLElement>('.mini-profile-roles .markdown-mention');
+    expect(badges[0].textContent?.trim()).toBe('Research'.repeat(8));
+    expect(getComputedStyle(badges[0]).color).toBe('rgb(66, 184, 131)');
+    expect(badges[1].textContent?.trim()).toBe('Alice');
+    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    for (const selector of ['.username', '.mini-profile-roles span', '.mini-profile-about p']) {
+      const element = card.querySelector<HTMLElement>(selector)!;
+      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    }
+    const dates = card.querySelector('.member-dates')!;
+    expect(dates.querySelector('dt')?.textContent).toBe('Member since');
+    const entries = dates.querySelectorAll('.date-entry');
+    expect(entries[0].querySelector('img')?.getAttribute('src')).toBe('/logo-colorized.png');
+    expect(entries[0].textContent?.trim()).toBe('Jan 2, 2025');
+    expect(entries[1].querySelector('[aria-hidden="true"]')?.textContent).toBe('·');
+    expect(entries[1].querySelector('img')?.getAttribute('src')).toBe('/test-community.png');
+    expect(entries[1].textContent).toContain('Feb 4, 2026');
+    expect(dates.compareDocumentPosition(card.querySelector('.mini-profile-about')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.querySelector('.mini-profile-about')?.textContent).toContain('About me');
+    expect(card.textContent!.indexOf('About me')).toBeLessThan(card.textContent!.indexOf('Roles'));
+    expect(getComputedStyle(card).scrollbarWidth).toBe('none');
+    expect(getComputedStyle(card).backgroundColor).toBe('rgb(22, 64, 63)');
+    expect(getComputedStyle(card).color).toBe('rgb(215, 252, 218)');
+    expect(getComputedStyle(card.querySelector('dt')!).color).toBe('rgb(155, 196, 184)');
+  });
+
+  it('opens the author mini profile from a board avatar and dismisses it with Escape', async () => {
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', message);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const panel = document.querySelector('[role="dialog"][aria-label="Alice profile"]');
+    expect(panel?.textContent).toContain('alice');
+    expect(panel?.textContent).toContain('Feb 4, 2026');
+    expect(panel?.textContent).toContain('Artist');
+    expect(panel?.textContent).not.toContain('View profile');
+    expect(getComputedStyle(panel!).boxShadow).not.toBe('none');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    await fixture.whenStable();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('renders the PM reply preview and keeps the reply author visible after the same author', async () => {

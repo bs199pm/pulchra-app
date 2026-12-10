@@ -21,6 +21,11 @@ export class CommunityRoleIconsService {
   readonly presentationAvailable = computed(() => this.catalog.roles().every(role =>
     role.icon_image !== undefined && role.display_separately !== undefined));
 
+  assignedRoles(identity: string) {
+    return this.catalog.roles().filter(role => role.id !== 'protected:1' && role.members.includes(identity))
+      .sort((a,b) => b.position - a.position);
+  }
+
   forMember(identity: string): RoleIconBadge | null {
     const role = this.catalog.roles().filter(role => role.icon_image &&
       (role.id === 'protected:1' || role.members.includes(identity)))

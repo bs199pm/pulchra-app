@@ -54,6 +54,10 @@ export class CommunityProfileService {
     });
   }
 
+  member(identity: string) {
+    return this.prototype.communityRealtime().find(row => row.identity_id === identity && !row.departed);
+  }
+
   isBot(identity: string): boolean {
     return this.prototype.communityRealtime().some(value => value.identity_id === identity && value.is_bot === true);
   }

@@ -24,6 +24,8 @@ export interface UserDisplayPreview extends UserDisplaySnapshot {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserDisplay {
+  readonly previewChannel = input<string>();
+  readonly miniProfile = input(false);
   private readonly boards = inject(MessageBoardService);
   private readonly roleIcons = inject(CommunityRoleIconsService);
   readonly showRoleIcon = input(true);

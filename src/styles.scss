@@ -94,7 +94,11 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
     var(--font-bundled-sans), sans-serif;
   --radius: 0.625rem;
 
-  --background: oklch(0.115 0.022 296);
+  --app-profile-background: oklch(0.115 0.022 296);
+  --app-profile-foreground: oklch(0.97 0.012 300);
+  --app-profile-secondary: oklch(0.74 0.025 300);
+  --profile-card-shadow: 0 16px 38px rgb(0 0 0 / 65%), 0 3px 10px rgb(0 0 0 / 50%);
+  --background: var(--app-profile-background);
   --foreground: oklch(0.97 0.012 300);
   --card: oklch(0.17 0.035 296);
   --card-foreground: oklch(0.97 0.012 300);
