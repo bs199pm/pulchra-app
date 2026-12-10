@@ -308,7 +308,7 @@
           <fieldset [disabled]="owner || !editable()"><legend class="sr-only">Permission overrides</legend>
             @for (permission of permissions; track permission.index) {
               <div class="permission-row">
-                <span class="permission-label" [id]="(owner ? 'owner-label-' : 'override-label-') + permission.index">{{ permission.label }}</span>
+                <span class="permission-label" [id]="(owner ? 'owner-label-' : 'override-label-') + permission.index">{{ kind() === 'category' && permission.index === 0 ? 'View category and channels' : permission.label }}</span>
                 <hlm-toggle-group class="permission-toggle" type="single" variant="outline" [nullable]="false"
                   [id]="(owner ? 'owner-' : 'override-') + permission.index" [attr.aria-labelledby]="(owner ? 'owner-label-' : 'override-label-') + permission.index"
                   [value]="owner ? 'allow' : state(permission.bit)" [disabled]="owner || !editable()" (valueChange)="!owner && setPermission(permission.bit, $event)">
