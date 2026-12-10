@@ -2,6 +2,12 @@ import {connectCentralHost} from '@pulchra/standard-library/browser';
 
 let connection;
 let browserCredentials;
+let switchedCredentials;
+export function reconnectDesktopHost(){
+  switchedCredentials=window.pulchraDesktop.currentHost();
+  connection?.disconnect();
+  connection=undefined;
+}
 export async function prepareBrowserHost(){
   if(window.pulchraDesktop?.hostToken)return;
   if(location.protocol!=='https:'||location.hostname!=='pulchra.mors')return;
@@ -12,6 +18,7 @@ export async function prepareBrowserHost(){
   browserCredentials=value;
 }
 export function hostCredentials(){
+  if(switchedCredentials)return switchedCredentials;
   const desktop=window.pulchraDesktop;
   return desktop?.hostToken?{endpoint:desktop.hostOrigin,token:desktop.hostToken}:browserCredentials;
 }
@@ -25,9 +32,11 @@ export function centralHost() {
     throw Object.assign(new Error('Local host bootstrap is unavailable.'), {code: 'integration_missing'});
   }
   connection = connectCentralHost(bootstrap);
-  window.addEventListener('pagehide', () => {
-    connection?.disconnect();
-    connection = undefined;
-  }, {once: true});
+  window.addEventListener('pagehide', disconnectHost, {once:true});
   return connection;
+}
+
+function disconnectHost(){
+  connection?.disconnect();
+  connection=undefined;
 }

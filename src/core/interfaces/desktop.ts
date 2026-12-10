@@ -25,7 +25,7 @@ export interface DesktopWindow {
 }
 declare global {
   interface Window {
-    pulchraDesktop?:{server?:string|null;savedServers?:string[]|null;serverList?():Promise<ServerEntry[]>;serverStatus?(url:string):Promise<string>;serverChange?(action:string,url:string,nickname?:string):Promise<ServerEntry[]|undefined>;linkPreview?(url:string):Promise<{url:string;title:string;description:string;image?:string}|null>;hostOrigin?:string;hostToken?:string;parentWindowHandle?:number|null;setUnread?(value:boolean):void;sandboxOrigin:string;window:DesktopWindow;onOpenLink(receive:(uri:string)=>void):()=>void;
+    pulchraDesktop?:{currentServer?():string|null;currentHost?():{endpoint:string;token:string};server?:string|null;savedServers?:string[]|null;serverList?():Promise<ServerEntry[]>;serverStatus?(url:string):Promise<string>;serverChange?(action:string,url:string,nickname?:string):Promise<ServerEntry[]|undefined>;linkPreview?(url:string):Promise<{url:string;title:string;description:string;image?:string}|null>;hostOrigin?:string;hostToken?:string;parentWindowHandle?:number|null;setUnread?(value:boolean):void;sandboxOrigin:string;window:DesktopWindow;onOpenLink(receive:(uri:string)=>void):()=>void;
       notifications?:{reset():void;show(value:unknown):void;close(id:string):void;onRequest(receive:(method:string,request:{id:string;scope?:string;duration?:number})=>Promise<unknown>):()=>void};
       channelSelection?:{read(key:string):string|null;save(key:string,channelID:string):boolean};
       screenShare?: {indicator(requestId: string, active: boolean): Promise<boolean>; onSources(receive: (sources: ScreenShareSources) => void): () => void; select(requestId: string, sourceId: string | null): Promise<boolean>};

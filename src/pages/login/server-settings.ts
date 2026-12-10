@@ -3,13 +3,14 @@ import {ServerStatuses, ServerStatusIcon} from './server-status';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideArrowLeft, lucideCheck, lucideEye, lucideEyeOff, lucideLoaderCircle, lucidePencil, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
+import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmInputImports} from '@spartan-ng/helm/input';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import type {ServerEntry} from '@core/interfaces/desktop';
 
 @Component({
   selector: 'server-settings-page',
-  imports: [ServerStatusIcon, NgIcon, HlmButtonImports, HlmInputImports, HlmTooltipImports],
+  imports: [ServerStatusIcon, NgIcon, HlmButtonImports, HlmDialogImports, HlmInputImports, HlmTooltipImports],
   providers: [provideIcons({lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideLoaderCircle,lucidePencil,lucidePlus,lucideRefreshCw,lucideTrash2})],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -27,29 +28,32 @@ import type {ServerEntry} from '@core/interfaces/desktop';
             }
           </button>
           <button hlmBtn type="button" size="icon" aria-label="Add server" hlmTooltip="Add server"
-            (click)="edit(editor, null)" [disabled]="busy()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+            (click)="edit(null)" [disabled]="busy()"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
         </div>
       </header>
-      <dialog #editor aria-labelledby="server-editor-title" (cancel)="busy() ? $event.preventDefault() : undefined">
-        <h2 id="server-editor-title">{{ editing() ? 'Edit server' : 'Add server' }}</h2>
-        <form (submit)="$event.preventDefault(); change('save', address(), nickname(), editor)">
-          <div>
-            <label for="server-address">Server URL</label>
-            <div class="address-field">
-              <input hlmInput id="server-address" #urlInput [type]="showAddress() ? 'url' : 'password'" required autocomplete="off" spellcheck="false"
-                placeholder="https://server.example.org" [readOnly]="!!editing()" [value]="address()" (input)="address.set(urlInput.value)" />
-              <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="showAddress() ? 'Hide server URL' : 'Show server URL'"
-                (click)="showAddress.set(!showAddress())"><ng-icon [name]="showAddress() ? 'lucideEyeOff' : 'lucideEye'" /></button>
+      <hlm-dialog [state]="editorOpen() ? 'open' : 'closed'" [disableClose]="busy()"
+        (stateChanged)="editorOpen.set($event === 'open')" [autoFocus]="editing() ? '#server-nickname' : '#server-address'">
+        <hlm-dialog-content *hlmDialogPortal class="sm:max-w-md" [showCloseButton]="!busy()">
+          <hlm-dialog-header><h2 hlmDialogTitle>{{ editing() ? 'Edit server' : 'Add server' }}</h2></hlm-dialog-header>
+          <form (submit)="$event.preventDefault(); change('save', address(), nickname())">
+            <div>
+              <label for="server-address">Server URL</label>
+              <div class="address-field">
+                <input hlmInput id="server-address" #urlInput [type]="showAddress() ? 'url' : 'password'" required autocomplete="off" spellcheck="false"
+                  placeholder="https://server.example.org" [readOnly]="!!editing()" [value]="address()" (input)="address.set(urlInput.value)" />
+                <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="showAddress() ? 'Hide server URL' : 'Show server URL'"
+                  (click)="showAddress.set(!showAddress())"><ng-icon [name]="showAddress() ? 'lucideEyeOff' : 'lucideEye'" /></button>
+              </div>
             </div>
-          </div>
-          <label>Nickname<input hlmInput #nameInput required maxlength="80" placeholder="My server" [value]="nickname()" (input)="nickname.set(nameInput.value)" /></label>
-          @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
-          <div class="actions">
-            <button hlmBtn type="button" variant="ghost" (click)="editor.close()" [disabled]="busy()">Cancel</button>
-            <button hlmBtn type="submit" [disabled]="busy() || !address().trim() || !nickname().trim()">{{ editing() ? 'Save changes' : 'Add server' }}</button>
-          </div>
-        </form>
-      </dialog>
+            <label>Nickname<input hlmInput id="server-nickname" #nameInput required maxlength="80" placeholder="My server" [value]="nickname()" (input)="nickname.set(nameInput.value)" /></label>
+            @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
+            <hlm-dialog-footer>
+              <button hlmBtn type="button" variant="outline" (click)="editorOpen.set(false)" [disabled]="busy()">Cancel</button>
+              <button hlmBtn type="submit" [disabled]="busy() || !address().trim() || !nickname().trim()">{{ editing() ? 'Save changes' : 'Add server' }}</button>
+            </hlm-dialog-footer>
+          </form>
+        </hlm-dialog-content>
+      </hlm-dialog>
       @if (error()) { <p role="alert">{{ error() }}</p> }
       <section>
         @for (entry of entries(); track entry.url) {
@@ -61,7 +65,7 @@ import type {ServerEntry} from '@core/interfaces/desktop';
             </div>
             <div class="actions">
               <button hlmBtn type="button" variant="ghost" size="icon" aria-label="Edit" hlmTooltip="Edit"
-                (click)="edit(editor, entry)" [disabled]="busy()"><ng-icon name="lucidePencil" aria-hidden="true" /></button>
+                (click)="edit(entry)" [disabled]="busy()"><ng-icon name="lucidePencil" aria-hidden="true" /></button>
               <button hlmBtn type="button" variant="destructive" size="icon" aria-label="Delete" hlmTooltip="Delete"
                 (click)="removing.set(entry.url)" [disabled]="busy()"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
             </div>
@@ -77,12 +81,8 @@ import type {ServerEntry} from '@core/interfaces/desktop';
     :host {display:block;overflow:auto;flex:1;min-height:0}
     main {max-width:48rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
     h1 {font-size:1.75rem;font-weight:650;margin:1rem 0}
-    h2 {font-size:1.1rem;font-weight:600}
     section {border-top:1px solid var(--border);padding:1.25rem 0}
-    form {display:grid;gap:1rem;margin-top:1rem}
-    dialog {margin:auto;width:min(28rem,calc(100% - 2rem));padding:1.5rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--background);color:var(--foreground)}
-    dialog::backdrop {background:rgb(0 0 0 / .6)}
-    form .actions {justify-content:flex-end}
+    form {display:grid;gap:1rem}
     label,small {display:block} input {width:100%;margin-top:.35rem}
     .address-field {position:relative} .address-field input {padding-right:2.5rem}
     .address-field button {position:absolute;right:.2rem;bottom:.125rem}
@@ -100,6 +100,7 @@ export class ServerSettingsPage implements OnInit {
   readonly showAddress=signal(false);
   readonly revealed=signal<string|null>(null);
   readonly entries=signal<ServerEntry[]>([]);
+  readonly editorOpen=signal(false);
   readonly editing=signal<ServerEntry|null>(null);
   readonly removing=signal<string|null>(null);
   readonly statuses=inject(ServerStatuses);
@@ -109,7 +110,7 @@ export class ServerSettingsPage implements OnInit {
     this.refreshState()==='done' ? 'Status refreshed' : 'Refresh status';
   readonly error=signal('');
   readonly saveError=signal('');
-  edit(dialog:HTMLDialogElement, entry:ServerEntry|null){
+  edit(entry:ServerEntry|null){
     this.editing.set(entry);
     this.address.set(entry?.url ?? '');
     this.nickname.set(entry?.nickname ?? '');
@@ -117,7 +118,7 @@ export class ServerSettingsPage implements OnInit {
     this.revealed.set(null);
     this.removing.set(null);
     this.saveError.set('');
-    dialog.showModal();
+    this.editorOpen.set(true);
   }
   async ngOnInit(){
     try { this.entries.set(await this.desktop.serverList!()); await this.refresh(false); }
@@ -136,14 +137,14 @@ export class ServerSettingsPage implements OnInit {
       }
     } finally { this.refreshState.set('idle'); }
   }
-  async change(action:'save'|'delete',url:string,nickname?:string,dialog?:HTMLDialogElement){
+  async change(action:'save'|'delete',url:string,nickname?:string){
     if(this.busy())return;
     this.busy.set(true);this.error.set('');
     try {
       const entries=await this.desktop.serverChange!(action,url,nickname);
       if(entries){
         this.entries.set(entries);this.removing.set(null);this.revealed.set(null);
-        dialog?.close();
+        if(action==='save')this.editorOpen.set(false);
         if(action==='save')await this.statuses.check(new URL(url).origin, true);
       }
     } catch {

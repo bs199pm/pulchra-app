@@ -1,4 +1,4 @@
-import {centralHost} from './central-host.mjs';
+import {centralHost,reconnectDesktopHost} from './central-host.mjs';
 
 // One account watcher is shared by all UI consumers. A failed lifecycle
 // observation invalidates protected UI immediately.
@@ -79,6 +79,14 @@ async function observedTransition(operation) {
   } finally {
     if (current === revision) {refresh = undefined; observe();}
   }
+}
+export async function switchDesktopServer(url) {
+  await observeAccountTransition(async()=>{
+    await window.pulchraDesktop.serverChange('use',url);
+    reconnectDesktopHost();
+    latest=undefined;
+    invalidate();
+  });
 }
 export async function refreshSession() {
   return (await observedTransition(async () => undefined)).state;

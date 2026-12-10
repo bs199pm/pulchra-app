@@ -15,6 +15,8 @@ const subscribe=(name,receive)=>{
 };
 contextBridge.exposeInMainWorld('pulchraDesktop',{
   server:ipcRenderer.sendSync('desktop:server'),
+  currentServer:()=>ipcRenderer.sendSync('desktop:server'),
+  currentHost:()=>({endpoint:ipcRenderer.sendSync('desktop:host-origin'),token:ipcRenderer.sendSync('desktop:host-token')}),
   savedServers:ipcRenderer.sendSync('desktop:saved-servers'),
   serverList:()=>ipcRenderer.invoke('desktop:server-list'),
   serverStatus:url=>ipcRenderer.invoke('desktop:server-status',url),

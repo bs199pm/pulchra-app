@@ -189,6 +189,7 @@ else {
         list=await storeServers(dataRoot,updated);
         return entries();
       }
+      const previousEndpoint=hostOrigin;
       const next=await prepareHost(updated);
       stopSupervision();
       let nextConnection;
@@ -211,7 +212,8 @@ else {
         stopSupervision=superviseHost(hostOptions,{onError:e=>log.error('host_restart',e)});
       }
       clearPresentation();
-      await window.loadURL(origin+'/login');
+      // A different loopback port needs a new document CSP. Ordinary switches reuse the port.
+      if(action!=='use' || previousEndpoint!==hostOrigin)await window.loadURL(origin+'/login');
       return entries();
     }finally{switching=false;}
   });

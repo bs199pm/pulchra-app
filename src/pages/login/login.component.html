@@ -452,13 +452,13 @@
                 !unlockSubmissionReady()
               "
             >
-              @if (authenticationBusy() || ui.busy()) {
+              @if ((authenticationBusy() && !switchingServer()) || ui.busy()) {
                 <hlm-spinner aria-hidden="true" />
               }
               @if (mfaRequired()) {
                 {{ authenticationBusy() || ui.busy() ? 'Verifying...' : 'Verify' }}
               } @else {
-                {{ authenticationBusy() || ui.busy() ? 'Signing in...' : 'Login' }}
+                {{ (authenticationBusy() && !switchingServer()) || ui.busy() ? 'Signing in...' : 'Login' }}
               }
             </button>
 

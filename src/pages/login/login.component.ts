@@ -1,3 +1,4 @@
+import {switchDesktopServer} from '@core/runtime/client.mjs';
 import {NgTemplateOutlet} from '@angular/common';
 import type {ServerEntry} from '@core/interfaces/desktop';
 import {ServerStatuses, ServerStatusIcon} from './server-status';
@@ -83,9 +84,10 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoginPage {
-  protected readonly server = globalThis.window.pulchraDesktop?.server;
+  private readonly activeServer = signal(window.pulchraDesktop?.currentServer ? window.pulchraDesktop.currentServer() : window.pulchraDesktop?.server);
+  protected get server(){return this.activeServer();}
   protected readonly savedServers = globalThis.window.pulchraDesktop?.savedServers;
-  protected readonly needsServer = this.savedServers != null && !this.server;
+  protected get needsServer(){return this.savedServers != null && !this.server;}
   protected readonly serverPage = signal(false);
   protected readonly serverEntries = signal<ServerEntry[]>([]);
   protected readonly statuses = inject(ServerStatuses);
@@ -98,7 +100,7 @@ export class LoginPage {
   }
 
   protected readonly serverError = signal('');
-  private readonly switchModeKey = 'pulchra.desktop.nextAccountForm';
+  protected readonly switchingServer = signal(false);
 
   protected async loadServers(): Promise<void> {
     this.serverPage.set(false);
@@ -132,15 +134,31 @@ export class LoginPage {
     this.authenticationBusy.set(true);
     this.serverError.set('');
     try {
-      const mode = this.authenticationStatus()?.kind === 'enrollment_required' ? 'create' : 'login';
-      localStorage.setItem(this.switchModeKey, mode + ' ' + target);
-      await window.pulchraDesktop!.serverChange!('use', target);
-      // The same window loads the sign-in form with the selected host connection.
+      this.switchingServer.set(true);
+      await switchDesktopServer(target);
+      this.activeServer.set(target);
+      this.passphrase.set('');
+      this.confirmedPassphrase.set('');
+      this.mfaCode.set('');
+      this.mfaRequired.set(false);
+      this.pendingMfa.set(null);
+      this.enableWindowsHello.set(false);
+      this.enableFocusPin.set(false);
+      this.focusPin.set('');
+      this.confirmedFocusPin.set('');
+      this.enrollmentStep.set('credentials');
+      this.accountCheckFailed.set(false);
+      if(this.authenticationStatus()?.kind==='enrollment_required'){
+        this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(()=>({kind:'unavailable'} as const)));
+      }else{
+        this.authenticationStatus.set({kind:'ready'});
+      }
     } catch {
-      localStorage.removeItem(this.switchModeKey);
       this.statuses.set(target, 'Unavailable');
       this.failedServer.set(target);
       this.selectedServer.set(null);
+    } finally {
+      this.switchingServer.set(false);
       this.authenticationBusy.set(false);
     }
   }
@@ -247,7 +265,7 @@ export class LoginPage {
         // Account status is available while signed out, before any profile is loaded.
         if (profilePhase !== this.authenticationObservedProfilePhase) {
           this.authenticationObservedProfilePhase = profilePhase;
-          void this.refreshAuthentication();
+          if(!this.switchingServer())void this.refreshAuthentication();
         }
       });
     });
@@ -495,14 +513,7 @@ export class LoginPage {
     this.confirmedFocusPin.set('');
     this.enrollmentStep.set('credentials');
     try {
-      let status = await this.authentication.status();
-      if (this.server && this.savedServers != null) {
-        const mode = localStorage.getItem(this.switchModeKey);
-        if (mode === 'create ' + this.server || mode === 'login ' + this.server) {
-          status = {kind: mode.startsWith('create ') ? 'enrollment_required' : 'ready'};
-          localStorage.removeItem(this.switchModeKey);
-        }
-      }
+      const status = await this.authentication.status();
       this.authenticationStatus.set(status);
       if (status.kind === 'enrollment_required') {
         try {
