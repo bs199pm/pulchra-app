@@ -135,7 +135,7 @@ export class LoginPage {
       const mode = this.authenticationStatus()?.kind === 'enrollment_required' ? 'create' : 'login';
       localStorage.setItem(this.switchModeKey, mode + ' ' + target);
       await window.pulchraDesktop!.serverChange!('use', target);
-      // Desktop relaunches with the selected server's isolated host.
+      // The same window loads the sign-in form with the selected host connection.
     } catch {
       localStorage.removeItem(this.switchModeKey);
       this.statuses.set(target, 'Unavailable');

@@ -11,7 +11,7 @@ test('desktop resources load locally with SPA routes and bounded file access',as
   await writeFile(path.join(root,'index.html'),'<title>Pulchra</title>');
   await writeFile(path.join(root,'main.js'),'export const app=true;');
   let handle;
-  installUiProtocol({root,hostOrigin:'http://127.0.0.1:4318',protocol:{handle:(scheme,callback)=>{assert.equal(scheme,'pulchra-ui');handle=callback;}}});
+  installUiProtocol({root,getHostOrigin:()=>'http://127.0.0.1:4318',protocol:{handle:(scheme,callback)=>{assert.equal(scheme,'pulchra-ui');handle=callback;}}});
   const response=await handle(new Request('pulchra-ui://app/message-boards'));
   assert.equal(await response.text(),'<title>Pulchra</title>');
   assert.match(response.headers.get('Content-Security-Policy'),/connect-src 'self' http:\/\/127.0.0.1:4318/);

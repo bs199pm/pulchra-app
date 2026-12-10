@@ -35,6 +35,15 @@ const validLink=value=>typeof value==='string' && (value.length<=12288 && /^http
   || /^pulchra:\/\/notification\/[0-9a-f-]{36}$/.test(value));
 const pending=[];
 const backgroundHost=process.argv.includes('--background-host');
+async function stopHost(pid){
+  process.kill(pid);
+  for(let attempt=0;attempt<100;attempt++){
+    try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return;throw error;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  throw Error('Host did not stop.');
+}
+
 let window,origin,updates,tray,notifications,linksReady=false,quitting=false;
 let hostOrigin=process.env.PULCHRA_HOST_ORIGIN??'http://127.0.0.1:4318';
 function acceptLinks(args) {
@@ -62,46 +71,51 @@ else {
   const managed=!process.env.PULCHRA_V2_CONFIG && !process.env.PULCHRA_SERVER_URL;
   let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
   if(backgroundHost && managed && !list.active){app.quit();return;}
-  const activeRoot=managed ? (list.active ? serverDirectory(dataRoot,list,list.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
-  let route=null;
-  if(managed && list.active){
-    route=await trustedRoute(dataRoot,list,list.active);
-    if(!route && privateHttpsOrigin(list.active)){
-      await checkServer(dataRoot,list,list.active,net.fetch);
-      route=await trustedRoute(dataRoot,list,list.active);
+  async function prepareHost(selection){
+    const activeRoot=managed ? (selection.active ? serverDirectory(dataRoot,selection,selection.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
+    let route=null;
+    if(managed && selection.active){
+      route=await trustedRoute(dataRoot,selection,selection.active);
+      if(!route && privateHttpsOrigin(selection.active)){
+        await checkServer(dataRoot,selection,selection.active,net.fetch);
+        route=await trustedRoute(dataRoot,selection,selection.active);
+      }
     }
+    const identityRoot=route ? serverDirectory(dataRoot,selection,route.origin) : activeRoot;
+    const identityOrigin=route?.origin ?? selection.active;
+    let hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(identityRoot,'host.json'));
+    try{await readFile(hostConfig);}catch(error){
+      if(error.code!=='ENOENT'||process.env.PULCHRA_V2_CONFIG)throw error;
+      await mkdir(identityRoot,{recursive:true});
+      const local=new URL(hostOrigin);
+      if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
+      const settings={bind:local.host,data_dir:path.join(identityRoot,'vault'),local_token_stdin:true,
+        browser_origins:['pulchra-ui://app'],default_server_url:identityOrigin,allow_loopback_server_http:!!identityOrigin && localServer(new URL(identityOrigin))};
+      await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
+    }
+    if(route){
+      const settings=JSON.parse(await readFile(hostConfig,'utf8'));
+      hostConfig=path.join(activeRoot,'route-host.json');
+      await writeFile(hostConfig+'.tmp',JSON.stringify({...settings,default_server_url:route.origin,
+        server_transport_url:selection.active,server_ca_certificate:route.certificate ?? settings.server_ca_certificate}),{mode:0o600});
+      await rename(hostConfig+'.tmp',hostConfig);
+    }
+    const hostOptions={
+      binary,sha256,
+      config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
+      onStarted:pid=>log.event('host_started',{pid})};
+    const selectionRoot=managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData');
+    return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json'))};
   }
-  const identityRoot=route ? serverDirectory(dataRoot,list,route.origin) : activeRoot;
-  const identityOrigin=route?.origin ?? list.active;
-  let hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(identityRoot,'host.json'));
-  try{await readFile(hostConfig);}catch(error){
-    if(error.code!=='ENOENT'||process.env.PULCHRA_V2_CONFIG)throw error;
-    await mkdir(identityRoot,{recursive:true});
-    const local=new URL(hostOrigin);
-    if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
-    const settings={bind:local.host,data_dir:path.join(identityRoot,'vault'),local_token_stdin:true,
-      browser_origins:['pulchra-ui://app'],default_server_url:identityOrigin,allow_loopback_server_http:!!identityOrigin && localServer(new URL(identityOrigin))};
-    await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
-  }
-  if(route){
-    const settings=JSON.parse(await readFile(hostConfig,'utf8'));
-    hostConfig=path.join(activeRoot,'route-host.json');
-    await writeFile(hostConfig+'.tmp',JSON.stringify({...settings,default_server_url:route.origin,
-      server_transport_url:list.active,server_ca_certificate:route.certificate ?? settings.server_ca_certificate}),{mode:0o600});
-    await rename(hostConfig+'.tmp',hostConfig);
-  }
-  const hostOptions={
-    binary,sha256,
-    config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
-    onStarted:pid=>log.event('host_started',{pid})};
-  const hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
+  let {hostOptions,selectedChannels}=await prepareHost(list);
+  let hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',frame:false,
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
       contextIsolation:true,nodeIntegration:false,sandbox:true}});
   let stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
   origin='pulchra-ui://app';
-  installUiProtocol({protocol,root:uiRoot,hostOrigin});
+  installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
   updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:validateUpdate,
     loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
@@ -114,12 +128,7 @@ else {
         // Resolve the current authenticated host record, not the startup PID:
         // supervision may have restarted it since this UI opened.
         const current=await ensureHost(hostOptions);
-        process.kill(current.pid);
-        for(let attempt=0;attempt<100;attempt++){
-          try{process.kill(current.pid,0);}catch(error){if(error.code==='ESRCH')break;throw error;}
-          if(attempt===99)throw Error('Host did not stop for installation.');
-          await new Promise(resolve=>setTimeout(resolve,100));
-        }
+        await stopHost(current.pid);
         await launchInstaller(file,release);
         app.quit();
       } catch(error){
@@ -180,27 +189,35 @@ else {
         list=await storeServers(dataRoot,updated);
         return entries();
       }
+      const next=await prepareHost(updated);
       stopSupervision();
+      let nextConnection;
       try{
         const current=await ensureHost(hostOptions);
-        process.kill(current.pid);
-        for(let attempt=0;attempt<100;attempt++){
-          try{process.kill(current.pid,0);}catch(error){if(error.code==='ESRCH')break;throw error;}
-          if(attempt===99)throw Error('Host did not stop for switching.');
-          await new Promise(resolve=>setTimeout(resolve,100));
-        }
+        await stopHost(current.pid);
+        nextConnection=await ensureHost(next.hostOptions);
         list=await storeServers(dataRoot,updated);
-        app.relaunch();app.quit();
       }catch(error){
-        stopSupervision=superviseHost(hostOptions,{onError:e=>log.error('host_restart',e)});
+        if(nextConnection)await stopHost(nextConnection.pid);
+        hostConnection=await ensureHost(hostOptions);
         throw error;
+      }finally{
+        if(nextConnection && list.active===updated.active){
+          hostOptions=next.hostOptions;
+          hostConnection=nextConnection;
+          hostOrigin=nextConnection.endpoint;
+          selectedChannels=next.selectedChannels;
+        }
+        stopSupervision=superviseHost(hostOptions,{onError:e=>log.error('host_restart',e)});
       }
+      clearPresentation();
+      await window.loadURL(origin+'/login');
+      return entries();
     }finally{switching=false;}
   });
   ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
   ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});
   ipcMain.on('desktop:host-token',event=>{event.returnValue=trusted(event)?hostConnection.token:null;});
-  const selectedChannels=channelSelections(path.join(managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData'),'channel-selections.json'));
   ipcMain.on('desktop:channel-selection-read',(event,key)=>{event.returnValue=trusted(event)?selectedChannels.read(key):null;});
   ipcMain.on('desktop:channel-selection-save',(event,key,value)=>{
     try{event.returnValue=trusted(event)&&selectedChannels.save(key,value);}
@@ -237,7 +254,7 @@ else {
     if(!trusted(event))return;const resolve=pendingPresentation.get(id);pendingPresentation.delete(id);resolve?.(value);
   });
   notifications=createDesktopNotifications({openDesktop:uri=>acceptLinks([uri]),log,url:()=>origin+'/__notifications',
-    installProtocol:protocol=>installUiProtocol({protocol,root:uiRoot,hostOrigin}),
+    installProtocol:protocol=>installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin}),
     mute:request=>askRenderer('mute',request)});
   const clearPresentation=()=>{
     notifications.clear();closing.clear();unread=false;applyBadge();
