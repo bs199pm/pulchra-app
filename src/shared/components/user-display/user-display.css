@@ -227,13 +227,6 @@
     box-shadow: var(--profile-card-shadow);
 }
 
-.mini-profile-cover {
-    height: 3.5rem;
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(115deg, color-mix(in srgb, var(--member-accent) 35%, var(--member-surface)), color-mix(in srgb, var(--member-secondary) 12%, var(--member-surface)));
-}
-.mini-profile-cover > * { position: absolute; inset: 0; pointer-events: none; }
 .mini-profile-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -241,6 +234,11 @@
     padding: .9rem 1rem 1rem;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+.mini-profile-identity {
+    flex: 1 1 max-content;
+    min-width: 0;
+    max-width: 100%;
 }
 :host(.mini-profile-identity) :is(.username, .display-name, .display-name-fill, .display-name-outline) {
     white-space: normal;

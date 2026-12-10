@@ -66,7 +66,7 @@
         (pointerenter)="previewEnter($event)" (pointerleave)="previewLeave()" (click)="togglePreview($event)">
         <ng-container [ngTemplateOutlet]="picture" />
       </button>
-      <ng-template cdkConnectedOverlay [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="previewOpen()"
+      <ng-template cdkConnectedOverlay #previewOverlay="cdkConnectedOverlay" [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="previewOpen()"
         [cdkConnectedOverlayPositions]="previewPositions" [cdkConnectedOverlayPush]="true" [cdkConnectedOverlayViewportMargin]="8"
         (overlayOutsideClick)="closePreview()" (overlayKeydown)="previewKey($event, trigger)">
         <section #previewPanel class="mini-profile" role="dialog" [attr.aria-label]="(displayUser?.displayName || displayUser?.username) + ' profile'"
@@ -75,17 +75,11 @@
           [style.--member-secondary]="displayUser?.profileTheme?.secondaryAccentColor"
           tabindex="-1" (pointerenter)="cancelPreviewTimer()" (pointerleave)="previewLeave()"
           (focusout)="previewFocusOut($event, trigger)">
-          <div class="mini-profile-cover" aria-hidden="true">
-            @if (displayUser?.profileTheme?.pageBackgroundMediaID; as image) {
-              <media-display [mediaID]="image" [loadImmediately]="true" alt="" fallbackLabel="" />
-            }
-            <span [style.background]="displayUser?.profileTheme?.pageBackgroundOverlay"></span>
-          </div>
           <div class="mini-profile-body" [style.background]="displayUser?.profileTheme?.contentBackground">
-            <pm-user-display class="mini-profile-identity" [userSnapshot]="displayUser" [userID]="displayUser?.userID" [isBot]="isBot()" [roleIcon]="roleIcon()"
-              [profilePictureSize]="56" [presenceStatus]="activityStatus()" [clickable]="false" />
-            <pm-mini-profile-membership [channel]="previewChannel()" [identity]="previewIdentity() ?? displayUser?.userID"
-              [accountCreatedSeconds]="displayUser?.creationTimestamp" [displayName]="displayUser?.displayName || displayUser?.username">
+            <pm-mini-profile-membership (dismissed)="closePreview(); previewOverlay.detachOverlay()" [channel]="previewChannel()" [identity]="previewIdentity() ?? displayUser?.userID"
+              [isBot]="isBot()" [username]="displayUser?.username" [accountCreatedSeconds]="displayUser?.creationTimestamp" [displayName]="displayUser?.displayName || displayUser?.username">
+              <pm-user-display class="mini-profile-identity" [userSnapshot]="displayUser" [userID]="displayUser?.userID" [isBot]="isBot()" [roleIcon]="roleIcon()"
+                [profilePictureSize]="56" [presenceStatus]="activityStatus()" [clickable]="false" />
               @if (displayUser?.description?.trim(); as bio) {
                 <section class="mini-profile-about">
                   <h3>About me</h3>

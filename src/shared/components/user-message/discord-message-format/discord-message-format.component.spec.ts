@@ -5,6 +5,11 @@ import {BotCommandsService} from '@core/services/bot-commands.service';
 import axe from 'axe-core';
 import {MessageComposer} from '../../message-composer/message-composer.component';
 import {CommunityProfileService} from '@core/services/community-profile.service';
+import {PostService} from '@core/services/posts/post.service';
+import {MediaService} from '@core/services/media.service';
+import {CommunityAdminClient} from '@core/services/community-admin-client';
+import {ContributionService} from '@core/services/contribution.service';
+import {FollowService} from '@core/services/follow.service';
 import {PresenceService} from '@core/services/presence.service';
 import {BlockService} from '@core/services/block.service';
 import {UserService as AccountUserService} from '@core/services/user.service';
@@ -24,8 +29,10 @@ import {DeepLinkInbox} from '@core/services/deep-link-inbox';
 import {CommunityForwardAttribution} from '../../community-forward-attribution/community-forward-attribution';
 
 beforeEach(() => TestBed.configureTestingModule({providers: [
+  {provide: FollowService, useValue: {getFollowSummary: vi.fn().mockResolvedValue({followingCount: 0, followerCount: 12})}},
+  {provide: ContributionService, useValue: {getSummary: vi.fn().mockResolvedValue({total: 345})}},
   {provide: CommunityRoleIconsService, useValue: {forMember: () => null, assignedRoles: () => [{id:'artist', name:'Artist'}]}},
-  {provide: CommunityRoleCatalogService, useValue: {roles: () => []}},
+  {provide: CommunityRoleCatalogService, useValue: {roles: () => [], refresh: vi.fn()}},
   {provide: CommunityProfileService, useValue: {member: (identity_id: string) => ({identity_id, registered_at_ms: Date.UTC(2025, 0, 2, 12), joined_at_ms: Date.UTC(2026, 1, 4, 12)}), isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
 ]}));
 
@@ -144,7 +151,7 @@ describe('DiscordMessageFormat', () => {
         {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => undefined}},
         {provide: ChannelService, useValue: {getChannelByID: () => undefined, cacheInvalidated: new Subject()}},
         {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
-        {provide: MessageBoardService, useValue: {messages, prototype: {activeCommunity: () => ({community_name:'Test community', avatar_url:'/test-community.png'})}, communityChannels: () => [{channelID: message.channelID}], userByID: () => user(), currentUser: () => null}},
+        {provide: MessageBoardService, useValue: {messages, hasCommunityPermission: () => false, prototype: {activeCommunity: () => ({community_id:'alpha', community_name:'Test community', avatar_url:'/test-community.png'})}, communityChannels: () => [{channelID: message.channelID}], userByID: () => user(), currentUser: () => null}},
       ],
     });
   });
@@ -189,10 +196,14 @@ describe('DiscordMessageFormat', () => {
     fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
     await fixture.whenStable();
     const card = document.querySelector<HTMLElement>('.mini-profile')!;
+    expect(card.firstElementChild?.classList.contains('mini-profile-body')).toBe(true);
     card.parentElement!.style.setProperty('--background', 'red');
-    const badges = card.querySelectorAll<HTMLElement>('.mini-profile-roles .markdown-mention');
+    const badges = card.querySelectorAll<HTMLElement>('.mini-profile-role');
     expect(badges[0].textContent?.trim()).toBe('Research'.repeat(8));
-    expect(getComputedStyle(badges[0]).color).toBe('rgb(66, 184, 131)');
+    for (const badge of badges) {
+      expect(getComputedStyle(badge).borderTopWidth).toBe('0px');
+      expect(getComputedStyle(badge).color).toBe(getComputedStyle(card).color);
+    }
     expect(badges[1].textContent?.trim()).toBe('Alice');
     expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     for (const selector of ['.username', '.mini-profile-roles span', '.mini-profile-about p']) {
@@ -200,12 +211,26 @@ describe('DiscordMessageFormat', () => {
       expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
     }
     const dates = card.querySelector('.member-dates')!;
+    const heading = dates.nextElementSibling!.querySelector('h3')!;
+    expect(heading.textContent).toBe('Profile statistics');
+    const stats = heading.nextElementSibling!;
+    expect(Array.from(stats.children, item => item.textContent?.trim().replace(/^·\s*/, ''))).toEqual(['0 Following', '12 Followers', '345 Contributions']);
+    expect(Array.from(stats.children, item => item.querySelector('[aria-hidden="true"]')?.textContent)).toEqual([undefined, '·', '·']);
+    expect(TestBed.inject(ContributionService).getSummary).toHaveBeenCalledWith(identity, true);
     expect(dates.querySelector('dt')?.textContent).toBe('Member since');
     const entries = dates.querySelectorAll('.date-entry');
+    const dateSize = getComputedStyle(entries[0]).fontSize;
+    for (const count of stats.querySelectorAll('strong')) {
+      expect(getComputedStyle(count).fontSize).toBe(dateSize);
+      expect(parseFloat(getComputedStyle(count.parentElement!).fontSize)).toBeLessThan(parseFloat(dateSize));
+    }
     expect(entries[0].querySelector('img')?.getAttribute('src')).toBe('/logo-colorized.png');
     expect(entries[0].textContent?.trim()).toBe('Jan 2, 2025');
     expect(entries[1].querySelector('[aria-hidden="true"]')?.textContent).toBe('·');
     expect(entries[1].querySelector('img')?.getAttribute('src')).toBe('/test-community.png');
+    const communityAvatar = entries[1].querySelector('community-avatar')!;
+    const avatarStyle = getComputedStyle(communityAvatar);
+    expect(parseFloat(avatarStyle.borderTopLeftRadius)).toBe(parseFloat(avatarStyle.width) / 4);
     expect(entries[1].textContent).toContain('Feb 4, 2026');
     expect(dates.compareDocumentPosition(card.querySelector('.mini-profile-about')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.querySelector('.mini-profile-about')?.textContent).toContain('About me');
@@ -217,6 +242,10 @@ describe('DiscordMessageFormat', () => {
   });
 
   it('opens the author mini profile from a board avatar and dismisses it with Escape', async () => {
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({...user(), profileTheme: {pageBackgroundMediaID: 'custom-cover'}}),
+      getUserByID: () => undefined,
+    }});
     const fixture = TestBed.createComponent(DiscordMessageFormat);
     fixture.componentRef.setInput('message', message);
     await fixture.whenStable();
@@ -224,6 +253,7 @@ describe('DiscordMessageFormat', () => {
     trigger.click();
     await fixture.whenStable();
     const panel = document.querySelector('[role="dialog"][aria-label="Alice profile"]');
+    expect(panel?.firstElementChild?.classList.contains('mini-profile-body')).toBe(true);
     expect(panel?.textContent).toContain('alice');
     expect(panel?.textContent).toContain('Feb 4, 2026');
     expect(panel?.textContent).toContain('Artist');
@@ -232,6 +262,210 @@ describe('DiscordMessageFormat', () => {
     document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
     await fixture.whenStable();
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('shows recent visible post tiles below roles and conceals sensitive previews', async () => {
+    const identity = 'pid_' + 'b'.repeat(51) + 'a';
+    const list = vi.fn().mockResolvedValue({items:[
+      {postID:'first', audience:'followers', nsfw:true, spoilered:true, media:[]},
+      {postID:'second', description:'Sunset', media:[{mediaID:'blob_' + 'a'.repeat(52)}]},
+      {postID:'third', spoilered:true, media:[]},
+    ]});
+    TestBed.overrideProvider(PostService, {useValue:{list}});
+    TestBed.overrideProvider(MediaService, {useValue:{
+      getMediaAssetByID: () => ({mimeType:'image/png', url:'/logo-colorized.png', uploadStatus:'ready'}),
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID:identity});
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const card = document.querySelector<HTMLElement>('.mini-profile')!;
+    const section = card.querySelector('section[aria-label="Recent posts"]')!;
+    expect(list).toHaveBeenCalledWith(identity, {sort:'age', direction:'desc', limit:3, force:true});
+    expect(card.querySelector('.mini-profile-roles')!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const tiles = section.querySelectorAll('button');
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0].textContent).toContain('NSFW / Spoiler');
+    expect(tiles[0].querySelector('media-display')).toBeNull();
+    expect(tiles[1].querySelector('media-display')).toBeTruthy();
+    let cardConnectedAtNavigation: boolean | undefined;
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockImplementation(async () => {
+      cardConnectedAtNavigation = card.isConnected;
+      fixture.changeDetectorRef.detach();
+      return true;
+    });
+    tiles[0].click();
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenCalledWith(['/a/u','alice'], {queryParams:{tab:'posts',postID:'first'}});
+    expect(cardConnectedAtNavigation).toBe(false);
+    expect(card.isConnected).toBe(false);
+    fixture.changeDetectorRef.reattach();
+    list.mockResolvedValue({items:[]});
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    expect(document.querySelector('.mini-profile')).toBeTruthy();
+    expect(document.querySelector('.mini-profile [aria-label="Recent posts"]')).toBeNull();
+  });
+
+  it('omits profile actions when opening a bot author’s mini profile', async () => {
+    const identity = 'pid_' + 'b'.repeat(51) + 'a';
+    TestBed.overrideProvider(CommunityProfileService, {useValue: {
+      isBot: (id: string) => id === identity, member: () => undefined,
+      accountID: () => identity, retain: () => () => {},
+    }});
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({userID: 'pid_' + 'a'.repeat(52)}), getUserByID: () => undefined,
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID: identity});
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const card = document.querySelector<HTMLElement>('.mini-profile')!;
+    expect(card.querySelector('.bot-indicator')).toBeTruthy();
+    expect(card.querySelector('[aria-label="Profile actions"]')).toBeNull();
+  });
+
+  it('offers icon actions for the selected mini profile and confirms blocking', async () => {
+    const identity = 'pid_' + 'b'.repeat(51) + 'a';
+    const follow = {followingCount: 2, followerCount: 4, isFollowing: false};
+    const followUser = vi.fn().mockResolvedValue({...follow, isFollowing: true});
+    const unfollowUser = vi.fn().mockResolvedValue(follow);
+    const blockUser = vi.fn().mockResolvedValue({});
+    TestBed.overrideProvider(FollowService, {useValue: {getFollowSummary: async () => follow, followUser, unfollowUser}});
+    TestBed.overrideProvider(BlockService, {useValue: {isInteractionBlocked: () => false, blockUser}});
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({userID: 'pid_' + 'a'.repeat(52)}), getUserByID: () => undefined, removeUser: vi.fn(),
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID: identity});
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const panel = document.querySelector<HTMLElement>('.mini-profile')!;
+    const button = (label: string) => panel.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(panel.querySelectorAll('[aria-label="Profile actions"] button')).toHaveLength(3);
+    const identityRow = panel.querySelector('.mini-profile-identity')!;
+    const actions = panel.querySelector('[aria-label="Profile actions"]')!;
+    expect(actions.getBoundingClientRect().top).toBeCloseTo(identityRow.getBoundingClientRect().top, 0);
+    expect(actions.getBoundingClientRect().left).toBeGreaterThan(identityRow.getBoundingClientRect().right);
+    const originalUser = user();
+    try {
+      user.set({...originalUser, displayName: 'A very long display name that needs the full width of the mini profile'});
+      await fixture.whenStable();
+      expect(actions.getBoundingClientRect().top).toBeGreaterThan(identityRow.getBoundingClientRect().bottom);
+      expect(actions.getBoundingClientRect().left).toBeCloseTo(identityRow.getBoundingClientRect().left, 0);
+    } finally {
+      user.set(originalUser);
+      await fixture.whenStable();
+    }
+    expect(getComputedStyle(panel.querySelector('.mini-profile-role')!).borderRadius).toBe(getComputedStyle(button('Follow')).borderRadius);
+    expect(getComputedStyle(button('Follow')).backgroundColor).toBe(getComputedStyle(button('Send a direct message')).backgroundColor);
+    expect(getComputedStyle(button('Block user')).color).not.toBe(getComputedStyle(button('Follow')).color);
+    for (const label of ['Follow', 'Send a direct message', 'Block user']) {
+      const action = button(label);
+      action.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}));
+      await vi.waitFor(() => {
+        const tooltip = document.getElementById(action.getAttribute('aria-describedby') ?? '');
+        expect(tooltip?.textContent?.trim()).toBe(label);
+      }, {timeout: 2500});
+      action.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'}));
+    }
+    button('Follow').click();
+    await fixture.whenStable();
+    expect(followUser).toHaveBeenCalledWith(identity);
+    button('Unfollow').click();
+    await fixture.whenStable();
+    expect(unfollowUser).toHaveBeenCalledWith(identity);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+    button('Send a direct message').click();
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenCalledWith(['/a/dm'], {queryParams: {recipient: identity}});
+    button('Block user').click();
+    await fixture.whenStable();
+    expect(blockUser).not.toHaveBeenCalled();
+    button('Confirm block').click();
+    await fixture.whenStable();
+    expect(blockUser).toHaveBeenCalledWith(identity);
+  });
+
+  it('edits roles from the mini profile only with assignment permission', async () => {
+    const allowed = signal(false);
+    const catalogVersion = signal(0);
+    TestBed.overrideProvider(CommunityRoleCatalogService, {useValue: {
+      roles: () => { catalogVersion(); return []; }, refresh: vi.fn(),
+    }});
+    const assigned = signal(false);
+    const assignedRoles = () => assigned() ? [{id: 'artist', name: 'Artist'}] : [];
+    const members = vi.fn(async (_scope: string, operation: {kind: string}) => {
+      assigned.set(operation.kind === 'assign_role');
+      return {kind: 'saved'};
+    });
+    TestBed.overrideProvider(CommunityRoleIconsService, {useValue: {assignedRoles, forMember: () => null}});
+    TestBed.overrideProvider(CommunityAdminClient, {useValue: {members, memberRoleOptions: async () => ({
+      revision: assigned() ? '2' : '1', options: [
+        {id: 'artist', name: 'Artist', revision: '1', assigned: assigned()},
+        {id: 'team', name: 'Team', revision: '1', assigned: true, managed: true,
+          iconUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='},
+      ],
+    })}});
+    vi.spyOn(TestBed.inject(MessageBoardService), 'hasCommunityPermission').mockImplementation(() => allowed());
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', message);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const edit = () => document.querySelector<HTMLButtonElement>('button[aria-label="Edit member roles"]');
+    expect(edit()).toBeNull();
+    allowed.set(true);
+    await fixture.whenStable();
+    expect(edit()).toBeTruthy();
+    const pencil = edit();
+    const admin = TestBed.inject(CommunityAdminClient);
+    const options = await admin.memberRoleOptions('alpha', 'alice');
+    let finishRefresh!: (value: typeof options) => void;
+    const refresh = new Promise<typeof options>(resolve => { finishRefresh = resolve; });
+    const read = vi.spyOn(admin, 'memberRoleOptions').mockReturnValueOnce(refresh);
+    catalogVersion.update(value => value + 1);
+    fixture.detectChanges();
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      expect(edit()).toBe(pencil);
+    } finally {
+      finishRefresh(options);
+    }
+    await fixture.whenStable();
+    expect(edit()).toBe(pencil);
+    allowed.set(false);
+    fixture.detectChanges();
+    expect(edit()).toBeNull();
+    allowed.set(true);
+    await fixture.whenStable();
+    expect(getComputedStyle(edit()!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    edit()!.click();
+    await fixture.whenStable();
+    const option = () => document.querySelector<HTMLButtonElement>('button[aria-label="Artist"]')!;
+    const dialog = option().closest('[role="dialog"]')!;
+    const backdrop = dialog.closest('.cdk-overlay-container')!.querySelector('.cdk-overlay-backdrop')!;
+    expect(getComputedStyle(backdrop).backdropFilter).toMatch(/blur\([1-9]/);
+    const rows = () => [...dialog.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')];
+    expect(rows().map(row => row.ariaLabel)).toEqual(['Team', 'Artist']);
+    expect(rows()[0].disabled).toBe(true);
+    expect(rows()[0].querySelector('img')).toBeTruthy();
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = '  ArT ';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(rows().map(row => row.ariaLabel)).toEqual(['Artist']);
+    option().click();
+    await fixture.whenStable();
+    expect(option().getAttribute('aria-pressed')).toBe('true');
+    expect(search.value).toBe('  ArT ');
+    option().click();
+    await fixture.whenStable();
+    expect(members.mock.calls.map(([scope, op]) => [scope, op.kind])).toEqual([['alpha', 'assign_role'], ['alpha', 'unassign_role']]);
+    expect(option().getAttribute('aria-pressed')).toBe('false');
   });
 
   it('renders the PM reply preview and keeps the reply author visible after the same author', async () => {

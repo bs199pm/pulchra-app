@@ -543,10 +543,8 @@
       <p hlmDialogDescription>
         @if (contributionCategory() && isOwnProfile()) {
           Activity by current community. Other includes former communities and activity outside communities.
-        } @else if (isOwnProfile()) {
-          Lifetime activity, including private and anonymous contributions. Only you can see these totals.
         } @else {
-          Lifetime public activity.
+          Contributions include private conversations. Activity in anonymous channels is excluded.
         }
       </p>
       @if (contributionCategory(); as category) {

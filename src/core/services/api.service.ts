@@ -304,7 +304,9 @@ export class ApiService {
       const page=await centralHost().post.list({identityId:profilePosts[1],...(query.get('operationId')?{operationId:query.get('operationId')!}:{}),after:query.get('cursor')??'',sort:query.get('sort')??'curated',direction:query.get('direction')??'asc'},{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
       const items=[];
-      for(const item of page.items){
+      const limit=Number(query.get('limit'));
+      const selected=Number.isInteger(limit)&&limit>0?page.items.slice(0,limit):page.items;
+      for(const item of selected){
         const host=centralHost(),read=await host.post.read({scopeId:item.scopeId},{signal:options.signal});
         options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
         const row=read.message;
@@ -322,7 +324,7 @@ export class ApiService {
           state:'posted',progress:100,position:item.position??null,media,reactionCount:this.centralSequence(read.reactionCount),shareCount:this.centralSequence(read.shareCount),viewCount:read.viewCount,
           sharingEnabled:read.sharingEnabled,pinned:row.pinState?.active===true,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)});
       }
-      return {pinnedItems:[],items,cursor:page.next??null} as T;
+      return {pinnedItems:[],items,cursor:selected.length<page.items.length?selected.at(-1)?.orderKey:page.next??null} as T;
     }
     if(route==='/users/me/preferences/post-draft'){
       const preferences=this.preferences(),requestOptions={signal:options.signal};let result;

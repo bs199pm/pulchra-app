@@ -39,7 +39,7 @@ import {
   type UserID
 } from '@core/services/user.service';
 import type { UUIDv4, UUIDv7 } from '@core/types/id.types';
-import { toUUIDv4, toUUIDv7 } from '@core/utils/uuid.utils';
+import { toUUID, toUUIDv4, toUUIDv7 } from '@core/utils/uuid.utils';
 import {
   ChannelDisplayComponent,
   isChannelPage
@@ -140,6 +140,22 @@ export class MessagesComponent implements OnDestroy {
     this.route.queryParamMap
       .pipe(takeUntilDestroyed())
       .subscribe(queryParams => {
+        const recipient = queryParams.get('recipient');
+        if (recipient && /^pid_[a-z2-7]{51}[aq]$/.test(recipient) && recipient !== this.userService.myUser()?.userID) {
+          const userID = toUUID(recipient);
+          const cached = this.userService.getUserByID(userID);
+          this.selectedUsers.set([cached ?? {userID}]);
+          if (!cached) {
+            void this.userService.getUserProfile(userID).then(profile => {
+              if (!this.disposed) this.selectedUsers.update(users => users.map(user =>
+                user.userID === userID ? {...profile, userID} : user));
+            }).catch(error => reportError(error, 'messages.recipient'));
+          }
+          this.userSearchQuery.set('');
+          this.directMessageError.set(undefined);
+          this.directMessageStarterOpen.set(true);
+          if (this.sidebarService.isMobile()) this.sidebarService.setOpenMobile(false);
+        }
         this.selectedChannelIDQueryParam.set(
           this.toSelectedChannelID(queryParams.get(SELECTED_CHANNEL_ID_QUERY_PARAM))
         );
@@ -228,7 +244,7 @@ export class MessagesComponent implements OnDestroy {
   }
 
   private openMobileSidebarOnEntry(): void {
-    if (this.sidebarService.isMobile()) {
+    if (this.sidebarService.isMobile() && !this.directMessageStarterOpen()) {
       this.sidebarService.setOpenMobile(true);
     }
   }
@@ -450,7 +466,7 @@ export class MessagesComponent implements OnDestroy {
   ): Promise<boolean> {
     return this.router.navigate([], {
       relativeTo: this.route,
-      queryParams,
+      queryParams: this.route.snapshot.queryParamMap.has('recipient') ? {...queryParams, recipient: null} : queryParams,
       queryParamsHandling: 'merge'
     });
   }

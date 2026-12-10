@@ -81,4 +81,5 @@ export class CommunityRoleCatalogService {
   }
 
   getRole(id: string): RoleCatalogEntry | undefined { return this.roles().find(role => role.id === id); }
+  refresh(): void { this.epoch.update(value => value + 1); }
 }

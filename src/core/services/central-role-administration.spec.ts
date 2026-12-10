@@ -12,6 +12,35 @@ function setup(){
 }
 const create=()=>({kind:'create_role' as const,operation_id:'1'.repeat(64),expected_policy_revision:'1',role:{id:newCentralRoleId(),kind:'custom' as const,name:'Helpers',description:'Retained description',color:'#123ABC',icon_image:null,mentionable:true,display_separately:true,permissions:'1',revision:'1'}});
 describe('central role administration adapter',()=>{
+ it('offers only editable member roles below the caller and excludes protected targets', async () => {
+  const {host,client} = setup();
+  const catalog = await host.roles.list();
+  const low = newCentralRoleId(), privileged = newCentralRoleId(), peer = newCentralRoleId();
+  const role = {revision:1, position:1, permissions:0, name:'Artist', appearance, members:[]};
+  catalog.roles[low] = role;
+  catalog.roles[privileged] = {...role, position:2, permissions:1};
+  catalog.roles[peer] = {...role, position:3};
+  host.channel.capabilities.mockResolvedValue({scopeId:scope, communityRevision:'1', highestRolePosition:3, permissions:1<<20});
+  expect((await client.memberRoleOptions(scope,other))?.options.map(item => item.id)).toEqual([low]);
+  expect(await client.memberRoleOptions(scope,owner)).toBeNull();
+  catalog.roles[peer].members = [other];
+  expect(await client.memberRoleOptions(scope,other)).toBeNull();
+  expect(host.community.members).not.toHaveBeenCalled();
+ });
+ it('offers the owner their own custom roles and locks ownership',async()=>{
+  const {client,host}=setup(),roleId=newCentralRoleId();
+  const roles=await host.roles.list();
+  roles.roles[roleId]={revision:1,position:1,permissions:0,name:'Artist',appearance,members:[]};
+  const options=async()=>(await client.memberRoleOptions(scope,owner))?.options;
+  expect(await options()).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:roleId,assigned:false,managed:false}),
+    expect.objectContaining({id:'protected:5',assigned:true,managed:true}),
+  ]));
+  roles.roles[roleId].members.push(owner);
+  expect(await options()).toContainEqual(expect.objectContaining({id:roleId,assigned:true,managed:false}));
+  host.server.session.mockResolvedValue({identityId:other});
+  expect(await client.memberRoleOptions(scope,owner)).toBeNull();
+ });
  it('preserves moderation reason and exact uncertain request without accepting changed replay',async()=>{
   const {client,host}=setup();const operation={kind:'moderate_member' as const,operation_id:'9'.repeat(64),expected_policy_revision:'1',member_id:other,action:'ban' as const,reason:'Retained reason',block_ip:false};
   host.member.remove.mockRejectedValueOnce({uncertain:true});
@@ -49,7 +78,7 @@ describe('central role administration adapter',()=>{
  it('uses the actual active roster and explicit unknown public names',async()=>{
   const {client}=setup();const result=await client.members(scope,{kind:'list_members',filter:{search:'',role_id:null,state:'active'},cursor:null,limit:100});
   expect(result).toMatchObject({kind:'members',total_matches:2,next_cursor:null,policy_revision:'1'});
-  if(result.kind==='members'){expect(result.rows[0]).toMatchObject({id:owner,display_name:owner,can_assign_roles:false});expect(result.rows[1].display_name).toBe(other);}
+  if(result.kind==='members'){expect(result.rows[0]).toMatchObject({id:owner,display_name:owner,can_assign_roles:true});expect(result.rows[1].display_name).toBe(other);}
  });
  it('maps a reorder to one stable central mutation and rejects stale role revisions',async()=>{
   const {client,host}=setup();const first=newCentralRoleId(),second=newCentralRoleId();

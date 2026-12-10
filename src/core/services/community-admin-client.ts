@@ -1,7 +1,7 @@
 import {jsonByteLength} from '@core/services/sdk-json';
 import {administrationRequest, administrationResponse} from './administration-codec';
 import {reportError} from '@core/services/report-error';
-import {isRoleIcon} from '../interfaces/role-icon';
+import {isRoleIcon, roleIconUrl} from '../interfaces/role-icon';
 import {inject, Injectable, InjectionToken} from '@angular/core';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {accountTransition} from './standard-library-bridge';
@@ -10,6 +10,15 @@ export const ADMIN_HOST=new InjectionToken<ReturnType<typeof centralHost>>('ADMI
 import {centralId} from '../utils/uuid.utils';
 export function newCentralRoleId():string{return centralId('role_',crypto.getRandomValues(new Uint8Array(32)));}
 const safeCounter=(value:string|number):number=>{const n=Number(value);if(!Number.isSafeInteger(n)||n<0||String(n)!==String(value))throw Error('Unsafe central counter');return n;};
+export interface MemberRoleOptions {
+  revision: string;
+  options: {id: string; name: string; revision: string; assigned: boolean; managed: boolean; iconUrl: string | null}[];
+}
+function canAssignMemberRoles(mask: string, viewer: string, member: string, owner: string, rank: number, highest: number) {
+  if ((BigInt(mask) & (1n << 20n)) === 0n) return false;
+  if (member === owner) return viewer === owner && highest === 0xffffffff;
+  return viewer !== member && rank < highest;
+}
 import {SDK_REQUEST} from './standard-library-bridge';
 
 import {COMMUNITY_ADMIN_ERRORS, COMMUNITY_PERMISSION_MASK, CommunityRole, CommunityAssignmentOperation, CommunityRoleOperation, CommunityRoleResult, CommunityMember, CommunityMemberOperation, CommunityMemberResult, CommunityAdminOperation, CommunityAdminResult, CommunityAccessOperation, CommunityAccessResult, CommunityAccessPage, OverwriteSubject, OverwriteRow} from '@core/interfaces/community-admin-api';
@@ -87,6 +96,23 @@ export class CommunityAdminClient {
     return {catalog,roles};
   }
   roleIcon(input:Parameters<ReturnType<typeof centralHost>['asset']['roleIcon']>[0]){return this.host.asset.roleIcon(input);}
+  async memberRoleOptions(scope: string, member: string): Promise<MemberRoleOptions | null> {
+    const epoch = accountTransition;
+    const {catalog, roles} = await this.roleCatalog(scope);
+    const [ownership, session] = await Promise.all([this.host.community.ownership(scope), this.host.server.session()]);
+    if (epoch !== accountTransition || ownership.revision !== catalog.policy_revision) return null;
+    const assigned = catalog.rows.filter(role => role.kind !== 'everyone' && roles.roles[role.id].members.includes(member));
+    const rank = Math.max(0, ...assigned.map(role => role.position));
+    if (!canAssignMemberRoles(catalog.delegable_permissions, session.identityId, member, ownership.owner, rank, catalog.highest_position)) return null;
+    const mask = BigInt(catalog.delegable_permissions);
+    const options = catalog.rows.filter(role => role.kind === 'owner' ? member === ownership.owner : role.kind === 'bot' ? assigned.includes(role)
+      : role.kind === 'custom' && role.position < catalog.highest_position
+        && (assigned.includes(role) || (assigned.length < 32 && (BigInt(role.permissions) & ~mask) === 0n)))
+      .map(role => ({id: role.id, name: role.name, revision: role.revision, assigned: role.kind === 'owner' || assigned.includes(role),
+        managed: role.kind === 'owner' || role.kind === 'bot', iconUrl: roleIconUrl(role.icon_image)}));
+    if (!options.some(role => !role.managed)) return null;
+    return {revision: catalog.policy_revision, options};
+  }
   async roles(communityId: string, operation: CommunityRoleOperation | CommunityAssignmentOperation): Promise<CommunityRoleResult> {
     const epoch=accountTransition;
     try{
@@ -232,7 +258,7 @@ export class CommunityAdminClient {
         return {id:member.identityId,display_name:member.profile?.displayName??member.profile?.username??member.identityId,state:member.state,assignments,joinedAtMs:member.joinedAtMs,lastActiveAtMs:member.lastActiveAtMs,isBot:member.isBot,managedBotRole:member.managedBotRole===true,banned:member.banned,can_block_ip:false,
           can_remove:canRemove&&member.identityId!==session.identityId&&rank<catalog.highest_position,
           punishment_block_reason:member.identityId===session.identityId?'self':member.identityId===ownership.owner?'owner':null,
-          can_assign_roles:member.state==='active'&&member.identityId!==session.identityId&&rank<catalog.highest_position&&(BigInt(catalog.delegable_permissions)&(1n<<20n))!==0n};
+          can_assign_roles:member.state==='active'&&canAssignMemberRoles(catalog.delegable_permissions,session.identityId,member.identityId,ownership.owner,rank,catalog.highest_position)};
       }).filter(member=>!selected||selected.kind==='everyone'||member.assignments.some(role=>role.role_id===selected.id));
       const total=selected&&selected.kind!=='everyone'?(selected.kind==='owner'?(ownership.ownerActive?1:0):roles.roles[selected.id].members.length):page.totalMatches;
       return {kind:'members',rows,next_cursor:page.hasMore?'central-members:'+catalog.policy_revision+':'+page.next:null,total_matches:total,
