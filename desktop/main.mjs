@@ -1,7 +1,7 @@
 import {resolveLinkPreview} from './link-preview.mjs';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
-import {serverList,serverDirectory,localServer,serverOrigin,storeServers,serverStatus} from './servers.mjs';
+import {serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
 import {randomUUID} from 'node:crypto';
 import {uiOrigin} from './origin.mjs';
 import {installDesktopPermissions} from './permissions.mjs';
@@ -63,19 +63,36 @@ else {
   let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
   if(backgroundHost && managed && !list.active){app.quit();return;}
   const activeRoot=managed ? (list.active ? serverDirectory(dataRoot,list,list.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
-  const hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(activeRoot,'host.json'));
+  let route=null;
+  if(managed && list.active){
+    route=await trustedRoute(dataRoot,list,list.active);
+    if(!route && privateHttpsOrigin(list.active)){
+      await checkServer(dataRoot,list,list.active,net.fetch);
+      route=await trustedRoute(dataRoot,list,list.active);
+    }
+  }
+  const identityRoot=route ? serverDirectory(dataRoot,list,route.origin) : activeRoot;
+  const identityOrigin=route?.origin ?? list.active;
+  let hostConfig=path.resolve(process.env.PULCHRA_V2_CONFIG??path.join(identityRoot,'host.json'));
   try{await readFile(hostConfig);}catch(error){
     if(error.code!=='ENOENT'||process.env.PULCHRA_V2_CONFIG)throw error;
-    await mkdir(activeRoot,{recursive:true});
+    await mkdir(identityRoot,{recursive:true});
     const local=new URL(hostOrigin);
     if(local.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(local.hostname)||local.username||local.password||local.pathname!=='/'||local.search||local.hash)throw Error('Invalid local host origin.');
-    const settings={bind:local.host,data_dir:path.join(activeRoot,'vault'),local_token_stdin:true,
-      browser_origins:['pulchra-ui://app'],default_server_url:list.active,allow_loopback_server_http:!!list.active && localServer(new URL(list.active))};
+    const settings={bind:local.host,data_dir:path.join(identityRoot,'vault'),local_token_stdin:true,
+      browser_origins:['pulchra-ui://app'],default_server_url:identityOrigin,allow_loopback_server_http:!!identityOrigin && localServer(new URL(identityOrigin))};
     await writeFile(hostConfig,JSON.stringify(settings),{flag:'wx'});
+  }
+  if(route){
+    const settings=JSON.parse(await readFile(hostConfig,'utf8'));
+    hostConfig=path.join(activeRoot,'route-host.json');
+    await writeFile(hostConfig+'.tmp',JSON.stringify({...settings,default_server_url:route.origin,
+      server_transport_url:list.active,server_ca_certificate:route.certificate ?? settings.server_ca_certificate}),{mode:0o600});
+    await rename(hostConfig+'.tmp',hostConfig);
   }
   const hostOptions={
     binary,sha256,
-    config:hostConfig,stateFile:path.join(activeRoot,'host-session.json'),safeStorage,
+    config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
     onStarted:pid=>log.event('host_started',{pid})};
   const hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
@@ -136,9 +153,10 @@ else {
   let switching=false;
   const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? ''}));
   invoke('desktop:server-list',()=>managed ? entries() : []);
+  const checkStatus=async url=>checkServer(dataRoot,list,url,net.fetch);
   invoke('desktop:server-status',url=>{
     if(!managed || !list.servers.includes(url))throw Error('Unknown server.');
-    return serverStatus(url,net.fetch);
+    return checkStatus(url);
   });
   invoke('desktop:server-change',async(action,input,nickname)=>{
     if(!managed || switching)throw Error('Server configuration is busy.');
@@ -155,7 +173,7 @@ else {
         delete updated.nicknames[selected];
         if(selected===list.active)updated.active=null;
       }else if(action==='use' && list.servers.includes(selected)){
-        if(await serverStatus(selected,net.fetch)!=='Reachable')throw Error('Server unavailable.');
+        if(await checkStatus(selected)!=='Reachable')throw Error('Server unavailable.');
         updated.active=selected;
       }else throw Error('Unknown server action.');
       if(updated.active===list.active){
@@ -182,7 +200,7 @@ else {
   ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
   ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});
   ipcMain.on('desktop:host-token',event=>{event.returnValue=trusted(event)?hostConnection.token:null;});
-  const selectedChannels=channelSelections(path.join(managed && activeRoot!==dataRoot ? activeRoot : app.getPath('userData'),'channel-selections.json'));
+  const selectedChannels=channelSelections(path.join(managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData'),'channel-selections.json'));
   ipcMain.on('desktop:channel-selection-read',(event,key)=>{event.returnValue=trusted(event)?selectedChannels.read(key):null;});
   ipcMain.on('desktop:channel-selection-save',(event,key,value)=>{
     try{event.returnValue=trusted(event)&&selectedChannels.save(key,value);}

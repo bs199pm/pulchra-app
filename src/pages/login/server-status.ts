@@ -40,7 +40,7 @@ export class ServerStatuses {
       } @else if (status()) {
         <ng-icon name="lucideX" style="color: var(--destructive)" aria-hidden="true" />
       } @else {
-        <ng-icon name="lucideEllipsis" class="text-muted-foreground" aria-hidden="true" />
+        <ng-icon name="lucideEllipsis" style="color: var(--muted-foreground)" aria-hidden="true" />
       }
     </span>`,
 })

@@ -109,3 +109,4 @@ installer-output/
 /agents.md
 !/vendor/pulchra-standard-library-0.2.253.tgz
 !/vendor/pulchra-standard-library-0.2.254.tgz
+!/vendor/pulchra-standard-library-0.2.255.tgz
