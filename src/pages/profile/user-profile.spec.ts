@@ -1,5 +1,6 @@
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
+import {CommunityNavigation} from '@core/services/community-navigation';
 import {MessageBoardService} from '@core/services/message-board.service';
 import type {CommunityRealtimeProfile} from '@core/interfaces/prototype-api';
 import {ApiError, ApiService} from '@core/services/api.service';
@@ -136,9 +137,10 @@ describe('UserProfileComponent', () => {
     TestBed.configureTestingModule({
       imports: [UserProfileComponent],
       providers: [
+        {provide: CommunityNavigation, useValue: {openCommunity: vi.fn(), previewCommunity: vi.fn()}},
         {provide: ApiService, useValue: {sessionToken, sessionChanged: new Subject<void>(), get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({})}},
         {provide: LoginService, useValue: {authenticated, authStateChanges: EMPTY}},
-        {provide: PrototypeCoordinator, useValue: {communityRealtime, previewAutomaticInvite:vi.fn().mockResolvedValue(undefined), automatic:signal({phase:'invite_preview'}), communities:signal([{community_id:'community_' + 'b'.repeat(32), avatar_url:'data:image/png;base64,aWNvbg=='}])}},
+        {provide: PrototypeCoordinator, useValue: {communityRealtime, busy: signal(false), publicSearchBusy: signal(false), previewAutomaticInvite:vi.fn().mockResolvedValue(undefined), automatic:signal({phase:'invite_preview'}), communities:signal([{community_id:'community_' + 'b'.repeat(32), avatar_url:'data:image/png;base64,aWNvbg=='}])}},
         {provide: ContributionService, useValue: {getSummary:getContributionSummary, getBreakdown:getContributionBreakdown}},
         {provide: PostDraftService, useValue: {load: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined), clear: vi.fn().mockResolvedValue(undefined)}},
         {provide: MessageBoardService, useValue: {currentUser: signal(null)}},
@@ -261,7 +263,7 @@ describe('UserProfileComponent', () => {
     await fixture.whenStable();
     const template = TestBed.inject(HeaderContent).search()!;
     const view = template.createEmbeddedView({}); view.detectChanges();
-    const form = view.rootNodes.find(node => node instanceof HTMLFormElement) as HTMLFormElement;
+    const form = (view.rootNodes.find(node => node instanceof HTMLElement) as HTMLElement).querySelector('form')!;
     document.body.append(form);
     try {
       const input = form.querySelector('input')!;
@@ -284,27 +286,19 @@ describe('UserProfileComponent', () => {
     } finally { view.destroy(); form.remove(); }
   });
 
-  it('opens invite previews and recovers from unavailable or invalid links', async () => {
+  it('uses discovery search on profiles and opens full public results in the community hub', async () => {
     await fixture.whenStable();
-    const component = fixture.componentInstance;
-    const prototype = TestBed.inject(PrototypeCoordinator);
-    const navigate = vi.spyOn(router,'navigateByUrl').mockResolvedValue(true);
-    component['linkQuery'].set('https://pulchra.mors/join/example');
-    await component['openPulchraLink']();
-    expect(prototype.previewAutomaticInvite).toHaveBeenCalledWith('https://pulchra.mors/join/example');
-    expect(navigate).toHaveBeenCalledWith('/community-invite');
-    navigate.mockClear();
-    vi.mocked(TestBed.inject(ApiService).post).mockRejectedValueOnce(new Error('Offline'));
-    component['linkQuery'].set('https://pulchra.mors/connect/pid_' + 'a'.repeat(52));
-    await component['openPulchraLink']();
-    expect(component['openingLink']()).toBe(false);
-    expect(component['linkQuery']()).not.toBe('');
-    expect(navigate).not.toHaveBeenCalled();
-    component['linkQuery'].set('https://example.com/join/test');
-    await component['openPulchraLink']();
-    expect(navigate).not.toHaveBeenCalled();
-    fixture.destroy();
-    expect(TestBed.inject(HeaderContent).search()).toBeNull();
+    const view = TestBed.inject(HeaderContent).search()!.createEmbeddedView({});
+    try {
+      view.detectChanges();
+      const search = view.rootNodes.find(node => node instanceof HTMLElement) as HTMLElement;
+      expect(search.localName).toBe('app-discovery-search');
+      const input = search.querySelector('input')!;
+      input.value = 'garden';
+      input.dispatchEvent(new Event('input'));
+      search.querySelector('form')!.dispatchEvent(new Event('submit', {cancelable:true}));
+      expect(router.navigate).toHaveBeenCalledWith(['/community-hub'], {queryParams: {q: 'garden'}});
+    } finally { view.destroy(); }
   });
 
   it('copies a fresh profile discovery link from the host', async () => {

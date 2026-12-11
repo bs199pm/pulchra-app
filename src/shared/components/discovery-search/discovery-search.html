@@ -1,0 +1,80 @@
+<form #searchForm class="discovery-search" role="search" [attr.aria-busy]="openingLink()"
+  (focusout)="searchForm.contains($any($event.relatedTarget)) || showSuggestions.set(false)"
+  (keydown)="navigateSuggestions($event, searchForm, searchInput)"
+  (submit)="submitDiscovery(); $event.preventDefault()">
+  <label class="visually-hidden" for="community-discovery-query">Search communities or use an invite link</label>
+  <div hlmInputGroup>
+    <span hlmInputGroupAddon>
+      @if (openingLink()) {
+        <span class="invite-loading" role="status" aria-label="Opening Pulchra link">
+          <hlm-spinner aria-hidden="true" />
+        </span>
+      } @else {
+        <ng-icon name="lucideSearch" aria-hidden="true" size="20" />
+      }
+    </span>
+    <input
+      #searchInput
+      hlmInputGroupInput
+      id="community-discovery-query"
+      maxlength="16384"
+      aria-label="Search public communities or use an invite link"
+      type="text"
+      autocomplete="off"
+      [value]="discoveryQuery()"
+      [disabled]="openingLink() || prototype.busy() || prototype.publicSearchBusy()"
+      placeholder="Search people, communities, or a Pulchra link"
+      (focus)="showSuggestions.set(true)"
+      (input)="updateDiscoveryQuery($event)"
+    />
+  </div>
+  @if (showSuggestions() && query()) {
+    <div class="discovery-suggestions" role="group" aria-label="Search suggestions">
+      @if (linkKind(); as kind) {
+        <button type="button" (click)="submitDiscovery()">
+          {{ kind === 'invite' ? 'Open community invite' : 'Open profile' }}
+        </button>
+      } @else if (nameQuery()) {
+        @if (people.hasValue() && people.value().length) {
+          <details open>
+            <summary><ng-icon name="lucideChevronRight" size="18px" aria-hidden="true" />People</summary>
+            @for (user of people.value(); track user.username) {
+              @if (user.username) {
+                <button type="button" class="person-suggestion" (click)="openProfile(user.username)">
+                  <pm-user-display [userSnapshot]="user" [userID]="user.userID" [profilePictureSize]="32"
+                    [profilePictureLoadImmediately]="true" [showActivityStatus]="true"
+                    [animateDisplayName]="true" [clickable]="false" [contentGap]="0.625"
+                    usernameSize="text-sm text-muted-foreground" />
+                </button>
+              }
+            }
+          </details>
+        }
+        @if (matchingMemberships().length || publicMatches().length) {
+          <details open>
+            <summary><ng-icon name="lucideChevronRight" size="18px" aria-hidden="true" />Communities</summary>
+            @for (community of matchingMemberships(); track community.community_id) {
+              <button type="button" (click)="showSuggestions.set(false); navigation.openCommunity(community.community_id)">
+                <span>{{ community.community_name }}</span><small>Joined community</small>
+              </button>
+            }
+            @for (community of publicMatches(); track community.listing_id) {
+              <button type="button" (click)="showSuggestions.set(false); navigation.previewCommunity(community.listing_id)">
+                <span>{{ community.community_name }}</span><small>Public community</small>
+              </button>
+            }
+          </details>
+        }
+        @if (searching()) {
+          <p role="status">Searching…</p>
+        } @else if (people.error() || listings.error()) {
+          <p role="status">Some search results are unavailable.</p>
+        } @else if (!matchingMemberships().length && !publicMatches().length && !people.value()?.length) {
+          <p role="status">No matches found.</p>
+        }
+      } @else {
+        <p role="status">{{ query().includes('://') ? 'Unrecognized Pulchra link.' : 'Search names up to 128 characters.' }}</p>
+      }
+    </div>
+  }
+</form>

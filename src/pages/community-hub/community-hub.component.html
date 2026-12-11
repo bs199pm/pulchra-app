@@ -85,7 +85,7 @@
                 [disabled]="prototype.busy()"
                 [attr.aria-label]="'Open ' + community.community_name"
                 [attr.title]="'Open ' + community.community_name"
-                (click)="openCommunity(community.community_id)"
+                (click)="navigation.openCommunity(community.community_id)"
               >
                 <span class="visually-hidden">Open {{ community.community_name }}</span>
               </button>
@@ -146,7 +146,7 @@
       <div class="section-heading">
         <div>
           <h2 id="browse-communities-title"><ng-icon name="lucideCompass" aria-hidden="true" size="24" />Community discovery</h2>
-          <p>Explore public communities available in your network.</p>
+          <p>Explore public communities.</p>
         </div>
       </div>
 
@@ -165,7 +165,7 @@
         } @else if (submittedPublicQuery() === null) {
           <div>
             <strong>No public communities available yet</strong>
-            <p>Public communities available in your network will appear here.</p>
+            <p>Public communities will appear here.</p>
           </div>
         } @else {
           <p>{{ prototype.publicListings().length }} public {{ prototype.publicListings().length === 1 ? 'community' : 'communities' }} found.</p>
@@ -179,7 +179,7 @@
                 [memberCount]="community.member_count" [createdAtUnixMs]="community.created_at_unix_ms" />
               <div class="public-community-result-actions">
                 <span>Approval required</span>
-                <button hlmBtn type="button" [disabled]="prototype.busy()" (click)="beginPublicCommunityFromSearch(community.listing_id)"
+                <button hlmBtn type="button" [disabled]="prototype.busy()" (click)="navigation.previewCommunity(community.listing_id)"
                   [attr.aria-label]="'Preview ' + community.community_name + ' before joining'">View community</button>
               </div>
             </li>
@@ -194,32 +194,8 @@
   <community-action-dialogs [busy]="prototype.busy()" (leaveCommunity)="prototype.leaveCommunity($event)" />
 
   <ng-template #discoverySearch>
-    <form class="discovery-search" role="search" [attr.aria-busy]="openingInvite()" (submit)="submitDiscovery(); $event.preventDefault()">
-      <label class="visually-hidden" for="community-discovery-query">Search communities or use an invite link</label>
-      <div hlmInputGroup>
-        <span hlmInputGroupAddon>
-          @if (openingInvite()) {
-            <span class="invite-loading" role="status" aria-label="Opening invite">
-              <hlm-spinner aria-hidden="true" />
-            </span>
-          } @else {
-            <ng-icon name="lucideSearch" aria-hidden="true" size="20" />
-          }
-        </span>
-        <input
-          hlmInputGroupInput
-          id="community-discovery-query"
-          maxlength="16384"
-          aria-label="Search public communities or use an invite link"
-          type="text"
-          autocomplete="off"
-          [value]="discoveryQuery()"
-          [disabled]="prototype.busy() || prototype.publicSearchBusy()"
-          placeholder="Search communities or paste a pulchra link"
-          (input)="updateDiscoveryQuery($event)"
-        />
-      </div>
-    </form>
+    <app-discovery-search [initialQuery]="initialQuery" (queryEdited)="submittedPublicQuery.set(null)"
+      (publicSearch)="searchPublic($event)" />
   </ng-template>
 } @else if (prototype.error()) {
   <div class="community-load-state" role="alert">

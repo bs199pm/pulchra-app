@@ -21,7 +21,6 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideSearch,
   lucideArrowLeft,
   lucideBan,
   lucideCalendarDays,
@@ -54,7 +53,7 @@ import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmProgressImports } from '@spartan-ng/helm/progress';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
-import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
+import {DiscoverySearch} from '@shared/components/discovery-search/discovery-search';
 import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import { map } from 'rxjs';
@@ -170,13 +169,12 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
     HlmProgressImports,
     HlmSpinnerImports,
     HlmTabsImports,
-    HlmInputGroupImports,
+    DiscoverySearch,
     Skeleton,
     ProfileSkeleton,
   ],
   providers: [
     provideIcons({
-      lucideSearch,
   lucideArrowLeft,
       lucideBan,
       lucideCalendarDays,
@@ -203,38 +201,8 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
 export class UserProfileComponent {
   private readonly headerContent = inject(HeaderContent);
   private readonly linkSearchTemplate = viewChild.required<TemplateRef<unknown>>('profileLinkSearch');
-  protected readonly linkQuery = signal('');
-  protected readonly openingLink = signal(false);
-
-  protected async openPulchraLink(): Promise<void> {
-    if (this.openingLink()) return;
-    const link = this.linkQuery().trim();
-    const directProfile = /^https:\/\/pulchra\.mors\/a\/u\/[a-z0-9_]{3,32}(?:\?tab=(?:posts|chat))?$/.test(link);
-
-    const invite = link.length <= 12 * 1024 && /^https:\/\/pulchra\.mors\/join\/(?:central-v1\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]{21}[AQgw]|[a-z0-9-]{3,32})$/.test(link);
-    if (!directProfile && !invite) {
-      this.appNotifications.sendAppNotification({level:'error', message:'Enter a valid Pulchra community invite or profile link.'});
-      return;
-    }
-    this.openingLink.set(true);
-    const session = this.apiService.sessionToken();
-    try {
-      if (directProfile) {
-        const url = new URL(link);
-        await this.router.navigateByUrl(url.pathname + url.search);
-      } else {
-        await this.communityPresentation.previewAutomaticInvite(link);
-        if (this.destroyRef.destroyed || this.apiService.sessionToken() !== session) return;
-        if (this.communityPresentation.automatic()?.phase !== 'invite_preview') throw new Error('Invite preview unavailable');
-        await this.router.navigateByUrl('/community-invite');
-      }
-      this.linkQuery.set('');
-    } catch (error) {
-      reportError(error, 'profile.open_pulchra_link');
-      if (!this.destroyRef.destroyed && this.apiService.sessionToken() === session) {
-        this.appNotifications.sendAppNotification({level:'error', message:'Unable to open this link. It may be unavailable or expired. Please try again.'});
-      }
-    } finally { this.openingLink.set(false); }
+  protected openPublicSearch(query: string): void {
+    void this.router.navigate(['/community-hub'], {queryParams: {q: query}});
   }
 
   protected readonly copyingProfileLink = signal(false);

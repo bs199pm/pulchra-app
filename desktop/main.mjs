@@ -117,19 +117,21 @@ else {
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
+  let installerLaunched=false;
   updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:validateUpdate,
     loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
     readRemembered:async()=>JSON.parse(await readFile(cache,'utf8')),
     remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
     download:(release,options)=>downloadInstaller(release,{...options,directory:path.join(app.getPath('userData'),'updates'),fetcher:net.fetch}),
-    install:async(file,release)=>{
+    install:async(file,release,options)=>{
       stopSupervision();
       try {
         // Resolve the current authenticated host record, not the startup PID:
         // supervision may have restarted it since this UI opened.
         const current=await ensureHost(hostOptions);
         await stopHost(current.pid);
-        await launchInstaller(file,release);
+        await launchInstaller(file,release,options);
+        installerLaunched=true;
         app.quit();
       } catch(error){
         await ensureHost(hostOptions);
@@ -244,6 +246,7 @@ else {
   invoke('desktop:close',()=>window.close());
   invoke('desktop:update-state',()=>updates.state());
   invoke('desktop:update-download',()=>updates.download());
+  invoke('desktop:update-on-close',enabled=>updates.setInstallOnClose(enabled));
   invoke('desktop:update-restart',()=>updates.restart());
   const pendingPresentation=new Map(),closing=new Map();
   const askRenderer=(method,request)=>new Promise((resolve,reject)=>{
@@ -280,7 +283,18 @@ else {
   tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Pulchra',click:()=>{window.show();window.focus();}},
     {label:'Quit Pulchra',click:()=>app.quit()}]));
   tray.on('double-click',()=>{window.show();window.focus();});
-  window.on('close',event=>{if(!quitting){event.preventDefault();window.hide();}});
+  // Both the title-bar close (normally hide to tray) and Quit honor the user's choice.
+  const handleUpdateOnClose=()=>{
+    if(installerLaunched)return false;
+    const state=updates.state();
+    if(state.phase==='installing')return true;
+    if(!state.installOnClose)return false;
+    void updates.restart({relaunch:false}).catch(()=>{window.show();window.focus();});
+    return true;
+  };
+  window.on('close',event=>{
+    if(!quitting){event.preventDefault();if(!handleUpdateOnClose())window.hide();}
+  });
   ipcMain.on('desktop:links-ready',event=>{
     if(!trusted(event)) return;linksReady=true;
     for(const uri of pending.splice(0)) window.webContents.send('desktop:open-link',uri);
@@ -304,7 +318,9 @@ else {
   window.once('ready-to-show',()=>{window.show();window.maximize();});
   await window.loadURL(origin);
   app.on('before-quit',event=>{
-    if(quitting)return;event.preventDefault();quitting=true;
+    if(quitting)return;event.preventDefault();
+    if(handleUpdateOnClose())return;
+    quitting=true;
     stopSupervision();updates?.stop();tray?.destroy();notifications?.dispose();
     log.event('application_stop');void log.close().finally(()=>app.quit());
   });

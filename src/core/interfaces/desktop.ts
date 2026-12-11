@@ -9,6 +9,7 @@ export interface DesktopUpdateState {
   publishedAt?:string|null;
   available:boolean;
   phase: 'idle'|'available'|'downloading'|'downloaded'|'installing';
+  installOnClose?:boolean;
   progress:number;
   error:string|null;
   checking:boolean;
@@ -29,6 +30,6 @@ declare global {
       notifications?:{reset():void;show(value:unknown):void;close(id:string):void;onRequest(receive:(method:string,request:{id:string;scope?:string;duration?:number})=>Promise<unknown>):()=>void};
       channelSelection?:{read(key:string):string|null;save(key:string,channelID:string):boolean};
       screenShare?: {indicator(requestId: string, active: boolean): Promise<boolean>; onSources(receive: (sources: ScreenShareSources) => void): () => void; select(requestId: string, sourceId: string | null): Promise<boolean>};
-      updates?:{state():Promise<DesktopUpdateState>;onChange(receive:(state:DesktopUpdateState)=>void):()=>void;download():Promise<DesktopUpdateState>;restart():Promise<void>}};
+      updates?:{state():Promise<DesktopUpdateState>;onChange(receive:(state:DesktopUpdateState)=>void):()=>void;download():Promise<DesktopUpdateState>;restart():Promise<void>;setInstallOnClose(enabled:boolean):Promise<void>}};
   }
 }

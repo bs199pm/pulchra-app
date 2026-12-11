@@ -65,6 +65,9 @@ describe('SiteHeader shared user presentation', () => {
       await header.whenStable();
       const link = document.querySelector<HTMLAnchorElement>('.account-sheet-footer a');
       expect(link?.textContent).toContain('Configure Servers');
+      const divider = link?.nextElementSibling;
+      expect(divider?.tagName).toBe('HR');
+      expect(divider?.nextElementSibling).toBe(document.querySelector('.account-sheet-footer > .switch-account:last-child'));
       await vi.waitFor(() => expect(link?.textContent).toContain('Pulchra Local'));
       expect(link?.querySelector('[aria-label="Reachable"]')).toBeTruthy();
       expect(serverStatus.mock.calls).toEqual([[active]]);

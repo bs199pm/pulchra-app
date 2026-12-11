@@ -6,6 +6,12 @@ const PROFILE_LINK = /^https:\/\/pulchra\.mors\/a\/u\/[a-z0-9_]{3,32}(?:\?tab=(?
 const NOTIFICATION_LINK = /^pulchra:\/\/notification\/[0-9a-f-]{36}$/u;
 const MAX_JOIN_LINK_LENGTH = 12 * 1024;
 
+export function sharedLinkKind(uri: string): 'invite' | 'profile' | undefined {
+  if (uri.length <= MAX_JOIN_LINK_LENGTH && JOIN_LINK.test(uri)) return 'invite';
+  if (PROFILE_LINK.test(uri)) return 'profile';
+  return undefined;
+}
+
 @Injectable({providedIn: 'root'})
 export class DeepLinkInbox {
   private initialized = false;
@@ -40,7 +46,6 @@ export class DeepLinkInbox {
 
   private deliver(value: string, receive: (uri: string) => void): void {
     const uri = value.trim();
-    if (NOTIFICATION_LINK.test(uri) || (uri.length <= MAX_JOIN_LINK_LENGTH && JOIN_LINK.test(uri)) ||
-      (uri.length <= 8192 && PROFILE_LINK.test(uri))) receive(uri);
+    if (NOTIFICATION_LINK.test(uri) || sharedLinkKind(uri)) receive(uri);
   }
 }

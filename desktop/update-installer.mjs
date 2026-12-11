@@ -65,9 +65,9 @@ export async function downloadInstaller(release,{directory,fetcher=fetch,signal,
     await rename(partial,file);onProgress(100);return prepareInstaller(file,release.size,signal);
   } catch(error){await rm(partial,{force:true});throw error;}
 }
-export async function launchInstaller(file,release,{executable=process.execPath,spawnProcess=spawn}={}) {
+export async function launchInstaller(file,release,{executable=process.execPath,spawnProcess=spawn,relaunch=true}={}) {
   await verifyInstaller(file,release);
-  const child=spawnProcess(file,['--updated','/S','--force-run',`/D=${path.dirname(executable)}`],
+  const child=spawnProcess(file,['--updated','/S',...(relaunch?['--force-run']:[]),`/D=${path.dirname(executable)}`],
     {detached:true,stdio:'ignore',windowsHide:true,windowsVerbatimArguments:true});
   await once(child,'spawn');child.unref();
 }

@@ -1,16 +1,5 @@
 <ng-template #profileLinkSearch>
-  <form role="search" [attr.aria-busy]="openingLink()" (submit)="openPulchraLink(); $event.preventDefault()">
-    <div hlmInputGroup>
-      <span hlmInputGroupAddon>
-        @if (openingLink()) { <hlm-spinner aria-label="Opening Pulchra link" /> }
-        @else { <ng-icon name="lucideSearch" aria-hidden="true" size="20" /> }
-      </span>
-      <input hlmInputGroupInput type="text" autocomplete="off" maxlength="12288"
-        aria-label="Open a Pulchra link" placeholder="Paste a pulchra link"
-        [value]="linkQuery()" [disabled]="openingLink()"
-        (input)="linkQuery.set($any($event.target).value)" />
-    </div>
-  </form>
+  <app-discovery-search (publicSearch)="openPublicSearch($event)" />
 </ng-template>
 <div
   class="profile-page"

@@ -58,8 +58,8 @@ export class ServerStatusIcon {
   host: {class: 'ml-auto inline-flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground'},
   template: `
     @if (url) {
-      <span class="truncate" [title]="nickname()">{{ nickname() }}</span>
       <server-status-icon [status]="statuses.values()[url]" />
+      <span class="truncate" [title]="nickname()">{{ nickname() }}</span>
     }`,
 })
 export class CurrentServerSummary {

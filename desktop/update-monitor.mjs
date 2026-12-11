@@ -23,10 +23,11 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
   schedule = (callback, ms) => setInterval(callback, ms), cancel = clearInterval}) {
   compareVersions(currentVersion, currentVersion);
   let latest = null, pending, timer, stopped = false, revision = 0, checking = false;
+  let installOnClose=false;
   let phase='idle',progress=0,error=null,downloaded=null,operation=null;
   const lifetime = new AbortController();
   const state = () => ({currentVersion, latestVersion: latest?.version ?? null, publishedAt: latest?.publishedAt ?? null,
-    available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision,phase,progress,error});
+    available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision,phase,progress,error,installOnClose});
   const emit = () => {revision++; onChange(state());};
   async function accept(value, persist) {
     if (stopped || value === null) return;
@@ -81,10 +82,14 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
       })();
       return operation;
     },
-    async restart() {
+    setInstallOnClose(enabled) {
+      if (typeof enabled !== 'boolean' || phase !== 'downloaded') throw Error('No downloaded update.');
+      installOnClose=enabled;emit();
+    },
+    async restart({relaunch=true}={}) {
       if(phase!=='downloaded'||!downloaded)throw Error('No downloaded update.');
-      phase='installing';error=null;emit();
-      try {await install(downloaded,latest);}
+      installOnClose=false;phase='installing';error=null;emit();
+      try {await install(downloaded,latest,{relaunch});}
       catch(caught){phase='downloaded';error='Could not restart to update. Please try again.';emit();onError('update_install',caught);throw caught;}
     },
     async start() {

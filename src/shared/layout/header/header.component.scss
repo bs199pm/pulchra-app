@@ -151,8 +151,13 @@
 
 .account-sheet-footer {
   flex: 0 0 auto;
-  padding: 0.75rem;
+  padding: 0 0.75rem 0.75rem;
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.account-sheet-footer hr {
+  margin: 0 -0.75rem;
+  border: 0;
   border-top: 1px solid var(--border);
 }
 

@@ -1,6 +1,11 @@
 import {CommunityInvitePolicyClient} from '@core/services/community-invite-policy-client';
 import {CentralHostError} from '@pulchra/standard-library/browser';
 import {CommunityDownloads} from '@core/services/community-downloads';
+import {UserService} from '@core/services/user.service';
+import {MediaService} from '@core/services/media.service';
+import {PresenceService} from '@core/services/presence.service';
+import {AccountPresenceService} from '@core/services/account-presence.service';
+import {BlockService} from '@core/services/block.service';
 import {provideFixtureAuthenticationClient} from '@core/services/authentication-client';
 import { TestBed } from '@angular/core/testing';
 import {Component, inject, signal} from '@angular/core';
@@ -416,12 +421,17 @@ describe('CommunityHub', () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideFixtureAuthenticationClient(),
+        {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
+        {provide: AccountPresenceService, useValue: {retain: () => () => {}}},
+        {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+        {provide: UserService, useValue: {searchUserProfiles: async () => ({items: [], cursor: null})}},
         {provide:CommunityInvitePolicyClient,useValue:{request:async()=>({kind:'invite_policy',value:{enabled:true,allow_approval_required:true,allow_automatic:false,maximum_duration_ms:null,maximum_uses:null,default_duration_ms:86400000,default_uses:1,allow_no_expiry:true,allow_unlimited_uses:true},policy_revision:'1',can_manage:true,public:false})}},
         provideRouter([
           {path: 'create-community', component: CreateCommunity},
           {path: 'community-hub', component: CommunityHub},
           {path: 'message-boards', component: CommunityHub},
           {path: 'a/c/:communityId', component: CommunityHub},
+          {path: 'a/u/:username', children: []},
           {path: 'a/c/:communityId/community-management', component: CommunityHub},
           {path: 'a/c/:communityId/community-management/:section', component: CommunityHub},
           {path: 'community-invite', component: CommunityInvitePreview},
@@ -454,7 +464,8 @@ describe('CommunityHub', () => {
     expect(getComputedStyle(root.querySelector('.community-hub')!).width).toBe('100%');
     expect(root.textContent).toContain('Communities you join or create will appear here');
     expect(root.textContent).not.toContain('Coming soon');
-    expect(root.textContent).toContain('Public communities available in your network will appear here.');
+    expect(root.textContent).toContain('Explore public communities.');
+    expect(root.textContent).toContain('Public communities will appear here.');
     expect(root.textContent).not.toContain('Status refreshed.');
     expect(root.querySelector('.page-heading > .eyebrow')).toBeNull();
     expect(root.querySelector('.community-hub .eyebrow')).toBeNull();
@@ -483,6 +494,89 @@ describe('CommunityHub', () => {
     expect(findOptionalButton(root, 'Sync now')).toBeUndefined();
     expect(findOptionalButton(root, 'Post message')).toBeUndefined();
     expect(root.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('suggests matching people, public communities, joined communities and pasted links while typing', async () => {
+    const identity = 'pid_' + 'a'.repeat(52);
+    const status = signal('online');
+    const release = vi.fn();
+    const retain = vi.fn(() => release);
+    TestBed.overrideProvider(PresenceService, {useValue: {statusForUser: status}});
+    TestBed.overrideProvider(AccountPresenceService, {useValue: {retain}});
+    TestBed.overrideProvider(UserService, {useValue: {myUser: () => null, searchUserProfiles: async () => ({
+      items: [{userID: identity, username: 'testuser', displayName: 'Test User',
+        displayNameStyle: {effect: 'solid', colorStop1: '#123456', letterSpacing: 0},
+        profilePicture: {imageMediaID: 'a12fff32-6335-4d41-9929-a27ac571e754'}}], cursor: null,
+    })}});
+    TestBed.overrideProvider(MediaService, {useValue: {
+      getMediaAssetByID: () => ({mimeType: 'image/png', url: '/test-avatar.png'}),
+    }});
+    fake.communities = [{community_id: 'mine', community_name: 'Test private', description: '',
+      created_at_unix_ms: 1, has_avatar: false, has_banner: false, active: true,
+      member_count: 1, unread_count: 0, admission_state: 'active'}];
+    fake.publicSearchResults = [{listing_id: 'public', community_name: 'Test public', description: '',
+      member_count: 2, created_at_unix_ms: 1}];
+    const fixture = createHubWithHeader();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    setValue(root, '#community-discovery-query', 'test');
+    await vi.waitFor(() => {
+      const menu = root.querySelector('.discovery-suggestions');
+      expect(menu?.textContent).toContain('Test User');
+      expect(menu?.querySelector('.person-suggestion .username')?.textContent?.trim()).toBe('testuser');
+      expect(menu?.querySelector<HTMLElement>('.person-suggestion .display-name-fill')?.style.color).toBe('rgb(18, 52, 86)');
+      expect(menu?.querySelector('.person-suggestion img')?.getAttribute('src')).toBe('/test-avatar.png');
+      expect(menu?.textContent).toContain('Test public');
+      expect(menu?.textContent).toContain('Test private');
+    });
+    expect(retain).toHaveBeenCalledWith(identity);
+    expect(root.querySelector('.person-suggestion [aria-label="Presence: online"]')).toBeTruthy();
+    status.set('away');
+    await fixture.whenStable();
+    expect(root.querySelector('.person-suggestion [aria-label="Presence: away"]')).toBeTruthy();
+    const groups = Array.from(root.querySelectorAll<HTMLDetailsElement>('.discovery-suggestions details'));
+    expect(groups.map(group => group.querySelector('summary')?.textContent)).toEqual(['People', 'Communities']);
+    expect(groups.every(group => group.open)).toBe(true);
+    expect(groups[0].querySelectorAll('button')).toHaveLength(1);
+    expect(groups[1].querySelectorAll('button')).toHaveLength(2);
+    groups[0].querySelector('summary')!.click();
+    expect(groups[0].open).toBe(false);
+    expect(groups[1].open).toBe(true);
+    root.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+    expect(document.activeElement).toBe(groups[1].querySelector('button'));
+    setValue(root, '#community-discovery-query', 'https://pulchra.mors/join/test-invite');
+    await fixture.whenStable();
+    const invite = root.querySelector<HTMLButtonElement>('.discovery-suggestions button');
+    expect(release).toHaveBeenCalledOnce();
+    expect(invite?.textContent).toContain('Open community invite');
+    invite!.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/join/test-invite');
+  });
+
+  it('opens a suggested profile with the keyboard and ignores late results from earlier input', async () => {
+    let finishOld!: (value: {items: {username: string}[]}) => void;
+    const old = new Promise<{items: {username: string}[]}>(resolve => { finishOld = resolve; });
+    const search = vi.fn(async (query: string) => query === 'first' ? old : {items: [{username: 'testuser'}]});
+    TestBed.overrideProvider(UserService, {useValue: {myUser: () => null, searchUserProfiles: search}});
+    const fixture = createHubWithHeader();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('#community-discovery-query')!;
+    input.focus();
+    setValue(root, '#community-discovery-query', 'first');
+    await vi.waitFor(() => expect(search).toHaveBeenCalledWith('first', {limit: 2}));
+    setValue(root, '#community-discovery-query', 'testuser');
+    await vi.waitFor(() => expect(root.querySelector('.discovery-suggestions button')?.textContent).toContain('testuser'));
+    finishOld({items: [{username: 'firstuser'}]});
+    await fixture.whenStable();
+    expect(root.querySelector('.discovery-suggestions')?.textContent).not.toContain('firstuser');
+    input.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+    const row = root.querySelector<HTMLButtonElement>('.discovery-suggestions button')!;
+    expect(document.activeElement).toBe(row);
+    row.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/a/u/testuser');
   });
 
   it('uses one discovery field for public searches and private invite links', async () => {
