@@ -168,13 +168,16 @@ channel-list {
 .organization-list {
   display: flex;
   min-height: 4rem;
-  max-height: min(24rem, 55vh);
   flex-direction: column;
   gap: 0.5rem;
   margin: 0;
   padding: 0.25rem;
-  overflow-y: auto;
   list-style: none;
+}
+
+.group-order-list {
+  max-height: min(24rem, 55vh);
+  overflow-y: auto;
 }
 
 .organization-row {

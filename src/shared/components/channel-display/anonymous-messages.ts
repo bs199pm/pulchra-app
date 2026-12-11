@@ -1,3 +1,4 @@
+import {channelVoiceHistory} from './channel-voice-history';
 import {newRequestId} from '@pulchra/standard-library';
 import {messageDisplayItems} from './message-display-items';
 import {ChannelEvent} from '../channel-event/channel-event.component';
@@ -8,7 +9,7 @@ import {UserDisplay} from '../user-display/user-display.component';
 import {MarkdownRenderer} from '../markdown-renderer/markdown-renderer.component';
 import {HlmEmptyImports} from '@spartan-ng/helm/empty';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideHash} from '@ng-icons/lucide';
+import {lucideHash, lucidePhone, lucidePhoneOff} from '@ng-icons/lucide';
 import {MediaDisplay} from '@shared/components/media-display/media-display.component';
 import {reportError} from '@core/services/report-error';
 import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
@@ -21,7 +22,7 @@ import {DiscordMessageFormat} from '@shared/components/user-message/discord-mess
   selector: 'anonymous-messages',
   imports: [ChannelEvent, MessageSurface, MessageRow, MessageActions, UserDisplay, MarkdownRenderer, MessageComposer, HlmEmptyImports, NgIcon, MediaDisplay, DiscordMessageFormat],
   templateUrl: './anonymous-messages.html',
-  providers: [provideIcons({lucideHash})],
+  providers: [provideIcons({lucideHash, lucidePhone, lucidePhoneOff})],
   styleUrls: ['./message-presentation.css', './channel-messages-tab/channel-messages-tab.component.scss', './anonymous-messages.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -30,11 +31,13 @@ export class AnonymousMessages {
   readonly channel = this.boards.selectedChannel;
   readonly namedHistory = computed(() => this.boards.messages().filter(message => message.channelID === this.boards.selectedChannel()?.channelID));
   readonly anonymous = inject(AnonymousBoardService);
-  readonly displayItems = computed(() => messageDisplayItems((this.anonymous.state()?.posts ?? []).map(post => ({
+  readonly history = channelVoiceHistory(() => this.anonymous.state() ? this.channel()?.channelID ?? null : null,
+    id => this.boards.userByID(id)?.displayName);
+  readonly displayItems = computed(() => messageDisplayItems(this.history.timeline((this.anonymous.state()?.posts ?? []).map(post => ({
     ...post, createdAtMs: post.sent_at_ms ?? undefined,
     // Anonymous posts never imply that two different posts have the same author.
     userID: post.id,
-  }))));
+  })))));
   readonly text = signal('');
   readonly pending = signal(false);
   readonly error = signal('');

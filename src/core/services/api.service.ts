@@ -215,7 +215,9 @@ export class ApiService {
     if(!member)throw new ApiError('Invalid conversation membership.',502,'invalid_response','/channels',null);
     return {channelID:scopeId,kind:'dm',dmType:state.kind,name,creationTimestamp:null,position:0,
       restricted:true,callingEnabled:false,anonymousMode:false,nsfw:false,
-      ...(state.kind==='direct'?{directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??null}:{}),
+      ...(state.kind==='direct'
+        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??null}
+        : {groupPictureUserIDs:state.members.slice(0,4).map(row=>row.identityId)}),
       ownerUserID:state.members.find(row=>row.role==='owner')?.identityId,
       currentUserAccepted:member.accepted,...(member.ignoredAt==null?{}:{currentUserIgnoredAtMessageSequence:Number(member.ignoredAt)}),
       currentUserPermissions:centralConversationPermissions(member.accepted,member.role==='owner')};
@@ -796,7 +798,7 @@ export class ApiService {
     if(socialList&&method==='GET'){
       const limit=Number(query.get('limit')??50),after=query.get('cursor')??'';
       if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new ApiError('Invalid list limit.',400,'invalid_input',route,null);
-      const result=await centralHost().social.edges({identityId:socialList[1],kind:socialList[2],after,limit},{signal:options.signal});
+      const result=await centralHost().social.edges({identityId:socialList[1],kind:socialList[2],after,limit:Math.min(limit,4)},{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       return {items:result.items.map(userID=>({userID})),cursor:result.next??null} as T;
     }

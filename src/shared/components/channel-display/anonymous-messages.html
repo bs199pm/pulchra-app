@@ -10,12 +10,16 @@
           }
         </details>
       }
+      @if (history.cursor()) { <button type="button" (click)="history.loadOlder()">Load older call history</button> }
       <ol class="anonymous-posts">
         @for (item of displayItems(); track item.message.id) {
           @let post = item.message;
           @if (item.dateChangeEventName; as dateLabel) {
             <li class="anonymous-date-divider"><channel-event [eventName]="dateLabel" [showDivider]="true" /></li>
           }
+          @if ('system' in post) {
+            <li class="voice-event"><ng-icon [name]="post.icon" [class]="post.icon === 'lucidePhone' ? 'text-success' : 'text-destructive'" size="17px" aria-hidden="true" />{{ post.text }}</li>
+          } @else {
           <li messageSurface [attr.id]="post.id" tabindex="0">
             <ng-template #avatar>
               @if (boards.currentUser(); as user) {
@@ -38,9 +42,10 @@
                 (replyRequested)="beginReply(post)" (editRequested)="beginEdit(post)" (deleteRequested)="remove(post)" />
             }
           </li>
+          }
         }
       </ol>
-      @if (!anonymous.state()?.posts?.length) {
+      @if (!displayItems().length) {
         <div hlmEmpty class="channel-empty-state" role="status">
           <div hlmEmptyHeader>
             <div hlmEmptyMedia>

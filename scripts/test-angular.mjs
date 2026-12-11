@@ -144,7 +144,7 @@ const timeout = setTimeout(() => {
     child.kill('SIGTERM');
     setTimeout(() => child.kill('SIGKILL'), 2_000).unref();
   }
-}, ['baseline','mixed'].includes(process.env.MORSBOT_PING_ENDURANCE) ? 3700000 : (process.env.PULCHRA_FE_MANAGEMENT_UNLOCK === '1' || process.env.PULCHRA_FE_REPORT_APPEAL === '1' || process.env.MORSBOT_MUSIC_RENDERED === '1') ? 240_000 : ((process.env.PULCHRA_FE_POSTS === '1' && process.env.PULCHRA_FE_PROFILE_CONTROLS === '1') || process.env.PULCHRA_FE_MESSAGES_ROUTE === '1' || process.env.PULCHRA_FE_HISTORY_PAGES === '1' || (process.env.PULCHRA_FE_ATTACHMENT_LARGE === '1' || process.env.PULCHRA_FE_LARGE_IMAGE === '1')) ? 180_000 : 120_000);
+}, ['baseline','mixed'].includes(process.env.MORSBOT_PING_ENDURANCE) ? 3700000 : process.env.PULCHRA_FE_VOICE_HISTORY === '1' ? 300_000 : (process.env.PULCHRA_FE_MANAGEMENT_UNLOCK === '1' || process.env.PULCHRA_FE_REPORT_APPEAL === '1' || process.env.MORSBOT_MUSIC_RENDERED === '1') ? 240_000 : ((process.env.PULCHRA_FE_POSTS === '1' && process.env.PULCHRA_FE_PROFILE_CONTROLS === '1') || process.env.PULCHRA_FE_MESSAGES_ROUTE === '1' || process.env.PULCHRA_FE_HISTORY_PAGES === '1' || (process.env.PULCHRA_FE_ATTACHMENT_LARGE === '1' || process.env.PULCHRA_FE_LARGE_IMAGE === '1')) ? 180_000 : 120_000);
 
 child.stdout.pipe(process.stdout);
 child.stderr.pipe(process.stderr);

@@ -321,7 +321,6 @@ export class NotificationsComponent {
       if (row.kind === 'community_punishment') return ['/community-notices',row.community.id];
       if (row.kind === 'community_report') return [...management, 'reports'];
       if (row.kind === 'community_appeal_submitted') return [...management, 'reports', row.resourceId!];
-      if (row.kind === 'community_storage') return [...management, 'storage'];
     }
     if (row.community) return row.kind === 'community_removed' ? ['/community-hub'] : ['/message-boards'];
     if (row.kind === 'dm_request') return ['/a/dm'];

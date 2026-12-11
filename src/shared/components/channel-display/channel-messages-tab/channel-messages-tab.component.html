@@ -33,6 +33,12 @@
             @if (item.dateChangeEventName; as dateLabel) {
               <channel-event [eventName]="dateLabel" [showDivider]="true" />
             }
+            @if ('system' in item.message) {
+              <div class="voice-event" [attr.data-message-id]="item.message.messageID">
+                <ng-icon [name]="item.message.icon" [class]="item.message.icon === 'lucidePhone' ? 'text-success' : 'text-destructive'" size="17px" aria-hidden="true" />
+                <span>{{ item.message.text }}</span>
+              </div>
+            } @else {
             <user-message
               [commandDisplayed]="item.message" [commandDisplayedEnabled]="active()"
               [notificationSeen]="{kinds: ['community_mention', 'community_role_mention'], resourceId: item.message.messageID, communityId: notificationCommunity()?.community_id}"
@@ -46,6 +52,7 @@
               (messageSelected)="jumpToMessage($event)"
               (privateReplyDismissed)="dismissPrivateReply($event)"
             />
+            }
           } @empty {
             <div hlmEmpty class="channel-empty-state" role="status">
               <div hlmEmptyHeader>

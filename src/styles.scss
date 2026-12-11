@@ -82,7 +82,10 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --media-play-hover-background: rgb(0 0 0 / 60%);
   --media-play-foreground: #fff;
   color-scheme: dark;
+}
 
+:root,
+.app-theme {
   /* Pulchra violet brand palette. */
   --color-bg-gradient-start: oklch(0.095 0.018 296);
   --color-bg-gradient-mid: oklch(0.125 0.032 296);
@@ -154,7 +157,9 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --shadow-medium: oklch(0 0 0 / 30%);
   --shadow-strong: oklch(0 0 0 / 55%);
   --shadow-deep: oklch(0 0 0 / 70%);
+}
 
+:root {
   font-family: var(--font-sans);
   color: var(--foreground);
   background: var(--background);

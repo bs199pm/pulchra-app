@@ -226,7 +226,9 @@ export class ChannelListComponent {
     const channelIDs = new Set(channels.map(channel => channel.channelID));
     const users = new Set<string>();
     for (const channel of channels) {
-      if (channel.directPeerUserID) users.add(channel.directPeerUserID);
+      const peer = this.directMessageUserID(channel);
+      if (peer) users.add(peer);
+      for (const id of channel.groupPictureUserIDs ?? []) users.add(id);
     }
     for (const message of this.loadedDMPreviews().values()) {
       if (channelIDs.has(message.channelID) && message.userID && !message.isAnonymous) users.add(message.userID);
@@ -319,22 +321,7 @@ export class ChannelListComponent {
   }
 
   directMessageUserID(channel: Channel): UserID | undefined {
-    if (channel.kind !== 'dm' || channel.dmType !== 'direct') {
-      return undefined;
-    }
-    if (channel.directPeerUserID !== undefined) return channel.directPeerUserID ?? undefined;
-
-    const currentUserID = this.userService.myUser()?.userID;
-    if (!currentUserID) {
-      return undefined;
-    }
-
-    return this.channelService.channelMembers()
-      .find(member =>
-        member.channelID === channel.channelID
-        && member.userID !== currentUserID
-      )
-      ?.userID;
+    return this.channelService.directMessagePictureUserID(channel, this.userService.myUser()?.userID);
   }
 
   private countChannelsWithUnreadMessages(channels: readonly Channel[]): number {

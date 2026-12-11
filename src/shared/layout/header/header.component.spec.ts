@@ -9,6 +9,9 @@ import {TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import {UserDisplay} from '@shared/components/user-display/user-display.component';
 import {provideRouter, Router} from '@angular/router';
+import {RouterTestingHarness} from '@angular/router/testing';
+import {provideLocationMocks} from '@angular/common/testing';
+import {routes} from '../../../app.routes';
 import type {AutomaticSetupState, CommunitySummary} from '@core/interfaces/prototype-api';
 import type {BoardMessage, BoardUser} from '@core/interfaces/message-board';
 import {PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
@@ -26,6 +29,7 @@ import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 import {CommunityHub} from '@pages/community-hub/community-hub.component';
 import {CommunityDownloads} from '@core/services/community-downloads';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
+import {communityTheme} from '@core/utils/community-theme';
 
 beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
@@ -36,6 +40,73 @@ beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
 ]});});
 
 describe('SiteHeader shared user presentation', () => {
+  it('opens Configure Servers from the account footer and goes back to the same channel URL', async () => {
+    const origin = '/a/c/garden?channel=general#latest';
+    const serverList = vi.fn().mockResolvedValue([]);
+    vi.stubGlobal('pulchraDesktop', {serverList, savedServers: []});
+    try {
+      TestBed.configureTestingModule({providers: [
+        provideRouter([{path: 'a/c/:communityId', children: []}, ...routes.filter(r => r.path === 'server-configuration')]),
+        provideLocationMocks(),
+        {provide: AccountUserService, useValue: {myUser: () => null}},
+        {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
+        {provide: MessageBoardService, useValue: {currentUser: () => null, userByID: () => null,
+          prototype: {profile: () => null, communities: () => [], activeCommunity: () => null}}},
+      ]});
+      // The harness navigates directly, bypassing the app bootstrap that listens for Back.
+      TestBed.inject(Router).setUpLocationChangeListener();
+      const harness = await RouterTestingHarness.create(origin);
+      const header = TestBed.createComponent(SiteHeader);
+      header.componentRef.setInput('accountLabel', 'alice');
+      await header.whenStable();
+      header.nativeElement.querySelector('.current-account').click();
+      await header.whenStable();
+      const link = document.querySelector<HTMLAnchorElement>('.account-sheet-footer a');
+      expect(link?.textContent?.trim()).toBe('Configure Servers');
+      link!.click();
+      await vi.waitFor(() => expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Server configuration'));
+      expect(serverList).toHaveBeenCalledOnce();
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('main > button')!.click();
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(origin));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it.each(['.home-link', '.current-account'])('uses the app theme in the drawer opened by %s', async selector => {
+    const prototype = {communities: () => [], pendingCommunities: () => [], activeCommunity: () => null,
+      profile: () => null, busy: () => false, error: () => null};
+    TestBed.configureTestingModule({providers: [
+      provideRouter([]),
+      {provide: CommunityOrderService, useValue: {ordered: () => [], load: vi.fn(), ready: () => true, saving: () => false, error: () => null}},
+      {provide: AccountUserService, useValue: {myUser: () => null}},
+      {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
+      {provide: MessageBoardService, useValue: {prototype, currentUser: () => null, userByID: () => null}},
+    ]});
+    const fixture = TestBed.createComponent(SiteHeader);
+    fixture.componentRef.setInput('accountLabel', 'alice');
+    await fixture.whenStable();
+    const root = document.documentElement;
+    const tokens = communityTheme('#eb3024');
+    const colors = (element: HTMLElement) => Object.keys(tokens).map(key => getComputedStyle(element).getPropertyValue(key));
+    const originalStyle = root.getAttribute('style');
+    try {
+      root.style.transitionDuration = '0s';
+      const app = colors(root);
+      for (const [key, value] of Object.entries(tokens)) root.style.setProperty(key, value);
+      fixture.nativeElement.querySelector(selector).click();
+      await fixture.whenStable();
+      const sheet = document.querySelector<HTMLElement>('.navigation-sheet')!;
+      expect(sheet.classList.contains('app-theme')).toBe(true);
+      expect(colors(root)).not.toEqual(app);
+      expect(colors(sheet)).toEqual(app);
+    } finally {
+      for (const key of Object.keys(tokens)) root.style.removeProperty(key);
+      // Commit the restored colors before re-enabling the root theme transition.
+      getComputedStyle(root).getPropertyValue('--primary');
+      if (originalStyle === null) root.removeAttribute('style');
+      else root.setAttribute('style', originalStyle);
+    }
+  });
   it.each([true, false])('closes the switcher before waiting for selection (success: %s)', async success => {
     let finish!: (selected: boolean) => void;
     const selected = new Promise<boolean>(resolve => {finish = resolve;});

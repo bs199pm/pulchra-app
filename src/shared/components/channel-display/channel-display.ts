@@ -514,6 +514,12 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
     }
   });
 
+  readonly headerPeerUserID = computed(() => {
+    const channel = this.channel();
+    return channel?.kind === 'dm' && channel.dmType === 'direct'
+      ? this.channelService.directMessagePictureUserID(channel, this.userService.myUser()?.userID) : undefined;
+  });
+
   private readonly loadDirectMessageHeaderMembersEffect = effect(() => {
     const channel = this.channel();
     if (

@@ -3,6 +3,7 @@ import {MessageViewport, type MessageReadingPosition, MESSAGE_PAGE_EDGE_PX, find
 import {MessageArrivalsDirective} from '../message-arrivals.directive';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
+import {channelVoiceHistory} from '../channel-voice-history';
 import {DOCUMENT} from '@angular/common';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {
@@ -30,7 +31,7 @@ import {MessageDraftsService} from '@core/services/message-drafts.service';
 import {LoginService} from '@core/services/login.service';
 import {GoogleIcon} from '@shared/components/google-icon/google-icon.component';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideHash} from '@ng-icons/lucide';
+import {lucideHash, lucidePhone, lucidePhoneOff} from '@ng-icons/lucide';
 import {MediaDisplay} from '@shared/components/media-display/media-display.component';
 import {SendMessage} from '@shared/components/send-message/send-message.component';
 import {UserMessage} from '@shared/components/user-message/user-message.component';
@@ -59,7 +60,7 @@ import {messageDisplayItems} from '../message-display-items';
     ChannelEvent,
   ],
   templateUrl: './channel-messages-tab.component.html',
-  providers: [provideIcons({lucideHash})],
+  providers: [provideIcons({lucideHash, lucidePhone, lucidePhoneOff})],
   styleUrls: ['../message-presentation.css', './channel-messages-tab.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -97,9 +98,13 @@ export class ChannelMessagesTab {
   private readonly drafts = inject(MessageDraftsService);
   private readonly draft = computed(() => this.drafts.forBoard(this.channelID()));
   get replyingTo() { return this.draft().replyTo; }
-  private readonly loadedMessages = computed(() =>
+  private readonly boardPosts = computed(() =>
     this.composer()?.timelineMessages(this.channelID()) ?? this.boards.messages().filter((message) => message.channelID === this.channelID()),
   );
+  private readonly history = channelVoiceHistory(() => this.active() && !this.login.shielded() &&
+    this.channel()?.channelID === this.channelID() && this.boards.messageLoadState() === 'ready' ? this.channelID() : null,
+    id => this.boards.userByID(id)?.displayName);
+  private readonly loadedMessages = computed(() => this.history.timeline(this.boardPosts()));
   // The host pages channel history, but session-local private replies also enter
   // this timeline. Page the combined view before creating message components.
   private readonly historyPageSize = 50;
@@ -113,7 +118,7 @@ export class ChannelMessagesTab {
     return anchor < 0 ? latest : Math.min(latest, anchor);
   });
   readonly messages = computed(() => this.loadedMessages().slice(this.pageStart()));
-  readonly hasOlderMessages = computed(() => this.pageStart() > 0 || this.boards.hasOlderMessages());
+  readonly hasOlderMessages = computed(() => this.pageStart() > 0 || this.boards.hasOlderMessages() || !!this.history.cursor());
   async loadOlderMessages(): Promise<void> {
     const channel = this.channelID(), start = this.pageStart();
     if (start > 0) {
@@ -121,13 +126,15 @@ export class ChannelMessagesTab {
       return;
     }
     const first = this.loadedMessages()[0]?.messageID;
-    await this.boards.loadOlderMessages();
+    await this.history.loadOlder();
+    if (channel !== this.channelID()) return;
+    if (this.boards.hasOlderMessages()) await this.boards.loadOlderMessages();
     if (channel === this.channelID() && this.loadedMessages()[0]?.messageID !== first) {
       this.firstReadingID.set(this.loadedMessages()[0]?.messageID ?? null);
     }
   }
   readonly displayItems = computed(() => messageDisplayItems(this.messages()).map(item => ({...item,
-    key: this.composer()?.timelineKey(item.message) ?? item.message.messageID})));
+    key: 'system' in item.message ? item.message.messageID : this.composer()?.timelineKey(item.message) ?? item.message.messageID})));
 
   constructor() {
     afterRenderEffect(() => this.reconcileScroll());

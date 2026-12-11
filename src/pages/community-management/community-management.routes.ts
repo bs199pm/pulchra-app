@@ -27,6 +27,5 @@ export const COMMUNITY_MANAGEMENT_ROUTES: Routes = [
   {path: 'reports/appeals', canDeactivate: [pendingChanges], title: 'Appeal Review - Pulchra', loadComponent: () => import('./community-appeals.component').then(m => m.CommunityAppealsComponent)},
   {path: 'reports/:reportId', canDeactivate: [leaveReport], title: 'Report details - Pulchra', loadComponent: () => import('./community-report-detail.component').then(m => m.CommunityReportDetailComponent)},
   {path: 'reports', title: 'Reports & Punishments - Pulchra', loadComponent: () => import('./community-reports.component').then(m => m.CommunityReportsComponent)},
-  {path: 'storage', canDeactivate: [pendingChanges], title: 'Storage & Networking - Pulchra', loadComponent: () => import('./community-storage.component').then(m => m.CommunityStorageComponent)},
   {path: '**', redirectTo: 'invites'},
 ];

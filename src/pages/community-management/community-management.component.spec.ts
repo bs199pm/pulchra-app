@@ -101,7 +101,15 @@ describe('Community management workspace', () => {
     await h.fixture.whenStable();
   };
 
-  it('opens insights after storage and displays native activity', async () => {
+  it('opens invites for the retired storage URL and omits its sidebar link', async () => {
+    const h = await RouterTestingHarness.create('/a/c/alpha/community-management/storage');
+    await settle(h);
+    expect(TestBed.inject(Router).url).toBe('/a/c/alpha/community-management/invites');
+    expect(h.routeNativeElement!.querySelector('nav')?.textContent).not.toContain('Storage & Networking');
+    expect(h.routeNativeElement!.querySelector('app-community-storage')).toBeNull();
+  });
+
+  it('opens insights and displays native activity', async () => {
     TestBed.overrideProvider(ADMIN_HOST,{useValue:{insights:{read:vi.fn(async()=>({
       period_days:14,observed_at_ms:Date.now(),coverage_start_ms:null,membership_complete:false,
       total_members:12,weekly_active_members:0,active_members:0,participating_members:0,net_growth:0,joins:0,departures:0,
@@ -112,7 +120,7 @@ describe('Community management workspace', () => {
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/insights'); await settle(h);
     const root = h.routeNativeElement!;
     const links = Array.from(root.querySelectorAll('nav a')).map(link => link.textContent?.trim());
-    expect(links[links.indexOf('Storage & Networking') + 1]).toBe('Community Insights');
+    expect(links).not.toContain('Storage & Networking');
     expect(root.querySelector('[data-testid="total-members"]')?.textContent?.trim()).toBe('12');
     expect(root.querySelector('nav a[aria-current="page"]')?.textContent).toContain('Community Insights');
     expect(root.textContent).toContain('No activity has been recorded yet.');

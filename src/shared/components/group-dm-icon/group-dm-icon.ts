@@ -10,6 +10,7 @@ import {
 import { ChannelService } from '@core/services/channel.service';
 import {
   DEFAULT_PROFILE_PICTURE_BACKGROUND_COLOR,
+  type UserID,
   UserService,
 } from '@core/services/user.service';
 import type { UUIDv4 } from '@core/types/id.types';
@@ -42,23 +43,30 @@ export class GroupDMIconComponent {
     this.channelService.getChannelByID(this.channelID())
   );
 
-  readonly participants = computed(() =>
-    this.channelService.channelMembers()
-      .filter(member => member.channelID === this.channelID())
-      .sort((leftMember, rightMember) =>
-        (leftMember.creationTimestamp ?? 0) - (rightMember.creationTimestamp ?? 0)
-        || leftMember.channelMemberID.localeCompare(rightMember.channelMemberID)
-      )
-      .slice(0, 4)
-      .map(member => {
-        const user = this.userService.getUserByID(member.userID);
-        return {
-          userID: member.userID,
-          displayName: user?.displayName ?? 'Unknown user',
-          profilePicture: user?.profilePicture,
-        };
-      })
-  );
+  readonly participants = computed(() => {
+    const channel = this.channel();
+    const viewer = this.userService.myUser()?.userID;
+    if (!channel) return [];
+    let ids: readonly UserID[];
+    if (channel.dmType === 'direct') {
+      const peer = this.channelService.directMessagePictureUserID(channel, viewer);
+      ids = peer ? [peer] : [];
+    } else {
+      ids = channel.groupPictureUserIDs ?? this.channelService.channelMembers()
+        .filter(member => member.channelID === this.channelID())
+        .sort((leftMember, rightMember) =>
+          (leftMember.creationTimestamp ?? 0) - (rightMember.creationTimestamp ?? 0)
+          || leftMember.channelMemberID.localeCompare(rightMember.channelMemberID)
+        )
+        .map(member => member.userID);
+      if (ids.length === 2 && viewer && ids.includes(viewer)) ids = ids.filter(id => id !== viewer);
+      else if (ids.length === 1 && ids[0] === viewer) ids = [];
+    }
+    return ids.slice(0, 4).map(userID => {
+      const user = this.userService.getUserByID(userID);
+      return {userID, displayName: user?.displayName ?? 'Unknown user', profilePicture: user?.profilePicture};
+    });
+  });
 
   readonly usesFourCellLayout = computed(() =>
     this.participants().length >= 4

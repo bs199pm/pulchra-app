@@ -17,14 +17,14 @@ import {filter} from 'rxjs';
 import {CommunityCapabilitiesClient} from '@core/services/community-capabilities-client';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideDatabase, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
+import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
 import {CommunityManagementContext, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
 
 @Component({
   selector: 'app-community-management',
   imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
   providers: [CommunityManagementContext, PendingJoinRequests],
-  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideDatabase, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
+  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
   templateUrl: './community-management.component.html',
   styleUrl: './community-management.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -91,7 +91,6 @@ export class CommunityManagementComponent {
     {path: 'audit', label: 'Community History', icon: 'lucideHistory'},
     {path: 'reports', label: 'Reports & Punishments', icon: 'lucideFlag'},
     {path: 'members', label: 'User Management', icon: 'lucideUsers'},
-    {path: 'storage', label: 'Storage & Networking', icon: 'lucideDatabase'},
     {path: 'insights', label: 'Community Insights', icon: 'lucideChartNoAxesCombined'},
   ];
   protected readonly sections = computed(() => {

@@ -1,9 +1,9 @@
 <span
   class="group-dm-icon"
   role="img"
-  [attr.aria-label]="channel()?.name + ' group picture'"
+  [attr.aria-label]="channel()?.name + ' conversation picture'"
 >
-  @if (channel()?.mediaID; as mediaID) {
+  @if (channel()?.dmType === 'group' && channel()?.mediaID; as mediaID) {
     <media-display
       class="uploaded-group-picture"
       [mediaID]="mediaID"
@@ -16,7 +16,8 @@
   } @else if (participants().length > 0) {
     <span
       class="participant-grid"
-      [class.participant-grid--three]="!usesFourCellLayout()"
+      [class.participant-grid--single]="participants().length === 1"
+      [class.participant-grid--three]="participants().length > 1 && !usesFourCellLayout()"
       [class.participant-grid--four]="usesFourCellLayout()"
       aria-hidden="true"
     >
@@ -38,6 +39,6 @@
       }
     </span>
   } @else {
-    <google-icon aria-hidden="true">crown</google-icon>
+    <google-icon aria-hidden="true">{{ channel()?.dmType === 'direct' ? 'person' : 'group' }}</google-icon>
   }
 </span>

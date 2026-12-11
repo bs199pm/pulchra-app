@@ -1,5 +1,5 @@
 import {reportError} from './report-error';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter, map, merge } from 'rxjs';
 
@@ -55,13 +55,14 @@ export interface UserFollowRelationshipChange {
   providedIn: 'root',
 })
 export class FollowService {
+  private readonly ownFollowVersion = signal(0);
+  readonly ownFollowRevision = this.ownFollowVersion.asReadonly();
   private readonly apiService = inject(ApiService);
   private readonly realtimeService = inject(RealtimeService);
   private readonly loginService = inject(LoginService);
   private readonly userService = inject(UserService);
   private readonly summaryCache = new Map<UserID, CachedFollowSummary>();
   private readonly summaryLoads = new Map<UserID, Promise<UserFollowSummary>>();
-  private cacheGeneration = 0;
 
   readonly relationshipChanges = merge(
     this.realtimeService.onEvent('user.followed').pipe(
@@ -113,12 +114,11 @@ export class FollowService {
     if (existingLoad) {
       return existingLoad;
     }
-    const cacheGeneration = this.cacheGeneration;
-    const load = this.apiService.get<{ follow: unknown }>(
+    const load: Promise<UserFollowSummary> = this.apiService.get<{ follow: unknown }>(
       `/users/${normalizedUserID}/follow`,
     ).then((payload) => {
       const summary = this.toFollowSummary(payload.follow);
-      return cacheGeneration === this.cacheGeneration
+      return this.summaryLoads.get(normalizedUserID) === load
         ? this.cacheSummary(summary)
         : summary;
     })
@@ -136,7 +136,7 @@ export class FollowService {
     const payload = await this.apiService.post<{ follow: unknown }>(
       `/users/${normalizedUserID}/follow`,
     );
-    return this.cacheSummary(this.toFollowSummary(payload.follow));
+    return this.cacheRelationshipResult(payload.follow);
   }
 
   async unfollowUser(userID: string): Promise<UserFollowSummary> {
@@ -144,7 +144,7 @@ export class FollowService {
     const payload = await this.apiService.delete<{ follow: unknown }>(
       `/users/${normalizedUserID}/follow`,
     );
-    return this.cacheSummary(this.toFollowSummary(payload.follow));
+    return this.cacheRelationshipResult(payload.follow);
   }
 
   async removeFollower(userID: string): Promise<UserFollowSummary> {
@@ -152,11 +152,10 @@ export class FollowService {
     const payload = await this.apiService.delete<{ follow: unknown }>(
       `/users/me/followers/${normalizedUserID}`,
     );
-    return this.cacheSummary(this.toFollowSummary(payload.follow));
+    return this.cacheRelationshipResult(payload.follow);
   }
 
   clearCache(): void {
-    this.cacheGeneration += 1;
     this.summaryCache.clear();
     this.summaryLoads.clear();
   }
@@ -257,6 +256,18 @@ export class FollowService {
     } catch (caughtError) {reportError(caughtError,'follow.service.ts:254');
       return undefined;
     }
+  }
+
+  private cacheRelationshipResult(value: unknown): UserFollowSummary {
+    const summary = this.toFollowSummary(value);
+    const viewer = this.userService.myUser()?.userID;
+    if (viewer) {
+      this.summaryCache.delete(viewer);
+      this.summaryLoads.delete(viewer);
+    }
+    this.summaryLoads.delete(summary.userID);
+    this.ownFollowVersion.update(version => version + 1);
+    return this.cacheSummary(summary);
   }
 
   private cacheSummary(summary: UserFollowSummary): UserFollowSummary {

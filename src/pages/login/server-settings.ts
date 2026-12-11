@@ -1,4 +1,6 @@
 import {ServerStatuses, ServerStatusIcon} from './server-status';
+import {Location} from '@angular/common';
+import {Router} from '@angular/router';
 ﻿import {ChangeDetectionStrategy, Component, inject, OnInit, output, signal} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideArrowLeft, lucideCheck, lucideEye, lucideEyeOff, lucideLoaderCircle, lucidePencil, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
@@ -151,5 +153,23 @@ export class ServerSettingsPage implements OnInit {
       if(action==='save')this.saveError.set('Could not save the server. Enter an HTTPS origin without a path.');
       else this.error.set('Could not remove this server.');
     } finally {this.busy.set(false);}
+  }
+}
+
+@Component({
+  imports: [ServerSettingsPage],
+  providers: [ServerStatuses],
+  template: '<server-settings-page (back)="goBack()" />',
+  styles: ':host { display: flex; height: 100%; min-height: 0; }',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class ServerConfigurationRoute {
+  private readonly location = inject(Location);
+  private readonly router = inject(Router);
+
+  goBack(): void {
+    const state = this.location.getState() as {fromAccountMenu?: boolean} | null;
+    if (state?.fromAccountMenu) this.location.back();
+    else void this.router.navigateByUrl('/community-hub', {replaceUrl: true});
   }
 }

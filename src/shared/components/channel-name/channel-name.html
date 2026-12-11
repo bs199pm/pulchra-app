@@ -4,7 +4,6 @@
   [showEmptyDescription]="true" [mutedDescription]="true">
       @if (
         channel()?.kind === 'dm'
-        && channel()?.dmType === 'group'
         && channel()?.channelID;
         as groupChannelID
       ) {

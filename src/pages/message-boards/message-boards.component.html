@@ -395,7 +395,7 @@
       <h2 hlmDialogTitle>Edit channel group order</h2>
       <p hlmDialogDescription>Drag groups into the order everyone should see.</p>
     </hlm-dialog-header>
-    <ul cdkDropList class="organization-list" (cdkDropListDropped)="reorderChannelGroups($event)">
+    <ul cdkDropList class="organization-list group-order-list" (cdkDropListDropped)="reorderChannelGroups($event)">
       @for (group of orderedChannelGroups(); track group.channelGroupID) {
         <li cdkDrag class="organization-row">
           <ng-icon name="lucideGripVertical" aria-hidden="true" />
@@ -422,7 +422,7 @@
         <h2 hlmDialogTitle>Edit {{ editingPinnedChannels() ? 'Pinned channels' : selectedEditChannelGroup()?.name ?? 'Uncategorized' }}</h2>
         <p hlmDialogDescription>{{ editingPinnedChannels() ? 'Drag to arrange your pinned channels. This order is only for you.' : 'Update this group and arrange its message boards for everyone.' }}</p>
       </hlm-dialog-header>
-      <div class="edit-group-body">
+      <div cdkScrollable class="edit-group-body">
       @if (!editingPinnedChannels() && selectedEditChannelGroup() !== null) {
         <div hlmField [forceInvalid]="editChannelGroupForm.controls.name.invalid && editChannelGroupForm.controls.name.touched">
           <label hlmFieldLabel for="edit-channel-group-name">Name</label>
@@ -433,7 +433,7 @@
         </div>
         <div hlmField>
           <label hlmFieldLabel for="edit-channel-group-description">Description <span class="text-muted-foreground">(optional)</span></label>
-          <textarea hlmTextarea id="edit-channel-group-description" rows="2" formControlName="description" [maxLength]="channelDescriptionMaxLength"></textarea>
+          <textarea hlmTextarea id="edit-channel-group-description" rows="2" formControlName="description" placeholder="Describe what this group is for" [maxLength]="channelDescriptionMaxLength"></textarea>
         </div>
       }
       <div hlmField>

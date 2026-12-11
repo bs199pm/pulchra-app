@@ -41,6 +41,10 @@
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
+.participant-grid--single {
+  grid-template: 1fr / 1fr;
+}
+
 .participant-grid--three .participant-picture:first-child {
   grid-row: 1 / span 2;
 }

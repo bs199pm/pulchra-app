@@ -46,6 +46,7 @@ export interface Channel {
   dmType?: DMType;
   /** Other participant, derived by the native backend from current membership. */
   directPeerUserID?: UserID | null;
+  groupPictureUserIDs?: readonly UserID[];
   profileUserID?: UserID;
   channelGroupID?: UUIDv4;
   creationTimestamp: EpochSecond | null;
@@ -245,6 +246,7 @@ export class ChannelService implements OnDestroy {
   private readonly channelsSignal = signal<Channel[]>([]);
   private readonly channelGroupsSignal = signal<ChannelGroup[]>([]);
   private readonly channelMembersSignal = signal<ChannelMember[]>([]);
+  private readonly invitedDirectPeers = signal<ReadonlyMap<string, UserID>>(new Map());
   private readonly channelReadStatesSignal = signal<ChannelReadState[]>([]);
   private readonly channelTypingUsersSignal = signal<ChannelTypingUser[]>([]);
   private readonly selectedChannelIDSignal = signal<UUIDv4 | undefined>(undefined);
@@ -331,6 +333,7 @@ export class ChannelService implements OnDestroy {
     kind?: ChannelKind;
     dmType?: DMType;
     directPeerUserID?: string | null;
+    groupPictureUserIDs?: readonly string[];
     profileUserID?: string;
     channelGroupID?: string;
     name: string;
@@ -373,6 +376,9 @@ export class ChannelService implements OnDestroy {
 
     if (params.dmType !== undefined) {
       channel.dmType = params.dmType;
+    }
+    if (params.groupPictureUserIDs && params.dmType === 'group') {
+      channel.groupPictureUserIDs = params.groupPictureUserIDs.map(toUUID);
     }
     if (params.directPeerUserID !== undefined) {
       if (kind !== 'dm' || params.dmType !== 'direct') throw new Error('Only direct conversations have a direct peer.');
@@ -475,8 +481,22 @@ export class ChannelService implements OnDestroy {
     });
   }
 
+  directMessagePictureUserID(channel: Channel, viewer: UserID | undefined): UserID | undefined {
+    if (channel.kind !== 'dm' || channel.dmType !== 'direct') return undefined;
+    const peer = channel.directPeerUserID ?? this.invitedDirectPeers().get(channel.channelID)
+      ?? (viewer && this.channelMembers().find(member => member.channelID === channel.channelID && member.userID !== viewer)?.userID);
+    return peer !== viewer ? peer : undefined;
+  }
+
   removeChannel(channelID: UUIDv4): void {
     const normalizedChannelID = toUUIDv4(channelID);
+    if (this.invitedDirectPeers().has(normalizedChannelID)) {
+      this.invitedDirectPeers.update(peers => {
+        const next = new Map(peers);
+        next.delete(normalizedChannelID);
+        return next;
+      });
+    }
     this.channelEventRevisions.set(normalizedChannelID, ++this.channelEventRevision);
     this.channelDetailLoadedAt.delete(normalizedChannelID);
     this.channelDetailLoadPromises.delete(normalizedChannelID);
@@ -1274,12 +1294,17 @@ export class ChannelService implements OnDestroy {
     request: AddChannelMemberRequest
   ): Promise<ChannelMember | PendingChannelInvitation> {
     const normalizedChannelID = toUUIDv4(channelID);
+    const generation = this.cacheGeneration;
     const payload = await this.apiService.post<{ member?: unknown; invitation?: PendingChannelInvitation }>(
       `/channels/${normalizedChannelID}/members`,
       this.toAddChannelMemberPayload(request)
     );
-    if (payload.invitation?.pending === true && payload.invitation.userID === toUUID(request.userID)) {
-      return payload.invitation;
+    const invitation = payload.invitation;
+    if (invitation?.pending === true && invitation.userID === toUUID(request.userID)) {
+      if (generation === this.cacheGeneration && this.getChannelByID(normalizedChannelID)?.dmType === 'direct') {
+        this.invitedDirectPeers.update(peers => new Map(peers).set(normalizedChannelID, invitation.userID));
+      }
+      return invitation;
     }
     const channelMember = this.toChannelMemberFromApi(payload.member);
 
@@ -1325,6 +1350,7 @@ export class ChannelService implements OnDestroy {
   }
 
   clearChannels(): void {
+    this.invitedDirectPeers.set(new Map());
     this.cacheGeneration += 1;
     this.channelEventRevisions.clear();
     this.channelEventRevision = 0;
@@ -2373,6 +2399,7 @@ export class ChannelService implements OnDestroy {
       kind: channel.kind ?? 'board',
       ...(channel.dmType !== undefined ? { dmType: channel.dmType } : {}),
       ...(channel.directPeerUserID !== undefined ? {directPeerUserID: channel.directPeerUserID} : {}),
+      ...(channel.groupPictureUserIDs ? {groupPictureUserIDs: channel.groupPictureUserIDs} : {}),
       ...(channel.profileUserID !== undefined
         ? { profileUserID: channel.profileUserID as string }
         : {}),

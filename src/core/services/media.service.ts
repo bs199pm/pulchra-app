@@ -954,15 +954,17 @@ export class MediaService implements OnDestroy {
   ): Promise<ListChannelMediaResponse> {
     const normalizedChannelID = toUUIDv4(channelID);
     const cursor = this.toOptionalCursor(request.cursor);
-    const loadKey = `${normalizedChannelID}:${cursor ?? ''}`;
+    const loadKey = `${normalizedChannelID}:${cursor ?? ''}:${request.limit ?? ''}`;
     const existingPromise = this.channelMediaLoadPromises.get(loadKey);
 
     if (existingPromise) {
       return existingPromise.then(response => this.cloneChannelMediaResponse(response));
     }
 
-    const loadPromise = this.apiService
-      .get<unknown>(
+    const generation = this.mediaAssetBatchGeneration;
+    const page = normalizedChannelID.startsWith('scope_')
+      ? this.readConversationMedia(normalizedChannelID, cursor, request.limit)
+      : this.apiService.get<unknown>(
         `/channels/${normalizedChannelID}/media`,
         {
           query: {
@@ -970,8 +972,10 @@ export class MediaService implements OnDestroy {
             cursor
           }
         }
-      )
+      );
+    const loadPromise = page
       .then(response => {
+        if (generation !== this.mediaAssetBatchGeneration) throw new Error('The media account session changed.');
         const channelMediaResponse = this.toChannelMediaListResponse(response);
 
         if (channelMediaResponse.items.some(item => item.channelID !== normalizedChannelID)) {
@@ -979,7 +983,9 @@ export class MediaService implements OnDestroy {
         }
 
         channelMediaResponse.items.forEach(item => {
-          this.upsertMediaAsset(this.createMediaAsset(item));
+          if (!item.mediaID.startsWith('blob_') || !this.getMediaAssetByID(item.mediaID)?.url) {
+            this.upsertMediaAsset(this.createMediaAsset(item));
+          }
         });
         this.cacheChannelMediaPage(
           normalizedChannelID,
@@ -990,12 +996,56 @@ export class MediaService implements OnDestroy {
         return channelMediaResponse;
       })
       .finally(() => {
-        this.channelMediaLoadPromises.delete(loadKey);
+        if (this.channelMediaLoadPromises.get(loadKey) === loadPromise) this.channelMediaLoadPromises.delete(loadKey);
       });
 
     this.channelMediaLoadPromises.set(loadKey, loadPromise);
 
     return loadPromise.then(response => this.cloneChannelMediaResponse(response));
+  }
+
+  private async readConversationMedia(channelID: UUIDv4, cursor?: string, limit = 24): Promise<ListChannelMediaResponse> {
+    const boundary = cursor?.match(/^([1-9]\d*)(?::(\d+))?$/);
+    if ((cursor && !boundary) || !Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid media page.');
+    let before = boundary?.[1] ?? null;
+    let offset = Number(boundary?.[2] ?? 0);
+    const host = centralHost();
+    const controller = new AbortController();
+    const options = {signal:controller.signal};
+    this.centralMediaReads.add(controller);
+    try {
+      const {identityId} = await host.server.session(options);
+      const items: ChannelMediaItem[] = [];
+      do {
+        const history = await host.message.history({scopeId:channelID, before}, options);
+        if (history.scopeId !== channelID) throw new Error('Invalid conversation history.');
+        for (const row of history.messages.slice().reverse()) {
+          const resumeBefore = String(BigInt(row.sequence) + 1n);
+          const start = before === resumeBefore ? offset : 0;
+          for (let i = start; i < row.attachments.length; i++) {
+            if (items.length === limit) return {items, cursor:`${resumeBefore}:${i}`};
+            const id = row.attachments[i];
+            const file = await host.file.description(id, options);
+            if (file.fileId !== id || file.scopeId !== channelID) throw new Error('Invalid conversation attachment.');
+            if (!(ACCEPTED_MEDIA_MIME_TYPES as readonly string[]).includes(file.mimeType)) continue;
+            if (row.acceptedAtMs == null) throw new Error('Attachment history is still synchronizing.');
+            items.push({
+              ...this.createMediaAsset({mediaID:id, url:'', mimeType:file.mimeType, fileSizeBytes:file.plaintextBytes, uploadStatus:'ready'}),
+              channelID, messageID:toUUIDv7(row.operationId), createdAt:toEpochSecond(Math.floor(row.acceptedAtMs / 1000)) as EpochSecond,
+              ...(row.anonymous ? {} : {userID:toUUID(row.authorIdentity)}),
+              isAnonymous:row.anonymous, isOwnMessage:row.anonymous ? row.anonymousOwned : row.authorIdentity === identityId,
+            });
+          }
+        }
+        const next = history.nextBefore ?? null;
+        if (next && before && BigInt(next) >= BigInt(before)) throw new Error('Invalid conversation history cursor.');
+        before = next;
+        offset = 0;
+      } while (before && !items.length);
+      return {items, cursor:before};
+    } finally {
+      this.centralMediaReads.delete(controller);
+    }
   }
 
   async APIDeleteMediaAsset(

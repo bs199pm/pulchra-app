@@ -92,8 +92,8 @@ import {
 } from '@shared/components/profile-posts/profile-posts';
 
 interface ProfileHeaderDetails {
-  followers: number;
-  following: number;
+  followers?: number;
+  following?: number;
 }
 
 type ProfileContentTab = 'chat' | 'posts';
@@ -840,14 +840,16 @@ export class UserProfileComponent {
   readonly roles = computed<readonly UserProfileRole[]>(() => this.user()?.roles ?? []);
 
   readonly profileDetails = computed<ProfileHeaderDetails>(() => ({
-    followers: this.followSummary()?.followerCount ?? 0,
-    following: this.followSummary()?.followingCount ?? 0,
+    followers: this.followSummary()?.followerCount,
+    following: this.followSummary()?.followingCount,
   }));
 
   private readonly loadFollowSummary = effect(() => {
     const session = this.apiService.sessionToken();
     const authenticated = this.loginService.authenticated();
     const userID = this.validUserID();
+    const own = this.isOwnProfile();
+    if (own) this.followService.ownFollowRevision();
     // Delivery acknowledgements can restore remote access after local unblock.
     if (userID) this.blockService.statusFor(userID);
     const privateProfile = this.profilePrivate();
@@ -861,7 +863,8 @@ export class UserProfileComponent {
       return;
     }
 
-    void this.followService.getFollowSummary(userID).then(
+    const load = own ? this.followService.getFollowSummary(userID, {force: true}) : this.followService.getFollowSummary(userID);
+    void load.then(
       (summary) => {
         if (session === this.apiService.sessionToken() && sequence === this.followLoadSequence) {
           this.followSummary.set(summary);
@@ -1149,7 +1152,7 @@ export class UserProfileComponent {
         return;
       }
 
-      this.followSummary.set(summary);
+      if (summary.userID === profileUserID) this.followSummary.set(summary);
       this.patchFollowList('followers', {
         items: this.followList('followers').items.filter(
           (item) => item.userID !== followerUserID,

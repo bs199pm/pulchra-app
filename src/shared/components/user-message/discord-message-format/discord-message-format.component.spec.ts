@@ -10,6 +10,9 @@ import {MediaService} from '@core/services/media.service';
 import {CommunityAdminClient} from '@core/services/community-admin-client';
 import {ContributionService} from '@core/services/contribution.service';
 import {FollowService} from '@core/services/follow.service';
+import {ApiService} from '@core/services/api.service';
+import {LoginService} from '@core/services/login.service';
+import {RealtimeService} from '@core/services/realtime.service';
 import {PresenceService} from '@core/services/presence.service';
 import {BlockService} from '@core/services/block.service';
 import {UserService as AccountUserService} from '@core/services/user.service';
@@ -325,6 +328,46 @@ describe('DiscordMessageFormat', () => {
     const card = document.querySelector<HTMLElement>('.mini-profile')!;
     expect(card.querySelector('.bot-indicator')).toBeTruthy();
     expect(card.querySelector('[aria-label="Profile actions"]')).toBeNull();
+  });
+
+  it('shows the new Following count when reopening my card after following another author', async () => {
+    const viewer = 'pid_' + 'a'.repeat(52);
+    const author = 'pid_' + 'b'.repeat(51) + 'a';
+    let following = false;
+    const summary = (userID: string) => ({follow: {userID, isFollowing: following && userID === author,
+      followerCount: Number(following && userID === author), followingCount: Number(following && userID === viewer)}});
+    TestBed.overrideProvider(ApiService, {useValue: {
+      sessionChanged: new Subject(),
+      get: async (route: string) => summary(route.split('/')[2]),
+      post: async () => { following = true; return summary(author); },
+    }});
+    TestBed.overrideProvider(RealtimeService, {useValue: {onEvent: () => new Subject()}});
+    TestBed.overrideProvider(LoginService, {useValue: {authStateChanges: new Subject()}});
+    TestBed.overrideProvider(FollowService, {useFactory: () => new FollowService()});
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({userID: viewer, username: 'viewer'}),
+      getUserByID: () => undefined,
+    }});
+    TestBed.overrideProvider(PostService, {useValue: {list: async () => ({items: []})}});
+    const openCard = async (userID: string) => {
+      const fixture = TestBed.createComponent(DiscordMessageFormat);
+      fixture.componentRef.setInput('message', {...message, userID});
+      await fixture.whenStable();
+      fixture.nativeElement.querySelector('button[aria-label^="Show profile for "]').click();
+      await fixture.whenStable();
+      return fixture;
+    };
+    const stats = () => document.querySelector('.mini-profile .profile-stats')!.textContent;
+    const own = await openCard(viewer);
+    expect(stats()).toContain('0 Following');
+    own.destroy();
+    const other = await openCard(author);
+    document.querySelector<HTMLButtonElement>('.mini-profile button[aria-label="Follow"]')!.click();
+    await other.whenStable();
+    expect(stats()).toContain('1 Followers');
+    other.destroy();
+    await openCard(viewer);
+    expect(stats()).toContain('1 Following');
   });
 
   it('offers icon actions for the selected mini profile and confirms blocking', async () => {

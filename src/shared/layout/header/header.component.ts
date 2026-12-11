@@ -9,7 +9,7 @@ import {NavigationEnd, Router, RouterLink, RouterLinkActive} from '@angular/rout
 import {toObservable, toSignal} from '@angular/core/rxjs-interop';
 import {distinctUntilChanged, filter, map, of, switchMap, timer} from 'rxjs';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper} from '@ng-icons/lucide';
+import {lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmBadgeImports} from '@spartan-ng/helm/badge';
 import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
@@ -28,12 +28,13 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
 @Component({
   selector: 'site-header',
   imports: [UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
-  providers: [provideIcons({lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper})],
+  providers: [provideIcons({lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer})],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SiteHeader {
+  protected readonly canConfigureServers = !!window.pulchraDesktop?.serverList;
   readonly content = inject(HeaderContent);
   private readonly router = inject(Router);
   private readonly routeUrl = toSignal(

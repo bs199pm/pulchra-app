@@ -1,3 +1,4 @@
+import {voiceHistoryEvents} from '../channel-voice-history';
 import {ChannelService} from '@core/services/channel.service';
 import {EMPTY} from 'rxjs';
 import {Component, input, output, signal} from '@angular/core';
@@ -38,6 +39,16 @@ function post(id: string, createdAtMs?: number): BoardMessage {
 }
 
 describe('Message day events', () => {
+  it('keeps voice events accountless and measures duration from the start', () => {
+    const call = {id: 'call_1', starter: 'alex', startedMs: 1000, endedMs: null};
+    const name = (id: string) => id === 'alex' ? 'Alex' : undefined;
+    const active = voiceHistoryEvents([call], name);
+    expect(active.map(row => row.text)).toEqual(['Alex started a voice chat']);
+    const ended = voiceHistoryEvents([{...call, endedMs: 241000}], name);
+    expect(ended.map(row => row.text)).toEqual(['Alex started a voice chat', 'Voice chat ended after 4 minutes']);
+    expect(ended.map(row => row.createdAtMs)).toEqual([1000, 241000]);
+    expect(ended.every(row => !('userID' in row))).toBe(true);
+  });
   it('does not navigate back to messages when a send completes after leaving the tab', () => {
     TestBed.configureTestingModule({providers: [{provide: ChannelService, useValue: {cacheInvalidated: EMPTY}},
       {provide: MessageBoardService, useValue: {}}]});

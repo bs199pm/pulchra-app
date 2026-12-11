@@ -10,7 +10,7 @@
   @if (showHeader) {
     <channel-header [activePage]="displayedPage()" [pages]="channelPages" (pageChange)="setCurrentPage($event)">
       <ng-content select="[channelLeadingAction]" />
-      @if (participants.peerUserID(); as userID) {
+      @if (headerPeerUserID(); as userID) {
         <user-display class="channel-header-user-display" [userID]="userID"
           [clickable]="false" [showUsername]="false" [profilePictureSize]="28" />
       } @else {

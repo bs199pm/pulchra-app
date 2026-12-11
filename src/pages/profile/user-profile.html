@@ -137,7 +137,7 @@
                 aria-label="View following"
                 (click)="openFollowList('following')"
               >
-                <span class="stat-value">{{ profileDetails().following | number: '1.0-0' }}</span>
+                <span class="stat-value">{{ (profileDetails().following | number: '1.0-0') ?? '—' }}</span>
                 <span class="stat-label">Following</span>
               </button>
               <button
@@ -149,7 +149,7 @@
                 aria-label="View followers"
                 (click)="openFollowList('followers')"
               >
-                <span class="stat-value">{{ profileDetails().followers | number: '1.0-0' }}</span>
+                <span class="stat-value">{{ (profileDetails().followers | number: '1.0-0') ?? '—' }}</span>
                 <span class="stat-label">Followers</span>
               </button>
               <button hlmBtn type="button" variant="ghost" size="sm" class="stat-item stat-item--contributions profile-stat-trigger"

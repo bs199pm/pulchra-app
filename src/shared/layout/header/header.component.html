@@ -5,7 +5,7 @@
       aria-label="Open communities" hlmTooltip="Your communities" position="bottom">
       <img class="site-logo" src="/logo-colorized.png" alt="Pulchra" />
     </button>
-    <hlm-sheet-content *hlmSheetPortal class="navigation-sheet community-sheet" [showCloseButton]="false">
+    <hlm-sheet-content *hlmSheetPortal class="app-theme navigation-sheet community-sheet" [showCloseButton]="false">
       <div hlmSheetHeader class="community-sheet-heading">
         <h2 hlmSheetTitle>
           <a hlmBtn variant="ghost" class="community-hub-link" routerLink="/community-hub" routerLinkActive="account-link-active"
@@ -34,7 +34,7 @@
             [cdkDropListDisabled]="boards.prototype.busy() || !communityOrder.ready() || communityOrder.saving()"
             (cdkDropListDropped)="reorderCommunities($event)">
             @for (community of joinedCommunities(); track community.community_id) {
-              <li cdkDrag [cdkDragData]="community.community_id" [cdkDragStartDelay]="350" cdkDragLockAxis="y"
+              <li cdkDrag cdkDragPreviewClass="app-theme" [cdkDragData]="community.community_id" [cdkDragStartDelay]="350" cdkDragLockAxis="y"
                 (cdkDragStarted)="suppressCommunityClick = true">
                 <button hlmBtn type="button" variant="ghost" class="community-sheet-entry"
                   [attr.aria-current]="isCommunityOpen(community) ? 'true' : null"
@@ -162,7 +162,7 @@
         <ng-icon name="lucideUserRound" />
       }
     </button>
-    <hlm-sheet-content *hlmSheetPortal class="navigation-sheet account-sheet" [showCloseButton]="false">
+    <hlm-sheet-content *hlmSheetPortal class="app-theme navigation-sheet account-sheet" [showCloseButton]="false">
       <div hlmSheetHeader class="account-sheet-heading">
         <h2 hlmSheetTitle class="visually-hidden">Account menu</h2>
         <p hlmSheetDescription class="visually-hidden">Profile, messages, notifications, your feed, and account controls.</p>
@@ -213,6 +213,11 @@
         </nav>
       </div>
       <div hlmSheetFooter class="account-sheet-footer">
+        @if (canConfigureServers) {
+          <a hlmBtn variant="ghost" routerLink="/server-configuration" [state]="{fromAccountMenu: true}" (click)="accountSheet.close()">
+            <ng-icon name="lucideServer" aria-hidden="true" /> Configure Servers
+          </a>
+        }
         <button hlmBtn type="button" variant="destructive" class="switch-account"
           (click)="accountSheet.close(); switchAccount()">
           <ng-icon name="lucideLogOut" /> {{ accountActionLabel() }}

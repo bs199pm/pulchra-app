@@ -11,6 +11,8 @@ export const routes: Routes = [
     import('@pages/community-invite-preview/community-invite-preview.component').then(module => module.CommunityInvitePreview)},
   // The shell owns the account screen and keeps protected outlets unmounted.
   {path: 'login', title: 'Sign in - Pulchra', children: []},
+  {path: 'server-configuration', title: 'Server configuration - Pulchra', loadComponent: () =>
+    import('@pages/login/server-settings').then(module => module.ServerConfigurationRoute)},
   {
     path: 'notifications',
     title: 'Notifications - Pulchra',

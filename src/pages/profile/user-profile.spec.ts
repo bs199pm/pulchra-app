@@ -50,6 +50,7 @@ describe('UserProfileComponent', () => {
   let currentUser: ReturnType<typeof signal<User | null>>;
   let permissionRoles: ReturnType<typeof signal<readonly string[]>>;
   let getFollowSummary: ReturnType<typeof vi.fn>;
+  let actualFollows: FollowService | undefined;
   let followUser: ReturnType<typeof vi.fn>;
   let unfollowUser: ReturnType<typeof vi.fn>;
   let removeFollower: ReturnType<typeof vi.fn>;
@@ -68,6 +69,7 @@ describe('UserProfileComponent', () => {
   let communityRealtime: ReturnType<typeof signal<CommunityRealtimeProfile[]>>;
 
   beforeEach(() => {
+    actualFollows = undefined;
     communityRealtime = signal<CommunityRealtimeProfile[]>([]);
     authenticated = signal(true);
     sessionToken = signal('account:1');
@@ -135,7 +137,7 @@ describe('UserProfileComponent', () => {
       imports: [UserProfileComponent],
       providers: [
         {provide: ApiService, useValue: {sessionToken, sessionChanged: new Subject<void>(), get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({})}},
-        {provide: LoginService, useValue: {authenticated}},
+        {provide: LoginService, useValue: {authenticated, authStateChanges: EMPTY}},
         {provide: PrototypeCoordinator, useValue: {communityRealtime, previewAutomaticInvite:vi.fn().mockResolvedValue(undefined), automatic:signal({phase:'invite_preview'}), communities:signal([{community_id:'community_' + 'b'.repeat(32), avatar_url:'data:image/png;base64,aWNvbg=='}])}},
         {provide: ContributionService, useValue: {getSummary:getContributionSummary, getBreakdown:getContributionBreakdown}},
         {provide: PostDraftService, useValue: {load: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined), clear: vi.fn().mockResolvedValue(undefined)}},
@@ -171,6 +173,7 @@ describe('UserProfileComponent', () => {
           provide: FollowService,
           useValue: {
             getFollowSummary,
+            ownFollowRevision: () => actualFollows?.ownFollowRevision() ?? 0,
             getCachedFollowSummary: vi.fn().mockReturnValue(undefined),
             followUser,
             unfollowUser,
@@ -698,6 +701,31 @@ describe('UserProfileComponent', () => {
         .querySelector('.profile-actions')
         .classList.contains('profile-actions--own-profile'),
     ).toBe(false);
+  });
+
+  it('refreshes my full profile Following count on entry and after a local follow', async () => {
+    authenticated.set(false);
+    const api = TestBed.inject(ApiService);
+    let following = 0;
+    vi.mocked(api.get).mockImplementation(async () => ({follow: {
+      userID: USER_ID, isFollowing: false, followerCount: 0, followingCount: following,
+    }}));
+    vi.mocked(api.post).mockImplementation(async () => {
+      following++;
+      return {follow: {userID: FOLLOWING_ID, isFollowing: true, followerCount: 1, followingCount: 0}};
+    });
+    const follows = TestBed.runInInjectionContext(() => new FollowService());
+    actualFollows = follows;
+    getFollowSummary.mockImplementation(follows.getFollowSummary.bind(follows));
+    await follows.getFollowSummary(USER_ID);
+    following = 1;
+    authenticated.set(true);
+    await fixture.whenStable();
+    const count = () => fixture.nativeElement.querySelector('[aria-label="View following"] .stat-value')?.textContent;
+    await vi.waitFor(() => expect(count()).toBe('1'));
+    await follows.followUser(FOLLOWING_ID);
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(count()).toBe('2'));
   });
 
   it('loads real counts and toggles a follow on another user profile', async () => {

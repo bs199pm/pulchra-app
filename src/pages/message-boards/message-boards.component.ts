@@ -18,6 +18,7 @@ import {CommunityRulesGateComponent} from '@shared/components/community-rules-ga
 import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, Injector, linkedSignal, OnDestroy, resource, signal, untracked, viewChild} from '@angular/core';
 import {ChannelNotificationPreferencesService, NOTIFICATION_MUTE_DURATIONS} from '@core/services/channel-notification-preferences.service';
 import {CdkDrag, CdkDragDrop, CdkDropList, moveItemInArray} from '@angular/cdk/drag-drop';
+import {CdkScrollable} from '@angular/cdk/scrolling';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
@@ -65,6 +66,7 @@ const VIEW_QUERY_PARAM = 'view';
     RouterLink,
     CdkDrag,
     CdkDropList,
+    CdkScrollable,
     NgIcon,
     HlmAlertDialogImports,
     HlmButtonImports,
