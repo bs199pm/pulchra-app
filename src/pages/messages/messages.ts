@@ -127,6 +127,7 @@ export class MessagesComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly sidebarService = inject(HlmSidebarService);
+  protected readonly requestedRecipient = signal<UserID | undefined>(undefined);
   private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
 
   constructor() {
@@ -141,8 +142,10 @@ export class MessagesComponent implements OnDestroy {
       .pipe(takeUntilDestroyed())
       .subscribe(queryParams => {
         const recipient = queryParams.get('recipient');
+        this.requestedRecipient.set(undefined);
         if (recipient && /^pid_[a-z2-7]{51}[aq]$/.test(recipient) && recipient !== this.userService.myUser()?.userID) {
           const userID = toUUID(recipient);
+          this.requestedRecipient.set(userID);
           const cached = this.userService.getUserByID(userID);
           this.selectedUsers.set([cached ?? {userID}]);
           if (!cached) {
@@ -171,6 +174,18 @@ export class MessagesComponent implements OnDestroy {
 
     effect(() => {
       if (this.directMessageStarterOpen()) {
+        const recipient = this.requestedRecipient();
+        const selected = this.selectedUserIDs();
+        if (recipient && selected.length === 1 && selected[0] === recipient) {
+          const existing = this.findDirectPeerChannel(this.channelService.dmChannels(), recipient);
+          if (existing) {
+            untracked(() => {
+              this.selectedUsers.set([]);
+              this.handleChannelSelect(existing);
+            });
+            return;
+          }
+        }
         this.channelService.clearSelectedChannel();
         return;
       }
@@ -244,7 +259,7 @@ export class MessagesComponent implements OnDestroy {
   }
 
   private openMobileSidebarOnEntry(): void {
-    if (this.sidebarService.isMobile() && !this.directMessageStarterOpen()) {
+    if (this.sidebarService.isMobile() && !this.directMessageStarterOpen() && !this.selectedChannelIDQueryParam()) {
       this.sidebarService.setOpenMobile(true);
     }
   }
@@ -428,6 +443,11 @@ export class MessagesComponent implements OnDestroy {
     }
   }
 
+  private findDirectPeerChannel(channels: readonly Channel[], recipient: UserID): Channel | undefined {
+    const viewer = this.userService.myUser()?.userID;
+    return channels.find(channel => this.channelService.directMessagePictureUserID(channel, viewer) === recipient);
+  }
+
   private async existingDirectMessageWithUser(
     userID: UserID
   ): Promise<Channel | undefined> {
@@ -438,6 +458,8 @@ export class MessagesComponent implements OnDestroy {
 
     const directMessages = this.channelService.channels()
       .filter(channel => channel.kind === 'dm' && channel.dmType === 'direct');
+    const known = this.findDirectPeerChannel(directMessages, userID);
+    if (known) return known;
     await Promise.all(
       directMessages.map(channel =>
         this.channelService.loadChannelMembersFromApi(channel.channelID)
@@ -467,6 +489,7 @@ export class MessagesComponent implements OnDestroy {
     return this.router.navigate([], {
       relativeTo: this.route,
       queryParams: this.route.snapshot.queryParamMap.has('recipient') ? {...queryParams, recipient: null} : queryParams,
+      replaceUrl: this.route.snapshot.queryParamMap.has('recipient'),
       queryParamsHandling: 'merge'
     });
   }

@@ -1,3 +1,4 @@
+import {CurrentServerSummary} from '@pages/login/server-status';
 import {UpdateButton} from '@shared/components/update-button/update-button';
 import {DesktopWindowService} from '@core/services/desktop-window.service';
 import {NgTemplateOutlet} from '@angular/common';
@@ -27,7 +28,7 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
 
 @Component({
   selector: 'site-header',
-  imports: [UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
+  imports: [CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
   providers: [provideIcons({lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer})],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',

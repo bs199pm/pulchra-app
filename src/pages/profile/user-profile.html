@@ -137,7 +137,7 @@
                 aria-label="View following"
                 (click)="openFollowList('following')"
               >
-                <span class="stat-value">{{ (profileDetails().following | number: '1.0-0') ?? '—' }}</span>
+                <span class="stat-value">{{ (profileDetails().following | number: '1.0-0') ?? 'â€”' }}</span>
                 <span class="stat-label">Following</span>
               </button>
               <button
@@ -149,12 +149,12 @@
                 aria-label="View followers"
                 (click)="openFollowList('followers')"
               >
-                <span class="stat-value">{{ (profileDetails().followers | number: '1.0-0') ?? '—' }}</span>
+                <span class="stat-value">{{ (profileDetails().followers | number: '1.0-0') ?? 'â€”' }}</span>
                 <span class="stat-label">Followers</span>
               </button>
               <button hlmBtn type="button" variant="ghost" size="sm" class="stat-item stat-item--contributions profile-stat-trigger"
                 aria-label="View contributions" (click)="contributionDialogState.set('open')">
-                <span class="stat-value">{{ contributionSummary() ? (contributionSummary()!.total | number: '1.0-0') : '—' }}</span>
+                <span class="stat-value">{{ contributionSummary() ? (contributionSummary()!.total | number: '1.0-0') : 'â€”' }}</span>
                 <span class="stat-label">Contributions</span>
               </button>
             </div>
@@ -192,6 +192,7 @@
               variant="secondary"
               size="sm"
               aria-label="Send a direct message"
+              [disabled]="!validUserID()"
               (click)="openDirectMessages()"
             >
               <ng-icon name="lucideMessageCircle" />
@@ -685,7 +686,7 @@
                 </button>
               </div>
             </div>
-          } @else if (followersList.loaded && followersList.items.length === 0) {
+          } @else if (followersList.loaded && !followersList.cursor && followersList.items.length === 0) {
             <div hlmEmpty class="follow-list-empty">
               <div hlmEmptyHeader>
                 <p hlmEmptyTitle>No followers yet</p>
@@ -734,16 +735,8 @@
                     </div>
                   </div>
                 }
-              } @else if (followersList.cursor) {
-                <button
-                  hlmBtn
-                  type="button"
-                  variant="outline"
-                  [disabled]="followersList.loadingMore"
-                  (click)="loadMoreFollows('followers')"
-                >
-                  Load more
-                </button>
+              } @else if (followersList.cursor && activeFollowTab() === 'followers') {
+                <div #followContinuation class="follow-list-continuation" aria-hidden="true"></div>
               }
             </div>
           }
@@ -775,7 +768,7 @@
                 </button>
               </div>
             </div>
-          } @else if (followingList.loaded && followingList.items.length === 0) {
+          } @else if (followingList.loaded && !followingList.cursor && followingList.items.length === 0) {
             <div hlmEmpty class="follow-list-empty">
               <div hlmEmptyHeader>
                 <p hlmEmptyTitle>Not following anyone yet</p>
@@ -807,16 +800,8 @@
                     </div>
                   </div>
                 }
-              } @else if (followingList.cursor) {
-                <button
-                  hlmBtn
-                  type="button"
-                  variant="outline"
-                  [disabled]="followingList.loadingMore"
-                  (click)="loadMoreFollows('following')"
-                >
-                  Load more
-                </button>
+              } @else if (followingList.cursor && activeFollowTab() === 'following') {
+                <div #followContinuation class="follow-list-continuation" aria-hidden="true"></div>
               }
             </div>
           }

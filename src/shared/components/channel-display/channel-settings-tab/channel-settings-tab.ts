@@ -2,14 +2,14 @@ import {
   Component,
   EventEmitter,
   Input,
-  OnChanges,
-  Output,
-  SimpleChanges,
-  signal
+  Output
 } from '@angular/core';
 
 import type { DMType } from '@core/services/channel.service';
-import { GoogleIconComponent } from '../../google-icon/google-icon';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideChevronRight, lucideUserRound, lucideUsersRound, lucideUpload, lucideTrash2 } from '@ng-icons/lucide';
+import { UserDisplayComponent } from '../../user-display/user-display';
+import type { UserID } from '@core/services/user.service';
 import { MediaDisplayComponent } from '../../media-display/media-display';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -18,20 +18,20 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
-import { HlmTabsImports } from '@spartan-ng/helm/tabs';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 
 import { ChannelPermissionsEditorComponent } from '../channel-permissions-editor/channel-permissions-editor';
 
 export type DirectMessageSettingsAction = 'ignore' | 'leave';
-export type ChannelSettingsSection = 'general' | 'access' | 'conversation';
 
 @Component({
   selector: 'channel-settings-tab',
   templateUrl: './channel-settings-tab.html',
-  styleUrl: './channel-settings-tab.css',
+  styleUrls: ['./channel-settings-tab.component.scss', './channel-settings-tab.css'],
+  providers: [provideIcons({lucideChevronRight, lucideUserRound, lucideUsersRound, lucideUpload, lucideTrash2})],
   imports: [
-    GoogleIconComponent,
+    NgIcon,
+    UserDisplayComponent,
     MediaDisplayComponent,
     ChannelPermissionsEditorComponent,
     HlmAlertImports,
@@ -41,13 +41,13 @@ export type ChannelSettingsSection = 'general' | 'access' | 'conversation';
     HlmInputImports,
     HlmSpinnerImports,
     HlmSwitchImports,
-    HlmTabsImports,
     HlmTextareaImports,
   ],
 })
-export class ChannelSettingsTabComponent implements OnChanges {
+export class ChannelSettingsTabComponent {
   @Input() channelSelected = false;
   @Input() channelID?: string;
+  @Input() peerUserID?: UserID;
   @Input() board = false;
   @Input() permissionsEditable = false;
   @Input() editable = false;
@@ -84,22 +84,11 @@ export class ChannelSettingsTabComponent implements OnChanges {
   @Output() readonly callingEnabledChange = new EventEmitter<boolean>();
   @Output() readonly anonymousModeChange = new EventEmitter<boolean>();
   @Output() readonly nsfwChange = new EventEmitter<boolean>();
+  @Output() readonly discardChanges = new EventEmitter<void>();
   @Output() readonly settingsSubmit = new EventEmitter<Event>();
   @Output() readonly channelDelete = new EventEmitter<void>();
   @Output() readonly directMessageIgnore = new EventEmitter<void>();
   @Output() readonly groupDirectMessageLeave = new EventEmitter<void>();
-
-  readonly activeSection = signal<ChannelSettingsSection>('general');
-
-  ngOnChanges(changes: SimpleChanges): void {
-    if (changes['channelID'] || changes['channelSelected']) {
-      this.activeSection.set(this.firstAvailableSection());
-      return;
-    }
-    if (!this.sectionAvailable(this.activeSection())) {
-      this.activeSection.set(this.firstAvailableSection());
-    }
-  }
 
   generalAvailable(): boolean {
     return this.editable || this.deletable;
@@ -115,30 +104,5 @@ export class ChannelSettingsTabComponent implements OnChanges {
 
   settingsAvailable(): boolean {
     return this.generalAvailable() || this.accessAvailable() || this.conversationAvailable();
-  }
-
-  activateSection(section: string): void {
-    if (this.sectionAvailable(section)) {
-      this.activeSection.set(section);
-    }
-  }
-
-  private firstAvailableSection(): ChannelSettingsSection {
-    if (this.generalAvailable()) {
-      return 'general';
-    }
-    if (this.accessAvailable()) {
-      return 'access';
-    }
-    if (this.conversationAvailable()) {
-      return 'conversation';
-    }
-    return 'general';
-  }
-
-  private sectionAvailable(section: string): section is ChannelSettingsSection {
-    return (section === 'general' && this.generalAvailable())
-      || (section === 'access' && this.accessAvailable())
-      || (section === 'conversation' && this.conversationAvailable());
   }
 }

@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, Injectable, input, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, Injectable, inject, input, signal} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideCheck, lucideEllipsis, lucideX} from '@ng-icons/lucide';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
@@ -46,4 +46,34 @@ export class ServerStatuses {
 })
 export class ServerStatusIcon {
   readonly status = input<string>();
+}
+
+// The account sheet creates this view on open, so each visit reads the active
+// desktop server and checks only that server's reachability.
+@Component({
+  selector: 'current-server-summary',
+  imports: [ServerStatusIcon],
+  providers: [ServerStatuses],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {class: 'ml-auto inline-flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground'},
+  template: `
+    @if (url) {
+      <span class="truncate" [title]="nickname()">{{ nickname() }}</span>
+      <server-status-icon [status]="statuses.values()[url]" />
+    }`,
+})
+export class CurrentServerSummary {
+  private readonly desktop = window.pulchraDesktop;
+  protected readonly url = this.desktop?.currentServer ? this.desktop.currentServer() : this.desktop?.server;
+  protected readonly nickname = signal('Saved server');
+  protected readonly statuses = inject(ServerStatuses);
+
+  async ngOnInit(): Promise<void> {
+    if (!this.url) return;
+    if (this.desktop?.serverStatus) void this.statuses.check(this.url);
+    else this.statuses.set(this.url, 'Unavailable');
+
+    const entries = await this.desktop?.serverList?.().catch(() => []);
+    this.nickname.set(entries?.find(entry => entry.url === this.url)?.nickname || 'Saved server');
+  }
 }

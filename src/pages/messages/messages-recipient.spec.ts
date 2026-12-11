@@ -25,7 +25,7 @@ it('opens the DM starter with the mini profile recipient selected', async () => 
     {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
     {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
     {provide: AccountPresenceService, useValue: {}},
-    {provide: ChannelService, useValue: {hasUnreadChannels: () => false, selectedChannel: () => undefined, clearSelectedChannel: vi.fn()}},
+    {provide: ChannelService, useValue: {dmChannels: () => [], hasUnreadChannels: () => false, selectedChannel: () => undefined, clearSelectedChannel: vi.fn()}},
     {provide: UserService, useValue: {myUser: () => undefined, getUserByID: () => undefined, getUserProfile}},
   ]});
   TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent]}, add: {imports: [EmptyChannelList]}});

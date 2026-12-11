@@ -431,6 +431,22 @@ export class UserProfileComponent {
     followers: { ...EMPTY_FOLLOW_LIST },
     following: { ...EMPTY_FOLLOW_LIST },
   });
+  private readonly followContinuation = viewChild<ElementRef<HTMLElement>>('followContinuation');
+  private readonly observeFollowContinuation = afterRenderEffect(onCleanup => {
+    const tab = this.activeFollowTab();
+    const cursor = this.followList(tab).cursor;
+    const target = this.followContinuation()?.nativeElement;
+    if (!target || !cursor || this.followDialogState() !== 'open' || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) && this.followContinuation()?.nativeElement === target
+          && this.activeFollowTab() === tab && this.followList(tab).cursor === cursor && this.followDialogState() === 'open') {
+        this.loadMoreFollows(tab);
+      }
+    }, {root: target.closest('.follow-list-panel'), rootMargin: '0px 0px 96px'});
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  });
   readonly followLoadingPlaceholders = [0, 1, 2, 3, 4];
   readonly followLoadingMorePlaceholders = [0, 1];
   readonly userID = toSignal(
@@ -682,7 +698,8 @@ export class UserProfileComponent {
   }
 
   openDirectMessages(): void {
-    void this.router.navigate(['/a/dm']);
+    const recipient = this.validUserID();
+    if (recipient) void this.router.navigate(['/a/dm'], {queryParams: {recipient}});
   }
 
   openPostComposer(): void {

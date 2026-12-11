@@ -85,6 +85,9 @@
                 ></button>
             </channel-display>
         }
+        @else if (requestedRecipient() && inboxLoading()) {
+            <p role="status" class="p-3 text-sm">Opening conversation&#8230;</p>
+        }
         @else {
             <button
                 hlmSidebarTrigger

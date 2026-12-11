@@ -210,13 +210,13 @@ export class ApiService {
       linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),attachmentIDs:row.attachments,isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
   }
 
-  private conversationChannel(scopeId:string,name:string,state:Awaited<ReturnType<ReturnType<typeof centralHost>['conversation']['state']>>,own:string){
+  private conversationChannel(scopeId:string,name:string,state:Awaited<ReturnType<ReturnType<typeof centralHost>['conversation']['state']>>,own:string,requestedPeerIdentity?:string|null){
     const member=state.members.find(row=>row.identityId===own);
     if(!member)throw new ApiError('Invalid conversation membership.',502,'invalid_response','/channels',null);
     return {channelID:scopeId,kind:'dm',dmType:state.kind,name,creationTimestamp:null,position:0,
       restricted:true,callingEnabled:false,anonymousMode:false,nsfw:false,
       ...(state.kind==='direct'
-        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??null}
+        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??requestedPeerIdentity??null}
         : {groupPictureUserIDs:state.members.slice(0,4).map(row=>row.identityId)}),
       ownerUserID:state.members.find(row=>row.role==='owner')?.identityId,
       currentUserAccepted:member.accepted,...(member.ignoredAt==null?{}:{currentUserIgnoredAtMessageSequence:Number(member.ignoredAt)}),
@@ -557,10 +557,10 @@ export class ApiService {
       const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions);
       let after='';
       for(let pageNumber=0;pageNumber<64;pageNumber++){
-        const page=await host.conversation.list({after},requestOptions);
+        const page=await host.conversation.list({after,includeRequestedPeer:true},requestOptions);
         options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
         const item=page.items.find(row=>row.scopeId===conversationDetail[1]);
-        if(item)return {channel:this.conversationChannel(item.scopeId,item.name,item.state,own)} as T;
+        if(item)return {channel:this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity)} as T;
         if(!page.next)throw new ApiError('Conversation unavailable.',404,'not_found',route,null);
         after=page.next;
       }
@@ -716,10 +716,10 @@ export class ApiService {
     if(route==='/channels'&&method==='GET'&&query.get('kind')==='dm'){
       const host=centralHost(),requestOptions={signal:options.signal};
       const own=await this.ownIdentity(requestOptions);
-      const page=await host.conversation.list({after:query.get('cursor')??''},requestOptions);
+      const page=await host.conversation.list({after:query.get('cursor')??'',includeRequestedPeer:true},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const items=[];
-      for(const item of page.items){const messages=await host.conversation.messages(item.scopeId,requestOptions);items.push({...this.conversationChannel(item.scopeId,item.name,item.state,own),latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')});}
+      for(const item of page.items){const messages=await host.conversation.messages(item.scopeId,requestOptions);items.push({...this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity),latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')});}
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       return {items,cursor:page.next} as T;
     }

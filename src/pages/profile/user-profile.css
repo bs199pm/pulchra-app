@@ -430,7 +430,7 @@
   width: min(48rem, calc(100dvw - 2rem));
   min-width: 0;
   max-width: min(48rem, calc(100dvw - 2rem));
-  max-height: min(42rem, calc(100dvh - 2rem));
+  height: min(32rem, calc(100dvh - 2rem));
   overflow: hidden;
 }
 
@@ -527,8 +527,12 @@
   gap: 0.5rem;
 }
 
+.follow-list-continuation {
+  height: 1px;
+}
+
 .follow-list-empty {
-  min-height: 20rem;
+  min-height: 100%;
 }
 
 @media (max-width: 768px) {

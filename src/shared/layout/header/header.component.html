@@ -105,7 +105,7 @@
                   } @else { {{ community.community_name.slice(0, 1).toUpperCase() }} }
                 </span>
                 <span class="community-sheet-name">{{ community.community_name }}
-                  <span class="community-sheet-status">{{ community.approval_required ? 'Awaiting approval' : 'Joining community…' }}</span>
+                  <span class="community-sheet-status">{{ community.approval_required ? 'Awaiting approval' : 'Joining communityâ€¦' }}</span>
                 </span>
                 <button hlmBtn type="button" variant="destructive" size="icon-sm" class="community-sheet-cancel"
                   aria-label="Cancel request" title="Cancel request" [disabled]="boards.prototype.busy()"
@@ -216,6 +216,7 @@
         @if (canConfigureServers) {
           <a hlmBtn variant="ghost" routerLink="/server-configuration" [state]="{fromAccountMenu: true}" (click)="accountSheet.close()">
             <ng-icon name="lucideServer" aria-hidden="true" /> Configure Servers
+            <current-server-summary />
           </a>
         }
         <button hlmBtn type="button" variant="destructive" class="switch-account"

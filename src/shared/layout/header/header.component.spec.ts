@@ -42,8 +42,10 @@ beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
 describe('SiteHeader shared user presentation', () => {
   it('opens Configure Servers from the account footer and goes back to the same channel URL', async () => {
     const origin = '/a/c/garden?channel=general#latest';
-    const serverList = vi.fn().mockResolvedValue([]);
-    vi.stubGlobal('pulchraDesktop', {serverList, savedServers: []});
+    const active = 'https://local.example';
+    const serverList = vi.fn().mockResolvedValue([{url: 'https://other.example', nickname: 'Other'}, {url: active, nickname: 'Pulchra Local'}]);
+    const serverStatus = vi.fn().mockResolvedValue('Reachable');
+    vi.stubGlobal('pulchraDesktop', {currentServer: () => active, serverList, serverStatus, savedServers: []});
     try {
       TestBed.configureTestingModule({providers: [
         provideRouter([{path: 'a/c/:communityId', children: []}, ...routes.filter(r => r.path === 'server-configuration')]),
@@ -62,10 +64,14 @@ describe('SiteHeader shared user presentation', () => {
       header.nativeElement.querySelector('.current-account').click();
       await header.whenStable();
       const link = document.querySelector<HTMLAnchorElement>('.account-sheet-footer a');
-      expect(link?.textContent?.trim()).toBe('Configure Servers');
-      link!.click();
+      expect(link?.textContent).toContain('Configure Servers');
+      await vi.waitFor(() => expect(link?.textContent).toContain('Pulchra Local'));
+      expect(link?.querySelector('[aria-label="Reachable"]')).toBeTruthy();
+      expect(serverStatus.mock.calls).toEqual([[active]]);
+      expect(link?.querySelector('button, a')).toBeNull();
+      link!.querySelector<HTMLElement>('[aria-label="Reachable"]')!.click();
       await vi.waitFor(() => expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Server configuration'));
-      expect(serverList).toHaveBeenCalledOnce();
+      expect(serverList).toHaveBeenCalledTimes(2);
       harness.routeNativeElement!.querySelector<HTMLButtonElement>('main > button')!.click();
       await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(origin));
     } finally {
