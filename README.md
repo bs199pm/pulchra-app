@@ -6,9 +6,9 @@ The app for Pulchra, an experimental communication platform. It provides Windows
 
 ## Desktop releases
 
-The workspace release pipeline builds the Windows x64 installer, Linux x86-64 AppImage and Apple silicon ZIP from the same desktop code and packaged UI. The Mac mini builds over LAN SSH using the SDK-pinned native host and media tools. Install the Mac app by extracting the ZIP and moving Pulchra Desktop.app to a location where your account can replace it. The bundle uses ad-hoc Apple code signing. macOS may require first-open approval.
+On an Apple silicon Mac, open the downloaded DMG, drag **Pulchra Desktop** onto **Applications**, then launch it from Applications. The application uses ad-hoc Apple code signing and macOS may require first-open approval. The release pipeline also supplies the ZIP used by the signed updater.
 
-On Linux, save the AppImage in a directory you own, make it executable with `chmod +x`, and open it from your desktop session. The host uses the session keyring and systemd-logind. The release workstation builds and tests the Linux package in local Docker.
+On Ubuntu, Debian or Linux Mint (x86-64), open the downloaded `.deb` in your package installer, then open Pulchra Desktop from the applications menu. The first launch creates a per-user app copy for signed updates. Other x86-64 Linux distributions can use the portable AppImage: make it executable and open it from your desktop session. The host needs an unlocked desktop keyring and systemd-logind.
 
 All three desktop clients require a Pulchra Desktop ML-DSA-65 signature covering the platform-specific filename, version, byte length, and SHA-256 digest. Updates remain optional and can be applied on restart or on close. Install the first signed-update build from a trusted release to establish the public key.
 

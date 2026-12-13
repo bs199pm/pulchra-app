@@ -151,6 +151,7 @@ def build(version, output):
         if digest(temp/name) != checksum:
             raise ValueError('Mac package transfer checksum mismatch')
         (temp/name).replace(output/name)
+    subprocess.run([sys.executable,'-B',ROOT.parent/'packaging/macos-desktop/dmg.py',output/name],check=True)
 
 
 if __name__ == '__main__':

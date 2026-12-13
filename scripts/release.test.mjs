@@ -216,6 +216,10 @@ test('verified upload publishes exact source, then prunes; retry does not recrea
   await publishBuild(directory, manifest, github);
   const create = calls.find(c => c[1] === 'create');
   assert.equal(create[create.indexOf('--target') + 1], manifest.sourceRevision);
+  const notes=create[create.indexOf('--notes')+1];
+  for(const suffix of ['Windows-x64-Setup.exe','macOS-arm64.dmg','Linux-x64.deb','Linux-x64.AppImage']){
+    assert.ok(notes.includes(`(https://github.com/${repository}/releases/download/v0.1.7/Pulchra-Desktop-0.1.7-${suffix})`));
+  }
   assert.ok(calls.findIndex(c => c[1] === 'edit') < calls.findIndex(c => c.includes('DELETE')));
   assert.deepEqual(calls.filter(c => c.includes('DELETE')).map(c => c.at(-1)), [`repos/${repository}/releases/2`, `repos/${repository}/releases/1`]);
   const uploadCount = calls.filter(c => ['upload','create'].includes(c[1])).length;

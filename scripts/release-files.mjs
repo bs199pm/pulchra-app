@@ -9,7 +9,7 @@ export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export function releaseAssets(version){
   const win=assetName(version,'win32-x64'), mac=assetName(version,'darwin-arm64');
   const linux=assetName(version,'linux-x64');
-  return [win,win+'.blockmap',mac,linux,win+'.sig',mac+'.sig',linux+'.sig','ui-manifest.json'];
+  return [win,win+'.blockmap',mac,linux,win+'.sig',mac+'.sig',linux+'.sig','ui-manifest.json',mac.replace(/\.zip$/,'.dmg'),linux.replace(/\.AppImage$/,'.deb')];
 }
 
 export async function verifyDesktopMedia(directory) {

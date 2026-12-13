@@ -76,6 +76,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
   if (manifest.sourceDirty) throw new Error('A build from uncommitted source cannot be published.');
   const assets = await verifyAssets(directory, manifest,key);
   const tag = `v${manifest.version}`;
+  const download = `https://github.com/${repository}/releases/download/${tag}/Pulchra-Desktop-${manifest.version}-`;
   // GitHub's list endpoints can briefly lag successful create/upload/edit calls.
   // Retry only bounded reads; never repeat a mutation or prune unverified state.
   async function settled(read, ready, message) {
@@ -90,7 +91,13 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
   if (!release) {
     github.gh('release', 'create', tag, '--repo', repository, '--target', manifest.sourceRevision,
       '--draft', '--title', `Pulchra Desktop ${tag}`, '--notes',
-      `Windows x64 installer, Apple silicon ZIP and Linux x64 AppImage. All use ML-DSA-65 update signatures. Source: ${manifest.sourceRevision}. Includes the shared browser interface. Checksums and dependency versions are attached.`);
+      [
+        `[Download for Windows](${download}Windows-x64-Setup.exe). Open the x64 installer.`,
+        `[Download for Mac](${download}macOS-arm64.dmg) (Apple silicon). Open the disk image and drag Pulchra Desktop to Applications.`,
+        `[Download for Linux](${download}Linux-x64.deb) (64-bit Intel/AMD Ubuntu, Debian or Linux Mint). Open the package, select Install, then launch Pulchra Desktop from the applications menu.`,
+        `[Portable Linux AppImage](${download}Linux-x64.AppImage) for other x64 distributions. Make it executable before opening.`,
+        `Updates use ML-DSA-65. Includes the shared browser interface. Checksums and dependency versions are attached. Source commit ${manifest.sourceRevision}.`,
+      ].join('\n\n'));
   }
   // GitHub may not create a draft's Git tag until publication.
   release = await settled(() => github.findRelease(tag), Boolean,
