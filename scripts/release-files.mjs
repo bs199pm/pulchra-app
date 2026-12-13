@@ -1,3 +1,4 @@
+import {assetName} from '../desktop/update-metadata.mjs';
 import {mkdir, readdir, readFile, realpath, lstat, rm, rename} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -5,11 +6,12 @@ import path from 'node:path';
 
 export const repository = 'bs199pm/pulchra-app';
 export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-export async function qualifiedHostBinary(file, expectedHash) {
-  if (!file || !path.isAbsolute(file) || await sha256(file) !== expectedHash)
-    throw new Error('Set PULCHRA_V2_BINARY to the standalone host qualified by the installed SDK.');
-  return file;
+export function releaseAssets(version){
+  const win=assetName(version,'win32-x64'), mac=assetName(version,'darwin-arm64');
+  const linux=assetName(version,'linux-x64');
+  return [win,win+'.blockmap',mac,linux,win+'.sig',mac+'.sig',linux+'.sig','ui-manifest.json'];
 }
+
 export async function verifyDesktopMedia(directory) {
   if (!directory || !path.isAbsolute(directory)) throw new Error('Set PULCHRA_MEDIA_TOOLS to the standalone media-tools directory.');
   const {source, licenseSha256} = JSON.parse(await readFile(new URL('../contracts/desktop-media-tools.json', import.meta.url), 'utf8'));

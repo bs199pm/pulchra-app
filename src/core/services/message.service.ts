@@ -18,6 +18,7 @@ import type {BoardForwardSource} from '../interfaces/message-board';
 import {parseCommunityForwardSource} from './forwarded-message';
 
 export interface Message {
+  pinTarget?: UUIDv7;
   linkPreview?: LinkPreview;
   silentMentions?: boolean;
   messageID?: UUIDv7;
@@ -157,6 +158,7 @@ export interface ForwardMessageRequest {
 }
 
 interface CreateMessageParams {
+  pinTarget?: string;
   linkPreview?: LinkPreview;
   silentMentions?: boolean;
   messageID?: string;
@@ -1033,6 +1035,7 @@ export class MessageService implements OnDestroy {
         ? toUUIDv7(params.messageID)
         : undefined,
       messageSequence: params.messageSequence,
+      ...(params.pinTarget ? {pinTarget:toUUIDv7(params.pinTarget)} : {}),
       channelID: toUUIDv4(params.channelID),
       userID: params.userID !== undefined ? toUUID(params.userID) : undefined,
       ...(isAnonymous ? { isAnonymous: true, isOwnMessage } : {}),
@@ -1548,7 +1551,7 @@ export class MessageService implements OnDestroy {
         if (pending.refresh) {
           if (pending.refreshChannel !== false) await this.channelService?.loadChannelByID(channel, {force: true});
           this.assertCurrentSession(session);
-          for (const message of this.messagesSignal()) if (message.channelID === channel && message.messageID) pending.ids.add(message.messageID);
+          for (const message of this.messagesSignal()) if (message.channelID === channel && message.messageID && !message.pinTarget) pending.ids.add(message.messageID);
           const refreshed=await this.loadChannelMessagePageFromApi(channel);
           for(const message of refreshed.items)if(message.messageID)pending.ids.delete(message.messageID);
         }
@@ -1929,6 +1932,7 @@ export class MessageService implements OnDestroy {
 
     return this.createMessage({
       messageID: message.messageID as string,
+      pinTarget: message.pinTarget,
       ...(message.messageSequence !== undefined
         ? { messageSequence: message.messageSequence as number }
         : {}),
@@ -2221,7 +2225,7 @@ export class MessageService implements OnDestroy {
       toEpochSecond(message.pinnedOn);
     }
 
-    // The central contract verifies pin state without publishing pin actor/time.
+    // The host returns pin attribution in separate history entries.
     if (!message.isPinned || message.channelID.startsWith('scope_')) {
       return;
     }

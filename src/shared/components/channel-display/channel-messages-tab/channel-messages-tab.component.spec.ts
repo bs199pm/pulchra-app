@@ -1,4 +1,12 @@
-import {voiceHistoryEvents} from '../channel-voice-history';
+import {VoiceHistoryEvent} from '../voice-history-event.component';
+import {AccountPresenceService} from '@core/services/account-presence.service';
+import {BlockService} from '@core/services/block.service';
+import {CommunityProfileService} from '@core/services/community-profile.service';
+import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
+import {PresenceService} from '@core/services/presence.service';
+import {UserService} from '@core/services/user.service';
+import {provideRouter} from '@angular/router';
+import {pinHistoryEvent, voiceHistoryEvents} from '../channel-voice-history';
 import {ChannelService} from '@core/services/channel.service';
 import {EMPTY} from 'rxjs';
 import {Component, input, output, signal} from '@angular/core';
@@ -39,15 +47,63 @@ function post(id: string, createdAtMs?: number): BoardMessage {
 }
 
 describe('Message day events', () => {
-  it('keeps voice events accountless and measures duration from the start', () => {
+  it('preserves the call starter separately from message authorship and measures duration from the start', () => {
     const call = {id: 'call_1', starter: 'alex', startedMs: 1000, endedMs: null};
-    const name = (id: string) => id === 'alex' ? 'Alex' : undefined;
-    const active = voiceHistoryEvents([call], name);
-    expect(active.map(row => row.text)).toEqual(['Alex started a voice chat']);
-    const ended = voiceHistoryEvents([{...call, endedMs: 241000}], name);
-    expect(ended.map(row => row.text)).toEqual(['Alex started a voice chat', 'Voice chat ended after 4 minutes']);
+    const active = voiceHistoryEvents([call]);
+    expect(active.map(row => row.text)).toEqual(['started a voice chat.']);
+    const ended = voiceHistoryEvents([{...call, endedMs: 241000}]);
+    expect(ended.map(row => row.text)).toEqual(['started a voice chat.', 'Voice chat ended after 4 minutes.']);
+    expect(ended.map(row => row.starter)).toEqual([call.starter, undefined]);
     expect(ended.map(row => row.createdAtMs)).toEqual([1000, 241000]);
     expect(ended.every(row => !('userID' in row))).toBe(true);
+  });
+  it('renders the voice starter with the account avatar and styled name, and ends with only the duration', async () => {
+    const starter = 'pid_' + 'a'.repeat(52);
+    const member = {userID: starter, displayName: 'alex123'};
+    const profile = {...member, username: 'alex123', displayName: 'Alex',
+      displayNameStyle: {effect: 'solid', colorStop1: '#235adc'}};
+    TestBed.configureTestingModule({providers: [
+      provideRouter([]),
+      {provide: MessageBoardService, useValue: {currentUser: () => member, userByID: () => member}},
+      {provide: UserService, useValue: {myUser: () => profile}},
+      {provide: CommunityProfileService, useValue: {isBot: () => false}},
+      {provide: CommunityRoleIconsService, useValue: {}},
+      {provide: AccountPresenceService, useValue: {}},
+      {provide: PresenceService, useValue: {statusForUser: () => 'online'}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    ]});
+    const [start, end] = voiceHistoryEvents([{id: 'call_1', starter, startedMs: 1000, endedMs: 241000}]);
+    const fixture = TestBed.createComponent(VoiceHistoryEvent);
+    fixture.componentRef.setInput('voiceHistoryEvent', start);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const name = root.querySelector<HTMLElement>('.display-name-fill')!;
+    expect(name.textContent).toBe('Alex');
+    expect(name.style.color).toBe('rgb(35, 90, 220)');
+    const avatar = root.querySelector<HTMLElement>('.pfp')!;
+    expect(avatar).toBeTruthy();
+    const column = root.querySelector('.event-body')!.getBoundingClientRect().left;
+    if (root.getBoundingClientRect().width) {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      expect(column - root.getBoundingClientRect().left).toBeCloseTo(rem + 40 + .75 * rem);
+      expect(avatar.getBoundingClientRect().width).toBe(20);
+    }
+    expect(root.textContent).toContain('started a voice chat.');
+    fixture.componentRef.setInput('voiceHistoryEvent', end);
+    await fixture.whenStable();
+    expect(root.querySelector('user-display')).toBeNull();
+    expect(root.querySelector('.event-body')!.getBoundingClientRect().left).toBe(column);
+    expect(root.textContent?.trim()).toBe('Voice chat ended after 4 minutes.');
+    const selected=vi.fn();
+    fixture.componentInstance.messageSelected.subscribe(selected);
+    fixture.componentRef.setInput('voiceHistoryEvent',pinHistoryEvent({operationId:'pin',messageId:'original',actorIdentity:starter,acceptedAtMs:4000}));
+    await fixture.whenStable();
+    expect(root.querySelector('.display-name-fill')?.textContent).toBe('Alex');
+    const button=root.querySelector('button')!;
+    expect(button.textContent).toBe('message');
+    expect(button.parentElement?.textContent).toBe('pinned a message.');
+    button.click();
+    expect(selected).toHaveBeenCalledWith('original');
   });
   it('does not navigate back to messages when a send completes after leaving the tab', () => {
     TestBed.configureTestingModule({providers: [{provide: ChannelService, useValue: {cacheInvalidated: EMPTY}},

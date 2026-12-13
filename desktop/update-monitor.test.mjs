@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {signatureMessage} from './update-metadata.mjs';
 import {createUpdateMonitor,compareVersions,UPDATE_INTERVAL_MS} from './update-monitor.mjs';
 import {loadLatestRelease,validateUpdate,repository} from './update-release.mjs';
 const update=version=>({version,sha256:'a'.repeat(64),size:1,downloadUrl:`https://github.com/${repository}/releases/download/v${version}/Pulchra-Desktop-${version}-Windows-x64-Setup.exe`});
@@ -10,7 +12,12 @@ test('stable numeric versions and trusted installer URLs only',async()=>{
   assert.throws(()=>validateUpdate({...update('1.0.0'),downloadUrl:'https://evil.example/setup.exe'}));
   const release={tag_name:'v1.0.0',draft:false,prerelease:false,assets:[{name:'Pulchra-Desktop-1.0.0-Windows-x64-Setup.exe',state:'uploaded',size:1,digest:'sha256:'+'a'.repeat(64),browser_download_url:update('1.0.0').downloadUrl}]};
   release.published_at='2026-12-08T12:00:00Z';
-  assert.deepEqual(await loadLatestRelease({},async()=>Response.json(release)),{...update('1.0.0'),publishedAt:'2026-12-08T12:00:00.000Z'});
+  const {privateKey,publicKey}=generateKeyPairSync('ml-dsa-65');
+  const signature=sign(null,signatureMessage(release.assets[0].name,1,'a'.repeat(64)),privateKey);
+  const fetcher=async url=>url.endsWith('.sig')?new Response(signature):Response.json(release);
+  assert.deepEqual(await loadLatestRelease({},fetcher,'win32-x64',publicKey),{...update('1.0.0'),signature:signature.toString('base64'),publishedAt:'2026-12-08T12:00:00.000Z'});
+  signature[0]^=1;
+  await assert.rejects(loadLatestRelease({},fetcher,'win32-x64',publicKey),/signature/);
   for(const invalid of [{...release,prerelease:true},{...release,draft:true},{...release,assets:[]}]) {
     await assert.rejects(loadLatestRelease({},async()=>Response.json(invalid)));
   }

@@ -29,6 +29,7 @@ export class NotificationCountService {
   private readonly destroy = inject(DestroyRef);
   private readonly rows = signal<InboxItem[]>([]);
   readonly unread = computed(() => this.rows().filter(row => !row.read).length);
+  readonly unreadDirectRequests = computed(() => this.rows().some(row => row.kind === 'dm_request' && !row.read));
   unreadCommunityReports(communityId: string | undefined): boolean {
     return !!communityId && this.rows().some(row => !row.read && row.kind === 'community_report_sustained' && row.community?.id === communityId);
   }

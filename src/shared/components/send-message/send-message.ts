@@ -1,7 +1,7 @@
 import type {ConversationMessageDraft, ConversationDraftAttachment} from '@core/services/message-drafts.service';
 import {Component, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
-import {ACCEPTED_MEDIA_MIME_TYPES} from '@core/services/media.service';
+import {ACCEPTED_MEDIA_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
 import {ChannelService, type Channel} from '@core/services/channel.service';
 import {MessageService} from '@core/services/message.service';
 import {UUIDv4, UUIDv7} from '@core/types/id.types';
@@ -62,6 +62,23 @@ export class SendMessageComponent implements OnDestroy {
   readonly roleCatalog = inject(RoleCatalogService);
 
   readonly channelIDSignal = signal<UUIDv4 | undefined>(undefined);
+
+  private readonly directConversation = computed(() => {
+    const id = this.channelIDSignal();
+    const channel = id?.startsWith('scope_') ? this.channelService.getChannelByID(id) : undefined;
+    return channel?.kind === 'dm' ? channel : undefined;
+  });
+  readonly canMentionUsers = computed(() => this.directConversation()
+    ? this.canCreateMessage() : this.permissions.can('message.user_mention.create'));
+  readonly conversationMentionUsers = computed(() => {
+    const channel = this.directConversation();
+    if (!channel) return undefined;
+    const ids = new Set(this.channelService.channelMembers()
+      .filter(member => member.channelID === channel.channelID).map(member => member.userID));
+    const peer = this.channelService.directMessagePictureUserID(channel, this.userService.myUser()?.userID);
+    if (peer) ids.add(peer);
+    return this.userService.users().filter(user => ids.has(user.userID));
+  });
 
   readonly composer = viewChild(MessageComposer);
 
@@ -158,6 +175,8 @@ export class SendMessageComponent implements OnDestroy {
       Math.max(0, expiration.expiresAt - this.currentEpochSecond()),
     );
   });
+  readonly canSendVoiceMessage = computed(() => !!this.directConversation() && this.canCreateMessage()
+    && this.hasEffectiveChannelPermission('message.attachment.add') && this.hasEffectiveChannelPermission('media.attach'));
   readonly canAddAttachments = computed(() =>
     this.hasEffectiveChannelPermission('message.attachment.add')
       && this.hasEffectiveChannelPermission('media.attach')
@@ -180,7 +199,7 @@ export class SendMessageComponent implements OnDestroy {
       || (!!this.replyToMessageIDSignal()
         && !this.hasEffectiveChannelPermission('message.reply.create'))
       || (/<@[0-9a-f-]{36}>/iu.test(messageText)
-        && !this.permissions.can('message.user_mention.create'))
+        && !this.canMentionUsers())
       || (/<#[0-9a-f-]{36}>/iu.test(messageText)
         && !this.permissions.can('message.channel_mention.create'))
       || (/<@&[a-z][a-z0-9_]{2,49}>/u.test(messageText)
@@ -222,13 +241,15 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   @Input() set channelID(value: string | UUIDv4 | null | undefined) {
+    this.clearActiveMention();
     this.channelIDSignal.set(value ? toUUIDv4(value) : undefined);
   }
 
   @Input() set messageDraft(value: ConversationMessageDraft | null | undefined) {
-    this.messageText.set(value?.messageText ?? '');
+    const text = value?.messageText ?? '';
+    if (text !== this.messageText()) this.clearActiveMention();
+    this.messageText.set(text);
     this.silentMentions.set(value?.silentMentions ?? false);
-    this.clearActiveMention();
     this.replyToMessageIDSignal.set(value?.replyToMessageID);
     this.setAttachmentFiles(value?.attachments ?? []);
   }
@@ -305,7 +326,7 @@ export class SendMessageComponent implements OnDestroy {
 
     const textBeforeCaret = event.value.slice(0, event.selectionStart);
     const mentionMatch =
-      /(^|[^\p{L}\p{N}@#<])([@#])([^@#\r\n]{1,80})$/u.exec(textBeforeCaret);
+      /(^|[^\p{L}\p{N}@#<])([@#])([^@#<>\r\n]{0,80})$/u.exec(textBeforeCaret);
 
     if (!mentionMatch) {
       this.clearActiveMention();
@@ -314,10 +335,7 @@ export class SendMessageComponent implements OnDestroy {
 
     const mentionKind = mentionMatch[2] as '@' | '#';
     const canCreateMention = mentionKind === '@'
-      ? this.permissions.canAny([
-        'message.user_mention.create',
-        'message.role_mention.create'
-      ])
+      ? (this.canMentionUsers() || this.permissions.can('message.role_mention.create'))
       : this.permissions.can('message.channel_mention.create');
     if (!canCreateMention) {
       this.clearActiveMention();
@@ -330,7 +348,7 @@ export class SendMessageComponent implements OnDestroy {
       trailingPunctuationLength ? -trailingPunctuationLength : undefined
     );
 
-    if (!query.trim() || query.length > 80) {
+    if (!query.trim() && !(mentionKind === '@' && rawQuery === '' && this.directConversation())) {
       this.clearActiveMention();
       return;
     }
@@ -341,7 +359,7 @@ export class SendMessageComponent implements OnDestroy {
       ? this.completedCachedRoleMention(rawQuery)
       : undefined;
     const completedUserMention = mentionKind === '@'
-      && this.permissions.can('message.user_mention.create')
+      && this.canMentionUsers()
       ? this.completedCachedUserMention(rawQuery)
       : undefined;
     const completedMention = mentionKind === '@'
@@ -381,7 +399,7 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   selectMentionUser(user: Partial<PublicUserProfile>): void {
-    if (!this.permissions.can('message.user_mention.create')) {
+    if (!this.canMentionUsers()) {
       return;
     }
 
@@ -701,7 +719,7 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   private isAcceptedMediaFile(file: File): boolean {
-    return ACCEPTED_MEDIA_MIME_TYPE_SET.has(file.type.trim().toLowerCase());
+    return ACCEPTED_MEDIA_MIME_TYPE_SET.has(file.type.trim().toLowerCase()) || this.isVoiceMessage(file);
   }
 
   private clearAttachments(): void {
@@ -736,7 +754,7 @@ export class SendMessageComponent implements OnDestroy {
   private completedCachedUserMention(
     rawQuery: string
   ): { value: Partial<PublicUserProfile>; length: number } | undefined {
-    const users = this.userService.users().filter(user => user.userID);
+    const users = this.conversationMentionUsers() ?? this.userService.users();
     const exactUsernameMatches = users.filter(user =>
       this.isCompletedMentionName(rawQuery, user.username)
     );
@@ -840,7 +858,12 @@ export class SendMessageComponent implements OnDestroy {
     }
   }
 
+  private isVoiceMessage(file: File): boolean {
+    return VOICE_MESSAGE_MIME_TYPES.some(type => type === file.type);
+  }
+
   private canAttachFile(file: File): boolean {
+    if (this.isVoiceMessage(file)) return this.canSendVoiceMessage();
     if (
       !this.hasEffectiveChannelPermission('message.attachment.add')
       || !this.hasEffectiveChannelPermission('media.attach')

@@ -1,4 +1,5 @@
-import {channelVoiceHistory} from './channel-voice-history';
+import {VoiceHistoryEvent} from './voice-history-event.component';
+import {channelVoiceHistory, pinHistoryEvent} from './channel-voice-history';
 import {newRequestId} from '@pulchra/standard-library';
 import {messageDisplayItems} from './message-display-items';
 import {ChannelEvent} from '../channel-event/channel-event.component';
@@ -9,7 +10,7 @@ import {UserDisplay} from '../user-display/user-display.component';
 import {MarkdownRenderer} from '../markdown-renderer/markdown-renderer.component';
 import {HlmEmptyImports} from '@spartan-ng/helm/empty';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideHash, lucidePhone, lucidePhoneOff} from '@ng-icons/lucide';
+import {lucideHash} from '@ng-icons/lucide';
 import {MediaDisplay} from '@shared/components/media-display/media-display.component';
 import {reportError} from '@core/services/report-error';
 import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
@@ -20,9 +21,9 @@ import {DiscordMessageFormat} from '@shared/components/user-message/discord-mess
 
 @Component({
   selector: 'anonymous-messages',
-  imports: [ChannelEvent, MessageSurface, MessageRow, MessageActions, UserDisplay, MarkdownRenderer, MessageComposer, HlmEmptyImports, NgIcon, MediaDisplay, DiscordMessageFormat],
+  imports: [VoiceHistoryEvent,ChannelEvent, MessageSurface, MessageRow, MessageActions, UserDisplay, MarkdownRenderer, MessageComposer, HlmEmptyImports, NgIcon, MediaDisplay, DiscordMessageFormat],
   templateUrl: './anonymous-messages.html',
-  providers: [provideIcons({lucideHash, lucidePhone, lucidePhoneOff})],
+  providers: [provideIcons({lucideHash})],
   styleUrls: ['./message-presentation.css', './channel-messages-tab/channel-messages-tab.component.scss', './anonymous-messages.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -31,13 +32,23 @@ export class AnonymousMessages {
   readonly channel = this.boards.selectedChannel;
   readonly namedHistory = computed(() => this.boards.messages().filter(message => message.channelID === this.boards.selectedChannel()?.channelID));
   readonly anonymous = inject(AnonymousBoardService);
-  readonly history = channelVoiceHistory(() => this.anonymous.state() ? this.channel()?.channelID ?? null : null,
-    id => this.boards.userByID(id)?.displayName);
+  readonly history = channelVoiceHistory(() => this.anonymous.state() ? this.channel()?.channelID ?? null : null);
   readonly displayItems = computed(() => messageDisplayItems(this.history.timeline((this.anonymous.state()?.posts ?? []).map(post => ({
     ...post, createdAtMs: post.sent_at_ms ?? undefined,
     // Anonymous posts never imply that two different posts have the same author.
     userID: post.id,
-  })))));
+  })), this.boards.pinEvents().map(pinHistoryEvent))));
+  async jumpToPin(id:string):Promise<void> {
+    const scope=this.channel()?.channelID;
+    while(scope===this.channel()?.channelID){
+      const target=document.getElementById(id);
+      if(target){target.closest('details')?.setAttribute('open','');target.scrollIntoView({block:'center'});return;}
+      if(!this.boards.hasOlderMessages() || this.boards.olderMessagesLoading())return;
+      await this.boards.loadOlderMessages();
+      if(this.boards.olderMessagesError())return;
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    }
+  }
   readonly text = signal('');
   readonly pending = signal(false);
   readonly error = signal('');

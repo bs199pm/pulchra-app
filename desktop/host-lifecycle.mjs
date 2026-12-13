@@ -21,8 +21,10 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(e){if(e.code==='ESRCH')return false;throw e;}};
 async function ensure({binary,sha256,config,stateFile,safeStorage,onStarted=()=>{}}) {
  if(!path.isAbsolute(binary??'')||!path.isAbsolute(config??'')||!path.isAbsolute(stateFile??'')||!/^[0-9a-f]{64}$/.test(sha256??''))throw Error('Explicit pinned host/configuration required.');
- if(!safeStorage?.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend?.()==='basic_text')throw Error('OS-protected local credential storage unavailable.');
+ if(!safeStorage?.isEncryptionAvailable()||(process.platform==='linux' && safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS-protected local credential storage unavailable.');
  binary=await realpath(binary);config=await realpath(config);
+ const binaryIdentity=process.platform==='linux' && process.env.APPDIR && binary===path.join(process.env.APPDIR,'resources/host/pulchra-host-v2')
+   ? 'appimage:resources/host/pulchra-host-v2' : binary;
  if(hash(await readFile(binary))!==sha256)throw Error('Host artifact hash mismatch.');
  const configBytes=await readFile(config),cfg=JSON.parse(configBytes),configHash=hash(configBytes);
  if(cfg.local_token_stdin!==true||'local_token'in cfg||!path.isAbsolute(cfg.data_dir??''))throw Error('Fresh protected host configuration required.');
@@ -33,9 +35,9 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,onStarted=()=>
  let saved,reusableToken;
  try{saved=JSON.parse(await readFile(stateFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw Error('Invalid protected host bootstrap record.');}
  if(saved){
-  if(saved.version!==1||saved.binary!==binary||!/^[0-9a-f]{64}$/.test(saved.sha256??'')||saved.config!==config||saved.configHash!==configHash||saved.endpoint!==endpoint||!Number.isSafeInteger(saved.pid)||saved.pid<1)throw Error('Host bootstrap identity/configuration mismatch.');
+  if(saved.version!==1||saved.binary!==binaryIdentity||!/^[0-9a-f]{64}$/.test(saved.sha256??'')||saved.config!==config||saved.configHash!==configHash||saved.endpoint!==endpoint||!Number.isSafeInteger(saved.pid)||saved.pid<1)throw Error('Host bootstrap identity/configuration mismatch.');
   if(saved.sha256!==sha256){
-   if(alive(saved.pid))throw Error('A process still has the previous host PID. Restart Windows to finish the desktop update.');
+   if(alive(saved.pid))throw Error('A process still has the previous host PID. Restart the computer to finish the desktop update.');
    // The installed executable was verified above. A new process gets a fresh
    // credential and must bind the configured endpoint before we probe it.
   }else{
@@ -53,7 +55,7 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,onStarted=()=>
   // Save before delivering the token: a renderer/main crash must not orphan an
   // authenticated host with an unrecoverable local credential.
   await mkdir(path.dirname(stateFile),{recursive:true});
-  const record={version:1,binary,sha256,config,configHash,endpoint,pid:child.pid,protectedToken:safeStorage.encryptString(token).toString('base64')};
+  const record={version:1,binary:binaryIdentity,sha256,config,configHash,endpoint,pid:child.pid,protectedToken:safeStorage.encryptString(token).toString('base64')};
   const temporary=stateFile+'.pending';await writeFile(temporary,JSON.stringify(record),{mode:0o600});await rename(temporary,stateFile);
   const ready=new Promise((resolve,reject)=>{
    let data='';const finish=(error)=>{clearTimeout(timer);child.stdout.off('data',read);child.off('exit',exit);error?reject(error):resolve();};

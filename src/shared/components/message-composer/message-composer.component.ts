@@ -1,3 +1,5 @@
+import {VoiceMessageRecorder} from './voice-message-recorder';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import {FileTypeIcon, fileAppearance} from '../media-display/file-type-icon';
 import {Skeleton} from '../skeleton/skeleton';
 import {NgTemplateOutlet} from '@angular/common';
@@ -211,7 +213,11 @@ export class MessageComposer implements OnDestroy {
   readonly attachments = input<readonly ComposerAttachment[]>([]);
   readonly attachmentPreview = input<TemplateRef<{$implicit: ComposerAttachment}> | null>(null);
   readonly editorTemplate = input<TemplateRef<unknown> | null>(null);
-  readonly customActionsOnly = input(false);
+  readonly recordingContext = input<string | null>(null);
+  readonly audioRecorded = output<File>();
+  readonly recorder = new VoiceMessageRecorder(this.recordingContext, file => this.audioRecorded.emit(file),
+    message => this.injector.get(AppNotificationService).sendAppNotification({level: 'error', message, important: true}));
+  readonly customActionsOnly = computed(() => this.recorder.recording() !== 'idle');
   readonly hasReply = input(false);
   readonly restrictionDescription = input("You don't have permission to send messages in this channel.");
   readonly mentionUsers = input<readonly {userID: string; displayName?: string}[]>([]);
@@ -248,7 +254,7 @@ export class MessageComposer implements OnDestroy {
   readonly markdownSelection = signal<ActiveMarkdownSelection | null>(null);
   readonly markdownToolbarID = `message-formatting-toolbar-${nextMarkdownToolbarID++}`;
   readonly markdownToolbarPinned = signal(false);
-  readonly markdownToolbarVisible = computed(() => !this.editorTemplate() && (this.markdownToolbarPinned() || this.markdownSelection() !== null));
+  readonly markdownToolbarVisible = computed(() => !this.customActionsOnly() && !this.editorTemplate() && (this.markdownToolbarPinned() || this.markdownSelection() !== null));
   readonly markdownToolbarToggleLabel = computed(() => this.markdownToolbarPinned()
     ? 'Hide formatting toolbar'
     : this.markdownSelection() !== null ? 'Keep formatting toolbar open' : 'Show formatting toolbar');
@@ -264,6 +270,10 @@ export class MessageComposer implements OnDestroy {
   ];
 
   constructor() {
+    effect(onCleanup => {
+      this.recordingContext();
+      onCleanup(() => this.recorder.cancelRecording());
+    });
     effect(onCleanup => {
       const url = this.previewUrl();
       const dismissed = this.dismissedPreview();
@@ -296,7 +306,7 @@ export class MessageComposer implements OnDestroy {
   }
 
   submitMessage(message = this.messageText()): void {
-    if (this.disabled() || (!this.editing() && !this.canCreateMessage())) return;
+    if (this.customActionsOnly() || this.disabled() || (!this.editing() && !this.canCreateMessage())) return;
     if (this.editing() ? (!message.trim() && !this.allowEmptyEdit()) || message.length > this.maxTextLength() : !this.canSend()) return;
     console.log("[TRACE] message-composer.component - submitMessage()");
     this.messageSubmit.emit(message);
@@ -338,7 +348,7 @@ export class MessageComposer implements OnDestroy {
     }, {injector: this.injector});
   }
 
-  ngOnDestroy(): void { this.clearMarkdownSelection(); }
+  ngOnDestroy(): void { this.recorder.cancelRecording(); this.clearMarkdownSelection(); }
 
   onMessageEditorSelectionChange(event: MessageTextEditorSelectionEvent): void {
     this.lastEditorSelection = event;

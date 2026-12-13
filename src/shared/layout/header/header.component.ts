@@ -3,6 +3,7 @@ import {UpdateButton} from '@shared/components/update-button/update-button';
 import {DesktopWindowService} from '@core/services/desktop-window.service';
 import {NgTemplateOutlet} from '@angular/common';
 import {HeaderContent} from './header-content.service';
+import {ChannelService} from '@core/services/channel.service';
 import {NotificationCountService} from '@core/services/notification-count.service';
 import {WindowControls} from '@shared/components/window-controls/window-controls.component';
 import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, output, signal} from '@angular/core';
@@ -47,6 +48,8 @@ export class SiteHeader {
   );
   readonly window = inject(DesktopWindowService);
   readonly notifications = inject(NotificationCountService);
+  private readonly channels = inject(ChannelService);
+  readonly showDirectMessageDot = computed(() => this.notifications.unreadDirectRequests() || this.channels.hasUnreadChannels('dm'));
   // Viewed mentions briefly enter the inbox before their read acknowledgement arrives.
   // Only reveal the bell for sustained unread state; clear it immediately when read.
   readonly showNotificationBell = toSignal(toObservable(this.notifications.unread).pipe(

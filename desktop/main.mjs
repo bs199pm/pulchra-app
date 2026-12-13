@@ -15,7 +15,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {mkdirSync} from 'node:fs';
 import {createDebugLog,debugAction,debugRoute,recordRendererConsole} from './debug-log.mjs';
-import {validateUpdate} from './update-release.mjs';
+import {authenticateUpdate} from './update-release.mjs';
 import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
 import {createUpdateMonitor} from './update-monitor.mjs';
@@ -63,11 +63,11 @@ else {
   app.on('second-instance',(_event,args)=>{if(!args.includes('--background-host'))acceptLinks(args);});
   app.on('open-url',(event,url)=>{event.preventDefault();acceptLinks([url]);});
   void app.whenReady().then(async()=>{
-  app.setAppUserModelId('org.pulchra.desktop');
+  if(process.platform==='win32')app.setAppUserModelId('org.pulchra.desktop');
 
   const hostCompatibility=JSON.parse(await readFile(path.join(app.isPackaged?process.resourcesPath:root,'node_modules','@pulchra','standard-library','SDK_COMPATIBILITY.json'),'utf8'));
-  const binary=process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host','pulchra-host-v2.exe');
-  const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostSha256;
+  const binary=process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host',process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2');
+  const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostFiles[process.platform+'-'+process.arch][process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'];
   const managed=!process.env.PULCHRA_V2_CONFIG && !process.env.PULCHRA_SERVER_URL;
   let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
   if(backgroundHost && managed && !list.active){app.quit();return;}
@@ -118,7 +118,7 @@ else {
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
   let installerLaunched=false;
-  updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:validateUpdate,
+  updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:authenticateUpdate,
     loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
     readRemembered:async()=>JSON.parse(await readFile(cache,'utf8')),
     remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
@@ -129,13 +129,21 @@ else {
         // Resolve the current authenticated host record, not the startup PID:
         // supervision may have restarted it since this UI opened.
         const current=await ensureHost(hostOptions);
+        // The Unix host drains open requests on SIGTERM, including the
+        // renderer's event stream. End that stream before waiting for exit.
+        if(process.platform!=='win32')await window.loadURL('about:blank');
         await stopHost(current.pid);
         await launchInstaller(file,release,options);
+        if(process.platform==='darwin' && options?.relaunch!==false)app.relaunch();
+        if(process.platform==='linux' && options?.relaunch!==false)app.relaunch({execPath:process.env.APPIMAGE,args:[]});
         installerLaunched=true;
         app.quit();
       } catch(error){
-        await ensureHost(hostOptions);
-        stopSupervision=superviseHost(hostOptions,{onError:caught=>log.error('host_restart',caught)});
+        try {await ensureHost(hostOptions);}
+        finally {
+          stopSupervision=superviseHost(hostOptions,{onError:caught=>log.error('host_restart',caught)});
+          if(process.platform!=='win32')await window.loadURL(origin);
+        }
         throw error;
       }
     },
@@ -278,7 +286,7 @@ else {
     if(closing.size>128){const id=closing.keys().next().value;closing.get(id)?.();closing.delete(id);}
   });
   ipcMain.on('desktop:notification-close',(event,id)=>{if(trusted(event)){closing.get(id)?.();closing.delete(id);}});
-  tray=new Tray(path.join(uiRoot,'favicon.ico'));
+  tray=new Tray(process.platform!=='win32'?nativeImage.createFromPath(path.join(root,'desktop/taskbar-unread.png')).resize({width:18,height:18}):path.join(uiRoot,'favicon.ico'));
   tray.setToolTip('Pulchra');
   tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Pulchra',click:()=>{window.show();window.focus();}},
     {label:'Quit Pulchra',click:()=>app.quit()}]));

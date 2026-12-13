@@ -1,9 +1,16 @@
 import {signal} from '@angular/core';
+import {provideRouter} from '@angular/router';
 import {TestBed} from '@angular/core/testing';
 import {By} from '@angular/platform-browser';
 import axe from 'axe-core';
 import {MessageComposer} from '../message-composer/message-composer.component';
 import {MessageTextEditor} from '../message-text-editor/message-text-editor.component';
+import {MessageBoardService} from '@core/services/message-board.service';
+import {CommunityProfileService} from '@core/services/community-profile.service';
+import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
+import {AccountPresenceService} from '@core/services/account-presence.service';
+import {PresenceService} from '@core/services/presence.service';
+import {BlockService} from '@core/services/block.service';
 import {ChannelService} from '@core/services/channel.service';
 import {MessageService} from '@core/services/message.service';
 import {PermissionService} from '@core/services/permission.service';
@@ -34,6 +41,95 @@ describe('profile chat composer', () => {
     const element = fixture.nativeElement as HTMLElement;
     return {fixture, element, composer: fixture.componentInstance};
   }
+
+  it.skipIf(typeof MediaRecorder === 'undefined')('records and sends a playable voice-only DM', async () => {
+    const scope = 'scope_' + 'a'.repeat(52);
+    TestBed.overrideProvider(ChannelService, {useValue: {
+      boardChannels: signal([]), getChannelByID: () => ({kind: 'dm', currentUserPermissions: [
+        'message.create', 'message.attachment.add', 'media.attach',
+      ]}),
+    }});
+    const fixture = TestBed.createComponent(SendMessageComponent);
+    fixture.componentRef.setInput('channelID', scope);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(button('Record audio message')).toBeTruthy();
+    const context = new AudioContext();
+    const source = context.createOscillator();
+    const microphone = context.createMediaStreamDestination();
+    source.connect(microphone);
+    const getMicrophone = vi.spyOn(navigator.mediaDevices, 'getUserMedia').mockResolvedValue(microphone.stream);
+    try {
+      const {userEvent} = await import('vitest/browser');
+      source.start();
+      await userEvent.click(button('Record audio message')!);
+      await context.resume();
+      await vi.waitFor(() => expect(button('Stop recording')?.disabled).toBe(false));
+      await new Promise(resolve => setTimeout(resolve, 250));
+      button('Stop recording')!.click();
+      await vi.waitFor(() => expect(button('Send message')?.disabled).toBe(false));
+      const sent = vi.fn();
+      fixture.componentInstance.messageSubmit.subscribe(sent);
+      button('Send message')!.click();
+      const [message] = sent.mock.calls[0];
+      expect(message.channelID).toBe(scope);
+      expect(message.messageText).toBe('');
+      const file = message.attachments[0].file as File;
+      expect(file.type.startsWith('audio/')).toBe(true);
+      expect((await context.decodeAudioData(await file.arrayBuffer())).length).toBeGreaterThan(0);
+      expect(microphone.stream.getAudioTracks()[0].readyState).toBe('ended');
+    } finally {
+      source.stop();
+      microphone.stream.getTracks().forEach(track => track.stop());
+      getMicrophone.mockRestore();
+      await context.close();
+    }
+  });
+
+  it('offers the direct peer while typing and preserves the selection through draft updates', async () => {
+    const scope = 'scope_' + 'a'.repeat(52);
+    const peer = {userID: 'pid_' + 'b'.repeat(51) + 'a', username: 'testuser', displayName: 'Test User'};
+    TestBed.configureTestingModule({providers: [provideRouter([])]});
+    TestBed.overrideProvider(MessageBoardService, {useValue: {currentUser: () => undefined, userByID: () => undefined}});
+    TestBed.overrideProvider(CommunityProfileService, {useValue: {accountID: () => peer.userID, isBot: () => false, retain: () => () => {}}});
+    TestBed.overrideProvider(CommunityRoleIconsService, {useValue: {}});
+    TestBed.overrideProvider(PresenceService, {useValue: {statusForUser: () => 'offline'}});
+    TestBed.overrideProvider(AccountPresenceService, {useValue: {}});
+    TestBed.overrideProvider(BlockService, {useValue: {isInteractionBlocked: () => false}});
+    TestBed.overrideProvider(ChannelService, {useValue: {
+      boardChannels: signal([]), channelMembers: signal([]),
+      getChannelByID: () => ({channelID: scope, kind: 'dm', dmType: 'direct', directPeerUserID: peer.userID, currentUserPermissions: ['message.create']}),
+      directMessagePictureUserID: () => peer.userID,
+    }});
+    TestBed.overrideProvider(PermissionService, {useValue: {can: () => false, canAny: () => false}});
+    TestBed.overrideProvider(UserService, {useValue: {
+      users: signal([peer]), myUser: signal(undefined), getUserByID: () => peer,
+    }});
+    const fixture = TestBed.createComponent(SendMessageComponent);
+    fixture.componentRef.setInput('channelID', scope);
+    fixture.componentInstance.draftChange.subscribe(draft => fixture.componentRef.setInput('messageDraft', draft));
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const editor = root.querySelector<HTMLElement>('[role="textbox"]')!;
+    editor.focus();
+    for (const chunk of ['hey @', 't', 'e']) {
+      if (document.execCommand) {
+        document.execCommand('insertText', false, chunk);
+      } else {
+        editor.textContent += chunk;
+        document.getSelection()!.collapse(editor.firstChild, editor.textContent.length);
+        editor.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+      await fixture.whenStable();
+      expect(root.querySelector('mention-user-search button')?.textContent).toContain('Test User');
+    }
+    root.querySelector<HTMLButtonElement>('mention-user-search button')!.click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.messageText()).toBe('hey <@' + peer.userID + '> ');
+    expect(root.querySelector('mention-user-search')).toBeNull();
+    expect(root.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.disabled).toBe(false);
+  });
 
   it('opens and closes the inline toolbar without selecting text', async () => {
     const {fixture, element} = await setup();

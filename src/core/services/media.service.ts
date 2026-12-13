@@ -50,6 +50,9 @@ export const ACCEPTED_MEDIA_MIME_TYPES = [
   ...ACCEPTED_VIDEO_MIME_TYPES
 ] as const;
 
+export const VOICE_MESSAGE_MIME_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4'] as const;
+const DISPLAYABLE_MEDIA_MIME_TYPES = [...ACCEPTED_MEDIA_MIME_TYPES, ...VOICE_MESSAGE_MIME_TYPES] as const;
+
 export const MAX_MEDIA_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 export const MAX_VIDEO_SOURCE_SIZE_BYTES = 500 * 1024 * 1024;
 export const MEDIA_UPLOAD_EVENT_TIMEOUT_MILLISECONDS = 15 * 60 * 1000;
@@ -62,7 +65,7 @@ export type AcceptedImageMimeType =
   typeof ACCEPTED_IMAGE_MIME_TYPES[number];
 
 export type AcceptedMediaMimeType =
-  typeof ACCEPTED_MEDIA_MIME_TYPES[number];
+  typeof DISPLAYABLE_MEDIA_MIME_TYPES[number];
 
 export type ImageResizePreset = 'compact';
 
@@ -1027,7 +1030,7 @@ export class MediaService implements OnDestroy {
             const id = row.attachments[i];
             const file = await host.file.description(id, options);
             if (file.fileId !== id || file.scopeId !== channelID) throw new Error('Invalid conversation attachment.');
-            if (!(ACCEPTED_MEDIA_MIME_TYPES as readonly string[]).includes(file.mimeType)) continue;
+            if (!(DISPLAYABLE_MEDIA_MIME_TYPES as readonly string[]).includes(file.mimeType)) continue;
             if (row.acceptedAtMs == null) throw new Error('Attachment history is still synchronizing.');
             items.push({
               ...this.createMediaAsset({mediaID:id, url:'', mimeType:file.mimeType, fileSizeBytes:file.plaintextBytes, uploadStatus:'ready'}),
@@ -1293,12 +1296,12 @@ export class MediaService implements OnDestroy {
       .toLowerCase();
 
     if (
-      !(ACCEPTED_MEDIA_MIME_TYPES as readonly string[])
+      !(DISPLAYABLE_MEDIA_MIME_TYPES as readonly string[])
         .includes(normalizedValue)
     ) {
       throw new Error(
         `Media MIME type must be one of: ${
-          ACCEPTED_MEDIA_MIME_TYPES.join(', ')
+          DISPLAYABLE_MEDIA_MIME_TYPES.join(', ')
         }.`
       );
     }

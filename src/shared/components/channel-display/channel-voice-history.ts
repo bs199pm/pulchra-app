@@ -1,9 +1,10 @@
+import type {PinHistoryEntry} from '@pulchra/standard-library/central';
 import {computed, effect, signal} from '@angular/core';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {reportError} from '@core/services/report-error';
 
 type Call = Awaited<ReturnType<ReturnType<typeof centralHost>['media']['history']>>['calls'][number];
-type VoiceEvent = {system: true; id: string; messageID: string; createdAtMs: number; userID?: never; text: string; icon: 'lucidePhone' | 'lucidePhoneOff'};
+export type VoiceEvent = {system: true; id: string; messageID: string; createdAtMs?: number; userID?: never; starter?: string; text: string; target?: string; icon: 'lucidePhone' | 'lucidePhoneOff' | 'lucidePin'};
 
 function duration(ms: number): string {
   const seconds = Math.floor(ms / 1000);
@@ -12,19 +13,26 @@ function duration(ms: number): string {
   return count + ' ' + unit + (count === 1 ? '' : 's');
 }
 
-export function voiceHistoryEvents(calls: Iterable<Call>, name: (id: string) => string | undefined): VoiceEvent[] {
+export function pinHistoryEvent(pin: Pick<PinHistoryEntry, 'operationId'|'messageId'|'actorIdentity'|'acceptedAtMs'>): VoiceEvent {
+  return {
+    system: true, id: pin.operationId, messageID: pin.operationId, createdAtMs: pin.acceptedAtMs ?? undefined,
+    starter: pin.actorIdentity, target: pin.messageId, text: 'pinned a message.', icon: 'lucidePin',
+  };
+}
+
+export function voiceHistoryEvents(calls: Iterable<Call>): VoiceEvent[] {
   const rows: VoiceEvent[] = [];
   for (const call of calls) {
     const start = call.id + '/start', end = call.id + '/end';
     rows.push({system: true, id: start, messageID: start, createdAtMs: call.startedMs,
-      text: (name(call.starter) || 'Someone') + ' started a voice chat', icon: 'lucidePhone'});
+      starter: call.starter, text: 'started a voice chat.', icon: 'lucidePhone'});
     if (call.endedMs != null) rows.push({system: true, id: end, messageID: end, createdAtMs: call.endedMs,
-      text: 'Voice chat ended after ' + duration(call.endedMs - call.startedMs), icon: 'lucidePhoneOff'});
+      text: 'Voice chat ended after ' + duration(call.endedMs - call.startedMs) + '.', icon: 'lucidePhoneOff'});
   }
   return rows;
 }
 
-export function channelVoiceHistory(channel: () => string | null, name: (id: string) => string | undefined) {
+export function channelVoiceHistory(channel: () => string | null) {
   const latest = signal<readonly Call[]>([]), older = signal<readonly Call[]>([]);
   const cursor = signal<string | null>(null);
   let session: AbortController | undefined, loading = false, paged = false;
@@ -51,7 +59,7 @@ export function channelVoiceHistory(channel: () => string | null, name: (id: str
   });
   const events = computed(() => {
     const records = new Map([...older(), ...latest()].map(call => [call.id, call]));
-    return voiceHistoryEvents(records.values(), name);
+    return voiceHistoryEvents(records.values());
   });
   return {cursor, async loadOlder() {
     const before = cursor(), controller = session, id = channel();
@@ -64,8 +72,8 @@ export function channelVoiceHistory(channel: () => string | null, name: (id: str
       }
     } catch (error) {if (!controller.signal.aborted) reportError(error,'channel.voice-history.older');}
     finally {if (!controller.signal.aborted) loading = false;}
-  }, timeline<T extends {createdAtMs?: number}>(posts: readonly T[]): readonly (T | VoiceEvent)[] {
-    const entries = events();
+  }, timeline<T extends {createdAtMs?: number}>(posts: readonly T[], pins: readonly VoiceEvent[] = []): readonly (T | VoiceEvent)[] {
+    const entries = [...events(),...pins];
     if (!entries.length) return posts;
     return [...posts,...entries].sort((a,b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0));
   }};

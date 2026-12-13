@@ -105,7 +105,7 @@
                   } @else { {{ community.community_name.slice(0, 1).toUpperCase() }} }
                 </span>
                 <span class="community-sheet-name">{{ community.community_name }}
-                  <span class="community-sheet-status">{{ community.approval_required ? 'Awaiting approval' : 'Joining communityâ€¦' }}</span>
+                  <span class="community-sheet-status">{{ community.approval_required ? 'Awaiting approval' : 'Joining communityÃ¢â‚¬Â¦' }}</span>
                 </span>
                 <button hlmBtn type="button" variant="destructive" size="icon-sm" class="community-sheet-cancel"
                   aria-label="Cancel request" title="Cancel request" [disabled]="boards.prototype.busy()"
@@ -197,6 +197,10 @@
           <a hlmBtn variant="ghost" routerLink="/a/dm" routerLinkActive="account-link-active"
             ariaCurrentWhenActive="page" (click)="accountSheet.close()">
             <ng-icon name="lucideMessagesSquare" /> Direct messages
+            @if (showDirectMessageDot()) {
+              <span class="dm-unread-dot" aria-hidden="true"></span>
+              <span class="visually-hidden">Unread direct messages or requests</span>
+            }
           </a>
           <a hlmBtn variant="ghost" routerLink="/notifications" routerLinkActive="account-link-active"
             ariaCurrentWhenActive="page" (click)="accountSheet.close()">

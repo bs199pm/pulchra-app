@@ -338,3 +338,7 @@
 .blocked-message {
   color: var(--muted-foreground);
 }
+
+.attachment-grid.count-1:has(audio) { height: auto; }
+.attachment:has(audio) { align-content: center; }
+.attachment > audio { display: block; width: 100%; }

@@ -52,6 +52,9 @@
           (load)="markContentLoaded(contentUrl())"
           (error)="markContentLoadFailed(contentUrl())">
       }
+    } @else if (asset.mimeType.startsWith('audio/')) {
+      <audio controls preload="metadata" aria-label="Voice message" [attr.src]="shouldLoadSource() ? asset.url : null"
+        (loadedmetadata)="markContentLoaded(asset.url)" (error)="markContentLoadFailed(asset.url)"></audio>
     } @else if (isVideo()) {
       @if (renderContent()) {
         <video

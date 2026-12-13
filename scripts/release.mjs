@@ -1,9 +1,13 @@
+import {authenticateUpdate} from '../desktop/update-release.mjs';
+import {assetName} from '../desktop/update-metadata.mjs';
+import {releaseAssets} from './release-files.mjs';
 import {mkdir, readFile, writeFile, cp, stat, open, unlink} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {installerExtractor} from './installer-extractor.mjs';
+import {hostFilePins} from '@pulchra/standard-library/host-files';
 import {repository, versionPattern, nextVersion, expiredReleases, expiredTags, generatedPath,
   removeGenerated, currentBuild, promoteBuild, sha256} from './release-files.mjs';
 
@@ -41,12 +45,11 @@ function publishPreflight(revision) {
   if (repo.full_name?.toLowerCase() !== repository.toLowerCase()) throw new Error('Unexpected frontend release repository.');
   if (api(`commits/${revision}`).sha !== revision) throw new Error('Source commit is not available on GitHub.');
 }
-export async function verifyAssets(directory, manifest) {
+export async function verifyAssets(directory, manifest, key) {
   if(manifest.offline)throw new Error('Offline builds have not passed release acceptance. Run the full release workflow before publishing.');
   if (manifest.repository !== repository || !versionPattern.test(manifest.version)
     || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision) || typeof manifest.sourceDirty !== 'boolean') throw new Error('Invalid release manifest.');
-  const expected = [`Pulchra-Desktop-${manifest.version}-Windows-x64-Setup.exe`,
-    `Pulchra-Desktop-${manifest.version}-Windows-x64-Setup.exe.blockmap`, 'ui-manifest.json'];
+  const expected = releaseAssets(manifest.version);
   if (!Array.isArray(manifest.assets) || manifest.assets.length !== expected.length
     || expected.some(name => !manifest.assets.some(asset => asset.name === name))) throw new Error('Incomplete release assets.');
   for (const asset of manifest.assets) {
@@ -55,6 +58,13 @@ export async function verifyAssets(directory, manifest) {
       throw new Error(`Release asset changed: ${asset.name}`);
     }
   }
+  for(const target of ['win32-x64','darwin-arm64','linux-x64']){
+    const name=assetName(manifest.version,target);
+    const asset=manifest.assets.find(a=>a.name===name);
+    authenticateUpdate({version:manifest.version,size:asset.bytes,sha256:asset.sha256,
+      downloadUrl:`https://github.com/${repository}/releases/download/v${manifest.version}/${name}`,
+      signature:(await readFile(path.join(directory,name+'.sig'))).toString('base64')},target,key);
+  }
   const manifestAsset = {name: 'release.json', sha256: await sha256(path.join(directory, 'release.json'))};
   const assets = [...manifest.assets, manifestAsset];
   const checksums = assets.map(a => `${a.sha256}  ${a.name}\n`).join('');
@@ -62,9 +72,9 @@ export async function verifyAssets(directory, manifest) {
   return [...assets, {name: 'SHA256SUMS', sha256: await sha256(path.join(directory, 'SHA256SUMS'))}];
 }
 // gh is injected only for failure/retention tests; production uses the CLI above.
-export async function publishBuild(directory, manifest, github = {gh, api, inventory, findRelease, log: console.log}) {
+export async function publishBuild(directory, manifest, github = {gh, api, inventory, findRelease, log: console.log}, key) {
   if (manifest.sourceDirty) throw new Error('A build from uncommitted source cannot be published.');
-  const assets = await verifyAssets(directory, manifest);
+  const assets = await verifyAssets(directory, manifest,key);
   const tag = `v${manifest.version}`;
   // GitHub's list endpoints can briefly lag successful create/upload/edit calls.
   // Retry only bounded reads; never repeat a mutation or prune unverified state.
@@ -80,7 +90,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
   if (!release) {
     github.gh('release', 'create', tag, '--repo', repository, '--target', manifest.sourceRevision,
       '--draft', '--title', `Pulchra Desktop ${tag}`, '--notes',
-      `Windows x64 installer (unsigned). Source: ${manifest.sourceRevision}. Includes the shared browser interface. Checksums and dependency versions are attached.`);
+      `Windows x64 installer, Apple silicon ZIP and Linux x64 AppImage. All use ML-DSA-65 update signatures. Source: ${manifest.sourceRevision}. Includes the shared browser interface. Checksums and dependency versions are attached.`);
   }
   // GitHub may not create a draft's Git tag until publication.
   release = await settled(() => github.findRelease(tag), Boolean,
@@ -153,6 +163,7 @@ async function build(version, revision, dirty) {
   task('test:desktop', env);
   task('test:logging', env);
   task('test:updates', env);
+  run('python',['-B','scripts/check-macos.py',version,output,'--gui']);
   for (const check of browserChecks) task(`test:${check}`, env);
   if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
   run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env});
@@ -163,17 +174,17 @@ async function build(version, revision, dirty) {
     await cp(path.join(root, 'test-results', name), path.join(output, 'verification', name));
   }
   const assets = [];
-  for (const name of [installer, `${installer}.blockmap`, 'ui-manifest.json']) {
+  for (const name of releaseAssets(version)) {
     const file = path.join(output, name);
     assets.push({name, bytes: (await stat(file)).size, sha256: await sha256(file)});
   }
   const sdk = JSON.parse(await readFile(path.join(root, 'node_modules/@pulchra/standard-library/package.json'), 'utf8'));
   const compatibility = JSON.parse(await readFile(path.join(root, 'node_modules/@pulchra/standard-library/SDK_COMPATIBILITY.json'), 'utf8'));
   const host = {sha256:await sha256(path.join(output,'win-unpacked/resources/host/pulchra-host-v2.exe')),localContractSha256:compatibility.hostLocalContractSha256};
-  if(host.sha256!==compatibility.hostSha256)throw Error('Packaged host does not match the qualified standalone executable.');
+  if(host.sha256!==hostFilePins('win32-x64')['pulchra-host-v2.exe'])throw Error('Packaged host does not match the qualified standalone executable.');
   const manifest = {version, repository, sourceRevision: revision, sourceDirty: dirty, builtAt: new Date().toISOString(),
-    platform: 'win32-x64', signed: false, sdkVersion: sdk.version, host, assets,
-    verified: ['sdk-binding', 'typecheck', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
+    platforms: ['win32-x64','darwin-arm64','linux-x64'], updateSignature: 'ML-DSA-65', sdkVersion: sdk.version, host, assets,
+    verified: ['sdk-binding', 'typecheck', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', 'mac-signed-upgrade', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
     skipped: verifyBrowserAccess ? [] : ['background-browser', 'browser-access-options']};
   await writeFile(path.join(output, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');
   const sums = [...assets, {name: 'release.json', sha256: await sha256(path.join(output, 'release.json'))}];

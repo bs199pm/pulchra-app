@@ -3,7 +3,9 @@ import {
   Component,
   EventEmitter,
   Input,
+  OnChanges,
   OnDestroy,
+  SimpleChanges,
   Output,
   inject,
   signal
@@ -30,7 +32,7 @@ const USER_SEARCH_DEBOUNCE_MS = 250;
     Skeleton
   ]
 })
-export class MentionUserSearchComponent implements OnDestroy {
+export class MentionUserSearchComponent implements OnChanges, OnDestroy {
   readonly loadingPlaceholders = [0, 1];
 
   private readonly userService = inject(UserService);
@@ -39,21 +41,17 @@ export class MentionUserSearchComponent implements OnDestroy {
   private searchVersion = 0;
   private loadingVersion: number | undefined;
   private searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
-  private _query = '';
+  @Input() candidates?: readonly Partial<PublicUserProfile>[];
   @Input() excludedUserIDs: readonly UserID[] = [];
   @Input() autoResolveExactMatch = false;
 
   readonly foundUsers = signal<Partial<PublicUserProfile>[]>([]);
   readonly loadingUsers = signal(false);
 
-  @Input({ required: true })
-  set query(value: string) {
-    this._query = value;
-    this.startNewSearch();
-  }
+  @Input({required: true}) query = '';
 
-  get query(): string {
-    return this._query;
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['query'] || changes['candidates']) this.startNewSearch();
   }
 
   @Output() readonly userSelected = new EventEmitter<Partial<PublicUserProfile>>();
@@ -130,6 +128,13 @@ export class MentionUserSearchComponent implements OnDestroy {
     this.searchVersion += 1;
     this.loadingVersion = undefined;
     this.loadingUsers.set(false);
+    if (this.candidates) {
+      const search = this.query.trim().toLowerCase();
+      this.hasMoreUsers = false;
+      this.foundUsers.set(this.candidates.filter(user => [user.username, user.displayName]
+        .some(name => name?.toLowerCase().includes(search))));
+      return;
+    }
     this.foundUsers.set(this.userService.searchCachedUsers(this.query));
     this.nextCursor = undefined;
     this.hasMoreUsers = this.query.trim().length > 0;

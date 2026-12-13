@@ -620,6 +620,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
       return {
         message,
         sameUserAbove: !!previousMessage
+          && !message.pinTarget && !previousMessage.pinTarget
           && !dateChangedAbove
           && !previousMessage.isAnonymous
           && !message.isAnonymous
@@ -627,6 +628,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
           && !message.isBlocked
           && previousMessage.userID === message.userID,
         sameUserBelow: !!nextMessage
+          && !message.pinTarget && !nextMessage.pinTarget
           && !dateChangedBelow
           && !nextMessage.isAnonymous
           && !message.isAnonymous
@@ -1332,14 +1334,19 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    this.targetMessageID.set(message.messageID);
-    this.selectedMessageIDChange.emit(message.messageID);
+    this.jumpToChannelMessage(message.messageID);
+  }
+
+  jumpToChannelMessage(id: UUIDv7): void {
+    const channelID = this.channelIDSignal();
+    if (!channelID) return;
+    this.targetMessageID.set(id);
+    this.selectedMessageIDChange.emit(id);
     this.channelAwaitingInitialScroll.set(channelID);
     this.viewport.followedLatest = false;
     this.viewport.resetPrompt();
     this.clearChannelMessageLoadError(channelID);
-    this.applyCurrentPage('messages');
-    this.channelTabChange.emit('messages');
+    if (this.applyCurrentPage('messages')) this.channelTabChange.emit('messages');
   }
 
   jumpToMediaMessage(messageID: UUIDv7): void {

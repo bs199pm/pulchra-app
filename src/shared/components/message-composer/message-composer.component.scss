@@ -315,3 +315,51 @@ message-text-editor {
 
 .attachment-type { font-size: .75rem; color: var(--muted-foreground); }
 .attachment p { font-weight: 500; }
+
+.recording-action {
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.recording-action:hover,
+.recording-action:focus-visible {
+  color: var(--foreground);
+}
+
+.recording-display {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 2rem;
+  min-width: 0;
+  font-size: .875rem;
+}
+.recording-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recording-time { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.recording-limit { color: var(--muted-foreground); }
+
+.recording-waveform {
+  display: flex;
+  justify-content: flex-end;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 2rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, currentColor 2rem);
+}
+.recording-waveform-track {
+  display: flex;
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+}
+.recording-waveform-bar {
+  flex: 0 0 2px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .8;
+}

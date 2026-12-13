@@ -34,10 +34,7 @@
               <channel-event [eventName]="dateLabel" [showDivider]="true" />
             }
             @if ('system' in item.message) {
-              <div class="voice-event" [attr.data-message-id]="item.message.messageID">
-                <ng-icon [name]="item.message.icon" [class]="item.message.icon === 'lucidePhone' ? 'text-success' : 'text-destructive'" size="17px" aria-hidden="true" />
-                <span>{{ item.message.text }}</span>
-              </div>
+              <div class="voice-event" [voiceHistoryEvent]="item.message" (messageSelected)="jumpToMessage($event)" [attr.data-message-id]="item.message.messageID"></div>
             } @else {
             <user-message
               [commandDisplayed]="item.message" [commandDisplayedEnabled]="active()"

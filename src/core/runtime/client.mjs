@@ -22,11 +22,22 @@ function publish(frame) {
     const state=frame.state;
     if(observedState?.generation!==state.generation || observedState.phase!==state.phase){
       invalidate();
-      if(state.phase==='authenticated')void observeInbox(state.generation,sessionWork.signal);
+      if(state.phase==='authenticated') {
+        void observeInbox(state.generation,sessionWork.signal);
+        void observeInvitations(state.generation,sessionWork.signal);
+      }
     }
     observedState=state;
   }
   for (const receive of listeners) receive(frame);
+}
+async function observeInvitations(generation,signal){
+  try{
+    for await(const result of centralHost().conversation.watchRequests({signal})){
+      if(signal.aborted)return;
+      if(result.processed>0)publish({event:'conversation-changed',generation});
+    }
+  }catch{if(!signal.aborted)console.error("Conversation invitation observation ended unexpectedly");}
 }
 async function observeInbox(generation,signal){
   try{

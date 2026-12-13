@@ -132,7 +132,9 @@
           </div>
         }
       <div class="message-content">
-        @if (editorTemplate(); as editor) {
+        @if (customActionsOnly()) {
+          <ng-container [ngTemplateOutlet]="recordingEditor" />
+        } @else if (editorTemplate(); as editor) {
           <ng-container [ngTemplateOutlet]="editor" />
         } @else {
         <message-text-editor
@@ -176,7 +178,7 @@
             <google-icon [size]="20" aria-hidden="true">{{ silentMentions() ? 'notifications_off' : 'notifications_active' }}</google-icon>
           </button>
         }
-        @if (!editorTemplate()) {
+        @if (!customActionsOnly() && !editorTemplate()) {
         <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action"
           aria-label="Insert emoji" hlmTooltip="Insert emoji" position="top"
           [disabled]="draftDisabled()"
@@ -219,7 +221,27 @@
           @else { <google-icon [fill]="1">add</google-icon> }
         </button>
         }
-        <ng-content select="[composer-extra-actions]" />
+      @if (recorder.recording() === 'idle') {
+        @if (recordingContext()) {
+          <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Record audio message"
+            hlmTooltip="Record audio message" position="top" (click)="recorder.startRecording()">
+            <google-icon [size]="20" aria-hidden="true">mic</google-icon>
+          </button>
+        }
+      } @else {
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Restart recording" hlmTooltip="Restart recording" position="top"
+          [disabled]="recorder.recording() !== 'recording'" (click)="recorder.restartRecording()">
+          <google-icon [size]="20" aria-hidden="true">restart_alt</google-icon>
+        </button>
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Stop recording" hlmTooltip="Stop recording" position="top"
+          [disabled]="recorder.recording() !== 'recording'" (click)="recorder.stopRecording()">
+          <google-icon [size]="20" aria-hidden="true">stop_circle</google-icon>
+        </button>
+        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Cancel recording" hlmTooltip="Cancel recording" position="top" (click)="recorder.cancelRecording()">
+          <google-icon [size]="20" aria-hidden="true">close</google-icon>
+        </button>
+      }
+        @if (!customActionsOnly()) { <ng-content select="[composer-extra-actions]" /> }
         @if (!customActionsOnly() && !embedded()) {
         <button hlmInputGroupButton type="button" variant="default" size="icon-sm" aria-label="Send message" hlmTooltip="Send message" position="top" [disabled]="disabled() || !canSend()" (click)="submitMessage(messageText())">
           <ng-icon name="lucideSend" />
@@ -230,3 +252,21 @@
     </div>
   </div>
 }
+
+<ng-template #recordingEditor>
+  <div class="recording-display" role="status" aria-live="off" aria-label="Audio recording">
+    @if (recorder.recording() !== 'recording') {
+      <span class="recording-label">{{ recorder.recording() === 'requesting' ? 'Waiting for microphone...' : 'Preparing audio...' }}</span>
+    }
+    @if (recorder.recording() === 'recording') {
+      <div class="recording-waveform" aria-hidden="true">
+        <div class="recording-waveform-track">
+          @for (height of recorder.recordingWaveform(); track $index) {
+            <span class="recording-waveform-bar" [style.height.px]="height"></span>
+          }
+        </div>
+      </div>
+      <span class="recording-time">{{ recorder.recordingTime() }} <span class="recording-limit">/ 5:00</span></span>
+    }
+  </div>
+</ng-template>

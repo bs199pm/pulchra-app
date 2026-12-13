@@ -1,7 +1,33 @@
 <div class="page users-page">
   @if (channelSelected) {
-    @if (privateChannel && currentUserIsOwner) {
-      <div class="users-page-actions">
+    <div class="users-page-actions">
+      <div hlmInputGroup class="channel-user-search">
+        <span hlmInputGroupAddon>
+          <google-icon aria-hidden="true" [size]="18">search</google-icon>
+        </span>
+        <input
+          hlmInputGroupInput
+          #channelUserSearchInput
+          type="text"
+          role="searchbox"
+          autocomplete="off"
+          placeholder="Search users"
+          [value]="search"
+          (input)="searchChange.emit(channelUserSearchInput.value)"
+        >
+        @if (hasSearch) {
+          <button
+            hlmInputGroupButton
+            type="button"
+            size="icon-xs"
+            aria-label="Clear user search"
+            (click)="searchChange.emit('')"
+          >
+            <google-icon>close</google-icon>
+          </button>
+        }
+      </div>
+      @if (privateChannel && currentUserIsOwner) {
         <button
           hlmBtn
           type="button"
@@ -12,8 +38,8 @@
           <ng-icon name="lucideUserPlus" />
           Invite people
         </button>
-      </div>
-    }
+      }
+    </div>
 
     @if (usersError; as error) {
       <div hlmAlert variant="destructive">
@@ -26,33 +52,6 @@
         <p hlmAlertDescription>{{ error }}</p>
       </div>
     }
-
-    <div hlmInputGroup class="channel-user-search">
-      <span hlmInputGroupAddon>
-        <google-icon aria-hidden="true" [size]="18">search</google-icon>
-      </span>
-      <input
-        hlmInputGroupInput
-        #channelUserSearchInput
-        type="text"
-        role="searchbox"
-        autocomplete="off"
-        placeholder="Search users"
-        [value]="search"
-        (input)="searchChange.emit(channelUserSearchInput.value)"
-      >
-      @if (hasSearch) {
-        <button
-          hlmInputGroupButton
-          type="button"
-          size="icon-xs"
-          aria-label="Clear user search"
-          (click)="searchChange.emit('')"
-        >
-          <google-icon>close</google-icon>
-        </button>
-      }
-    </div>
 
     @if (usersLoading) {
       <div class="channel-user-list" role="status" aria-label="Loading channel access">

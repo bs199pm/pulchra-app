@@ -93,40 +93,37 @@
           </div>
         </details>
       }
-      @if (conversationAvailable()) {
+      @if (conversationAvailable() || deletable) {
         <details class="settings-group collapsible-settings" open>
           <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2>Conversation</h2></summary>
           <div class="settings-content">
-            <div class="notification-setting-row">
-              <div>
-                <h3>{{ directMessageType === 'group' ? 'Group membership' : 'Direct message' }}</h3>
-                <p hlmFieldDescription>{{ directMessageType === 'group'
-                  ? 'Leave this conversation and remove it from your direct messages.'
-                  : 'Hide this conversation until the other person sends another message or you start a conversation with them again.' }}</p>
+            @if (conversationAvailable()) {
+              <div class="conversation-action-row">
+                <div>
+                  <h3>{{ directMessageType === 'group' ? 'Group membership' : 'Direct message' }}</h3>
+                  <p hlmFieldDescription>{{ directMessageType === 'group'
+                    ? 'Leave this conversation and remove it from your direct messages.'
+                    : 'Hide this conversation until the other person sends another message or you start a conversation with them again.' }}</p>
+                </div>
+                <button hlmBtn type="button" variant="destructive" [disabled]="busy"
+                  (click)="directMessageType === 'group' ? groupDirectMessageLeave.emit() : directMessageIgnore.emit()">
+                  @if (directMessageAction) { <hlm-spinner aria-hidden="true" /> }
+                  {{ directMessageType === 'group' ? 'Leave group' : 'Ignore direct message' }}
+                </button>
               </div>
-              <button hlmBtn type="button" variant="destructive" [disabled]="busy"
-                (click)="directMessageType === 'group' ? groupDirectMessageLeave.emit() : directMessageIgnore.emit()">
-                @if (directMessageAction) { <hlm-spinner aria-hidden="true" /> }
-                {{ directMessageType === 'group' ? 'Leave group' : 'Ignore direct message' }}
-              </button>
-            </div>
-            @if (directMessageActionError) {
-              <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ directMessageActionError }}</p></div>
+              @if (directMessageActionError) {
+                <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ directMessageActionError }}</p></div>
+              }
             }
-          </div>
-        </details>
-      }
-      @if (deletable) {
-        <details class="settings-group collapsible-settings" open>
-          <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" /><h2>Advanced</h2></summary>
-          <div class="settings-content">
-            <div class="notification-setting-row">
-              <h3>Delete channel</h3>
-              <button hlmBtn type="button" variant="destructive" [disabled]="busy" (click)="channelDelete.emit()">
-                @if (deleting) { <hlm-spinner aria-hidden="true" /> }
-                Delete channel
-              </button>
-            </div>
+            @if (deletable) {
+              <div class="conversation-action-row">
+                <h3>Delete channel</h3>
+                <button hlmBtn type="button" variant="destructive" [disabled]="busy" (click)="channelDelete.emit()">
+                  @if (deleting) { <hlm-spinner aria-hidden="true" /> }
+                  Delete channel
+                </button>
+              </div>
+            }
           </div>
         </details>
       }

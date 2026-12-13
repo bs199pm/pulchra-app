@@ -2,7 +2,7 @@ import {cp,readFile,stat,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {generatedPath,promoteBuild,repository,sha256,verifyDesktopUi,versionPattern} from './release-files.mjs';
+import {releaseAssets,generatedPath,promoteBuild,repository,sha256,verifyDesktopUi,versionPattern} from './release-files.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const version=process.argv[2];
@@ -18,14 +18,13 @@ if(sdk.version!==expected.version||sdk.hostSha256!==expected.hostSha256||hostHas
 const uiManifest=path.join(root,'.package-work/ui-manifest.json');
 await verifyDesktopUi(path.join(resources,'host/ui'),uiManifest);
 await cp(uiManifest,path.join(staged,'ui-manifest.json'));
-const installer=`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`;
 const assets=[];
-for(const name of [installer,`${installer}.blockmap`,'ui-manifest.json']){
+for(const name of releaseAssets(version)){
   const file=path.join(staged,name);
   assets.push({name,bytes:(await stat(file)).size,sha256:await sha256(file)});
 }
 const manifest={version,repository,offline:true,sourceRevision:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim(),
-  sourceDirty:true,builtAt:new Date().toISOString(),platform:'win32-x64',signed:false,sdkVersion:sdk.version,
+  sourceDirty:true,builtAt:new Date().toISOString(),platforms:['win32-x64','darwin-arm64','linux-x64'],updateSignature:'ML-DSA-65',sdkVersion:sdk.version,
   host:{sha256:hostHash,localContractSha256:sdk.hostLocalContractSha256},assets,
   verified:['packaged-host-sdk-match','ui-manifest'],skipped:['release-acceptance']};
 await writeFile(path.join(staged,'release.json'),JSON.stringify(manifest,null,2)+'\n');

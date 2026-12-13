@@ -518,7 +518,10 @@ export class ApiService {
           before=String(this.centralSequence(target.sequence)+1);
         }
         const page=await host.message.history({scopeId:scope,before},requestOptions);current();
-        return {items:await Promise.all(page.messages.map(row=>this.conversationMessage(scope,own,row))),cursor:page.nextBefore??null,newerCursor:null} as T;
+        const messages=await Promise.all(page.messages.map(row=>this.conversationMessage(scope,own,row)));
+        const pins=(page.pinEvents??[]).map(pin=>({messageID:pin.operationId,channelID:scope,messageSequence:this.centralSequence(pin.sequence),
+          userID:pin.actorIdentity,pinTarget:pin.messageId,timestamp:Math.floor((pin.acceptedAtMs??0)/1000),message:'pinned a message.',isEdited:false,deliveryStatus:'delivered'}));
+        return {items:[...messages,...pins].sort((a,b)=>a.messageSequence-b.messageSequence),cursor:page.nextBefore??null,newerCursor:null} as T;
       }
       const body=options.body as {message?:unknown;attachmentIDs?:unknown;parentMessageID?:unknown;sharedPostID?:unknown;sharedPostOwnerID?:unknown;linkPreview?:unknown}|null;
       if(!body||typeof body.message!=='string'||Object.keys(body).some(key=>!['message','attachmentIDs','parentMessageID','sharedPostID','sharedPostOwnerID','linkPreview'].includes(key))

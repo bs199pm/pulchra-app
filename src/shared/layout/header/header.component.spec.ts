@@ -34,7 +34,8 @@ import {communityTheme} from '@core/utils/community-theme';
 beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
 ]}});TestBed.configureTestingModule({providers: [
-  {provide: NotificationCountService, useValue: {unread: signal(0), refresh: vi.fn()}},
+  {provide: ChannelService, useValue: {hasUnreadChannels: () => false}},
+  {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(false), unread: signal(0), refresh: vi.fn()}},
   {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide: CommunityProfileService, useValue: {isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
 ]});});
@@ -220,7 +221,7 @@ describe('SiteHeader shared user presentation', () => {
     const unread = signal(0);
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
-      {provide: NotificationCountService, useValue: {unread}},
+      {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(false), unread}},
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
       {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: () => null, userByID: () => null}},
@@ -478,7 +479,7 @@ describe('SiteHeader shared user presentation', () => {
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
       {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => undefined}},
-      {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
+      {provide: ChannelService, useValue: {hasUnreadChannels: () => false, getChannelByID: () => undefined}},
       {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
       {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: user, userByID: () => user()}},

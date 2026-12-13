@@ -188,6 +188,8 @@
                                     [src]="preview.url"
                                     [attr.aria-hidden]="isLocalAttachmentSpoilerConcealed(preview) ? 'true' : null"
                                     [alt]="preview.fileName">
+                            } @else if (preview.mimeType.startsWith('audio/')) {
+                                <audio controls preload="metadata" [src]="preview.url" aria-label="Voice message"></audio>
                             } @else {
                                 <video
                                     class="local-attachment-preview"

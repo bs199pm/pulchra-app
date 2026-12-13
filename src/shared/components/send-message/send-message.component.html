@@ -6,8 +6,8 @@
   [communityEmojisEnabled]="true"
   [silentMentionsEnabled]="!selectedCommand()" [silentMentions]="silentMentions()"
   (silentMentionsChange)="silentMentions.set($event)"
-  [editorTemplate]="recording() !== 'idle' ? recordingEditor : selectedCommand() ? commandEditor : null"
-  [customActionsOnly]="recording() !== 'idle'" [canAddAttachments]="!selectedCommand() && boards.canShareMedia(channelID())"
+  [editorTemplate]="selectedCommand() ? commandEditor : null"
+  [recordingContext]="canRecord() ? channelID() : null" (audioRecorded)="addRecording($event)" [canAddAttachments]="!selectedCommand() && boards.canShareMedia(channelID())"
   [attachments]="composerAttachments()" [attachmentLimitReached]="attachmentLimitReached()"
   [importingAttachment]="pickingAttachments()" [attachmentPreview]="preview"
   [hasReply]="!!replyTo()"
@@ -21,30 +21,6 @@
   (attachmentRemoved)="removeAttachment($event)"
   (attachmentSpoilerChanged)="setAttachmentSpoilered($event.id, $event.spoilered)"
 >
-  <ng-container ngProjectAs="[composer-extra-actions]">
-    @if (!editing() && !selectedCommand()) {
-      @if (recording() === 'idle') {
-        @if (canRecord()) {
-          <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Record audio message"
-            hlmTooltip="Record audio message" position="top" (click)="startRecording()">
-            <google-icon [size]="20" aria-hidden="true">mic</google-icon>
-          </button>
-        }
-      } @else {
-        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Restart recording" hlmTooltip="Restart recording" position="top"
-          [disabled]="recording() !== 'recording'" (click)="restartRecording()">
-          <google-icon [size]="20" aria-hidden="true">restart_alt</google-icon>
-        </button>
-        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Stop recording" hlmTooltip="Stop recording" position="top"
-          [disabled]="recording() !== 'recording'" (click)="stopRecording()">
-          <google-icon [size]="20" aria-hidden="true">stop_circle</google-icon>
-        </button>
-        <button hlmInputGroupButton type="button" class="recording-action" size="icon-sm" aria-label="Cancel recording" hlmTooltip="Cancel recording" position="top" (click)="cancelRecording()">
-          <google-icon [size]="20" aria-hidden="true">close</google-icon>
-        </button>
-      }
-    }
-  </ng-container>
   <ng-container ngProjectAs="[composer-suggestions]">
     @if (selectedCommand(); as command) {
       <section class="command-help" aria-label="Command help">
@@ -160,23 +136,6 @@
     }
   </span>
 </message-composer>
-<ng-template #recordingEditor>
-  <div class="recording-display" role="status" aria-live="off" aria-label="Audio recording">
-    @if (recording() !== 'recording') {
-      <span class="recording-label">{{ recording() === 'requesting' ? 'Waiting for microphone...' : 'Preparing audio...' }}</span>
-    }
-    @if (recording() === 'recording') {
-      <div class="recording-waveform" aria-hidden="true">
-        <div class="recording-waveform-track">
-          @for (height of recordingWaveform(); track $index) {
-            <span class="recording-waveform-bar" [style.height.px]="height"></span>
-          }
-        </div>
-      </div>
-      <span class="recording-time">{{ recordingTime() }} <span class="recording-limit">/ 5:00</span></span>
-    }
-  </div>
-</ng-template>
 <ng-template #commandEditor>
   @if (selectedCommand(); as command) {
     <div class="command-input" role="group" aria-label="Command arguments"

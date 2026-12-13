@@ -55,7 +55,7 @@ describe('SendMessage PM parity', () => {
       const fixture = TestBed.createComponent(SendMessage);
       fixture.componentRef.setInput('channelID', 'channel05_audio');
       await fixture.whenStable();
-      const pending = fixture.componentInstance.startRecording();
+      const pending = (fixture.debugElement.query(By.directive(MessageComposer)).componentInstance as MessageComposer).recorder.startRecording();
       fixture.componentRef.setInput('channelID', 'channel05_other');
       await fixture.whenStable();
       grant({getTracks: () => [{stop}]} as unknown as MediaStream);
@@ -81,7 +81,7 @@ describe('SendMessage PM parity', () => {
       const fixture = TestBed.createComponent(SendMessage);
       fixture.componentRef.setInput('channelID', 'channel05_audio');
       await fixture.whenStable();
-      await fixture.componentInstance.startRecording();
+      await (fixture.debugElement.query(By.directive(MessageComposer)).componentInstance as MessageComposer).recorder.startRecording();
       await fixture.whenStable();
       expect(notify).toHaveBeenCalledWith({level: 'error', message: 'Microphone access was denied. Allow microphone access and try again.', important: true});
       expect(fixture.nativeElement.textContent).not.toContain('Microphone access was denied');

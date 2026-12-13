@@ -1,9 +1,10 @@
+import {VoiceHistoryEvent} from '../voice-history-event.component';
 import {CommandDisplayedDirective} from '@core/directives/command-displayed.directive';
 import {MessageViewport, type MessageReadingPosition, MESSAGE_PAGE_EDGE_PX, findMessageElement} from '../message-viewport';
 import {MessageArrivalsDirective} from '../message-arrivals.directive';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
-import {channelVoiceHistory} from '../channel-voice-history';
+import {channelVoiceHistory, pinHistoryEvent} from '../channel-voice-history';
 import {DOCUMENT} from '@angular/common';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {
@@ -31,7 +32,7 @@ import {MessageDraftsService} from '@core/services/message-drafts.service';
 import {LoginService} from '@core/services/login.service';
 import {GoogleIcon} from '@shared/components/google-icon/google-icon.component';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideHash, lucidePhone, lucidePhoneOff} from '@ng-icons/lucide';
+import {lucideHash} from '@ng-icons/lucide';
 import {MediaDisplay} from '@shared/components/media-display/media-display.component';
 import {SendMessage} from '@shared/components/send-message/send-message.component';
 import {UserMessage} from '@shared/components/user-message/user-message.component';
@@ -42,7 +43,7 @@ import {messageDisplayItems} from '../message-display-items';
 @Component({
   selector: 'channel-messages-tab',
   host: {'(document:visibilitychange)': 'onVisibilityChange()'},
-  imports: [
+  imports: [VoiceHistoryEvent,
     MessageArrivalsDirective,
     NotificationSeenDirective,
     CommandDisplayedDirective,
@@ -60,7 +61,7 @@ import {messageDisplayItems} from '../message-display-items';
     ChannelEvent,
   ],
   templateUrl: './channel-messages-tab.component.html',
-  providers: [provideIcons({lucideHash, lucidePhone, lucidePhoneOff})],
+  providers: [provideIcons({lucideHash})],
   styleUrls: ['../message-presentation.css', './channel-messages-tab.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -102,9 +103,11 @@ export class ChannelMessagesTab {
     this.composer()?.timelineMessages(this.channelID()) ?? this.boards.messages().filter((message) => message.channelID === this.channelID()),
   );
   private readonly history = channelVoiceHistory(() => this.active() && !this.login.shielded() &&
-    this.channel()?.channelID === this.channelID() && this.boards.messageLoadState() === 'ready' ? this.channelID() : null,
-    id => this.boards.userByID(id)?.displayName);
-  private readonly loadedMessages = computed(() => this.history.timeline(this.boardPosts()));
+    this.channel()?.channelID === this.channelID() && this.boards.messageLoadState() === 'ready' ? this.channelID() : null);
+  private readonly loadedMessages = computed(() => {
+    const pins = this.channel()?.channelID === this.channelID() ? this.boards.pinEvents?.() ?? [] : [];
+    return this.history.timeline(this.boardPosts(), pins.map(pinHistoryEvent));
+  });
   // The host pages channel history, but session-local private replies also enter
   // this timeline. Page the combined view before creating message components.
   private readonly historyPageSize = 50;

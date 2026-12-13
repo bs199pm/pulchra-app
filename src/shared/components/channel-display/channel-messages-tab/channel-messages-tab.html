@@ -44,6 +44,9 @@
           ></channel-event>
         }
 
+        @if (pinEvent(item.message); as event) {
+          <div [voiceHistoryEvent]="event" [actorProfile]="item.message.userID ? users.getUserByID(item.message.userID) : undefined" [attr.data-message-id]="event.messageID" (messageSelected)="pinSelected.emit(item.message.pinTarget!)"></div>
+        } @else {
         <user-message
           [notificationSeen]="{kinds: ['profile_comment'], resourceId: item.message.messageID}"
           [notificationSeenEnabled]="!isMessagePending(item.message)"
@@ -57,6 +60,7 @@
           (replyActionClick)="replyActionClick.emit($event)"
           (localMessageDelete)="localMessageDelete.emit($event)"
         ></user-message>
+        }
       }
 
       @if (messagesLoaded && messagesLoadingNewer) {

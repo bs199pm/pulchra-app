@@ -1,4 +1,5 @@
-<message-composer [linkPreviewsEnabled]="true"
+<message-composer [recordingContext]="canSendVoiceMessage() && attachments().length < maxMessageAttachmentCount ? channelIDSignal() ?? null : null"
+  (audioRecorded)="addSelectedAttachments([$event])" [linkPreviewsEnabled]="true"
   [value]="messageText()" [canCreateMessage]="canCreateMessage()" [canSend]="canSend()"
   [restrictionDescription]="restrictionDescription()"
   [silentMentionsEnabled]="true" [silentMentions]="silentMentions()" (silentMentionsChange)="setSilentMentions($event)"
@@ -13,15 +14,17 @@
   (attachmentSpoilerChanged)="setComposerAttachmentSpoiler($event)"
 >
   <ng-container ngProjectAs="[composer-suggestions]">
-    @if (mentionQuery(); as query) {
-        @if (permissions.can('message.user_mention.create')) {
+    @let query = mentionQuery();
+    @if (query !== undefined) {
+        @if (canMentionUsers()) {
         <mention-user-search
+            [candidates]="conversationMentionUsers()"
             [query]="query"
             [autoResolveExactMatch]="true"
             (userSelected)="selectMentionUser($event)"
         ></mention-user-search>
         }
-        @if (permissions.can('message.role_mention.create')) {
+        @if (query && permissions.can('message.role_mention.create')) {
         <mention-role-search
             [query]="query"
             [autoResolveExactMatch]="true"

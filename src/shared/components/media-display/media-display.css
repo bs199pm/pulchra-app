@@ -138,3 +138,5 @@ video.has-poster {
     transition: none;
   }
 }
+
+.media-stage audio { display: block; width: 100%; }

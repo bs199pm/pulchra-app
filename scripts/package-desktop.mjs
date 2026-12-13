@@ -1,9 +1,11 @@
+import {execFileSync} from 'node:child_process';
 import {cp,mkdir,readFile,writeFile,rm,realpath,lstat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {build,Platform} from 'electron-builder';
+import {Arch,build,Platform} from 'electron-builder';
 import {build as bundle} from 'esbuild';
-import {generatedPath,qualifiedHostBinary,removeGenerated,verifyDesktopMedia,verifyDesktopUi,versionPattern} from './release-files.mjs';
+import {generatedPath,removeGenerated,verifyDesktopMedia,verifyDesktopUi,versionPattern} from './release-files.mjs';
+import {stageHostFiles} from '@pulchra/standard-library/host-files';
 import {wrapInstaller} from './custom-installer.mjs';
 import {prepareInstallerScript} from './installer-progress.mjs';
 
@@ -11,12 +13,13 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const stage=await generatedPath(root,'.package-work/desktop-app');
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
 const version=process.env.PULCHRA_PACKAGE_VERSION??pkg.version;
+const platform=Platform.WINDOWS, arch=Arch.x64;
 if(!versionPattern.test(version))throw new Error('Invalid desktop package version.');
 const outputDirectory=process.argv.includes('--versioned-output')?`.package-work/output-${version}`:'.package-work/output';
 const output=await generatedPath(root,outputDirectory);
 const sdk=path.join(root,'node_modules','@pulchra','standard-library');
-const compatibility=JSON.parse(await readFile(path.join(sdk,'SDK_COMPATIBILITY.json'),'utf8'));
-const hostBinary=await qualifiedHostBinary(process.env.PULCHRA_V2_BINARY,compatibility.hostSha256);
+const hostBinary=process.env.PULCHRA_V2_BINARY;
+if(!hostBinary || !path.isAbsolute(hostBinary))throw Error('Set PULCHRA_V2_BINARY to the qualified standalone host.');
 const mediaDirectory=process.env.PULCHRA_MEDIA_TOOLS??path.join(path.dirname(hostBinary),'media-tools');
 const mediaFiles=await verifyDesktopMedia(mediaDirectory);
 await verifyDesktopUi(path.join(root,'.package-work/ui/browser'),path.join(root,'.package-work/ui-manifest.json'));
@@ -29,6 +32,8 @@ if(stageInfo?.isSymbolicLink() || stageInfo && path.relative(resolvedParent,awai
 await rm(stage,{recursive:true,force:true});
 await removeGenerated(root,outputDirectory);
 await mkdir(stage,{recursive:true});
+const hostStage=path.join(stage,'native-host');
+const hostFiles=await stageHostFiles(`${platform.nodeName}-${Arch[arch]}`,hostBinary,hostStage);
 await cp(path.join(root,'desktop'),path.join(stage,'desktop'),{recursive:true});
 await bundle({entryPoints:[path.join(root,'desktop/link-preview.mjs')],outfile:path.join(stage,'desktop/link-preview.mjs'),bundle:true,platform:'node',format:'esm',target:'node24'});
 await writeFile(path.join(stage,'package.json'),JSON.stringify({name:'pulchra-desktop',version,private:true,
@@ -37,14 +42,18 @@ let installerAppDirectory;
 await build({effectiveOptionComputed:async()=>{
   await prepareInstallerScript(path.join(root,'.package-work','installer'),installerAppDirectory,version);
   return false;
-},targets:Platform.WINDOWS.createTarget(process.argv.includes('--dir')?'dir':'nsis'),projectDir:stage,publish:'never',
+},targets:platform.createTarget(process.argv.includes('--dir')?'dir':'nsis',arch),projectDir:stage,publish:'never',
   config:{appId:'org.pulchra.desktop',productName:'Pulchra Desktop',electronVersion:'44.5.1',
     ...(process.env.PULCHRA_ELECTRON_DIST?{electronDist:process.env.PULCHRA_ELECTRON_DIST}:{}),
-    afterPack:context=>{installerAppDirectory=context.appOutDir;},
+    afterPack:async context=>{
+      installerAppDirectory=context.appOutDir;
+      // Electron can leave a diagnostic log in a reused runtime distribution.
+      await rm(path.join(context.appOutDir,'debug.log'),{force:true});
+    },
     directories:{output},asar:true,npmRebuild:false,
     files:['desktop/**','!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
     extraResources:[{from:path.join(root,'.package-work','ui','browser'),to:'host/ui'},{from:path.join(root,'installer'),to:'browser-access',filter:['*.ps1']},
-      {from:hostBinary,to:'host/pulchra-host-v2.exe'},
+      {from:hostStage,to:'host',filter:hostFiles},
       {from:mediaDirectory,to:'host/media-tools',filter:mediaFiles},
       {from:sdk,to:'node_modules/@pulchra/standard-library',filter:['src/**','package.json','SDK_COMPATIBILITY.json']},
       {from:sdk,to:'licenses/standard-library',filter:['LICENSE-MIT','LICENSE-APACHE']},
@@ -55,4 +64,12 @@ await build({effectiveOptionComputed:async()=>{
     nsis:{oneClick:false,perMachine:false,allowToChangeInstallationDirectory:true,runAfterFinish:false,include:path.join(root,'installer','browser-access.nsh'),
       deleteAppDataOnUninstall:false,artifactName:'Pulchra-Desktop-${version}-Windows-x64-Setup.${ext}'},
   }});
-if(!process.argv.includes('--dir'))await wrapInstaller(path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`),version);
+if(!process.argv.includes('--dir')){
+  const installer=path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`);
+  const mac=path.join(output,`Pulchra-Desktop-${version}-macOS-arm64.zip`);
+  execFileSync('python',['-B','../packaging/linux-desktop/package.py','pulchra-app',version,output],{cwd:root,stdio:'inherit'});
+  await wrapInstaller(installer,version);
+  execFileSync('python',['scripts/package-macos.py',version,'--output',output],{cwd:root,stdio:'inherit'});
+  execFileSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/sign-updates.ps1',installer,mac],{cwd:root,stdio:'inherit'});
+  execFileSync('python',['-B','scripts/check-macos.py',version,output],{cwd:root,stdio:'inherit'});
+}

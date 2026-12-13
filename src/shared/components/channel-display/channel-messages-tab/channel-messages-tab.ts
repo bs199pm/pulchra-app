@@ -1,3 +1,5 @@
+import {VoiceHistoryEvent} from '../voice-history-event.component';
+import {pinHistoryEvent} from '../channel-voice-history';
 import type {ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {MessageArrivalsDirective} from '../message-arrivals.directive';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
@@ -6,7 +8,7 @@ import {
   Component,
   ElementRef,
   EventEmitter,
-  Input,
+  Input, inject,
   OnDestroy,
   Output,
   ViewChild,
@@ -15,7 +17,7 @@ import {
 import type {Channel} from '@core/services/channel.service';
 import type { Message } from '@core/services/message.service';
 import type { UUIDv4, UUIDv7 } from '@core/types/id.types';
-import type { UserID } from '@core/services/user.service';
+import { UserService, type UserID } from '@core/services/user.service';
 import { ChannelEventComponent } from '../../channel-event/channel-event';
 import { GoogleIconComponent } from '../../google-icon/google-icon';
 import { GroupDMIconComponent } from '../../group-dm-icon/group-dm-icon';
@@ -44,7 +46,7 @@ export type DirectMessageAcceptanceAction = 'accept' | 'ignore';
   templateUrl: './channel-messages-tab.html',
   styleUrls: ['../message-presentation.css', './channel-messages-tab.css'],
   imports: [
-    MessageArrivalsDirective,
+    VoiceHistoryEvent, MessageArrivalsDirective,
     NotificationSeenDirective,
     ChannelEventComponent,
     GoogleIconComponent,
@@ -82,6 +84,13 @@ export class ChannelMessagesTabComponent implements AfterViewInit, OnDestroy {
   @Input() directMessageAcceptanceAction?: DirectMessageAcceptanceAction;
   @Input() directMessageAcceptanceError?: string;
 
+  readonly users = inject(UserService);
+  pinEvent(message:Message) {
+    return message.pinTarget && message.userID && message.messageID ? pinHistoryEvent({
+      operationId:message.messageID, messageId:message.pinTarget, actorIdentity:message.userID, acceptedAtMs:message.timestamp*1000,
+    }) : undefined;
+  }
+  @Output() readonly pinSelected = new EventEmitter<UUIDv7>();
   @Output() readonly messageAreaScroll = new EventEmitter<void>();
   @Output() readonly messageContentResize = new EventEmitter<void>();
   @Output() readonly retryMessagesLoad = new EventEmitter<void>();

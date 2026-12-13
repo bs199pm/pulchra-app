@@ -16,7 +16,17 @@
 .users-page-actions {
   display: flex;
   flex: 0 0 auto;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.channel-user-search {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.users-page-actions > button {
+  flex: none;
 }
 
 .channel-user-row {

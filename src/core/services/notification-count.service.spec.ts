@@ -26,6 +26,17 @@ describe('viewed notification acknowledgements', () => {
     return {service, authenticated, session, get, patch, events};
   };
 
+  it('shows the direct-message indicator only for unread DM requests', async () => {
+    const request = {...item('request'), kind:'dm_request'};
+    const {service, get} = setup([item('mention'), request]);
+    await settle();
+    expect(service.unreadDirectRequests()).toBe(true);
+    get.mockResolvedValue({items:[item('mention'), {...request, read:true}], cursor:null});
+    await service.refresh();
+    expect(service.unreadDirectRequests()).toBe(false);
+    expect(service.unread()).toBe(1);
+  });
+
   it('stays idle between changes and reloads on notification events and resync', async()=>{
     vi.useFakeTimers();
     try {

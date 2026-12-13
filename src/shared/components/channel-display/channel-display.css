@@ -721,11 +721,6 @@ channel-name {
   font-weight: 600;
 }
 
-.channel-user-search {
-  flex: 0 0 auto;
-  width: min(100%, 28rem);
-}
-
 .channel-user-search-clear {
   --ui-input-icon-size: 16px;
 

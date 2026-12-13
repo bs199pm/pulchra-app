@@ -1,4 +1,3 @@
-import {centralHost} from '@core/runtime/central-host.mjs';
 import {reportError} from '@core/services/report-error';
 import {
   afterNextRender,
@@ -84,7 +83,6 @@ export class MessagesComponent implements OnDestroy {
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private disposed = false;
-  private invitationWatch?:AbortController;
   readonly inboxLoading = signal(false);
   readonly inboxError = signal(false);
   readonly channelService = inject(ChannelService);
@@ -133,7 +131,6 @@ export class MessagesComponent implements OnDestroy {
   constructor() {
     effect(() => {
       const session = this.api.sessionToken();
-      this.invitationWatch?.abort();
       if (this.login.authenticated()) untracked(() => { void this.loadInbox(session); });
     });
     afterNextRender(() => this.openMobileSidebarOnEntry());
@@ -209,23 +206,9 @@ export class MessagesComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.disposed = true;
-    this.invitationWatch?.abort();
     if (this.channelService.selectedChannel()?.kind === 'dm') {
       this.channelService.clearSelectedChannel();
     }
-  }
-
-  private watchInvitations(session:string):void {
-    this.invitationWatch?.abort();const controller=new AbortController();this.invitationWatch=controller;
-    void (async()=>{
-      for await(const result of centralHost().conversation.watchRequests({signal:controller.signal})){
-        if(this.disposed||session!==this.api.sessionToken()||controller.signal.aborted)return;
-        if(result.processed>0)await this.channelService.refreshDirectChannels();
-      }
-    })().catch(error=>{
-      if(controller.signal.aborted||this.disposed||session!==this.api.sessionToken())return;
-      reportError(error,'messages.invitation-discovery');this.inboxError.set(true);
-    });
   }
 
   async loadInbox(session = this.api.sessionToken()): Promise<void> {
@@ -234,7 +217,6 @@ export class MessagesComponent implements OnDestroy {
     try {
       await Promise.all([this.userService.loadMyUser(),
         this.channelService.refreshDirectChannels(), this.channelService.loadChannelReadStatesFromApi({kind: 'dm'})]);
-      if(!this.disposed&&session===this.api.sessionToken())this.watchInvitations(session);
     } catch (caughtError) {reportError(caughtError,'messages.ts:190');
       if (!this.disposed && session === this.api.sessionToken()) this.inboxError.set(true);
     } finally {

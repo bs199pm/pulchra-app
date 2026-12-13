@@ -4,8 +4,15 @@ import {cp, mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, symlink}
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {nextVersion, expiredReleases, expiredTags, generatedPath, promoteBuild, qualifiedHostBinary, sha256, repository,verifyDesktopUi} from './release-files.mjs';
-import {publishBuild, verifyAssets} from './release.mjs';
+import {nextVersion, expiredReleases, expiredTags, generatedPath, promoteBuild, sha256, repository,verifyDesktopUi} from './release-files.mjs';
+import {hostFilePins,stageHostFiles} from '@pulchra/standard-library/host-files';
+import {publishBuild as publish, verifyAssets as verify} from './release.mjs';
+import {releaseAssets} from './release-files.mjs';
+import {signatureMessage} from '../desktop/update-metadata.mjs';
+import {generateKeyPairSync,sign} from 'node:crypto';
+const {publicKey,privateKey}=generateKeyPairSync('ml-dsa-65');
+const verifyAssets=(directory,manifest)=>verify(directory,manifest,publicKey);
+const publishBuild=(directory,manifest,github)=>publish(directory,manifest,github,publicKey);
 
 async function temporary(t) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pulchra-release-test-')));
@@ -67,11 +74,12 @@ test('release checks the installed central SDK and rejects a modified client', a
 test('desktop packaging requires the exact separately supplied host', async t => {
   const file = path.join(await temporary(t),'pulchra-host-v2.exe');
   await writeFile(file,'fixture executable');
-  const expected = await sha256(file);
-  assert.equal(await qualifiedHostBinary(file,expected),file);
-  await assert.rejects(qualifiedHostBinary('pulchra-host-v2.exe',expected));
-  await writeFile(file,'different executable');
-  await assert.rejects(qualifiedHostBinary(file,expected));
+  const dest = path.join(path.dirname(file),'stage');
+  assert.deepEqual(Object.keys(hostFilePins('win32-x64')),['pulchra-host-v2.exe']);
+  assert.deepEqual(Object.keys(hostFilePins('darwin-arm64')),['pulchra-host-v2','pulchra-lifecycle']);
+  await assert.rejects(stageHostFiles('win32-x64','pulchra-host-v2.exe',dest),/absolute/);
+  await assert.rejects(stageHostFiles('win32-x64',file,dest),/Unqualified/);
+  await assert.rejects(stageHostFiles('darwin-x64',file,dest),/No qualified/);
 });
 
 test('patch version advances beyond local, remote tags, drafts and package baseline', () => {
@@ -125,9 +133,15 @@ test('cleanup rejects traversal and Windows junctions before removing any old ou
 });
 async function artifact(t) {
   const directory = await temporary(t), assets = [];
-  for (const name of ['Pulchra-Desktop-0.1.7-Windows-x64-Setup.exe', 'Pulchra-Desktop-0.1.7-Windows-x64-Setup.exe.blockmap', 'ui-manifest.json']) {
-    await writeFile(path.join(directory, name), 'verified');
-    assets.push({name, bytes: 8, sha256: await sha256(path.join(directory, name))});
+  for (const name of releaseAssets('0.1.7')) {
+    const file=path.join(directory,name);
+    let bytes=Buffer.from('verified');
+    if(name.endsWith('.sig')){
+      const artifact=name.slice(0,-4);
+      bytes=sign(null,signatureMessage(artifact,8,await sha256(path.join(directory,artifact))),privateKey);
+    }
+    await writeFile(file,bytes);
+    assets.push({name,bytes:bytes.length,sha256:await sha256(file)});
   }
   const manifest = {version: '0.1.7', repository, sourceRevision: 'a'.repeat(40), sourceDirty: false, assets};
   await writeFile(path.join(directory, 'release.json'), JSON.stringify(manifest));
