@@ -136,7 +136,10 @@ else {
         if(process.platform!=='win32')await window.loadURL('about:blank');
         await stopHost(current.pid);
         await launchInstaller(file,release,options);
-        if(process.platform==='darwin' && options?.relaunch!==false)app.relaunch();
+        if(process.platform==='darwin' && options?.relaunch!==false){
+          const {relaunchMacBundle}=await import('./update-mac.mjs');
+          relaunchMacBundle(app);
+        }
         if(process.platform==='linux' && options?.relaunch!==false)app.relaunch({execPath:process.env.APPIMAGE,args:[]});
         installerLaunched=true;
         app.quit();
@@ -288,7 +291,14 @@ else {
     if(closing.size>128){const id=closing.keys().next().value;closing.get(id)?.();closing.delete(id);}
   });
   ipcMain.on('desktop:notification-close',(event,id)=>{if(trusted(event)){closing.get(id)?.();closing.delete(id);}});
-  tray=new Tray(process.platform!=='win32'?nativeImage.createFromPath(path.join(root,'desktop/taskbar-unread.png')).resize({width:18,height:18}):path.join(uiRoot,'favicon.ico'));
+  let trayIcon=path.join(uiRoot,'favicon.ico');
+  if(process.platform==='darwin'){
+    trayIcon=nativeImage.createFromPath(path.join(uiRoot,'logo-colorized.png')).resize({width:22});
+    trayIcon.setTemplateImage(true);
+  }else if(process.platform==='linux'){
+    trayIcon=nativeImage.createFromPath(path.join(root,'desktop/taskbar-unread.png')).resize({width:18,height:18});
+  }
+  tray=new Tray(trayIcon);
   tray.setToolTip('Pulchra');
   tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Pulchra',click:()=>{window.show();window.focus();}},
     {label:'Quit Pulchra',click:()=>app.quit()}]));

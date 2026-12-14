@@ -1,9 +1,11 @@
 import {LoginService} from '@core/services/login.service';
+import {MessageForwardingService} from '@core/services/message-forwarding';
 import {NativeDialogTracker} from '@core/services/native-dialog-tracker';
 import {UserService} from '@core/services/user.service';
 import {ChannelService} from '@core/services/channel.service';
 import {MediaService} from '@core/services/media.service';
 import {ApiService} from '@core/services/api.service';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
@@ -55,6 +57,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     TestBed.configureTestingModule({
       imports: [ProfilePostsComponent],
       providers: [
+        {provide: MessageForwardingService, useValue: {}},
         {provide: LoginService, useValue: {authenticated: signal(true)}},
         {provide: UserService, useValue: {myUser: signal(null), getUserByID: () => undefined}},
         {provide: ChannelService, useValue: {channels: signal([]), channelMembers: signal([])}},
@@ -158,6 +161,25 @@ describe('ProfilePostsComponent mobile post actions', () => {
     await fixture.whenStable();
     expect(component.posts()).toHaveLength(2);
     expect(fixture.nativeElement.querySelector('.post-tile')).toBe(tile);
+  });
+
+  it('shows a visitor the post when the initial encrypted read becomes available', async () => {
+    vi.useFakeTimers();
+    try {
+      const unavailable = Object.assign(new CentralHostError(), {status: 503});
+      const list = vi.mocked(TestBed.inject(PostService).list);
+      list.mockRejectedValueOnce(unavailable).mockResolvedValueOnce({pinnedItems: [], items: [POST], cursor: null});
+      fixture.componentRef.setInput('ownProfile', false);
+      fixture.componentRef.setInput('userID', '00000000-0000-7000-8000-000000000002');
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(1000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.post-tile')).not.toBeNull();
+      expect(fixture.componentInstance.loading()).toBe(false);
+      expect(fixture.componentInstance.loadFailed()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retains existing posts when a background refresh fails', async () => {

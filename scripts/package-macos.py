@@ -98,7 +98,7 @@ def native(version):
         for scale in (1,2):
             pixels=str(size*scale)
             suffix='@2x' if scale==2 else ''
-            run('sips','-z',pixels,pixels,work/'logo.png','--out',icons/f'icon_{size}x{size}{suffix}.png')
+            run('sips','-z',pixels,pixels,work/'mac-dock-icon.png','--out',icons/f'icon_{size}x{size}{suffix}.png')
     run('iconutil','-c','icns',icons,'-o',resources/'electron.icns')
     def brand(bundle, name, identifier, main=False):
         plist = bundle/'Contents/Info.plist'
@@ -167,7 +167,7 @@ def build(version, output):
         with tarfile.open(inputs,'w') as tar:
             for relative in ('app.asar','licenses','node_modules','host/ui'):
                 tar.add(resources/relative,arcname='resources/'+relative)
-            tar.add(ROOT/'public/logo-colorized.png',arcname='logo.png')
+            tar.add(ROOT/'desktop/mac-dock-icon.png',arcname='mac-dock-icon.png')
             tar.add(host,arcname='host.tar.gz')
             tar.add(ROOT/'installer/swap-bundles.c',arcname='swap-bundles.c')
             tar.add(Path(__file__),arcname='package-macos.py')

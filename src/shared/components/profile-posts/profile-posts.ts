@@ -3,6 +3,7 @@ import {LoginService} from '@core/services/login.service';
 import {protocolMediaUrl} from '@core/services/protocol-media-transfer.service';
 import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.directive';
 import {reportError} from '@core/services/report-error';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import { CdkDrag, CdkDragHandle, CdkDragPreview, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import type { CdkDragDrop } from '@angular/cdk/drag-drop';
 import {
@@ -173,6 +174,7 @@ export class ProfilePostsComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private loadSequence = 0;
+  private retryTimer?: ReturnType<typeof setTimeout>;
   private loadedPostsKey: string | null = null;
   private destroyed = false;
   private longPressTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -383,6 +385,7 @@ export class ProfilePostsComponent {
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      clearTimeout(this.retryTimer);
       this.cancelLongPressTracking();
       this.clearSuppressedPostClick();
       if (this.postActionsEntranceFrame !== undefined) {
@@ -1154,7 +1157,10 @@ export class ProfilePostsComponent {
     sort: PostSort,
     direction: PostSortDirection,
     force = false,
+    retryDelay = 1000,
   ): Promise<void> {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     const userID = this.userID();
     const postsKey = JSON.stringify([userID, sort, direction]);
     const keepVisible = force && this.loadedPostsKey === postsKey;
@@ -1184,8 +1190,18 @@ export class ProfilePostsComponent {
       if (!append && this.selectedPostID()) {
         this.scrollSelectedPostIntoView();
       }
-    } catch (error) {reportError(error,'profile-posts.ts:1113');
-      if (sequence !== this.loadSequence) return;
+    } catch (error) {
+      if (sequence !== this.loadSequence || this.destroyed) return;
+      if ((error instanceof CentralHostError || error instanceof ApiError) && error.status === 503) {
+        if (retryDelay === 1000) reportError(error,'profile-posts.ts:1113');
+        this.retryTimer = setTimeout(() => {
+          if (sequence === this.loadSequence && !this.destroyed) {
+            void this.load(append, sequence, sort, direction, force, Math.min(retryDelay * 2, 15000));
+          }
+        }, retryDelay);
+        return;
+      }
+      reportError(error,'profile-posts.ts:1113');
       const privatePosts = error instanceof ApiError && error.status === 403;
       this.postsPrivate.set(privatePosts);
       this.loadFailed.set(!privatePosts && !keepVisible);
@@ -1202,7 +1218,7 @@ export class ProfilePostsComponent {
         this.appNotifications.sendAppNotification({level: 'error', message: 'Curated posts could not be loaded for reordering.'});
       }
     } finally {
-      if (sequence === this.loadSequence) {
+      if (sequence === this.loadSequence && this.retryTimer === undefined) {
         this.loading.set(false);
         this.loadingMore.set(false);
       }

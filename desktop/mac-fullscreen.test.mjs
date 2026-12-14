@@ -28,6 +28,7 @@ test('Mac title bars reclaim the controls area in fullscreen and restore it on E
   installMacFullscreen(window);
   document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
   const checkPadding = value => {
+    assert.equal(getComputedStyle(document.querySelector('.site-header')).paddingRight, '0.75rem');
     for (const header of document.querySelectorAll('header')) assert.equal(getComputedStyle(header).paddingLeft, value);
     assert.equal(getComputedStyle(document.querySelector('window-controls')).display, 'none');
   };

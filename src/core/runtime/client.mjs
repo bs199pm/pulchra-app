@@ -146,6 +146,14 @@ async function* notificationScopes(host,options) {
     }
   }
   const {identityId}=await host.server.session(options);
+  let postCursor='';
+  do{
+    const page=await host.post.list({identityId,after:postCursor},options);
+    for(const post of page.items)yield {id:post.scopeId,post:true};
+    if(!page.next)break;
+    if(page.next===postCursor)throw Error('Repeated post cursor');
+    postCursor=page.next;
+  }while(true);
   let after='';
   do{
     const page=await host.conversation.list({after},options);
@@ -156,7 +164,7 @@ async function* notificationScopes(host,options) {
   }while(true);
 }
 // The SDK supplies an initial catch-up and coalesces changes during delivery.
-async function observeNotifications(host,signal){
+export async function observeNotifications(host,signal){
   const options={signal};
   let scopes=new Map();
   try{
@@ -179,7 +187,12 @@ async function observeNotifications(host,signal){
             const scope=scopes.get(id);
             if(!scope)continue;
             try{
-              while(await deliverScopeNotifications(host,scope,notificationView,options))signal.throwIfAborted();
+              if(scope.post){
+                // Syncing the author's post services authorized first-read key requests.
+                while((await host.message.sync(id,{...options,catchUp:true})).hasMore)signal.throwIfAborted();
+              }else{
+                while(await deliverScopeNotifications(host,scope,notificationView,options))signal.throwIfAborted();
+              }
             }catch(error){
               if(error?.status!==403 && !['scope_deleted','history_unavailable'].includes(error?.code))throw error;
             }

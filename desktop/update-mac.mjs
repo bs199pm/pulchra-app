@@ -4,6 +4,12 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);
 
+export function relaunchMacBundle(app) {
+  // A direct relaunch inherits the previous process's macOS network privacy identity.
+  const bundle = path.resolve(path.dirname(process.execPath), '../..');
+  app.relaunch({execPath:'/usr/bin/open', args:[bundle]});
+}
+
 // The verified ZIP is expanded on the installed bundle's volume. renamex_np
 // exchanges both directories atomically, including when the app is running.
 export async function replaceMacBundle(archive,release,executable) {

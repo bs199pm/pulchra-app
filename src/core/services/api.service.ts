@@ -320,11 +320,18 @@ export class ApiService {
           if(file.scopeId!==item.scopeId)throw new ApiError('Invalid post attachment.',502,'invalid_response',route,null);
           media.push({mediaID:id,url:'',mimeType:file.mimeType,fileSizeBytes:file.plaintextBytes,position,processingProgress:100,processingStage:'ready',processingUpdatedAt:timestamp,uploadStatus:'ready'});
         }
-        const reactions=read.reactionCount==='0'?{}:await this.namedReactions(item.scopeId,row.operationId,options.signal);
+        let reactions:Record<string,string[]>={};
+        if(read.reactionCount!=='0'){
+          try{reactions=await this.namedReactions(item.scopeId,row.operationId,options.signal);}
+          catch(error){
+            options.signal?.throwIfAborted();
+            if(item.followersOnly||!error||typeof error!=='object'||!('status' in error)||![403,503].includes(Number(error.status)))throw error;
+          }
+        }
         const own=Object.keys(reactions).length?await this.ownIdentity({signal:options.signal}):'';
         items.push({reactionSummaries:Object.fromEntries(Object.entries(reactions).map(([label,actors])=>[label,actors.length])),viewerReactions:Object.entries(reactions).filter(([,actors])=>actors.includes(own)).map(([label])=>label),scopeId:item.scopeId,scopeRevision:this.centralSequence(item.revision),userID:profilePosts[1],postID:row.operationId,description:row.text,audience:item.followersOnly?'followers':'anyone',nsfw:read.nsfw,spoilered:read.spoilered,
           state:'posted',progress:100,position:item.position??null,media,reactionCount:this.centralSequence(read.reactionCount),shareCount:this.centralSequence(read.shareCount),viewCount:read.viewCount,
-          sharingEnabled:read.sharingEnabled,pinned:row.pinState?.active===true,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)});
+          sharingEnabled:read.sharingEnabled,pinned:item.pinned,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)});
       }
       return {pinnedItems:[],items,cursor:selected.length<page.items.length?selected.at(-1)?.orderKey:page.next??null} as T;
     }
