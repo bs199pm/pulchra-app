@@ -194,8 +194,8 @@
 
             @if (enrollmentStep() === 'mfa') {
             <div class="wizard-copy">
-              <h2>Authenticator app</h2>
-              <p>Add a six-digit code to your password, or skip this and configure MFA later.</p>
+              <h2>Authenticator app (optional)</h2>
+              <p>You can create your account with just your password and set up an authenticator later.</p>
             </div>
             <div hlmField orientation="horizontal" class="authentication-check">
               <hlm-checkbox
@@ -217,8 +217,8 @@
             @if (enrollmentStep() === 'unlock') {
             <section class="focus-unlock-options" aria-labelledby="focus-unlock-heading">
               <div class="focus-unlock-heading">
-                <h2 id="focus-unlock-heading">Unlock after switching windows</h2>
-                <p>Optional. Without these, returning to Pulchra unlocks your current session.</p>
+                <h2 id="focus-unlock-heading">Unlock after switching windows (optional)</h2>
+                <p>To skip this step, leave both options off and select <strong>Create Account</strong>. Your session will unlock automatically when you return.</p>
               </div>
 
               <div hlmField orientation="horizontal" class="authentication-check">
@@ -333,6 +333,11 @@
               @if (enrollmentStep() !== 'credentials') {
                 <button hlmBtn type="button" variant="ghost" (click)="previousEnrollmentStep()" [disabled]="authenticationBusy()">
                   Back
+                </button>
+              }
+              @if (enrollmentStep() === 'mfa' && !enableMfa() && !enableWindowsHello() && !enableFocusPin()) {
+                <button hlmBtn type="button" variant="outline" (click)="beginAuthenticationEnrollment()" [disabled]="authenticationBusy()">
+                  Skip and create account
                 </button>
               }
             <button hlmBtn size="lg" type="submit" [disabled]="authenticationBusy() || !enrollmentSubmissionReady()">

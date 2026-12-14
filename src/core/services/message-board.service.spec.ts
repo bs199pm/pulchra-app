@@ -1129,6 +1129,28 @@ describe('MessageBoardService local identity presentation', () => {
   const lock = signal({phase: 'unlocked'});
   const realtime = signal<readonly CommunityRealtimeProfile[]>([]);
 
+  it('opens the first accessible sidebar channel on a fresh catalog and retains a chosen channel', async () => {
+    const boards = TestBed.inject(MessageBoardService);
+    const row = (scopeId: string, groupId: string | null, position: number, permissions = 1) =>
+      ({scopeId, name: scopeId, groupId, position, permissions, keyStatus: 'available', revision: '1'});
+    const channels = [row('last-group', 'last', 0), row('later', 'first', 3), row('first-in-group', 'first', 1),
+      row('stats', null, 0, 0), row('welcome', null, 2)];
+    Object.assign(boards, {
+      readHost: () => ({channel: {capabilities: async () => ({permissions: 1}), list: async () => ({channels, hasMore: false})}}),
+      readChannelGroups: async () => ({revision: 1, groups: ['last', 'first'].map((id, index) =>
+        ({channel_group_id: id, name: id, position: 1 - index, revision: '1'}))}),
+      refreshChannelPostingBadges: vi.fn(), refreshUnreadCounts: vi.fn(),
+    });
+    await boards.refreshChannels();
+    expect(boards.selectedChannel()?.name).toBe('welcome');
+    channels.pop();
+    await boards.refreshChannels();
+    expect(boards.selectedChannel()?.name).toBe('first-in-group');
+    expect(boards.selectChannel(boards.communityChannels().find(channel => channel.name === 'later')!)).toBe(true);
+    await boards.refreshChannels();
+    expect(boards.selectedChannel()?.name).toBe('later');
+  });
+
   beforeEach(() => {
     nativeChanges = new Subject<void>();
     readinessChanges = new Subject<void>();

@@ -91,9 +91,11 @@
   </div>
   @if (boards.supportsRichMessages()) {
     <div class="send-message-area">
-      @if (boards.typingUsers().length) {
-        <users-typing [users]="boards.typingUsers()" />
-      }
+      <div class="channel-typing-row">
+        @if (boards.typingUsers().length) {
+          <users-typing [users]="boards.typingUsers()" />
+        }
+      </div>
       <send-message
         [channelID]="channelID()"
         [replyTo]="replyingTo()"

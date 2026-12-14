@@ -389,6 +389,24 @@ describe('LoginPage', () => {
     expect(root.querySelector('hlm-checkbox[data-slot="checkbox"]')).toBeNull();
   });
 
+  it('can skip both optional steps and create a password-only account', async () => {
+    prototype.showFirstAccountSetup();
+    const fixture = TestBed.createComponent(LoginPage);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const password = 'Correct horse battery staple 1!';
+    setInput(root, '#register-username', 'NewUser');
+    setInput(root, '#register-passphrase', password);
+    setInput(root, '#register-repeat-passphrase', password);
+    await fixture.whenStable();
+    clickButton(root, 'Continue');
+    await fixture.whenStable();
+    clickButton(root, 'Skip and create account');
+    await fixture.whenStable();
+    expect(authentication.enrollments).toEqual([{username: 'NewUser', passphrase: password, enableMfa: false, enableWindowsHello: false, focusPin: null}]);
+    expect(TestBed.inject(Router).url).toBe('/profile');
+  });
+
   it('collects credentials before showing first-community setup', async () => {
     prototype.showFirstAccountSetup();
     const fixture = TestBed.createComponent(LoginPage);

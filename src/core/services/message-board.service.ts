@@ -1,4 +1,5 @@
 import {defaultAvatarColor} from '../utils/profile-color';
+import {communityChannelSections} from '../utils/community-channel-sections';
 import {watchCentralSignals} from './watch-central-signals';
 import {readSharedPostMessage,sharedProfilePostWarning} from './shared-profile-post';
 import {fileBase64} from './browser-files';
@@ -191,7 +192,7 @@ export class MessageBoardService {
   });
   private readonly candidateChannel = computed(() => {
     const channels = this.boardChannels().filter(channel => this.canOpenChannel(channel));
-    return channels.find(channel => channel.channelID === this.selectedChannelID()) ?? channels.find(channel => !channel.internal) ?? null;
+    return channels.find(channel => channel.channelID === this.selectedChannelID()) ?? this.firstOpenCommunityChannel();
   });
   readonly nsfwWarningChannel = computed(() => {
     const pending = this.boardChannels().find(channel => channel.channelID === this.pendingNsfwID());
@@ -674,6 +675,14 @@ export class MessageBoardService {
 
   readonly communityChannels = computed(() => this.boardChannels().filter(channel => !channel.internal));
 
+  private readonly firstOpenCommunityChannel = computed(() => {
+    for (const section of communityChannelSections(this.communityChannels(), this.channelGroups())) {
+      const first = section.channels.find(channel => this.canOpenChannel(channel));
+      if (first) return first;
+    }
+    return null;
+  });
+
   readonly channelGroups = computed<readonly BoardChannelGroup[]>(() =>
     (this.channelCatalogScope() === this.channelScope() ? this.v05ChannelGroupRows() : [])
       .map((row) => ({
@@ -1069,7 +1078,7 @@ export class MessageBoardService {
     if (this.selectedChannel()?.internal) {
       const channels = this.communityChannels().filter(channel => this.canOpenChannel(channel));
       const previous = this.previousCommunityChannel;
-      const channel = (previous?.session === this.boardSession() ? channels.find(channel => channel.channelID === previous.id) : null) ?? channels[0];
+      const channel = (previous?.session === this.boardSession() ? channels.find(channel => channel.channelID === previous.id) : null) ?? this.firstOpenCommunityChannel();
       ++this.messageRefreshGeneration;
       this.loadedMessagesChannelID = null;
       this.messagePageCount = 1;
@@ -1787,10 +1796,13 @@ export class MessageBoardService {
     if(String(file.size)!==declaredSize)throw Error('Attachment size changed');
     if(this.stagedAttachments.size>=100)throw Error('Too many staged attachments');
     if(file.size<1||file.size>100*1024*1024)throw Error('File exceeds the permitted size.');
-    onProgress?.(0,'PreparingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦');
+    onProgress?.(0,'Preparing\u2026');
     const host=centralHost();
     // Finish the bounded local creation so cancellation always has an exact file
     // identity to clean; public transfer requests remain abortable.
+    if ((!mediaType || mediaType === 'application/octet-stream') && /\.(heic|heif|hif)$/i.test(displayName)) {
+      mediaType = /\.heic$/i.test(displayName) ? 'image/heic' : 'image/heif';
+    }
     const image=mediaType.startsWith('image/')||/\.(?:png|apng|jpe?g|gif|webp|avif|bmp|tiff?|heic|heif|ico)$/i.test(displayName);
     const convertVideo=mediaType.startsWith('video/')&&!['video/mp4','video/webm','video/ogg'].includes(mediaType);
     const asset=await (async()=>{
@@ -1803,7 +1815,7 @@ export class MessageBoardService {
             await host.file.stagePiece(requestId,{index,contentBase64},{signal});current();
             onProgress?.(0,`${Math.floor(100*Math.min((index+1)*1024*1024,file.size)/file.size)}% prepared`);
           }
-          onProgress?.(0,'ProcessingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦');
+          onProgress?.(0,'Processing\u2026');
           // Acquire the final identity even if the picker is cancelled during sealing.
           const value=await host.file.finishStage(requestId).catch(error=>{
             // Resolve an uncertain accepted finish with its original identity.
@@ -1819,7 +1831,7 @@ export class MessageBoardService {
         }
       }
       const contentBase64=await fileBase64(file,4*1024*1024);current();
-      onProgress?.(0,'ProcessingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦');
+      onProgress?.(0,'Processing\u2026');
       if(image){
         const value=await host.asset.create({requestId:newRequestId(),scopeId:channelID,kind:'attachment-image',filename:displayName,contentBase64});
         return {fileId:value.fileId,ciphertextBytes:value.ciphertextBytes,displayName:value.filename??displayName,mediaType:value.mediaType};
@@ -2465,9 +2477,9 @@ export class MessageBoardService {
   private retainValidSelection(): void {
     const selected = this.selectedChannelID();
     const channels = this.boardChannels();
-    if (selected === null || !channels.some((channel) => channel.channelID === selected)) {
+    if (selected === null || !channels.some((channel) => channel.channelID === selected && this.canOpenChannel(channel))) {
       this.nsfwAdmission.set(null);
-      this.selectedChannelID.set(this.communityChannels()[0]?.channelID ?? null);
+      this.selectedChannelID.set(this.firstOpenCommunityChannel()?.channelID ?? null);
     }
   }
 

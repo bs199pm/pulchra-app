@@ -15,6 +15,7 @@ import {HlmEmptyImports} from '@spartan-ng/helm/empty';
 import {HlmSidebarImports} from '@spartan-ng/helm/sidebar';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import type {BoardChannel, BoardChannelGroup} from '@core/interfaces/message-board';
+import {communityChannelSections} from '@core/utils/community-channel-sections';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {ChannelName} from '@shared/components/channel-name/channel-name.component';
 import {CallRuntimeService} from '@core/services/call-runtime.service';
@@ -160,27 +161,9 @@ export class ChannelList {
   readonly channelCreateRequested = output<BoardChannelGroup | null>();
   readonly channelGroupEditRequested = output<BoardChannelGroup | null>();
   readonly sections = computed(() => {
-    const groups = this.boards.channelGroups();
-    const knownGroupIDs = new Set(groups.map((group) => group.channelGroupID));
-    const channels = [...this.boards.communityChannels()].sort(
-      (left, right) => (left.position ?? 0) - (right.position ?? 0),
-    );
     return [
       ...(this.pinnedChannels().length ? [{key: 'pinned', label: 'Pinned channels', group: null as BoardChannelGroup | null, channels: this.pinnedChannels()}] : []),
-      {
-        key: 'uncategorized',
-        label: 'Uncategorized',
-        group: null as BoardChannelGroup | null,
-        channels: channels.filter(
-          (channel) => channel.channelGroupID == null || !knownGroupIDs.has(channel.channelGroupID),
-        ),
-      },
-      ...groups.map((group) => ({
-        key: group.channelGroupID,
-        label: group.name,
-        group,
-        channels: channels.filter((channel) => channel.channelGroupID === group.channelGroupID),
-      })),
+      ...communityChannelSections(this.boards.communityChannels(), this.boards.channelGroups()),
     ];
   });
 
