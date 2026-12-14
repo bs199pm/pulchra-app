@@ -394,7 +394,6 @@
 .desktop-titlebar { padding-right: 0; background: var(--background); user-select: none; }
 .account-controls { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
 .notification-bell { position: relative; }
-.dm-unread-dot { margin-inline-start: auto; width: .5rem; height: .5rem; border-radius: 50%; background: var(--destructive); }
 .notification-dot { position: absolute; top: 0.125rem; right: 0.125rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--destructive); }
 .has-unread-notifications { --notification-header-space: 5rem; }
 .desktop-titlebar .current-community { max-width: calc(100% - 24rem - var(--notification-header-space)); }

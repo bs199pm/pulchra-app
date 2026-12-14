@@ -197,9 +197,9 @@
           <a hlmBtn variant="ghost" routerLink="/a/dm" routerLinkActive="account-link-active"
             ariaCurrentWhenActive="page" (click)="accountSheet.close()">
             <ng-icon name="lucideMessagesSquare" /> Direct messages
-            @if (showDirectMessageDot()) {
-              <span class="dm-unread-dot" aria-hidden="true"></span>
-              <span class="visually-hidden">Unread direct messages or requests</span>
+            @if (directMessageUnreadCount(); as count) {
+              <span class="community-sheet-unread" aria-hidden="true">{{ count > 99 ? '99+' : count }}</span>
+              <span class="visually-hidden">{{ count }} unread direct messages or requests</span>
             }
           </a>
           <a hlmBtn variant="ghost" routerLink="/notifications" routerLinkActive="account-link-active"

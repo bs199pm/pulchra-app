@@ -34,8 +34,8 @@ import {communityTheme} from '@core/utils/community-theme';
 beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
 ]}});TestBed.configureTestingModule({providers: [
-  {provide: ChannelService, useValue: {hasUnreadChannels: () => false}},
-  {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(false), unread: signal(0), refresh: vi.fn()}},
+  {provide: ChannelService, useValue: {dmChannels: () => []}},
+  {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(0), unread: signal(0), refresh: vi.fn()}},
   {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide: CommunityProfileService, useValue: {isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
 ]});});
@@ -221,10 +221,10 @@ describe('SiteHeader shared user presentation', () => {
     const unread = signal(0);
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
-      {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(false), unread}},
+      {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(0), unread}},
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: () => null, userByID: () => null}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: () => null, userByID: () => null}},
     ]});
     const fixture = TestBed.createComponent(SiteHeader);
     await fixture.whenStable();
@@ -260,7 +260,7 @@ describe('SiteHeader shared user presentation', () => {
       provideRouter([]),
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {refreshCommunityUnreadCounts}}},
+      {provide: MessageBoardService, useValue: {prototype: {refreshCommunityUnreadCounts, communities: () => []}}},
     ]});
     const fixture = TestBed.createComponent(SiteHeader);
     vi.useFakeTimers();
@@ -288,7 +288,7 @@ describe('SiteHeader shared user presentation', () => {
       provideRouter([]),
       {provide: AccountUserService, useValue: {myUser: profile}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: () => null, userByID: () => null}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: () => null, userByID: () => null}},
       {provide: PresenceService, useValue: {statusForUser: () => 'online'}},
       {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
     ]});
@@ -307,11 +307,14 @@ describe('SiteHeader shared user presentation', () => {
   });
 
   it('opens the account sheet and closes it when navigating to messages', async () => {
+    const messages = signal(3), requests = signal(2);
     TestBed.configureTestingModule({providers: [
+      {provide: ChannelService, useValue: {dmChannels: () => [{channelID:'chat'}], unreadCountForChannel: messages}},
+      {provide: NotificationCountService, useValue: {unreadDirectRequests: requests, unread: signal(2)}},
       provideRouter([{path: 'a/dm', children: []}]),
       {provide: AccountUserService, useValue: {myUser: () => null}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: () => null, userByID: () => null}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: () => null, userByID: () => null}},
     ]});
     const fixture = TestBed.createComponent(SiteHeader);
     fixture.componentRef.setInput('accountLabel', 'alice');
@@ -338,6 +341,15 @@ describe('SiteHeader shared user presentation', () => {
       .find(display => display.profilePictureSize() === 48)!;
     expect(accountDisplay.showRoleIcon()).toBe(false);
     expect(accountDisplay.animateDisplayName()).toBe(true);
+    const dmBadge = () => sheet.querySelector('a[href="/a/dm"] .community-sheet-unread');
+    expect(dmBadge()?.textContent).toBe('5');
+    messages.set(100);
+    await fixture.whenStable();
+    expect(dmBadge()?.textContent).toBe('99+');
+    messages.set(0);
+    requests.set(0);
+    await fixture.whenStable();
+    expect(dmBadge()).toBeNull();
     sheet.querySelector<HTMLAnchorElement>('a[href="/a/dm"]')!.click();
     await fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/a/dm');
@@ -479,10 +491,10 @@ describe('SiteHeader shared user presentation', () => {
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
       {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => undefined}},
-      {provide: ChannelService, useValue: {hasUnreadChannels: () => false, getChannelByID: () => undefined}},
+      {provide: ChannelService, useValue: {dmChannels: () => [], getChannelByID: () => undefined}},
       {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: user, userByID: () => user()}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: user, userByID: () => user()}},
     ]});
     const header = TestBed.createComponent(SiteHeader);
     header.componentRef.setInput('accountLabel', 'alice');
@@ -519,7 +531,7 @@ describe('SiteHeader shared user presentation', () => {
       {provide: PrototypeCoordinator, useValue: {communityRealtime: () => []}},
       {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
-      {provide: MessageBoardService, useValue: {prototype: {profile: () => null}, currentUser: user, userByID: () => user()}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: user, userByID: () => user()}},
     ]});
     const header = TestBed.createComponent(SiteHeader);
     header.componentRef.setInput('accountLabel', 'alice');

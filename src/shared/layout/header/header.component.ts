@@ -49,7 +49,8 @@ export class SiteHeader {
   readonly window = inject(DesktopWindowService);
   readonly notifications = inject(NotificationCountService);
   private readonly channels = inject(ChannelService);
-  readonly showDirectMessageDot = computed(() => this.notifications.unreadDirectRequests() || this.channels.hasUnreadChannels('dm'));
+  readonly directMessageUnreadCount = computed(() => this.channels.dmChannels().reduce(
+    (total, channel) => total + this.channels.unreadCountForChannel(channel.channelID), this.notifications.unreadDirectRequests()));
   // Viewed mentions briefly enter the inbox before their read acknowledgement arrives.
   // Only reveal the bell for sustained unread state; clear it immediately when read.
   readonly showNotificationBell = toSignal(toObservable(this.notifications.unread).pipe(

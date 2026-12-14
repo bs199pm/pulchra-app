@@ -20,6 +20,7 @@ import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
 import {createUpdateMonitor} from './update-monitor.mjs';
 import {loadLatestRelease} from './update-release.mjs';
+import {installMacFullscreen} from './mac-fullscreen.mjs';
 import {downloadInstaller,launchInstaller} from './update-installer.mjs';
 import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
 protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
@@ -308,6 +309,7 @@ else {
     if(!trusted(event)) return;linksReady=true;
     for(const uri of pending.splice(0)) window.webContents.send('desktop:open-link',uri);
   });
+  if(process.platform==='darwin')installMacFullscreen(window);
   window.on('resize',()=>window.webContents.send('desktop:resized'));
   window.webContents.on('did-start-navigation',(_event,_url,inPlace,main)=>{if(main&&!inPlace)linksReady=false;});
   window.webContents.on('did-navigate',(_event,url)=>log.event('navigation',{route:debugRoute(url)}));

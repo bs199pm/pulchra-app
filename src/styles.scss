@@ -23,7 +23,7 @@ html.desktop-notifications, html.desktop-notifications body { background: transp
 html.desktop-notifications .preview pre { max-height: 80px; overflow: hidden; white-space: pre-wrap; }
 
 /* Leave the upper-left corner of either desktop title bar to the native Mac buttons. */
-html.mac-desktop :is(.site-header.desktop-titlebar, .account-titlebar) { padding-left: 80px; }
+html.mac-desktop:not(.mac-fullscreen) :is(.site-header.desktop-titlebar, .account-titlebar) { padding-left: 80px; }
 html.mac-desktop window-controls { display: none; }
 
 /* Native window chrome is outside the modal workspace. Keep connected-overlay

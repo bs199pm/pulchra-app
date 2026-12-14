@@ -1,7 +1,14 @@
 const {contextBridge,ipcRenderer}=require('electron');
-if(process.platform==='darwin')document.addEventListener('DOMContentLoaded',()=>{
-  document.documentElement.classList.add('mac-desktop');
-},{once:true});
+if(process.platform==='darwin'){
+  let fullscreen=false;
+  const updateTitlebar=()=>{
+    if(!document.documentElement)return;
+    document.documentElement.classList.add('mac-desktop');
+    document.documentElement.classList.toggle('mac-fullscreen',fullscreen);
+  };
+  ipcRenderer.on('desktop:mac-fullscreen',(_event,value)=>{fullscreen=value;updateTitlebar();});
+  document.addEventListener('DOMContentLoaded',updateTitlebar,{once:true});
+}
 // Capture controls, never input values, key presses, message contents or links.
 for(const eventName of ['click','change','submit'])document.addEventListener(eventName,event=>{
   const target=event.target instanceof Element ? event.target.closest('button,a,input,select,textarea,form,[role="button"],[role="tab"],[role="menuitem"]') : null;
