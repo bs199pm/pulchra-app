@@ -603,6 +603,12 @@ describe('LoginPage', () => {
   });
 
   it('translates bounded enrollment failures into specific recovery guidance', () => {
+    expect(authenticationSetupFailureCopy(
+      new AuthenticationBoundaryError('internal', 'resource_unavailable'),
+    )).toEqual({
+      title: 'Account setup is temporarily unavailable.',
+      description: 'Try creating your account again in a moment.',
+    });
     expect(
       authenticationSetupFailureCopy(
         new AuthenticationBoundaryError(
@@ -612,8 +618,8 @@ describe('LoginPage', () => {
         ),
       ),
     ).toEqual({
-      title: 'Windows could not save the account credentials.',
-      description: 'Make sure Windows Credential Manager is available, then try again.',
+      title: 'Pulchra could not save your account credentials on this device.',
+      description: "Check that your device's credential store is unlocked and accessible, then try again.",
     });
     expect(
       authenticationSetupFailureCopy(

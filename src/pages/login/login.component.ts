@@ -550,8 +550,8 @@ export function authenticationSetupFailureCopy(error: unknown): {
   }
   if (error.fieldPath === 'credential_store') {
     return {
-      title: 'Windows could not save the account credentials.',
-      description: 'Make sure Windows Credential Manager is available, then try again.',
+      title: 'Pulchra could not save your account credentials on this device.',
+      description: "Check that your device's credential store is unlocked and accessible, then try again.",
     };
   }
   if (error.fieldPath === 'windows_hello') {
@@ -574,8 +574,8 @@ export function authenticationSetupFailureCopy(error: unknown): {
   }
   if (error.displayCode === 'resource_unavailable') {
     return {
-      title: 'Local credential storage is unavailable.',
-      description: 'Close other Pulchra windows, verify Windows Credential Manager is available, and retry.',
+      title: 'Account setup is temporarily unavailable.',
+      description: 'Try creating your account again in a moment.',
     };
   }
   return {

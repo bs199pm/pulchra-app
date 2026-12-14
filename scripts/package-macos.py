@@ -7,10 +7,12 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 ELECTRON = 'electron-v44.5.1-darwin-arm64.zip'
@@ -28,6 +30,32 @@ def digest(file):
 
 def run(*args, **kwargs):
     subprocess.run(args, check=True, stdout=sys.stderr, **kwargs)
+
+
+def brand_executable(binary, identifier, version):
+    # macOS uses LC_UUID when attributing local-network access. Renaming and
+    # re-signing upstream Electron leaves that UUID shared with other apps.
+    with binary.open('r+b') as stream:
+        header = stream.read(32)
+        magic, cpu, _, _, commands, size, _, _ = struct.unpack('<8I', header)
+        if magic != 0xfeedfacf or cpu != 0x0100000c:
+            raise ValueError(f'Expected a thin arm64 Mach-O executable: {binary}')
+        end = 32 + size
+        for _ in range(commands):
+            start = stream.tell()
+            command, length = struct.unpack('<II', stream.read(8))
+            if length < 8 or start + length > end:
+                raise ValueError(f'Invalid Mach-O load command: {binary}')
+            if command == 0x1b:  # LC_UUID
+                if length != 24:
+                    raise ValueError(f'Invalid LC_UUID: {binary}')
+                upstream = uuid.UUID(bytes=stream.read(16))
+                branded = uuid.uuid5(upstream, f'{identifier}/{version}')
+                stream.seek(start + 8)
+                stream.write(branded.bytes)
+                return
+            stream.seek(start + length)
+        raise ValueError(f'Missing LC_UUID: {binary}')
 
 
 def native(version):
@@ -76,11 +104,13 @@ def native(version):
         plist = bundle/'Contents/Info.plist'
         info = plistlib.loads(plist.read_bytes())
         binary = bundle/'Contents/MacOS'/info.get('CFBundleExecutable',bundle.stem)
+        brand_executable(binary, identifier, version)
         binary.rename(binary.with_name(name))
         info.update(CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable=name, CFBundleIdentifier=identifier)
         if main:
             info.update(CFBundleShortVersionString=version,CFBundleVersion=version,
                         CFBundleURLTypes=[dict(CFBundleURLName='Pulchra links',CFBundleURLSchemes=['pulchra'])],
+                        NSLocalNetworkUsageDescription='Connect to the Pulchra server you select on your local network.',
                         NSMicrophoneUsageDescription='Use your microphone in Pulchra calls.',
                         NSCameraUsageDescription='Use your camera in Pulchra calls.')
         plist.write_bytes(plistlib.dumps(info))
