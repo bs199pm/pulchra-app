@@ -1,4 +1,9 @@
-import {signal} from '@angular/core';
+import {InjectionToken, signal, type WritableSignal} from '@angular/core';
+
+// The sidebar can hide the badge while the visible board is waiting to commit its read receipt.
+export const VISIBLE_CHANNEL_AT_LATEST = new InjectionToken<WritableSignal<string | null>>('Visible channel at latest message', {
+  providedIn: 'root', factory: () => signal<string | null>(null),
+});
 
 export const MESSAGE_PAGE_EDGE_PX = 120;
 

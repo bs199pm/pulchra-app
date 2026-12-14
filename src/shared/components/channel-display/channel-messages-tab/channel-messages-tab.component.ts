@@ -1,6 +1,6 @@
 import {VoiceHistoryEvent} from '../voice-history-event.component';
 import {CommandDisplayedDirective} from '@core/directives/command-displayed.directive';
-import {MessageViewport, type MessageReadingPosition, MESSAGE_PAGE_EDGE_PX, findMessageElement} from '../message-viewport';
+import {VISIBLE_CHANNEL_AT_LATEST, MessageViewport, type MessageReadingPosition, MESSAGE_PAGE_EDGE_PX, findMessageElement} from '../message-viewport';
 import {MessageArrivalsDirective} from '../message-arrivals.directive';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
@@ -93,6 +93,7 @@ export class ChannelMessagesTab {
   private returningPosition: MessageReadingPosition | null = null;
   private wasActive = false;
   private handledTarget: string | null = null;
+  private readonly visibleAtLatest = inject(VISIBLE_CHANNEL_AT_LATEST);
   private readTimer: ReturnType<typeof setTimeout> | null = null;
   readonly channel = computed(() => this.boards.selectedChannel());
   readonly emptyAnimatedIcon = viewChild<MediaDisplay>('emptyAnimatedIcon');
@@ -178,7 +179,7 @@ export class ChannelMessagesTab {
       this.returningPosition = target ? null : this.boards.readingPosition(channel);
       if (this.returningPosition) this.viewport.resume(this.returningPosition);
     }
-    if (!area?.isConnected || state !== 'ready') return;
+    if (!area?.isConnected || state !== 'ready') { this.cancelReadTimer(); return; }
     if (!target && this.returningPosition?.anchor && !this.returningPosition.followedLatest
         && !this.messageElement(this.returningPosition.anchor.id) && more && !historyError) {
       if (!loadingOlder) void this.loadOlderMessages();
@@ -215,7 +216,8 @@ export class ChannelMessagesTab {
   }
 
   onVisibilityChange(): void {
-    if (!this.document.hidden && this.active() && this.initialized) this.updatePosition();
+    if (this.document.hidden) this.cancelReadTimer();
+    else if (this.active() && this.initialized) this.updatePosition();
   }
 
   onViewportInteraction(): void {
@@ -261,6 +263,7 @@ export class ChannelMessagesTab {
       const last = this.boards.messages().filter(message => message.channelID === this.channelID() && message.state === 'ready').at(-1);
       if (this.active() && !this.document.hidden && !this.login.shielded() && last?.sequence) {
         const channel = this.channelID();
+        this.visibleAtLatest.set(channel);
         // Read receipts are durable writes. Coalesce them after conversation
         // activity instead of making each arrival compete with the next send.
         this.readTimer = setTimeout(() => {
@@ -278,6 +281,7 @@ export class ChannelMessagesTab {
   }
 
   private cancelReadTimer(): void {
+    this.visibleAtLatest.update(id => id === this.currentChannel ? null : id);
     if (this.readTimer !== null) clearTimeout(this.readTimer);
     this.readTimer = null;
   }

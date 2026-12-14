@@ -1,3 +1,4 @@
+import {VISIBLE_CHANNEL_AT_LATEST} from '../message-viewport';
 import {VoiceHistoryEvent} from '../voice-history-event.component';
 import {AccountPresenceService} from '@core/services/account-presence.service';
 import {BlockService} from '@core/services/block.service';
@@ -285,6 +286,7 @@ describe('Channel history scrolling', () => {
   it('opens at the bottom, follows new messages and resizing, but preserves an older reading position', async () => {
     const {fixture, area} = await mount();
     expect(area.scrollTop).toBe(700);
+    expect(TestBed.inject(VISIBLE_CHANNEL_AT_LATEST)()).toBe('general');
     expect(markRead).not.toHaveBeenCalled();
     await new Promise(resolve => setTimeout(resolve, 2100));
     expect(markRead).toHaveBeenLastCalledWith('general', '9');
@@ -292,6 +294,7 @@ describe('Channel history scrolling', () => {
     await fixture.whenStable();
     expect(area.scrollTop).toBe(800);
     area.scrollTop = 400; fixture.componentInstance.onScroll(); markRead.mockClear();
+    expect(TestBed.inject(VISIBLE_CHANNEL_AT_LATEST)()).toBeNull();
     messages.update(rows => [...rows, post('11', 11000)]);
     await fixture.whenStable();
     expect(area.scrollTop).toBe(400);

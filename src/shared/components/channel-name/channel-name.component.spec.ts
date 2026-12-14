@@ -54,7 +54,7 @@ describe('channel icon playback', () => {
       reopened.destroy();
     } finally { TestBed.resetTestingModule(); vi.unstubAllGlobals(); }
   });
-  it('mutes unknown and empty sidebar names, highlights confirmed unread, and leaves headers unchanged', async () => {
+  it('mutes only confirmed empty sidebar names, highlights confirmed unread, and leaves headers unchanged', async () => {
     const channel: BoardChannel = {channelID: 'channel', kind: 'board', name: 'General', description: '', nsfw: false};
     const unread = signal<number | null>(null);
     TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {
@@ -66,7 +66,7 @@ describe('channel icon playback', () => {
     fixture.componentRef.setInput('muteWhenRead', true);
     await fixture.whenStable();
     const title = fixture.nativeElement.querySelector('.channel-title') as HTMLElement;
-    expect(title.classList.contains('channel-title-read')).toBe(true);
+    expect(title.classList.contains('channel-title-read')).toBe(false);
     unread.set(0); await fixture.whenStable();
     expect(title.classList.contains('channel-title-read')).toBe(true);
     unread.set(2); await fixture.whenStable();
@@ -88,10 +88,10 @@ describe('channel icon playback', () => {
     const fixture = TestBed.createComponent(ChannelName);
     fixture.componentRef.setInput('channelID', 'channel');
     await fixture.whenStable();
-    expect(loadMedia).toHaveBeenCalledExactlyOnceWith('channel', 'still', false, undefined, false, expect.any(Function));
+    expect(loadMedia).toHaveBeenCalledExactlyOnceWith('channel', 'still', false, undefined, false, expect.any(Function), undefined);
     selectedChannel.set(channel);
     await fixture.whenStable();
-    expect(loadMedia).toHaveBeenLastCalledWith('channel', 'animation', false, undefined, false, expect.any(Function));
+    expect(loadMedia).toHaveBeenLastCalledWith('channel', 'animation', false, undefined, false, expect.any(Function), undefined);
     selectedChannel.set(null);
     await fixture.whenStable();
     expect(loadMedia).toHaveBeenCalledTimes(2);

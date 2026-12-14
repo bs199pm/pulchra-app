@@ -1,3 +1,4 @@
+import {toast} from '@spartan-ng/brain/sonner';
 import {ConfirmationService} from '@shared/components/confirmation/confirmation.service';
 import {managementUserDisplayProviders} from './management-controls.testing';
 import {ApplicationRef, signal} from '@angular/core';
@@ -332,6 +333,7 @@ describe('Channel and category access editor', () => {
   it('writes three-state masks with exact target and lossless revision, and retries an uncertain save', async () => {
     const f = await mount(); await edit(f);
     expect(client.access.mock.calls.some(([, op]) => op.kind === 'read_overwrites' && op.target?.id === role && op.limit === 1)).toBe(true);
+    const success = vi.spyOn(toast, 'success').mockReturnValue('saved');
     client.access.mockResolvedValueOnce({kind: 'error', code: 'commit_ambiguous'});
     button(f.nativeElement, 'Save changes').click(); await f.whenStable();
     const mutation = client.access.mock.calls.at(-1)![1];
@@ -340,8 +342,47 @@ describe('Channel and category access editor', () => {
     expect(f.componentInstance.isPending()).toBe(true);
     button(f.nativeElement, 'Retry save').click(); await f.whenStable();
     expect(client.access.mock.calls.filter(([, op]) => op.kind === 'set_overwrite').map(([, op]) => op)).toEqual([mutation, mutation]);
-    expect(f.nativeElement.textContent).toContain('Access settings saved');
+    expect(success).toHaveBeenCalledExactlyOnceWith('Access settings saved.', {});
+    expect(f.nativeElement.textContent).not.toContain('Access settings saved');
+    expect(f.nativeElement.querySelector('.rule-expand')?.getAttribute('aria-expanded')).toBe('true');
     expect(f.componentInstance.isPending()).toBe(false);
+  });
+  it('keeps Everyone expanded through a save and its policy refresh', async () => {
+    const target = {kind: 'role' as const, id: 'protected:1', revision: '7'};
+    const rule = {target, revision: '1', value: {allow: '2', deny: '0'}};
+    const success = vi.spyOn(toast, 'success').mockReturnValue('saved');
+    client.roles.mockResolvedValue({kind: 'roles', rows: [{...target, kind: 'everyone', name: 'Everyone', position: 0}]});
+    const access = client.access.getMockImplementation()!;
+    let finish!: () => void;
+    client.access.mockImplementation(async (id, op) => {
+      if (op.kind === 'read_overwrites') return {...page(), rows: [structuredClone(rule)]};
+      if (op.kind === 'set_overwrite') {
+        policyChanges.next();
+        await new Promise<void>(resolve => { finish = resolve; });
+        rule.value = op.value!;
+        rule.revision = '2';
+      }
+      return access(id, op);
+    });
+    const f = await mount(), root = f.nativeElement as HTMLElement;
+    const expand = button(root, 'View permissions for Everyone');
+    expand.click(); await f.whenStable();
+    button(root.querySelector('#override-1')!, 'Block').click(); await f.whenStable();
+    button(root, 'Save changes').click(); f.detectChanges();
+    expect(root.querySelector('.rule-expand')).toBe(expand);
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    finish();
+    await vi.waitFor(() => {
+      f.detectChanges();
+      expect(root.querySelector('.access-layout')?.getAttribute('aria-busy')).toBe('false');
+      expect(success).toHaveBeenCalledOnce();
+    });
+    expect(root.querySelector('.rule-expand')).toBe(expand);
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('#override-1 [aria-pressed="true"]')?.getAttribute('aria-label')).toBe('Block');
+    expect(f.componentInstance.hasUnsavedChanges()).toBe(false);
+    expect(success).toHaveBeenCalledExactlyOnceWith('Access settings saved.', {});
+    expect(root.textContent).not.toContain('Access settings saved');
   });
   it('places category syncing beside the add action and requires confirmation', async () => {
     const f = await mount(); vi.spyOn(ConfirmationService.prototype, 'confirm').mockResolvedValue(true);
@@ -377,7 +418,7 @@ describe('Channel and category access editor', () => {
     expect(button(root,'Save changes').disabled).toBe(true);expect(f.componentInstance.hasUnsavedChanges()).toBe(true);
     expect(client.access).toHaveBeenCalledWith('alpha',expect.objectContaining({kind:'read_overwrites',scope:{kind:'channel',id:channel},cursor:null}));
     client.access.mockImplementation(async(_id,op)=>op.kind==='list_scopes'?{kind:'scopes',scope_kind:'channel',rows:[],next_cursor:null}:{kind:'error',code:'unauthorized'});
-    resyncs.next();await vi.waitFor(()=>{f.detectChanges();expect(root.querySelector('app-skeleton-layout[aria-label="Loading access settings"]')).toBeNull();});
+    resyncs.next();await vi.waitFor(()=>{f.detectChanges();expect(root.querySelector('#override-1')).toBeNull();});
     expect(root.querySelector('#override-1')).toBeNull();expect(root.textContent).not.toContain('Helpers');expect(f.componentInstance.hasUnsavedChanges()).toBe(false);
   });
   it('preserves an uncertain operation across resync and retries its exact contents',async()=>{

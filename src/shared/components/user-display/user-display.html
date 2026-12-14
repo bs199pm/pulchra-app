@@ -79,7 +79,7 @@
             <pm-mini-profile-membership (dismissed)="closePreview(); previewOverlay.detachOverlay()" [channel]="previewChannel()" [identity]="previewIdentity() ?? displayUser?.userID"
               [isBot]="isBot()" [username]="displayUser?.username" [accountCreatedSeconds]="displayUser?.creationTimestamp" [displayName]="displayUser?.displayName || displayUser?.username">
               <pm-user-display class="mini-profile-identity" [userSnapshot]="displayUser" [userID]="displayUser?.userID" [isBot]="isBot()" [roleIcon]="roleIcon()"
-                [profilePictureSize]="56" [presenceStatus]="activityStatus()" [clickable]="false" />
+                [profilePictureSize]="56" [presenceStatus]="activityStatus()" [animateDisplayName]="true" [clickable]="false" />
               @if (displayUser?.description?.trim(); as bio) {
                 <section class="mini-profile-about">
                   <h3>About me</h3>

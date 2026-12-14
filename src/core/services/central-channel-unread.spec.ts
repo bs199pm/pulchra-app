@@ -3,7 +3,7 @@ import {TestBed} from '@angular/core/testing';
 import {MessageBoardService} from './message-board.service';
 import {ChannelName} from '../../shared/components/channel-name/channel-name.component';
 
-const host={channel:{list:vi.fn(),capabilities:vi.fn(),postingMode:vi.fn()},readState:{get:vi.fn()}};
+const host={channel:{list:vi.fn(),capabilities:vi.fn(),postingMode:vi.fn()},message:{sync:vi.fn()},readState:{get:vi.fn(),set:vi.fn()}};
 
 it('loads unread state for background-synced channels and renders empty ones muted without opening them',async()=>{
   const service=Object.create(MessageBoardService.prototype);
@@ -24,7 +24,12 @@ it('loads unread state for background-synced channels and renders empty ones mut
   host.channel.capabilities.mockResolvedValue({permissions:1});
   host.channel.list.mockResolvedValue({channels,hasMore:false});
   host.channel.postingMode.mockImplementation(async(scopeId:string)=>({scopeId,scopeRevision:'1',anonymousOnly:scopeId==='empty'}));
-  host.readState.get.mockImplementation(async({scopeId})=>({unreadState:'available',unreadCount:scopeId==='empty'?0:2}));
+  // A newly admitted member has a read position of zero and no local message index yet.
+  let pages=0;
+  host.message.sync.mockImplementation(async()=>({cursor:String(++pages),hasMore:pages<2}));
+  host.readState.get.mockImplementation(async({scopeId})=>scopeId==='unread' && pages<2
+    ? {unreadState:'pending',unreadCount:null}
+    : {unreadState:'available',unreadCount:scopeId==='empty'?0:2});
   host.channel.list.mockResolvedValueOnce({channels:[{scopeId:'empty',keyStatus:'pending_client_grant'}],hasMore:false});
   await service.refreshChannels(true);
   expect(service.channelLoadStateValue()).toBe('unavailable');
@@ -33,7 +38,9 @@ it('loads unread state for background-synced channels and renders empty ones mut
   expect(service.channelRecoveryAttempts()).toBe(0);
   await vi.waitFor(()=>expect(service.isChannelRead('empty')).toBe(true));
   await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='empty')?.anonymousEnabled).toBe(true));
-  expect(service.unreadCountForChannel('unread')).toBe(2);
+  await vi.waitFor(()=>expect(service.unreadCountForChannel('unread')).toBe(2));
+  expect(host.message.sync.mock.calls.map(([id])=>id)).toEqual(['unread','unread']);
+  expect(host.readState.set).not.toHaveBeenCalled();
   TestBed.configureTestingModule({providers:[{provide:MessageBoardService,useValue:service}]});
   for(const id of ['empty','unread']){
     const fixture=TestBed.createComponent(ChannelName);
@@ -41,6 +48,7 @@ it('loads unread state for background-synced channels and renders empty ones mut
     fixture.componentRef.setInput('muteWhenRead',true);
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.channel-title').classList.contains('channel-title-read')).toBe(id==='empty');
+    expect(fixture.nativeElement.querySelector('.unread-count')?.textContent ?? null).toBe(id==='unread'?'2':null);
     expect(!!fixture.nativeElement.querySelector('.anonymous-tag')).toBe(id==='empty');
     expect(!!fixture.nativeElement.querySelector('.nsfw-tag')).toBe(id==='empty');
     fixture.destroy();

@@ -32,7 +32,9 @@ export interface MessageNotificationToastData {
   template: `
     <article class="message-notification" [attr.aria-label]="headerName() + ' notification'">
       <header class="notification-brand">
-        @if (communityArtwork(); as image) {
+        @if (!data().communityName && artwork(); as channelImage) {
+          <img class="channel-artwork" [src]="channelImage" alt="" width="20" height="20" (error)="imageFailed.set(true)" />
+        } @else if (communityArtwork(); as image) {
           <img class="community-artwork" [src]="image" alt="" width="20" height="20" (error)="communityImageFailed.set(true)" />
         } @else {
           <span class="community-artwork placeholder" aria-hidden="true">{{ headerName().charAt(0).toUpperCase() }}</span>

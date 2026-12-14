@@ -905,7 +905,27 @@ export class MessageBoardService {
     for(const id of channelIDs){
       if(!current())return;
       try {
-        const state=await this.readHost().readState.get({scopeId:id});
+        const host=this.readHost();
+        const active=()=>current() && this.unreadRequests.get(id)===request && markers.get(id)===this.pendingReadMarkers.get(id);
+        if(!active())continue;
+        let state=await host.readState.get({scopeId:id});
+        if(state.unreadState==='pending' && active()){
+          // The host can count visible messages only after its local index reaches the channel head.
+          let cursor=state.localThrough;
+          try {
+            while(active()){
+              const page=await host.message.sync(id,{catchUp:true});
+              if(!('hasMore' in page) || !page.hasMore)break;
+              if(page.cursor===cursor)throw Error('Channel unread sync did not advance.');
+              cursor=page.cursor;
+            }
+          } catch(error) {
+            if(!(error instanceof CentralHostError) || (error.status!==403 && error.code!=='history_unavailable'))throw error;
+            await this.receiveChannelHistory(id,undefined,active);
+          }
+          if(!active())continue;
+          state=await host.readState.get({scopeId:id});
+        }
         if(!current())return;
         if(this.unreadRequests.get(id)!==request||markers.get(id)!==this.pendingReadMarkers.get(id))continue;
         this.unreadScope.set(scope);
@@ -1172,8 +1192,10 @@ export class MessageBoardService {
           const current = () => !signal.aborted && this.ui.unlocked() && !this.ui.changingCommunity?.()
             && session === accountTransition && this.channelScope() === scope && this.channelCatalogScope() === scope;
           if (current()) {
-            const changed = this.centralChannels().filter(row => scopes.includes(row.channelID) && row.anonymousEnabled !== true);
-            await this.refreshChannelPostingBadges(changed, current);
+            const changed = this.centralChannels().filter(row => scopes.includes(row.channelID));
+            const unopened = changed.filter(row => row.channelID !== this.selectedChannel()?.channelID && this.canOpenChannel(row));
+            if (unopened.length) void this.refreshUnreadCounts(unopened.map(row => row.channelID));
+            await this.refreshChannelPostingBadges(changed.filter(row => row.anonymousEnabled !== true), current);
           }
           continue;
         }
@@ -1281,8 +1303,7 @@ export class MessageBoardService {
       // Newly discovered channels need a read state even when the catalog was
       // refreshed in the background (for example, a bot creating channels).
       // Preserve known counts on unrelated category/role changes.
-      const unreadChannels = channels.map(row=>row.channelID).filter(id=>id!==this.selectedChannel()?.channelID
-        && (!background || this.unreadScope() !== scope || !this.unreadCounts().has(id)));
+      const unreadChannels = [...visible].filter(id=>!background || this.unreadScope() !== scope || !this.unreadCounts().has(id));
       if (unreadChannels.length) void this.refreshUnreadCounts(unreadChannels);
     } catch(error) {
       if (!current()) return;
@@ -1431,17 +1452,17 @@ export class MessageBoardService {
       ...(row.replyTo ? {parentMessageID:row.replyTo} : {})};
   }
   private stopCentralMessages():void {this.centralRead?.abort();this.centralRead=null;this.centralWatch?.abort();this.centralWatch=null;this.centralWatchScope=null;this.centralTyping.set(new Set());}
-  private async receiveChannelHistory(scopeId:string,signal:AbortSignal):Promise<void> {
-    const client=centralHost();
+  private async receiveChannelHistory(scopeId:string,signal?:AbortSignal,current=()=>true):Promise<void> {
+    const client=this.readHost();
     let cursor: string|undefined;
-    while(!signal.aborted){
+    while(!signal?.aborted && current()){
       const page=await client.history.refresh({scopeId,produce:false},{signal});
       if(!('hasMore' in page)) throw new Error('Channel history is awaiting a key grant.');
       if(!page.hasMore) return;
       if(page.cursor===cursor) throw new Error('Channel history cursor did not advance.');
       cursor=page.cursor;
     }
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
   }
 
   private watchCentralMessages(channelID:string,after:string,recheckAccess=true):void {

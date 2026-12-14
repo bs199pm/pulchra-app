@@ -138,7 +138,7 @@ async function* notificationScopes(host,options) {
     for(;;){
       const page=await host.channel.list({parentScopeId:community.scopeId,after},options);
       for(const channel of page.channels){
-        if(channel.keyStatus==='available')yield {id:channel.scopeId,name:channel.name??community.name,community:community.scopeId,direct:false};
+        if(channel.keyStatus==='available')yield {id:channel.scopeId,name:channel.name??community.name,icon:channel.iconStillFileId??channel.iconFileId,community:community.scopeId,direct:false};
       }
       if(!page.hasMore)break;
       if(page.next<=after)throw Error('Invalid channel cursor');
@@ -237,7 +237,17 @@ async function deliverScopeNotifications(host,scope,view,options){
     for(const item of page.items){
       // Recheck the current visible object before presenting a cached notification preview.
       const {message}=await host.message.get(scopeId,item.id,options);
-      if(message)messages.push({item,anonymous:message.anonymous,preview:item.body==null?'New message':Array.from(message.text).slice(0,160).join('')});
+      if(!message)continue;
+      let profile;
+      if(!message.anonymous && message.authorIdentity){
+        try{
+          const identity=await host.identity.get(message.authorIdentity,options);
+          if(identity.keyBindingVerified && identity.identityId===message.authorIdentity)profile=identity;
+        }catch{options.signal.throwIfAborted();}
+      }
+      const embed=!message.anonymous && message.text.startsWith('{"format":"pulchra.bot-form.v1",');
+      const preview=embed?'Embed message':item.body==null?'New message':Array.from(message.text).slice(0,160).join('');
+      messages.push({item,profile,anonymous:message.anonymous,preview});
     }
   }
   const session=await host.account.session(options);
@@ -246,9 +256,9 @@ async function deliverScopeNotifications(host,scope,view,options){
   await host.notification.ack({scopeId,through:Number(page.nextAfter)},options);
   options.signal.throwIfAborted();
   if(!view.isCurrent())return;
-  for(const {item,preview,anonymous} of messages){
-    const id=crypto.randomUUID(),data={displayName:item.title,channelName:scope.name,direct:scope.direct,anonymous,preview};
-    targets.set(id,{direct:scope.direct,channelID:scopeId,messageID:item.id,community:scope.community});
+  for(const {item,preview,anonymous,profile} of messages){
+    const id=crypto.randomUUID(),data={displayName:anonymous?'Anonymous':profile?.displayName||profile?.username||item.title,channelName:scope.name,direct:scope.direct,anonymous,preview};
+    targets.set(id,{direct:scope.direct,channelID:scopeId,messageID:item.id,community:scope.community,icon:scope.icon,avatar:profile?.appearance?.profilePicture?.imageMediaID});
     if(targets.size>128)targets.delete(targets.keys().next().value);
     if(!view.focused && window.pulchraDesktop?.notifications)window.pulchraDesktop.notifications.show({id,data});
     else publish({event:'notification',notification:{id,data,generation:view.generation}});
@@ -264,7 +274,16 @@ export async function activateNotification(id) {
   return message?target:null;
 }
 export function notificationDestination(id){return latest?.state.phase==='authenticated'?targets.get(id):undefined;}
-export async function notificationArtwork(){return {};}
+export async function notificationArtwork(id,signal=sessionWork.signal){
+  const target=notificationDestination(id);
+  if(!target)return {};
+  const load=async fileId=>{
+    if(!fileId)return;
+    try{return await notificationView.loadNotificationImage(fileId);}catch{return;}
+  };
+  const [artwork,avatarArtwork]=await Promise.all([load(target.icon),load(target.avatar)]);
+  return !signal.aborted && notificationDestination(id)===target?{artwork,avatarArtwork}:{};
+}
 export function mediaUrl() {return pending('media presentation');}
 export async function* readMedia() {pending('media read');}
 export async function linkPreview(url,signal) {signal?.throwIfAborted();const value=await window.pulchraDesktop?.linkPreview?.(url);signal?.throwIfAborted();return value??null;}

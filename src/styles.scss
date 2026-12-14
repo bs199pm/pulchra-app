@@ -55,6 +55,17 @@ hlm-toaster [data-sonner-toaster][data-y-position='top'] {
   top: max(var(--offset), env(safe-area-inset-top));
 }
 
+hlm-toaster [data-sonner-toaster][data-x-position='center']:has(app-message-notification-toast) {
+  width: min(var(--width), calc(100% - 32px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
+hlm-toaster [data-sonner-toaster] [data-sonner-toast]:has(> app-message-notification-toast) {
+  width: 100%;
+}
+
 /* Header navigation remains modal-blocked, while window controls stay usable. */
 html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet {
   pointer-events: none;

@@ -32,8 +32,7 @@
   <p role="status">Access settings changed while you were editing. Your unsaved changes are preserved.</p>
   <button hlmBtn variant="outline" (click)="discard()">Discard changes and use latest settings</button>
 }
-@if (notice()) { <p role="status">{{ notice() }}</p> }
-@if (pending()) { <p>The last save needs confirmation. Retry it before making more changes.</p><button hlmBtn [disabled]="busy()" (click)="retry()">Retry save</button> }
+@if (pending() && !busy()) { <p>The last save needs confirmation. Retry it before making more changes.</p><button hlmBtn (click)="retry()">Retry save</button> }
 <div class="access-layout" [class.table-page-layout]="!accessEditor()" [attr.aria-busy]="busy()">
   @if (!accessEditor()) {
     <section class="panel access-list table-panel" aria-labelledby="access-list-heading">

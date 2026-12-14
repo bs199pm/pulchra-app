@@ -3,7 +3,7 @@ export function subscribeFrames(receive:(frame:any)=>void):()=>void;
 export function updateCommunityPresence(request:unknown):Promise<number|undefined>;
 export function updateNotificationPresence(request:unknown):Promise<void>;
 export function activateNotification(id:string):Promise<any>;
-export function notificationArtwork(id:string,signal:AbortSignal):Promise<any>;
+export function notificationArtwork(id:string,signal?:AbortSignal):Promise<any>;
 export function communityConnection(id?:string):Promise<{client:{message:{verified(input:{channelId:string;signal:AbortSignal}):AsyncIterable<unknown>}}}>;
 export function mediaUrl(handle:string,mediaType?:string):string;
 export function readMedia(handle:string):AsyncIterable<{bytes:Uint8Array;total:number}>;

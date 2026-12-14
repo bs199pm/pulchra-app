@@ -3,6 +3,22 @@ import axe from 'axe-core';
 import {MessageNotificationToast} from './message-notification-toast.component';
 
 describe('shared message notification card', () => {
+  it('shows the channel icon and sender avatar alongside an embed notification', async () => {
+    TestBed.configureTestingModule({imports:[MessageNotificationToast]});
+    const fixture=TestBed.createComponent(MessageNotificationToast);
+    const channel='data:image/png;base64,iVBORw0KGgo=', avatar='data:image/jpeg;base64,/9j/';
+    fixture.componentRef.setInput('data',{displayName:'Morsbot',channelName:'General Chat',direct:false,
+      anonymous:false,preview:'Embed message',artwork:channel,avatarArtwork:avatar});
+    fixture.componentRef.setInput('onActivate',()=>{});
+    await fixture.whenStable();
+    const root:HTMLElement=fixture.nativeElement;
+    expect(root.querySelector('img.channel-artwork')?.getAttribute('src')).toBe(channel);
+    expect(root.querySelector('img.notification-avatar')?.getAttribute('src')).toBe(avatar);
+    expect(root.querySelector('.heading')?.textContent?.trim()).toBe('Morsbot');
+    expect(root.querySelector('.preview')?.textContent?.trim()).toBe('Embed message');
+    fixture.destroy();
+  });
+
   it('renders supplied custom emojis, keeps unknown shortcodes and rejects external preview images', async () => {
     TestBed.configureTestingModule({imports:[MessageNotificationToast]});
     const fixture=TestBed.createComponent(MessageNotificationToast);

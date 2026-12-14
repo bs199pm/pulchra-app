@@ -178,6 +178,22 @@ describe('DiscordMessageFormat', () => {
     await vi.waitFor(()=>expect(panel.isConnected).toBe(false));
   });
 
+  it('plays the saved display name animation when the author mini profile opens', async () => {
+    const identity = 'pid_' + 'a'.repeat(52);
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({...user(), userID: identity, displayNameStyle: {effect: 'gradient', type: 'horizontal',
+        animated: true, animationSpeed: 8, colorStop1: '#123456', colorStop2: '#abcdef', letterSpacing: 0}}),
+      getUserByID: () => undefined,
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID: identity});
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    const name = document.querySelector<HTMLElement>('.mini-profile-identity .display-name-fill');
+    expect(name?.style.animation).toBe('display-name-gradient-loop 4s linear infinite');
+  });
+
   it('uses the author mini profile colors over the community palette', async () => {
     const identity = "pid_" + "a".repeat(52);
     TestBed.overrideProvider(AccountUserService, {useValue: {

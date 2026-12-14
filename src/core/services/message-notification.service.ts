@@ -1,10 +1,11 @@
-import {activateNotification,notificationDestination,updateNotificationPresence} from '../runtime/client.mjs';
+import {activateNotification,notificationArtwork,notificationDestination,updateNotificationPresence} from '../runtime/client.mjs';
 import {DOCUMENT} from '@angular/common';
 import {DestroyRef, effect, inject, Injectable, InjectionToken, Injector} from '@angular/core';
 import {ChannelNotificationPreferencesService} from './channel-notification-preferences.service';
 import {Router} from '@angular/router';
 import {AppNotificationService, type AppNotificationId} from './app-notification.service';
 import {MessageBoardService} from './message-board.service';
+import {MediaService} from './media.service';
 import {ChannelService} from './channel.service';
 import {LoginService} from './login.service';
 import {listenStandardLibrary} from './standard-library-events';
@@ -91,7 +92,9 @@ export class MessageNotificationService {
     }));
     const desktop=target?.pulchraDesktop?.notifications;
     if(desktop)this.destroy.onDestroy(desktop.onRequest(async(method,request)=>{
-      if(method!=='mute'||!this.login.authenticated()||!this.session?.authenticated)return null;
+      if(!this.login.authenticated()||!this.session?.authenticated)return null;
+      if(method==='artwork')return notificationArtwork(request.id);
+      if(method!=='mute')return null;
       const destination=notificationDestination(request.id);
       if(!destination||typeof request.duration!=='number')return false;
       const prefs=this.injector.get(ChannelNotificationPreferencesService);
@@ -134,8 +137,25 @@ export class MessageNotificationService {
       : (/^\/a\/c\/[^/]+$/u.test(route) || ['/message-boards', '/a/home', '/content'].includes(route)) ? this.boards.selectedChannel()?.channelID : null;
     this.pendingPresence = {clientID: this.session.clientID, generation: this.session.generation,
       focused: this.focused && !this.document.hidden && this.login.authenticated(), direct, channelID: channelID ?? null,
+      loadNotificationImage:(id:string)=>this.loadNotificationImage(id),
       isCurrent:()=>!this.disposed && this.login.authenticated() && route===this.router.url.split(/[?#]/u)[0] && (!channelID || channelID===(direct?this.channels.selectedChannel()?.channelID:this.boards.selectedChannel()?.channelID))};
     if (!this.sendingPresence) void this.sendPresence();
+  }
+
+  private async loadNotificationImage(id:string):Promise<string|undefined> {
+    const asset=await this.injector.get(MediaService).APILoadMediaAssetByID(id);
+    if(!asset.mimeType.startsWith('image/'))return;
+    const image=this.document.createElement('img');
+    image.src=asset.url;
+    await image.decode();
+    const scale=Math.min(1,96/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=this.document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const context=canvas.getContext('2d');
+    if(!context)return;
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/png');
   }
 
   private async sendPresence(): Promise<void> {

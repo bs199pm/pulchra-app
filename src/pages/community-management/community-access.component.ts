@@ -1,3 +1,4 @@
+import {AppNotificationService} from '@core/services/app-notification.service';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
@@ -133,7 +134,7 @@ export class CommunityAccessComponent {
   protected readonly deny = signal(0n);
   protected readonly busy = signal(false);
   protected readonly error = signal<CommunityAdminErrorCode | null>(null);
-  protected readonly notice = signal('');
+  private readonly notifications = inject(AppNotificationService);
   protected readonly pending = signal<CommunityAccessMutation | null>(null);
   protected readonly editable = computed(() => {
     const target = this.target(), page = this.page();
@@ -155,7 +156,6 @@ export class CommunityAccessComponent {
   constructor() {
     merge(this.context.policyChanges, this.context.resyncs, communityCatalogChanges(() => this.context.scope()?.id)).pipe(takeUntilDestroyed()).subscribe(() => {
       ++this.refreshEpoch; this.refreshQueued = true; this.stale.set(true);
-      this.scopes.set(null); this.page.set(null); this.roles.set(null);
       this.members.set([]); this.memberCursor.set(null);
       this.refreshIfQueued();
     });
@@ -164,7 +164,7 @@ export class CommunityAccessComponent {
       this.busy.set(false); this.pending.set(null); this.scopes.set(null); this.selected.set(null);
       this.page.set(null); this.roles.set(null); this.members.set([]); this.memberCursor.set(null);
       this.ruleType.set('all'); this.ruleSearch.set(''); this.expandedRules.set(new Set()); this.memberSearch.reset(); this.memberSnapshot.set(null); this.clearEditor();
-      this.error.set(null); this.notice.set(''); this.stale.set(false);
+      this.error.set(null); this.stale.set(false);
       if (this.kind() === 'channel' && this.context.scope()) void this.boards.ensureChannelCatalog();
       void this.initialize();
     });});
@@ -206,8 +206,8 @@ export class CommunityAccessComponent {
       ]);
       if (!this.current(scope) || epoch !== this.refreshEpoch) return;
       if (scopes.kind === 'scopes') this.scopes.set(scopes);
-      else this.error.set(scopes.kind === 'error' ? scopes.code : 'unavailable');
-      if (roles?.kind === 'roles') this.roles.set(roles);
+      else { this.scopes.set(null); this.error.set(scopes.kind === 'error' ? scopes.code : 'unavailable'); }
+      this.roles.set(roles?.kind === 'roles' ? roles : null);
       if (page?.kind === 'overwrites') {
         let updatedTarget = target;
         if (target?.kind === 'role') {
@@ -225,6 +225,7 @@ export class CommunityAccessComponent {
         }
         this.stale.set(preserveDraft);
       } else if (page) {
+        this.page.set(null);
         const code = page.kind === 'error' ? page.code : 'unavailable'; this.error.set(code);
         if (code === 'unauthorized' || code === 'activation_required') this.clearEditor();
       } else this.stale.set(false);
@@ -423,18 +424,25 @@ export class CommunityAccessComponent {
   private clearEditor(): void { this.expandedRules.set(new Set()); this.adding.set(false); this.target.set(null); this.original.set(null); this.allow.set(0n); this.deny.set(0n); }
   private async mutate(operation: CommunityAccessMutation): Promise<void> {
     const scope = this.capture(), selected = this.selected(); if (!scope || !selected || this.busy()) return;
-    this.pending.set(operation); this.busy.set(true); this.error.set(null); this.notice.set('');
-    let saved = false;
+    this.pending.set(operation); this.busy.set(true); this.error.set(null);
     try {
       const result = await this.client.access(scope.id, operation);
       if (!this.current(scope)) return;
-      if (result.kind === 'saved') { saved = true; this.pending.set(null); this.clearEditor(); this.notice.set('Access settings saved.'); }
+      if (result.kind === 'saved') {
+        this.pending.set(null);
+        if (operation.kind === 'set_overwrite' && operation.value && this.isSelected(operation.target)) {
+          this.original.set({target: operation.target, value: operation.value, revision: this.original()?.revision ?? ''});
+        } else {
+          this.clearEditor();
+        }
+        this.refreshQueued = true;
+        this.notifications.sendAppNotification({level: 'success', message: 'Access settings saved.'});
+      }
       else {
         const code = result.kind === 'error' ? result.code : 'unavailable'; this.error.set(code); if (code === 'conflict') { this.stale.set(true); this.refreshQueued = true; }
         if (code !== 'commit_ambiguous' && code !== 'unavailable') this.pending.set(null);
         if (code === 'unauthorized' || code === 'activation_required') { this.page.set(null); this.clearEditor(); }
       }
     } finally { this.finishRead(scope); }
-    if (saved && this.current(scope)) await this.select(selected);
   }
 }

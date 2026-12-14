@@ -1,3 +1,4 @@
+import {VISIBLE_CHANNEL_AT_LATEST} from '../channel-display/message-viewport';
 import {ChannelPresentation} from '../channel-presentation/channel-presentation.component';
 import {ChangeDetectionStrategy, Component, computed, inject, input, viewChild} from '@angular/core';
 import type {BoardChannel} from '@core/interfaces/message-board';
@@ -20,13 +21,12 @@ export class ChannelName {
   readonly compact = input(false);
   readonly showDescription = input(true);
   readonly muteWhenRead = input(false);
-  // Unknown read state is not evidence of unread content. Only a confirmed
-  // positive count should give a sidebar channel the attention styling.
-  readonly read = computed(() => this.muteWhenRead() && this.unreadCount() === 0);
+  readonly read = computed(() => this.muteWhenRead() && this.boards.isChannelRead(this.channelID()));
   readonly channel = computed<BoardChannel | null>(
     () => this.boards.boardChannels().find((channel) => channel.channelID === this.channelID()) ?? null,
   );
-  readonly unreadCount = computed(() => this.boards.unreadCountForChannel(this.channelID() as never));
+  private readonly visibleAtLatest = inject(VISIBLE_CHANNEL_AT_LATEST);
+  readonly unreadCount = computed(() => this.visibleAtLatest() === this.channelID() ? 0 : this.boards.unreadCountForChannel(this.channelID()));
   readonly selected = computed(() => this.boards.selectedChannel()?.channelID === this.channelID());
   readonly stillIconID = computed(() => this.channel()?.stillMediaID ?? this.channel()?.mediaID);
   readonly animatedIcon = viewChild<MediaDisplay>('animatedIcon');
