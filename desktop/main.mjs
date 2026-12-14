@@ -110,7 +110,8 @@ else {
   let {hostOptions,selectedChannels}=await prepareHost(list);
   let hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
-  window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',frame:false,
+  window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',
+    ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
       contextIsolation:true,nodeIntegration:false,sandbox:true}});
   let stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});

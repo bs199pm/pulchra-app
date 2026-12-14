@@ -58,13 +58,12 @@ import {UserDisplay} from '@shared/components/user-display/user-display.componen
         } @empty {
           <div hlmEmpty>
             <div hlmEmptyHeader>
-              <p hlmEmptyTitle>{{ members.loading() ? 'Loading users' : members.failed() ? 'Users unavailable' : search() ? 'No matches' : 'No users' }}</p>
+              <p hlmEmptyTitle role="status">{{ members.failed() ? 'Reconnecting…' : members.loading() ? 'Loading users' : search() ? 'No matches' : 'No users' }}</p>
               <p hlmEmptyDescription>
-                {{ members.loading() ? 'Loading channel members…' : members.failed() ? 'The channel member list could not be loaded.' : search()
+                {{ members.failed() ? 'The channel member list will reload automatically.' : members.loading() ? 'Loading channel members…' : search()
                   ? 'No accessible users match your search.'
                   : 'No one currently has access to this channel.' }}
               </p>
-              @if (members.failed()) { <button type="button" (click)="members.retry()">Retry</button> }
             </div>
           </div>
         }

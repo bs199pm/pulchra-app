@@ -84,6 +84,15 @@ export class UserMessage {
   readonly sameUserAbove = input(false);
   readonly sameUserBelow = input(false);
   readonly jumpHighlighted = input(false);
+  readonly inPinsTab = input(false);
+
+  openPinnedMessage(event: MouseEvent): void {
+    if (!this.inPinsTab() || this.editing() || event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest('button, a, input, textarea, select, audio, video, .reply-row, [role="button"], [role="link"], [contenteditable="true"]')) return;
+    if (target.ownerDocument.getSelection()?.isCollapsed === false) return;
+    this.messageSelected.emit(this.message().messageID);
+  }
   readonly nameHovered = signal(false);
   readonly replyRequested = output<BoardMessage>();
   readonly messageSelected = output<string>();

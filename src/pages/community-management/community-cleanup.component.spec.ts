@@ -24,7 +24,7 @@ describe('Community-wide cleanup', () => {
   it('renders current SDK settings and submits host-owned cleanup through the production client', async () => {
     TestBed.overrideProvider(CommunityCleanupClient,{useFactory:()=>new CommunityCleanupClient()});
     const prepare=vi.fn().mockResolvedValue({phase:'needs_sync'}),submit=vi.fn().mockResolvedValue({phase:'needs_sync'});
-    TestBed.overrideProvider(ADMIN_HOST,{useValue:{channel:{capabilities:vi.fn().mockResolvedValue({communityRevision:'12',permissions:String((1n<<39n)|(1n<<37n))}),list:vi.fn().mockResolvedValue({channels:state.channels.map(row=>({scopeId:row.id,name:row.name,keyStatus:'available'})),hasMore:false,next:1})},cleanup:{prepare,submit}}});
+    TestBed.overrideProvider(ADMIN_HOST,{useValue:()=>({channel:{capabilities:vi.fn().mockResolvedValue({communityRevision:'12',permissions:String((1n<<39n)|(1n<<37n))}),list:vi.fn().mockResolvedValue({channels:state.channels.map(row=>({scopeId:row.id,name:row.name,keyStatus:'available'})),hasMore:false,next:1})},cleanup:{prepare,submit}})});
     expect(await TestBed.inject(CommunityCleanupClient).request('community',{kind:'read_cleanup'})).toMatchObject({kind:'cleanup'});
     const fixture=TestBed.createComponent(CommunityCleanupComponent);
     await fixture.whenStable();

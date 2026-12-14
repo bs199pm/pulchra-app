@@ -63,7 +63,7 @@ describe('Remaining community administration response validation', () => {
     expect(isCommunityAdminResult({...value, rows: [{target, value: {allow: '1', deny: '1'}, revision: '1'}]})).toBe(false);
     expect(isCommunityAdminResult({...value, rows: [{target, value: {allow: '512', deny: '0'}, revision: '1'}]})).toBe(false);
     const invoke = vi.fn(async () => ({contract:'app-api/0.5',message:{kind:'administration_response',value:value}}));
-    TestBed.configureTestingModule({providers: [{provide: SDK_REQUEST, useValue: invoke}, {provide: ADMIN_HOST, useValue: {}}]});
+    TestBed.configureTestingModule({providers: [{provide: SDK_REQUEST, useValue: invoke}, {provide: ADMIN_HOST, useValue: ()=>({})}]});
     expect(await TestBed.inject(CommunityAdminClient).access('alpha', {kind: 'read_overwrites', scope: {kind: 'channel', id: 'b'.repeat(64)}, target: null, cursor: null, limit: 100}))
       .toEqual({kind: 'error', code: 'unavailable'});
   });

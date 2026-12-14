@@ -1,3 +1,4 @@
+import {ManagementLoadRetry} from './management-load-retry';
 import {ConversationReadSupersededError} from '@core/services/api.service';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {CommunityOwnership, CommunityOwnershipService} from '@core/services/community-ownership.service';
@@ -49,6 +50,7 @@ type MemberCellTemplate = TemplateRef<{$implicit: CellContext<typeof memberTable
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityMembersComponent {
+  private readonly loadRetry = new ManagementLoadRetry();
   protected readonly roleIcons = inject(CommunityRoleIconsService);
   protected readonly communityProfiles = inject(CommunityProfileService);
   protected readonly memberStateFilterLabel = (value: unknown): string => { return ({"active": "Active", "suspended": "Suspended", "removed": "Removed", "": "All statuses"} as Record<string, string>)[String(value)] ?? ''; };
@@ -478,6 +480,7 @@ export class CommunityMembersComponent {
   private async load(cursor: string | null, history: (string | null)[], preserveDetail = false, reuseSnapshot = false): Promise<void> {
     const scope = this.context.scope(); if (!scope) return;
     if (this.pending() || this.removalPending()) { this.refreshRequested = true; return; }
+    this.loadRetry.cancel();
     const generation = ++this.loadGeneration;
     const epoch = this.policyEpoch;
     this.refreshRequested = false;
@@ -489,6 +492,7 @@ export class CommunityMembersComponent {
       if (this.destroyRef.destroyed || this.context.scope() !== scope || generation !== this.loadGeneration) return;
       if (epoch !== this.policyEpoch) return;
       if (members.kind === 'members' && roles.kind === 'roles' && members.policy_revision === roles.policy_revision) {
+        this.loadRetry.reset();
         this.page.set(members); this.catalog.set(roles); this.cursor = cursor; this.history.set(history);
         const requested = preserveDetail ? this.detail()?.id : this.parameters().get('member');
         let linked = requested ? members.rows.find(member => member.id === requested) : undefined;
@@ -504,7 +508,13 @@ export class CommunityMembersComponent {
       } else {
         this.transferTarget.set(null); this.ownership.set(null);
         this.page.set(null); this.catalog.set(null); this.detail.set(null);
-        this.error.set(this.message(members.kind === 'error' ? members.code : roles.kind === 'error' ? roles.code : 'conflict'));
+        const code = members.kind === 'error' ? members.code : roles.kind === 'error' ? roles.code : 'conflict';
+        this.error.set(this.message(code));
+        if (code === 'unavailable' || code === 'conflict') {
+          this.loadRetry.schedule(() => {
+            if (this.context.scope() === scope && generation === this.loadGeneration) void this.load(cursor, history, preserveDetail);
+          });
+        }
       }
     } finally {
       if (!this.destroyRef.destroyed && this.context.scope() === scope && generation === this.loadGeneration) {

@@ -1,3 +1,4 @@
+import {ManagementLoadRetry} from './management-load-retry';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {CommunityImageCropService} from '@core/services/community-image-crop';
@@ -52,6 +53,7 @@ type RoleCell = TemplateRef<{$implicit: CellContext<typeof roleTableFeatures, Ro
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityRolesComponent {
+  private readonly loadRetry = new ManagementLoadRetry();
   private readonly crop = inject(CommunityImageCropService);
   private readonly confirm = injectConfirmation();
   protected readonly context = inject(CommunityManagementContext);
@@ -252,14 +254,10 @@ export class CommunityRolesComponent {
     this.stale.set(false);
     this.resetForm(); this.error.set(null);
   }
-  protected async reload(): Promise<void> {
-    if (this.busy() || this.pending()) return;
-    if (this.hasUnsavedChanges() && !await this.confirm('Discard your unsaved role changes and reload?', {title: 'Discard changes?', action: 'Discard changes', destructive: true})) return;
-    this.editorOpen.set(false); this.selected.set(null); await this.load();
-  }
   private async load(): Promise<void> {
     const scope = this.context.scope();
     if (!scope || this.busy() || this.pending()) return;
+    this.loadRetry.cancel();
     const epoch = this.changeEpoch;
     this.refreshRequested = false;
     this.busy.set(true); this.error.set(null); this.roleMembers.set(null);
@@ -268,6 +266,7 @@ export class CommunityRolesComponent {
       if (this.destroyRef.destroyed || this.context.scope() !== scope) return;
       if (epoch !== this.changeEpoch) return;
       if (result.kind === 'roles') {
+        this.loadRetry.reset();
         const role = this.editorPage ? result.rows.find(role => role.id === this.roleId) : undefined;
         const botId=this.roleId?.startsWith('bot:')?this.roleId.slice(4):null;
         const members = !this.editorPage || role || botId ? await this.loadMembers(scope.id, result, epoch, role) : null;
@@ -284,7 +283,14 @@ export class CommunityRolesComponent {
           if (!previous) afterNextRender(() => this.editorHeading()?.nativeElement.focus(), {injector: this.injector});
         }
       }
-      else { this.catalog.set(null); this.error.set(result.kind === 'error' ? result.code : 'unavailable'); }
+      else {
+        const code = result.kind === 'error' ? result.code : 'unavailable';
+        this.catalog.set(null);
+        this.error.set(code);
+        if (code === 'unavailable' || code === 'conflict') {
+          this.loadRetry.schedule(() => { if (this.context.scope() === scope) void this.load(); });
+        }
+      }
     } finally {
       if (!this.destroyRef.destroyed && this.context.scope() === scope) {
         this.busy.set(false);

@@ -1,3 +1,4 @@
+import {ManagementLoadRetry} from './management-load-retry';
 import {PendingJoinRequests} from './pending-join-requests';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
@@ -30,6 +31,7 @@ import {CommunityManagementContext, MANAGEMENT_ACCESS_REDIRECT} from './communit
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityManagementComponent {
+  private readonly accessRetry = new ManagementLoadRetry();
   readonly rulesContentVisible = linkedSignal<{community: string | undefined; blocked: boolean}, boolean>({
     source: () => ({community: this.context.community()?.community_id, blocked: this.rulesGate.blocked()}),
     computation: (current, previous) => !current.blocked || (!!current.community && current.community === previous?.source.community && previous.value),
@@ -169,6 +171,7 @@ export class CommunityManagementComponent {
     const generation=this.generation;
     const epoch=this.accessEpoch;
     this.refreshRequested=false;
+    this.accessRetry.cancel();
     this.accessBusy.set(true);
     const value=await this.client.read(scope.id);
     if(this.destroy.destroyed||scope!==this.context.scope()||generation!==this.generation)return;
@@ -177,6 +180,13 @@ export class CommunityManagementComponent {
     if(epoch===this.accessEpoch){
       const previous = this.capabilities();
       this.capabilities.set(value);
+      if (value.kind === 'error' && value.code === 'unavailable') {
+        this.accessRetry.schedule(() => {
+          if (this.context.scope() === scope) void this.refreshAccess();
+        });
+      } else {
+        this.accessRetry.reset();
+      }
       this.redirectToAllowedSection(scope.id);
       if (this.contentAllowed() && previous?.kind === 'capabilities' && value.kind === 'capabilities' &&
           (previous.policy_revision !== value.policy_revision)) {

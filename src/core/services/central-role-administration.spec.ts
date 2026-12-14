@@ -8,10 +8,23 @@ function setup(){
  const roles={scopeId:scope,revision:'1',through:'1',roles:{'protected:1':{revision:0,position:0,permissions:3,name:'Everyone',appearance,members:[]},'protected:5':{revision:0,position:4294967295,permissions:all,name:'Owner',appearance,members:[]}}};
  const host={member:{remove:vi.fn().mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'2'})},message:{sync:vi.fn().mockResolvedValue({hasMore:false})},roles:{list:vi.fn().mockResolvedValue(roles),change:vi.fn().mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'2',sequence:'2',keyEpoch:'1',operationId:btoa('a'.repeat(32))})},channel:{capabilities:vi.fn().mockResolvedValue({scopeId:scope,communityRevision:'1',highestRolePosition:4294967295,permissions:all})},
   community:{members:vi.fn().mockResolvedValue({scopeId:scope,communityRevision:'1',items:[{identityId:owner,isBot:false,profile:null,state:'active',banned:false},{identityId:other,isBot:false,profile:null,state:'active',banned:false}],hasMore:false,next:other,totalMatches:2}),ownership:vi.fn().mockResolvedValue({owner,ownerActive:true,revision:'1'}),summary:vi.fn().mockResolvedValue({memberCount:2})},server:{session:vi.fn().mockResolvedValue({identityId:owner})}};
- TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:host}]});return {host,client:TestBed.inject(CommunityAdminClient)};
+ TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:()=>host}]});return {host,client:TestBed.inject(CommunityAdminClient)};
 }
 const create=()=>({kind:'create_role' as const,operation_id:'1'.repeat(64),expected_policy_revision:'1',role:{id:newCentralRoleId(),kind:'custom' as const,name:'Helpers',description:'Retained description',color:'#123ABC',icon_image:null,mentionable:true,display_separately:true,permissions:'1',revision:'1'}});
 describe('central role administration adapter',()=>{
+ it('resolves the active host again after a desktop disconnect', () => {
+  vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:48000',hostToken:'a'.repeat(64)});
+  try {
+   const currentHost = TestBed.inject(ADMIN_HOST);
+   const first = currentHost();
+   first.disconnect();
+   const next = currentHost();
+   try {
+    expect(next).not.toBe(first);
+    expect(next.signal.aborted).toBe(false);
+   } finally { next.disconnect(); }
+  } finally { vi.unstubAllGlobals(); }
+ });
  it('offers only editable member roles below the caller and excludes protected targets', async () => {
   const {host,client} = setup();
   const catalog = await host.roles.list();

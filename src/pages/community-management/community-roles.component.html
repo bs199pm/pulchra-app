@@ -12,9 +12,8 @@
   </header>
 }
 <div [class.role-page-content]="editorPage" [class.table-page-content]="!editorPage">
-@if (error(); as code) { <div class="panel"><p class="error" role="alert">{{ errors[code] }}</p>
+@if (error(); as code) { <div class="panel"><p class="error" role="alert">{{ code === 'unavailable' && !pending() ? 'Role management is temporarily unavailable.' : errors[code] }}</p>
   @if (pending()) { <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="retry()">Retry same operation</button> }
-  @else { <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="reload()">Retry loading</button> }
 </div> }
 @if (stale() && hasUnsavedChanges()) {
   <p role="status">Roles or membership changed. Your draft is preserved; discard it to use the latest role settings.</p>

@@ -22,6 +22,9 @@
 </button>
 <ng-template #moreActions>
   <hlm-dropdown-menu class="message-more-menu" [attr.data-overlay-parent-id]="overlayParent()?.id">
+    @if (canViewInChannel()) {
+      <button hlmDropdownMenuItem type="button" (click)="viewInChannelRequested.emit()"><ng-icon name="lucideForward" aria-hidden="true" /> View in channel</button>
+    }
     @if (canReport()) { <button hlmDropdownMenuItem type="button" [disabled]="disabled()" (click)="reportRequested.emit()"><ng-icon name="lucideFlag" aria-hidden="true" /> Report message</button> }
     <button hlmDropdownMenuItem type="button" [disabled]="!canCopy()" (click)="copyRequested.emit()"><ng-icon name="lucideCopy" aria-hidden="true" /> Copy Text</button>
     @if (canPin()) {

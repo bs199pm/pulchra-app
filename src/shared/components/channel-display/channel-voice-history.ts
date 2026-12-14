@@ -32,7 +32,9 @@ export function voiceHistoryEvents(calls: Iterable<Call>): VoiceEvent[] {
   return rows;
 }
 
-export function channelVoiceHistory(channel: () => string | null) {
+export function channelVoiceHistory(selectedChannelID: () => string | null) {
+  // A catalog refresh can replace the selected channel object while its ID stays the same.
+  const channel = computed(selectedChannelID);
   const latest = signal<readonly Call[]>([]), older = signal<readonly Call[]>([]);
   const cursor = signal<string | null>(null);
   let session: AbortController | undefined, loading = false, paged = false;

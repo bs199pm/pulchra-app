@@ -9,7 +9,7 @@
     </hlm-select>
   </div>
 </header>
-@if (error()) {<div class="availability" role="alert"><p>{{error()}}</p><button hlmBtn variant="outline" (click)="refresh()">Retry</button></div>}
+@if (error()) {<div class="availability" role="alert"><p>{{error()}}</p></div>}
 @if (busy() && !data()) {
   <div role="status" aria-label="Loading community insights" aria-busy="true">
     <div class="summary-grid" aria-hidden="true">

@@ -20,17 +20,17 @@ export class CommunityCleanupClient {
     try {
       let result: Result;
       if(operation.kind==='read_channel_retention'){
-        const policy=await this.host.channel.retention(operation.channel_id);
+        const policy=await this.host().channel.retention(operation.channel_id);
         if(policy.days===undefined)throw Error('Incomplete retention policy');
         if(!policy.canManage)return {kind:'error',code:'unauthorized'};
         result={kind:'cleanup',policy_revision:policy.scopeRevision,observed_ms:'0',channels:[],retention_days:{[operation.channel_id]:policy.days}};
       }else if(operation.kind==='read_cleanup'){
-        const authority=await this.host.channel.capabilities(community);
+        const authority=await this.host().channel.capabilities(community);
         const required=(1n<<39n)|(1n<<37n);
         if((BigInt(authority.permissions)&required)!==required)return {kind:'error',code:'unauthorized'};
         const channels:CleanupSettings['channels']=[];let after=0;
         for(let i=0;i<4096;i++){
-          const page=await this.host.channel.list({parentScopeId:community,after});
+          const page=await this.host().channel.list({parentScopeId:community,after});
           for(const row of page.channels){if(row.keyStatus!=='available')throw Error('Channel keys are pending');channels.push({id:row.scopeId,name:row.name});}
           if(channels.length>4096)throw Error('Channel catalog exceeds bound');
           if(!page.hasMore)break;
@@ -42,11 +42,11 @@ export class CommunityCleanupClient {
         if(!/^[0-9a-f]{32}$/.test(operation.operation_id)||!Number.isSafeInteger(revision)||revision<1)return {kind:'error',code:'invalid_input'};
         if(operation.recurring){
           if(!operation.channel_id)return {kind:'error',code:'invalid_input'};
-          await this.host.channel.setRetention({requestId:operation.operation_id,scopeId:operation.channel_id,revision,days:operation.older_than_days});
+          await this.host().channel.setRetention({requestId:operation.operation_id,scopeId:operation.channel_id,revision,days:operation.older_than_days});
         }else{
-          await this.host.cleanup.prepare({requestId:operation.operation_id,communityId:community,scopeId:operation.channel_id??community,expectedRevision:revision,kinds:operation.kinds,olderThanDays:operation.older_than_days,allChannels:operation.channel_id===null});
+          await this.host().cleanup.prepare({requestId:operation.operation_id,communityId:community,scopeId:operation.channel_id??community,expectedRevision:revision,kinds:operation.kinds,olderThanDays:operation.older_than_days,allChannels:operation.channel_id===null});
           if(epoch!==accountTransition)return {kind:'error',code:'unavailable'};
-          await this.host.cleanup.submit({requestId:operation.operation_id});
+          await this.host().cleanup.submit({requestId:operation.operation_id});
         }
         result={kind:'saved',operation_id:operation.operation_id};
       }

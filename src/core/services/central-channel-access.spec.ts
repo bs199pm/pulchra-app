@@ -11,7 +11,7 @@ function setup(){
    policy:vi.fn().mockResolvedValue({scopeId:channel,parentScopeId:community,categorySynced:false,groupId:null,position:0,confirmedThrough:'0',overwrites:{}}),
    postingMode:vi.fn().mockResolvedValue({scopeId:channel,scopeRevision:'1'}),
    setPlacement:vi.fn().mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'2'}),access:vi.fn().mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'2'})},server:{session:vi.fn().mockResolvedValue({identityId:owner})}};
- TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:host}]});return {host,client:TestBed.inject(CommunityAdminClient)};
+ TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:()=>host}]});return {host,client:TestBed.inject(CommunityAdminClient)};
 }
 const change=()=>({kind:'set_overwrite' as const,operation_id:'1'.repeat(64),expected_policy_revision:'1',scope_id:channel,expected_scope_revision:'1',expected_category_revision:null,
  target:{kind:'role' as const,id:'protected:1',revision:'0'},expected_overwrite_revision:null,value:{allow:'0',deny:'2'}});

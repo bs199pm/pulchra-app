@@ -16,15 +16,8 @@ import {messageDisplayItems} from '../message-display-items';
         @if (item.dateChangeEventName; as dateLabel) {
           <channel-event [eventName]="dateLabel" [showDivider]="true" />
         }
-        <article class="pinned-message">
-          <user-message [message]="message" />
-          <div class="pinned-message-actions">
-            <button hlmBtn type="button" variant="outline" size="sm" (click)="messageSelected.emit(message.messageID)">View in channel</button>
-            @if (boards.canManagePins()) {
-              <button hlmBtn type="button" variant="ghost" size="sm" (click)="boards.setPinned(message.messageID, false)">Unpin</button>
-            }
-          </div>
-        </article>
+        <user-message class="pinned-message" [message]="message" [inPinsTab]="true"
+          (messageSelected)="messageSelected.emit($event)" />
       } @empty {
         @if (!boards.pinsLoading() && !boards.pinsError() && !boards.pinsPendingHistory()) {
         <div hlmEmpty>

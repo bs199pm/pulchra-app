@@ -1,5 +1,6 @@
 <article
   messageSurface
+  (click)="openPinnedMessage($event)"
   [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation"
   [class.same-user-below]="sameUserBelow()"
   [highlighted]="jumpHighlighted()"
@@ -54,6 +55,7 @@
   }
   @if (!editing() && !message().localCommandState && !message().ephemeral) {
     <message-actions [emojiPicker]="emojiPicker"
+      [canViewInChannel]="inPinsTab()" (viewInChannelRequested)="messageSelected.emit(message().messageID)"
       [canReact]="canReact()" [canEdit]="canEditMessage()"
       [canReply]="canReply()" [canForward]="message().state === 'ready'"
       [canPin]="canPin()" [pinned]="boards.isPinned(message().messageID)"

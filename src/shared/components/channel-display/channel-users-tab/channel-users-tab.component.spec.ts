@@ -11,11 +11,14 @@ import type {BoardUser} from '../../../../core/interfaces/message-board';
 @Component({selector:'user-display',template:'{{userSnapshot()?.displayName}} {{userSnapshot()?.status}}'})
 class UserStub {userID=input<string>();userSnapshot=input<BoardUser>();showUsername=input(false);}
 
-function setup(){
+async function* watchUntilClosed({signal}:{signal:AbortSignal}): AsyncGenerator<string[] | null> {
+  if(!signal.aborted)await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+}
+function setup(scopeChanges=watchUntilClosed){
   const selected=signal({channelID:'general'}),members=vi.fn();
   const profile=signal({identity_id:'owner'});
   TestBed.configureTestingModule({providers:[
-    {provide:ADMIN_HOST,useValue:{community:{members},notification:{scopeChanges:async function*({signal}:{signal:AbortSignal}){await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));}}}},
+    {provide:ADMIN_HOST,useValue:()=>({community:{members},notification:{scopeChanges}})},
     {provide:MessageBoardService,useValue:{selectedChannel:selected,communityUsers:()=>[{userID:'bot',status:'offline'},{userID:'owner',status:'online'}]}},
     {provide:PrototypeCoordinator,useValue:{activeCommunity:()=>({community_id:'community'}),profile}},
     {provide:UiCoordinator,useValue:{unlocked:()=>true}},
@@ -41,17 +44,17 @@ it('renders all authorized pages, including an offline bot, and searches the loa
   fixture.destroy();
 });
 
-it('shows loading and a retryable error rather than claiming nobody has access',async()=>{
+it('automatically restores the member list after a temporary read failure',async()=>{
   const {members,create}=setup();let reject!:(error:Error)=>void;
   members.mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
   const fixture=create();fixture.detectChanges();
   expect(fixture.nativeElement.textContent).toContain('Loading users');
   expect(fixture.nativeElement.textContent).not.toContain('No one currently has access');
   reject(Error('Unavailable'));await fixture.whenStable();
-  await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Users unavailable');});
+  await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Reconnecting');});
+  expect(fixture.nativeElement.textContent).not.toContain('Retry');
   members.mockResolvedValueOnce(page('general',[member('owner','Owner')]));
-  fixture.componentInstance.members.retry();await fixture.whenStable();
-  await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Owner online');});fixture.destroy();
+  await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Owner online');},{timeout:4000});fixture.destroy();
 });
 
 it('discards an earlier channel response after switching channels',async()=>{
@@ -62,4 +65,21 @@ it('discards an earlier channel response after switching channels',async()=>{
   finish(page('general',[member('bot','Morsbot')]));await fixture.whenStable();
   expect(fixture.nativeElement.textContent).toContain('Owner online');
   expect(fixture.nativeElement.textContent).not.toContain('Morsbot');fixture.destroy();
+});
+
+it('keeps loaded members visible when the change stream disconnects and refreshes after reconnection',async()=>{
+  let subscriptions=0;
+  const {members,create}=setup(async function*(options){
+    if(++subscriptions===1)throw Error('Disconnected');
+    yield null;
+    yield* watchUntilClosed(options);
+  });
+  members.mockResolvedValueOnce(page('general',[member('owner','Owner')]))
+    .mockResolvedValueOnce(page('general',[member('bot','Morsbot')]));
+  const fixture=create();
+  try {
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Owner online');
+    await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Morsbot offline');},{timeout:4000});
+  } finally { fixture.destroy(); }
 });

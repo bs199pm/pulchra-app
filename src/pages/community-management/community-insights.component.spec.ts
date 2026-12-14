@@ -17,7 +17,7 @@ describe('Insights change notifications',()=>{
       finally{stopped=true;}
     });
     TestBed.configureTestingModule({imports:[CommunityInsightsComponent],providers:[
-      {provide:ADMIN_HOST,useValue:{insights:{read,changes}}},
+      {provide:ADMIN_HOST,useValue:()=>({insights:{read,changes}})},
       {provide:CommunityManagementContext,useValue:{scope:signal({id:'scope',session:'one'}),resyncs:EMPTY}},
       {provide:MessageBoardService,useValue:{boardChannels:signal([]),ensureChannelCatalog:vi.fn()}},
     ]});

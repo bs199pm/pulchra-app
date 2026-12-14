@@ -6,7 +6,7 @@ import {CommunityAuditClient} from './community-audit-client';
 describe('Central community history',()=>{
   const read=vi.fn();
   const item={actor:'pid_'+'a'.repeat(52),operation:'op_'+'b'.repeat(52),action:'invite.create',target:'Invitation',acceptedMs:'1000'};
-  beforeEach(()=>{read.mockReset();TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:{audit:{read}}}]});});
+  beforeEach(()=>{read.mockReset();TestBed.configureTestingModule({providers:[{provide:ADMIN_HOST,useValue:()=>({audit:{read}})}]});});
   it('reads authorized pages and applies the actor and category filters',async()=>{
     read.mockResolvedValueOnce({items:[{...item,action:'channel.create'}],next:'42'}).mockResolvedValueOnce({items:[item],next:null});
     const result=await TestBed.inject(CommunityAuditClient).read('scope',{actor_id:item.actor,category:'invites'});

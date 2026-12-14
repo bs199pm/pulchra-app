@@ -22,6 +22,10 @@ hlm-select-item[data-highlighted] server-status-icon ng-icon * {
 html.desktop-notifications, html.desktop-notifications body { background: transparent !important; margin: 0; min-height: 0; height: auto; overflow: hidden; }
 html.desktop-notifications .preview pre { max-height: 80px; overflow: hidden; white-space: pre-wrap; }
 
+/* Leave the upper-left corner of either desktop title bar to the native Mac buttons. */
+html.mac-desktop :is(.site-header.desktop-titlebar, .account-titlebar) { padding-left: 80px; }
+html.mac-desktop window-controls { display: none; }
+
 /* Native window chrome is outside the modal workspace. Keep connected-overlay
    coordinates viewport-relative; only global dialogs and backdrops are inset. */
 html .cdk-overlay-backdrop {

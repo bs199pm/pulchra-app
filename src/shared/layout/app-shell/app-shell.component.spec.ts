@@ -474,7 +474,7 @@ describe('App shell', () => {
       {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
       {provide:COMMUNITY_PRESENCE_LISTEN,useValue:async()=>()=>{}},
       ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
-      {provide:NATIVE_CATALOG_CHANGES,useValue:changes},{provide:ADMIN_HOST,useValue:{}},provideRouter([]),
+      {provide:NATIVE_CATALOG_CHANGES,useValue:changes},{provide:ADMIN_HOST,useValue:()=>({})},provideRouter([]),
       {provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
       {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
       {provide:PULCHRA_AUTHENTICATION_CLIENT,useClass:RequiredAuthenticationClient},
@@ -499,7 +499,7 @@ describe('App shell', () => {
       {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
       {provide:COMMUNITY_PRESENCE_LISTEN,useValue:async()=>()=>{}},
       ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_CATALOG_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
-      {provide:ADMIN_HOST,useValue:{}},
+      {provide:ADMIN_HOST,useValue:()=>({})},
       {provide:AccountSecurityService,useValue:{setAccount:vi.fn(),lockOnBlur:()=>false}},
       provideRouter([]),{provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
       {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
@@ -823,7 +823,7 @@ describe('App shell', () => {
     TestBed.configureTestingModule({
       imports: [AppShell],
       providers: [
-        {provide: ADMIN_HOST, useValue: {}},
+        {provide: ADMIN_HOST, useValue: ()=>({})},
         CompletedLockedPrototypeClient,
         LockedUnlockClient,
         RequiredAuthenticationClient,

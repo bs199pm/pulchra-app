@@ -1,4 +1,5 @@
 import {computed,effect,inject,Injectable,signal} from '@angular/core';
+import {defer, retry, timer} from 'rxjs';
 import {ADMIN_HOST} from './community-admin-client';
 import {MessageBoardService} from './message-board.service';
 import {PrototypeCoordinator} from './orchestration/prototype-coordinator';
@@ -15,7 +16,6 @@ export class ChannelMembersService {
   private readonly rows=signal<readonly BoardUser[]>([]);
   readonly loading=signal(true);
   readonly failed=signal(false);
-  private reload?:()=>Promise<void>;
   readonly users=computed(()=>{
     const community=new Map(this.boards.communityUsers().map(user=>[user.userID,user]));
     return this.rows().map(user=>{
@@ -34,13 +34,16 @@ export class ChannelMembersService {
       if(!channel||!community||!identity||!unlocked)return;
       const controller=new AbortController(),options={signal:controller.signal};
       let generation=0;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
+      let delay = 1000;
       const load=async()=>{
-        const run=++generation;this.loading.set(true);this.failed.set(false);
+        clearTimeout(retryTimer);
+        const run=++generation;this.loading.set(true);
         const current=()=>!controller.signal.aborted&&run===generation;
         try{
           let after='',revision:string|undefined;const users=new Map<string,BoardUser>();
           do{
-            const page=await this.host.community.members({scopeId:channel,after},options);
+            const page=await this.host().community.members({scopeId:channel,after},options);
             if(!current())return;
             if(page.scopeId!==channel||revision&&revision!==page.communityRevision)throw Error('Channel roster changed during loading');
             revision=page.communityRevision;
@@ -51,19 +54,29 @@ export class ChannelMembersService {
             if(!page.next||page.next===after)throw Error('Channel roster continuation did not advance');
             after=page.next;
           }while(current());
-          if(current())this.rows.set([...users.values()]);
-        }catch{if(current()){this.rows.set([]);this.failed.set(true);}}
+          if(current()){
+            this.rows.set([...users.values()]);
+            this.failed.set(false);
+            delay=1000;
+          }
+        }catch{
+          if(current()){
+            this.rows.set([]);
+            this.failed.set(true);
+            retryTimer=setTimeout(load,delay);
+            delay=Math.min(delay*2,30000);
+          }
+        }
         finally{if(current())this.loading.set(false);}
       };
-      this.reload=load;void load();
-      void (async()=>{
-        try{for await(const scopes of this.host.notification.scopeChanges(options)){
+      void load();
+      const watch=defer(async()=>{
+        for await(const scopes of this.host().notification.scopeChanges(options)){
           if(controller.signal.aborted)return;
           if(scopes===null||scopes.includes(channel)||scopes.includes(community))await load();
-        }}catch{if(!controller.signal.aborted){this.rows.set([]);this.failed.set(true);this.loading.set(false);}}
-      })();
-      onCleanup(()=>{controller.abort();this.reload=undefined;});
+        }
+      }).pipe(retry({delay:(_,attempt)=>timer(Math.min(1000*2**(attempt-1),30000))})).subscribe();
+      onCleanup(()=>{controller.abort();watch.unsubscribe();clearTimeout(retryTimer);});
     });
   }
-  retry():void{void this.reload?.();}
 }

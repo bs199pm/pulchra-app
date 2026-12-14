@@ -1,3 +1,4 @@
+import {ManagementLoadRetry} from './management-load-retry';
 import {ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked} from '@angular/core';
 import {DecimalPipe, DOCUMENT} from '@angular/common';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -21,6 +22,7 @@ type Insights = Awaited<ReturnType<ReturnType<typeof import('@core/runtime/centr
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityInsightsComponent {
+  private readonly loadRetry = new ManagementLoadRetry();
   protected readonly context=inject(CommunityManagementContext);
   private readonly host=inject(ADMIN_HOST);
   private readonly boards=inject(MessageBoardService);
@@ -64,7 +66,7 @@ export class CommunityInsightsComponent {
   }))??[]);
   protected readonly heatMaximum=computed(()=>Math.max(1,...(this.data()?.heatmap_ms??[])));
   constructor(){
-    effect(()=>{this.context.scope();this.period();untracked(()=>{++this.generation;this.refreshPending=false;this.busy.set(false);this.data.set(null);void this.refresh();});});
+    effect(()=>{this.context.scope();this.period();untracked(()=>{this.loadRetry.reset();++this.generation;this.refreshPending=false;this.busy.set(false);this.data.set(null);void this.refresh();});});
     this.context.resyncs.pipe(takeUntilDestroyed()).subscribe(()=>void this.refresh());
     effect(onCleanup=>{
       const scope=this.context.scope();
@@ -72,7 +74,7 @@ export class CommunityInsightsComponent {
       const controller=new AbortController();
       onCleanup(()=>controller.abort());
       void (async()=>{
-        for await(const _ of this.host.insights.changes(scope.id,{signal:controller.signal})){
+        for await(const _ of this.host().insights.changes(scope.id,{signal:controller.signal})){
           await this.refresh();
         }
       })().catch(error=>{if(!controller.signal.aborted)reportError(error,'community-insights:watch');});
@@ -86,18 +88,25 @@ export class CommunityInsightsComponent {
     const scope=this.context.scope(),generation=this.generation,period=this.period();
     if(!scope||this.document.hidden)return;
     if(this.busy()){this.refreshPending=true;return;}
+    this.loadRetry.cancel();
     this.refreshPending=false;
     this.busy.set(true);this.error.set('');
     try {
-      const data=await this.host.insights.read(scope.id,period);
+      const data=await this.host().insights.read(scope.id,period);
       if(this.destroy.destroyed||generation!==this.generation)return;
       if(data?.period_days!==period||data.days?.length!==period||data.heatmap_ms?.length!==168)throw new Error('Invalid analytics response');
+      this.loadRetry.reset();
       this.data.set(data);
       void this.boards.ensureChannelCatalog();
     }catch(error){
       if(this.destroy.destroyed||generation!==this.generation)return;
-      this.data.set(null);
-      this.error.set((error as {status?:number}).status===403?'You no longer have permission to view community insights.':'Community insights could not be loaded. Try again.');
+      if ((error as {status?:number}).status === 403) {
+        this.data.set(null);
+        this.error.set('You no longer have permission to view community insights.');
+      } else {
+        this.error.set('Reconnecting to community insights...');
+        this.loadRetry.schedule(() => void this.refresh());
+      }
     }finally{if(generation===this.generation){this.busy.set(false);if(this.refreshPending&&!this.destroy.destroyed)void this.refresh();}}
   }
   protected duration(ms:number):string{

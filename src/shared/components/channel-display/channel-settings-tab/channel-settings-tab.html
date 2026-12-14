@@ -11,7 +11,7 @@
                 <div class="channel-icon-setting">
                   <div class="channel-icon-preview">
                     @if (peerUserID; as peer) {
-                      <user-display [userID]="peer" [clickable]="false" [profilePictureSize]="52" [showDisplayName]="false" [showUsername]="false" />
+                      <user-display [userID]="peer" [clickable]="false" [profilePictureSize]="52" [showActivityStatus]="false" [showDisplayName]="false" [showUsername]="false" />
                     } @else if (channelIconPreviewUrl) {
                       <img [src]="channelIconPreviewUrl" alt="Channel icon" />
                     } @else if (channelIconMediaID) {

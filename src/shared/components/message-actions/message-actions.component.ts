@@ -30,6 +30,8 @@ export class MessageActions {
   readonly canReply = input(false);
   readonly canForward = input(false);
   readonly canPin = input(false);
+  readonly canViewInChannel = input(false);
+  readonly viewInChannelRequested = output<void>();
   readonly canDelete = input(false);
   readonly canReport = input(false);
   readonly canCopy = input(false);

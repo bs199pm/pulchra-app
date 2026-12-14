@@ -25,7 +25,7 @@ export class CommunityAuditClient {
       const actors=new Set<string>();
       let before:string|null=null;
       do {
-        const page=await this.host.audit.read(scope,before);
+        const page=await this.host().audit.read(scope,before);
         for(const item of page.items){
           if(!actorId.test(item.actor)||!/^op_[a-z2-7]{52}$/.test(item.operation)||!Number.isSafeInteger(Number(item.acceptedMs)))throw Error('Invalid history entry');
           actors.add(item.actor);

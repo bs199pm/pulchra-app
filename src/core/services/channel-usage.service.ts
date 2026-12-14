@@ -76,17 +76,17 @@ export class ChannelUsageService {
       }
       if(this.destroyed||session!==accountTransition)return;
       if(Date.now()-start>120000)return;
-      try {await this.host.insights.observe(request);}
+      try {await this.host().insights.observe(request);}
       catch(error) { // Union semantics make one retry safe after a lost acknowledgement, not a denial.
         const status=(error as {status?:number}).status;
         if(status===401 || status===403)return;
-        if(session===accountTransition && Date.now()-start<120000)try {await this.host.insights.observe(request);}catch {}
+        if(session===accountTransition && Date.now()-start<120000)try {await this.host().insights.observe(request);}catch {}
       }
     });
   }
   async read(channel:string):Promise<ChannelUsageDay[]|'unauthorized'|null> {
     try {
-      const value=await this.host.insights.channelUsage(channel);
+      const value=await this.host().insights.channelUsage(channel);
       if(!Array.isArray(value?.days)||value.days.length!==14)return null;
       if(!value.days.every((day,index)=>Number.isSafeInteger(day.day_ms)&&day.day_ms%86400000===0 && (index===0||day.day_ms===value.days[index-1].day_ms+86400000)
         && [day.unique_views,day.total_ms,day.messages,day.reactions].every(v=>v==null||Number.isSafeInteger(v)&&v>=0)))return null;

@@ -83,7 +83,7 @@ describe('Community management workspace', () => {
       {provide:CommunityRoleCatalogService,useValue:{getRole:()=>undefined}},
       {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide:CommunityProfileService,useValue:{isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
-      {provide:UserService,useValue:{myUser: () => null, getUserByID: () => undefined}},
+      {provide:UserService,useValue:{myUser: () => null, getUserByID: () => undefined, loadUserSummaries:vi.fn().mockResolvedValue(undefined)}},
       {provide:PresenceService,useValue:{statusForUser: () => 'offline'}},
       {provide:BlockService,useValue:{isInteractionBlocked: () => false}},
       {provide:CommunityAuditClient,useValue:{read:vi.fn().mockResolvedValue({kind:'audit',rows:[],next_cursor:null,policy_revision:'1',coverage_limited:false,total_matches:0,actor_ids:[]})}},
@@ -110,13 +110,13 @@ describe('Community management workspace', () => {
   });
 
   it('opens insights and displays native activity', async () => {
-    TestBed.overrideProvider(ADMIN_HOST,{useValue:{insights:{read:vi.fn(async()=>({
+    TestBed.overrideProvider(ADMIN_HOST,{useValue:()=>({insights:{changes:async function*(){},read:vi.fn(async()=>({
       period_days:14,observed_at_ms:Date.now(),coverage_start_ms:null,membership_complete:false,
       total_members:12,weekly_active_members:0,active_members:0,participating_members:0,net_growth:0,joins:0,departures:0,
       total_ms:0,voice_ms:0,messages:0,reactions:0,activation:{eligible:0,converted:0,percent:null},retention:{eligible:0,converted:0,percent:null},
       days:Array.from({length:14},(_,i)=>({day_ms:i*86400000,active_members:null,participating_members:null,messages:null,reactions:null,total_ms:null,joins:0,departures:0})),
       channels:[],heatmap_ms:Array(168).fill(0)
-    }))}}});
+    }))}})});
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/insights'); await settle(h);
     const root = h.routeNativeElement!;
     const links = Array.from(root.querySelectorAll('nav a')).map(link => link.textContent?.trim());
@@ -323,8 +323,10 @@ describe('Community management workspace', () => {
     TestBed.inject(CommunityAccessEvents).publish(prototype.profile(), 'resync'); await settle(h);
     expect(root.querySelector('app-community-members [role="alert"]')?.textContent).toContain('temporarily unavailable');
     expect([...root.querySelectorAll('app-community-members button')].some(button => /refresh/i.test(button.textContent ?? ''))).toBe(false);
-    TestBed.inject(CommunityAccessEvents).publish(prototype.profile(), 'resync'); await settle(h);
-    expect(root.querySelector('tbody')?.textContent).toContain('Ada Lovelace');
+    await vi.waitFor(() => {
+      h.detectChanges();
+      expect(root.querySelector('tbody')?.textContent).toContain('Ada Lovelace');
+    }, {timeout: 4000});
     expect(root.querySelector('app-community-members [role="alert"]')).toBeNull();
     expect([...root.querySelectorAll('app-community-members button')].some(button => /refresh/i.test(button.textContent ?? ''))).toBe(false);
   });
