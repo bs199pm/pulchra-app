@@ -21,7 +21,7 @@ import {SendMessageComponent} from './send-message';
 
 describe('profile chat composer', () => {
   const channelID = '12345678-1234-4234-8234-123456789012';
-  const allowed = ['message.create', 'message.reply.create', 'message.attachment.add', 'media.attach', 'media.spoiler.set'];
+  const allowed = ['message.create', 'message.reply.create', 'message.attachment.add', 'media.attach', 'media.upload.image', 'media.spoiler.set'];
   beforeEach(() => {
     TestBed.configureTestingModule({providers: [
       {provide: ChannelService, useValue: {boardChannels: signal([]), getChannelByID: () => ({kind: 'profile_chat', currentUserPermissions: allowed})}},

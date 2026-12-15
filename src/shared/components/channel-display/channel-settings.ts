@@ -1,4 +1,4 @@
-import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
+import {IMAGE_INPUT_ACCEPT, imageInputType, prepareImageInput} from '@core/utils/image-input';
 import {injectConfirmation} from '@shared/components/confirmation/confirmation.service';
 import {computed, inject, signal, type Signal} from '@angular/core';
 import {ChannelService, type Channel, type UpdateChannelRequest} from '@core/services/channel.service';
@@ -364,7 +364,8 @@ export class ChannelSettings {
 
     const selection = ++this.iconSelection;
     try {
-      const uploadFile = needsImagePreparation(file) ? await prepareImageInput(file) : this.toChannelIconUploadFile(file);
+      if (!imageInputType(file.name, file.type)) throw new Error('Channel icon must be a supported image file.');
+      const uploadFile = await prepareImageInput(file);
 
       if (selection !== this.iconSelection) return;
       this.pendingIconFile.set(uploadFile);
@@ -393,11 +394,6 @@ export class ChannelSettings {
     this.mediaIDDraft.set(mediaAsset.mediaID);
 
     return mediaAsset.mediaID;
-  }
-
-  private toChannelIconUploadFile(file: File): File {
-    if (!imageInputType(file.name, file.type)) throw new Error('Channel icon must be a supported image file.');
-    return file;
   }
 
   private setIconPreview(file: File): void {

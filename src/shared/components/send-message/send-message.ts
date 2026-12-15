@@ -1,7 +1,10 @@
+import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
+import {accountTransition} from '@core/services/standard-library-bridge';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import type {ConversationMessageDraft, ConversationDraftAttachment} from '@core/services/message-drafts.service';
-import {Component, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
+import {Component, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
-import {ACCEPTED_MEDIA_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
+import {ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
 import {ChannelService, type Channel} from '@core/services/channel.service';
 import {MessageService} from '@core/services/message.service';
 import {UUIDv4, UUIDv7} from '@core/types/id.types';
@@ -87,7 +90,9 @@ export class SendMessageComponent implements OnDestroy {
   @Output() readonly typingActivity = new EventEmitter<ChannelTypingActivityEvent>();
 
   readonly maxMessageAttachmentCount = MAX_MESSAGE_ATTACHMENT_COUNT;
-  readonly acceptedAttachmentTypes = ACCEPTED_MEDIA_MIME_TYPES.join(',');
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly notifications = inject(AppNotificationService);
+  readonly acceptedAttachmentTypes = [IMAGE_INPUT_ACCEPT, ...ACCEPTED_VIDEO_MIME_TYPES].join(',');
   readonly messageText = signal('');
   readonly silentMentions = signal(false);
 
@@ -597,14 +602,25 @@ export class SendMessageComponent implements OnDestroy {
     fileInput.click();
   }
 
-  addSelectedAttachments(files: FileList | readonly File[] | null): void {
-    const selectedFiles = Array.from(files ?? [])
+  async addSelectedAttachments(files: FileList | readonly File[] | null): Promise<void> {
+    let selectedFiles = Array.from(files ?? [])
       .filter(file => this.isAcceptedMediaFile(file) && this.canAttachFile(file));
 
     if (selectedFiles.length === 0) {
       return;
     }
 
+    if (selectedFiles.some(needsImagePreparation)) {
+      const channel = this.channelIDSignal(), session = accountTransition;
+      const current = () => !this.destroyRef.destroyed && this.channelIDSignal() === channel && session === accountTransition;
+      const prepared: File[] = [];
+      for (const file of selectedFiles.slice(0, this.maxMessageAttachmentCount - this.attachments().length)) {
+        try { prepared.push(await prepareImageInput(file, 2560)); }
+        catch { if (current()) this.notifications.sendAppNotification({level: 'error', message: 'Could not prepare this image.'}); }
+        if (!current()) return;
+      }
+      selectedFiles = prepared.filter(file => this.canAttachFile(file));
+    }
     const remainingAttachmentCount = this.maxMessageAttachmentCount - this.attachments().length;
     const nextAttachments = selectedFiles
       .slice(0, remainingAttachmentCount)
@@ -719,7 +735,7 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   private isAcceptedMediaFile(file: File): boolean {
-    return ACCEPTED_MEDIA_MIME_TYPE_SET.has(file.type.trim().toLowerCase()) || this.isVoiceMessage(file);
+    return !!imageInputType(file.name, file.type) || ACCEPTED_MEDIA_MIME_TYPE_SET.has(file.type.trim().toLowerCase()) || this.isVoiceMessage(file);
   }
 
   private clearAttachments(): void {
@@ -871,7 +887,7 @@ export class SendMessageComponent implements OnDestroy {
       return false;
     }
 
-    return file.type.startsWith('image/')
+    return imageInputType(file.name, file.type)
       ? this.hasEffectiveChannelPermission('media.upload.image')
       : file.type.startsWith('video/') && this.hasEffectiveChannelPermission('media.upload.video');
   }

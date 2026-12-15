@@ -1,3 +1,4 @@
+import {prepareImageInput} from '../utils/image-input';
 import {readMedia} from '../runtime/client.mjs';
 // Existing picker presentation model. Upload protocol adaptation remains FE-P06.
 export interface SelectedMedia {
@@ -16,6 +17,9 @@ export async function uploadStandardLibraryMedia(file: File, signal?: AbortSigna
   if (file.size < 1 || file.size > MAX_BYTES) throw new Error('Choose a file between 1 byte and 100 MB.');
   onProgress?.(0);
   const session = accountTransition;
+  file = await prepareImageInput(file, 2560);
+  signal?.throwIfAborted();
+  if (session !== accountTransition) throw new Error('Account changed during upload.');
   const begin = await standardLibraryRequest<{upload_id:string; maximum_chunk_bytes:number}>('media.begin', {
     display_name:file.name, media_type:file.type || 'application/octet-stream', byte_length:file.size,
   }, undefined, signal);

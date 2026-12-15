@@ -52,7 +52,7 @@ import { MessageComposer } from '../message-composer/message-composer.component'
 
 import { ApiError, ApiService } from '@core/services/api.service';
 import { Skeleton } from '../skeleton/skeleton';
-import { ACCEPTED_MEDIA_MIME_TYPES } from '@core/services/media.service';
+import { ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES } from '@core/services/media.service';
 import { RealtimeService } from '@core/services/realtime.service';
 import { UserSettingsService } from '@core/services/user-settings.service';
 import { ReportDialogService } from '../report-dialog/report-dialog.service';
@@ -245,7 +245,7 @@ export class ProfilePostsComponent {
   });
   readonly canSortPost = (index: number, drag: CdkDrag<ProfilePost>): boolean =>
     !drag.data.pinned && index >= this.pinnedCount();
-  readonly accept = [IMAGE_INPUT_ACCEPT, ...ACCEPTED_MEDIA_MIME_TYPES.filter(type => type.startsWith('video/')), '.mov'].join(',');
+  readonly accept = [IMAGE_INPUT_ACCEPT, ...ACCEPTED_VIDEO_MIME_TYPES, '.mov'].join(',');
   readonly placeholders = Array.from({ length: 12 }, (_, index) => index);
   readonly loadMorePlaceholders = [0, 1, 2];
 
@@ -668,10 +668,9 @@ export class ProfilePostsComponent {
     this.composerEdited = true;
     const available = MAX_POST_MEDIA - this.composerFiles().length;
     const supported = files.map(file => {
-      // Windows file pickers can omit the MIME type for iPhone media.
-      if (file.type && file.type !== 'application/octet-stream') return file;
-      const extension = file.name.split('.').at(-1)?.toLowerCase();
-      const type = imageInputType(file.name, file.type) ?? (extension === 'mov' ? 'video/quicktime' : undefined);
+      const generic = !file.type || file.type === 'application/octet-stream';
+      const type = imageInputType(file.name, file.type) ?? (generic && /\.mov$/i.test(file.name) ? 'video/quicktime' : undefined);
+      if (type === file.type) return file;
       return type ? new File([file], file.name, {type, lastModified: file.lastModified}) : file;
     }).filter(file => (ACCEPTED_MEDIA_MIME_TYPES as readonly string[]).includes(file.type));
     const accepted = supported.slice(0, available);
