@@ -408,6 +408,7 @@ export class MessageBoardService {
   private readonly readWritesActive = new Set<string>();
 
   constructor() {
+    this.watchChannelViewers();
     effect(()=>{if(!this.ui.unlocked()||this.ui.changingCommunity?.()){this.cancelPreload();this.stopCentralMessages();this.anonymous.select('');}});
     const catalogSessionOpen = computed(() => this.ui.unlocked() || this.ui.changingCommunity?.() === true);
     effect(onCleanup => {
@@ -628,23 +629,45 @@ export class MessageBoardService {
     return withLocalPresence(users, this.localProfileID(), this.localPresence());
   });
 
-  readonly channelViewers = computed<ReadonlyMap<string, readonly string[]>>(() => {
-    const result = new Map<string, string[]>();
-    const own = this.prototype.profile()?.identity_id;
-    const ownAccount = this.localRealtimeProfile()?.account_profile_id;
-    const seen = new Set<string>();
-    for (const profile of [...this.prototype.communityRealtime()].sort((a, b) => a.identity_id.localeCompare(b.identity_id))) {
-      if (profile.departed || profile.presence === 'offline' || profile.identity_id === own || (ownAccount && profile.account_profile_id === ownAccount) || !profile.viewing_channel_id) continue;
-      const identity = profile.account_profile_id ?? profile.identity_id;
-      if (seen.has(identity)) continue;
-      seen.add(identity);
-      const channelID = `channel05_${profile.viewing_channel_id}`;
-      const users = result.get(channelID) ?? [];
-      users.push(profile.identity_id);
-      result.set(channelID, users);
-    }
-    return result;
-  });
+  readonly channelViewers = signal<ReadonlyMap<string, readonly string[]>>(new Map());
+
+  private watchChannelViewers(): void {
+    const subscriptions=new Map<string,AbortController>();
+    const clear=()=>{
+      for(const controller of subscriptions.values())controller.abort();
+      subscriptions.clear();
+      this.channelViewers.set(new Map());
+    };
+    inject(DestroyRef).onDestroy(clear);
+    let previousSession='';
+    effect(()=>{
+      const session=this.channelScope();
+      const own=this.prototype.profile()?.identity_id;
+      const channels=new Set(this.communityChannels().filter(row=>row.anonymousEnabled===false && this.canOpenChannel(row)).map(row=>row.channelID));
+      if(previousSession!==session){clear();previousSession=session;}
+      for(const [id,controller] of subscriptions){
+        if(channels.has(id))continue;
+        controller.abort();
+        subscriptions.delete(id);
+        this.channelViewers.update(rows=>{const next=new Map(rows);next.delete(id);return next;});
+      }
+      for(const id of channels){
+        if(subscriptions.has(id))continue;
+        const controller=new AbortController();
+        subscriptions.set(id,controller);
+        void watchCentralSignals(id,'viewing',controller.signal,users=>{
+          if(controller.signal.aborted)return;
+          const viewers=[...users.keys()].filter(identity=>identity!==own).sort();
+          this.channelViewers.update(rows=>{
+            if(!viewers.length&&!rows.has(id))return rows;
+            const next=new Map(rows);
+            if(viewers.length)next.set(id,viewers);else next.delete(id);
+            return next;
+          });
+        },this.readHost().signals).catch(error=>{if(!controller.signal.aborted)reportError(error,'message-board.channel-viewers');});
+      }
+    });
+  }
 
   private readonly centralTyping=signal<ReadonlySet<string>>(new Set());
   readonly typingUsers = computed(() => {

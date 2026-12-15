@@ -15,6 +15,7 @@
   [suggestionsID]="commandQuery() !== null && commandOptions().length ? commandListID : (mentionOptions().length ? mentionListID : null)"
   [activeSuggestionID]="commandQuery() !== null && commandOptions().length ? commandListID + '-' + commandIndex() : (mentionOptions().length ? mentionListID + '-' + mentionIndex() : null)"
   (editorSelectionChange)="updateMentionQuery($event)" (editorKeydown)="mentionKeydown($event)"
+  (editorPaste)="pasteImages($event)"
   (valueChange)="updateMessageText($event)" (messageSubmit)="submitMessage($event)"
   (editCancelled)="editCancelled.emit()" (replyCancelled)="replyCancelled.emit()"
   (editorBlur)="stopTyping(); mentionQuery.set(null)" (attachmentRequested)="addAttachment()"

@@ -1,3 +1,4 @@
+import {CommunityPresenceService} from './community-presence.service';
 import {CommunityCapabilitiesClient} from './community-capabilities-client';
 import {VERIFIED_POSTS} from './verified-posts';
 import {CommunityAdminClient} from './community-admin-client';
@@ -1370,18 +1371,37 @@ describe('MessageBoardService local identity presentation', () => {
     }
   });
 
-  it('groups channel viewers without self, offline, departed, or duplicate accounts', () => {
-    const boards = TestBed.inject(MessageBoardService);
-    const row = (id: string, channel: string | null = '1'.repeat(64)): CommunityRealtimeProfile => ({
-      identity_id: id.repeat(64), account_profile_id: id.repeat(64), username: id,
-      presence: 'online', typing_channel_ids: [], departed: false, viewing_channel_id: channel,
-    });
-    realtime.set([row('a'), row('b'), {...row('c'), presence: 'offline'}, {...row('d'), departed: true},
-      {...row('e'), account_profile_id: 'b'.repeat(64)}, row('f', null)]);
-    expect(boards.channelViewers().get(`channel05_${'1'.repeat(64)}`)).toEqual([`profile05_${'b'.repeat(64)}`]);
-    realtime.set([row('b', '2'.repeat(64))]);
-    expect(boards.channelViewers().has(`channel05_${'1'.repeat(64)}`)).toBe(false);
-    expect(boards.channelViewers().get(`channel05_${'2'.repeat(64)}`)).toHaveLength(1);
+  it('moves the other viewer between readable sidebar channels when their viewing lease changes', async () => {
+    TestBed.overrideProvider(CommunityPresenceService,{useValue:{localStatus:signal('online')}});
+    const boards=TestBed.inject(MessageBoardService);
+    const channels=signal(['general','random','anon','locked'].map(channelID=>({
+      channelID,kind:'board' as const,name:channelID,description:null,nsfw:false,
+      permissions:channelID==='locked'?0:1,anonymousEnabled:channelID==='anon',
+    })));
+    const listeners=new Map<string,(ids:string[])=>void>();
+    Object.assign(boards,{communityChannels:channels,readHost:()=>({signals:{
+      async *watch({scopeId}:{scopeId:string},{signal}:{signal:AbortSignal}){
+        while(!signal.aborted){
+          const ids=await new Promise<string[]>(resolve=>{
+            listeners.set(scopeId,resolve);
+            signal.addEventListener('abort',()=>resolve([]),{once:true});
+          });
+          yield {items:ids.map(identityId=>({identityId,remainingSeconds:30})),next:null};
+        }
+      },
+    }})});
+    TestBed.tick();
+    expect([...listeners.keys()]).toEqual(['general','random']);
+    listeners.get('general')!([identity,'peer','peer']);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    expect(boards.channelViewers().get('general')).toEqual(['peer']);
+    listeners.get('general')!([]);
+    listeners.get('random')!(['peer']);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    expect([...boards.channelViewers()]).toEqual([['random',['peer']]]);
+    channels.set([]);
+    TestBed.tick();
+    expect(boards.channelViewers().size).toBe(0);
   });
 
   it('uses live account display names for typing and loads profiles for users who have not posted', async () => {

@@ -2,8 +2,8 @@ import {centralHost} from '@core/runtime/central-host.mjs';
 
 /** The selected conversation owns this subscription and cancels it on exit. */
 type Presence='online'|'offline'|'away'|'busy'|'unknown';
-export async function watchCentralSignals(scopeId:string,kind:'typing'|'presence',signal:AbortSignal,show:(users:Map<string,Presence>,complete:boolean)=>void):Promise<void>{
-  const api=centralHost().signals,options={signal};
+export async function watchCentralSignals(scopeId:string,kind:'typing'|'presence'|'viewing',signal:AbortSignal,show:(users:Map<string,Presence>,complete:boolean)=>void,api=centralHost().signals):Promise<void>{
+  const options={signal};
   let expiry:ReturnType<typeof setTimeout>|undefined;
   const unavailable=()=>{clearTimeout(expiry);if(!signal.aborted)show(new Map(),false);};
    try{

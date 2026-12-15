@@ -9,10 +9,9 @@ import {HlmSelectImports} from '@spartan-ng/helm/select';
 import {channelMentionPalette, mentionQueryAt, type MentionQuery} from '../../utils/message-mentions';
 import type {MessageTextEditorSelectionEvent} from '../message-text-editor/message-text-editor.component';
 import {AppNotificationService} from '@core/services/app-notification.service';
-import type {ApprovedFileHandle, DecimalU64} from '@core/interfaces/app-api';
 import type {AttachmentId, PostId} from '@core/interfaces/app-api-0.5';
 import type {BoardMessage} from '@core/interfaces/message-board';
-import {TRUSTED_OPAQUE_HANDLE_PICKER} from '@core/services/file-access/opaque-handle-picker';
+import {attachmentUpload, type AttachmentUpload, TRUSTED_OPAQUE_HANDLE_PICKER} from '@core/services/file-access/opaque-handle-picker';
 import {AttachmentImportError, MessageBoardService} from '@core/services/message-board.service';
 import {MessageComposer} from '../message-composer/message-composer.component';
 import {CommunityRoleCatalogService} from '@core/services/community-role-catalog.service';
@@ -47,16 +46,21 @@ export class SendMessage implements OnDestroy {
     && this.boards.canSendMessages() && this.boards.canShareMedia(this.channelID()));
 
   addRecording(file: File): void {
-    const draft = this.draft(), channelID = this.channelID();
-    draft.pendingAttachments.update(items => [...items, {
-      id: crypto.randomUUID(), displayName: file.name, spoilered: false, controller: new AbortController(),
-      upload: async (signal: AbortSignal) => {
-        signal.throwIfAborted();
-        return {kind: 'selected' as const, sourceFile: file,
-          declaredSize: String(file.size) as DecimalU64, displayName: file.name, mediaType: file.type};
-      },
-    }]);
-    void this.uploadPendingAttachments(channelID, draft);
+    this.queueAttachments(this.channelID(), this.draft(), [attachmentUpload(file)]);
+  }
+
+  pasteImages(event: ClipboardEvent): void {
+    const data = event.clipboardData;
+    if (!data || this.disabled() || this.editing() || this.sending() || this.selectedCommand()
+        || !this.boards.ui.unlocked() || !this.boards.canSendMessages() || !this.boards.canShareMedia(this.channelID())) return;
+    let images = Array.from(data.files).filter(file => file.type.startsWith('image/'));
+    if (!images.length) {
+      images = Array.from(data.items).filter(item => item.kind === 'file')
+        .map(item => item.getAsFile()).filter((file): file is File => !!file && file.type.startsWith('image/'));
+    }
+    if (!images.length) return;
+    event.preventDefault();
+    this.queueAttachments(this.channelID(), this.draft(), images.map(attachmentUpload));
   }
 
   private readonly appNotifications = inject(AppNotificationService);
@@ -532,16 +536,22 @@ export class SendMessage implements OnDestroy {
     draft.pickingAttachments.set(true);
     try {
       const uploads = await this.picker.pickAttachments();
-      const remaining = MAX_MESSAGE_ATTACHMENT_COUNT - draft.attachments().length - draft.pendingAttachments().length;
-      draft.pendingAttachments.update(items => [...items, ...uploads.slice(0, Math.max(0, remaining)).map(upload => ({...upload, id: crypto.randomUUID(), spoilered: false, controller: new AbortController()}))]);
-      if (uploads.length > remaining) this.appNotifications.sendAppNotification({level: 'error', message: `You can attach up to ${MAX_MESSAGE_ATTACHMENT_COUNT} files per message.`, important: true});
-      void this.uploadPendingAttachments(channelID, draft);
+      this.queueAttachments(channelID, draft, uploads);
     } catch (error) {
       reportError(error, 'send-message:pickAttachments');
       this.appNotifications.sendAppNotification({level: 'error', message: 'Pulchra could not open those files.', important: true});
     } finally {
       draft.pickingAttachments.set(false);
     }
+  }
+
+  private queueAttachments(channelID: string, draft: BoardMessageDraft, uploads: AttachmentUpload[]): void {
+    const remaining = MAX_MESSAGE_ATTACHMENT_COUNT - draft.attachments().length - draft.pendingAttachments().length;
+    draft.pendingAttachments.update(items => [...items, ...uploads.slice(0, Math.max(0, remaining)).map(upload => ({
+      ...upload, id: crypto.randomUUID(), spoilered: false, controller: new AbortController(),
+    }))]);
+    if (uploads.length > remaining) this.appNotifications.sendAppNotification({level: 'error', message: `You can attach up to ${MAX_MESSAGE_ATTACHMENT_COUNT} files per message.`, important: true});
+    void this.uploadPendingAttachments(channelID, draft);
   }
 
   private async uploadPendingAttachments(channelID: string, draft: BoardMessageDraft): Promise<void> {

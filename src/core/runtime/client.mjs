@@ -8,10 +8,10 @@ let revision = 0;
 let sessionWork = new AbortController();
 const targets = new Map();
 let observedState, notificationView, notificationWatch;
-let presenceAudience;
+let presenceAudience, viewingLease;
 function invalidate() {
   observedState=undefined;
-  presenceAudience=undefined;
+  presenceAudience=undefined; viewingLease=undefined;
   sessionWork.abort(); sessionWork = new AbortController(); notificationView=undefined; notificationWatch=undefined;
   window.pulchraDesktop?.notifications?.reset?.();
   targets.clear();
@@ -116,17 +116,32 @@ function pending(operation) {
 }
 export async function invoke(command) {return pending(command);}
 export async function communityConnection() {return pending('community view');}
-export async function updateCommunityPresence({generation,communityID,audience,presence}) {
+export async function updateCommunityPresence({generation,channelID,presence}) {
   if(latest?.state.generation!==generation || latest.state.phase!=='authenticated')return;
   const host=centralHost(), options={signal:sessionWork.signal};
-  if(presenceAudience?.presence===presence && Date.now()<presenceAudience.until)return presenceAudience.until;
-  const {identityId}=presenceAudience??await host.server.session(options);
-  options.signal.throwIfAborted();
-  const receipt=await host.signals.publish({scopeId:identityId,kind:'presence',active:presence!=='offline',...(presence==='offline'?{}:{presence})},options);
-  options.signal.throwIfAborted();
-  const until=presence==='offline'?Infinity:Number(receipt.expiresAt)*1000;
-  presenceAudience={identityId,presence,until};
-  return until;
+  if(presenceAudience?.presence!==presence || Date.now()>=presenceAudience.until){
+    const {identityId}=presenceAudience??await host.server.session(options);
+    options.signal.throwIfAborted();
+    const receipt=await host.signals.publish({scopeId:identityId,kind:'presence',active:presence!=='offline',...(presence==='offline'?{}:{presence})},options);
+    options.signal.throwIfAborted();
+    presenceAudience={identityId,presence,until:presence==='offline'?Infinity:Number(receipt.expiresAt)*1000};
+  }
+  const scopeId=presence==='offline'?null:channelID;
+  if(viewingLease && viewingLease.scopeId!==scopeId){
+    const previous=viewingLease;
+    viewingLease=undefined;
+    if(Date.now()<previous.expiresAt){
+      try {await host.signals.publish({scopeId:previous.scopeId,kind:'viewing',active:false},options);}
+      catch {options.signal.throwIfAborted();} // Revoked channel access leaves the old lease to expire.
+    }
+  }
+  if(scopeId && (!viewingLease || Date.now()>=viewingLease.renewAt)){
+    const receipt=await host.signals.publish({scopeId,kind:'viewing',active:true},options);
+    options.signal.throwIfAborted();
+    const expiresAt=Number(receipt.expiresAt)*1000;
+    viewingLease={scopeId,expiresAt,renewAt:expiresAt-8000};
+  }
+  return Math.min(presenceAudience.until,viewingLease?.renewAt??Infinity);
 }
 
 async function* notificationScopes(host,options) {

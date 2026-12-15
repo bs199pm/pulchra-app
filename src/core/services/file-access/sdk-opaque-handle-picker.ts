@@ -9,6 +9,7 @@ import {NativeDialogTracker} from '@core/services/native-dialog-tracker';
 import {
   AttachmentPickResult,
   AttachmentUpload,
+  attachmentUpload,
   AttachmentPickProgress,
   DestinationPickResult,
   TRUSTED_OPAQUE_HANDLE_PICKER,
@@ -127,9 +128,7 @@ export class SdkOpaqueHandlePicker implements TrustedOpaqueHandlePicker {
 
   async pickAttachments(): Promise<AttachmentUpload[]> {
     const files = await this.nativeDialogs.run(() => this.selectFiles());
-    return files.map(file => ({displayName:file.name,
-      upload: async signal => {signal.throwIfAborted();return {kind:'selected',sourceFile:file,declaredSize:String(file.size) as DecimalU64,displayName:file.name,mediaType:file.type||'application/octet-stream'};},
-    }));
+    return files.map(attachmentUpload);
   }
 
   async pickBackupDestination(): Promise<DestinationPickResult> {

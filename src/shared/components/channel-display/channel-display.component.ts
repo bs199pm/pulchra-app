@@ -110,7 +110,12 @@ export class ChannelDisplay {
     effect(() => { this.channelID(); untracked(() => void this.notifications.load()); });
     effect(onCleanup => {
       const channel = this.channelID();
-      onCleanup(untracked(() => this.presence.viewChannel(channel)));
+      const row=this.channel();
+      if(row && !row.internal && row.settingsAvailable && row.anonymousEnabled===false && this.boards.canOpenChannel(row))
+        onCleanup(untracked(() => this.presence.viewChannel(channel)));
+    });
+    effect(onCleanup => {
+      const channel = this.channelID();
       onCleanup(untracked(() => this.usage.view(channel)));
     });
     effect(() => { const channel = this.channelID(),social=this.socialChannels.channels().some(row=>row.channelID===channel&&row.kind!=='board'); untracked(() => this.anonymous.select(social?'':channel)); });

@@ -43,6 +43,34 @@ class MentionUserStub {
 }
 
 describe('SendMessage PM parity', () => {
+  it.each(['files', 'items'])('attaches a pasted clipboard image from %s to the message draft', async source => {
+    const file = new File(['picture'], 'screenshot.png', {type: 'image/png'});
+    const imported = {id: 'image', displayName: file.name, mediaType: file.type};
+    const importAttachment = vi.fn(async () => imported);
+    const sendMessage = vi.fn(async () => true);
+    TestBed.overrideProvider(MESSAGE_BOARD_NATIVE_CHANGES, {useValue: EMPTY});
+    TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, importAttachment, sendMessage, loadMedia: async () => null}});
+    const fixture = TestBed.createComponent(SendMessage);
+    fixture.componentRef.setInput('channelID', 'general');
+    fixture.componentInstance.messageText.set('See this');
+    await fixture.whenStable();
+    const paste = new Event('paste', {bubbles: true, cancelable: true});
+    Object.defineProperty(paste, 'clipboardData', {value: {
+      files: source === 'files' ? [file] : [],
+      items: [{kind: 'file', getAsFile: () => file}],
+      getData: () => 'clipboard fallback text',
+    }});
+    fixture.nativeElement.querySelector('message-text-editor [role="textbox"]').dispatchEvent(paste);
+    await fixture.whenStable();
+    expect(importAttachment).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.attachmentIDs()).toEqual(['image']);
+    expect(fixture.componentInstance.messageText()).toBe('See this');
+    expect(fixture.nativeElement.querySelector('.attachment')?.textContent).toContain(file.name);
+    expect(sendMessage).not.toHaveBeenCalled();
+    await fixture.componentInstance.submitMessage();
+    expect(sendMessage).toHaveBeenCalledWith('See this', null, ['image'], [], false, undefined, undefined);
+  });
+
   it('releases a microphone granted after leaving the channel', async () => {
     let grant!: (stream: MediaStream) => void;
     const stop = vi.fn();
@@ -1371,7 +1399,7 @@ describe('SendMessage PM parity', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(composer.attachments()[1].spoilered).toBe(true);
     await composer.submitMessage();
-    expect(sendMessage).toHaveBeenCalledWith('Mixed attachments', null, ['first', 'second'], ['second'], false);
+    expect(sendMessage).toHaveBeenCalledWith('Mixed attachments', null, ['first', 'second'], ['second'], false, undefined, undefined);
     expect(composer.attachments()).toHaveLength(0);
   });
 

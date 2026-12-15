@@ -33,6 +33,17 @@ export interface AttachmentUpload {
   upload(signal: AbortSignal, onProgress?: (percent: number) => void): Promise<AttachmentPickResult>;
 }
 
+export function attachmentUpload(file: File): AttachmentUpload {
+  return {
+    displayName: file.name,
+    upload: async signal => {
+      signal.throwIfAborted();
+      return {kind: 'selected', sourceFile: file, declaredSize: String(file.size) as DecimalU64,
+        displayName: file.name, mediaType: file.type || 'application/octet-stream'};
+    },
+  };
+}
+
 /** Opaque handles may only originate from a trusted platform adapter. */
 export interface TrustedOpaqueHandlePicker {
   pickAttachment(onProgress?: (progress: AttachmentPickProgress) => void, purpose?: 'channel-icon' | 'community-emoji' | 'report-image'): Promise<AttachmentPickResult>;

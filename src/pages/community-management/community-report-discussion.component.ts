@@ -4,7 +4,6 @@ import {ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, s
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {CommunityReportsClient} from '@core/services/community-reports-client';
 import {MessageBoardService} from '@core/services/message-board.service';
-import {CommunityPresenceService} from '@core/services/community-presence.service';
 import {REPORT_ERRORS, reportOperationId} from '@core/interfaces/community-reports-api';
 import {ChannelMessagesTab} from '@shared/components/channel-display/channel-messages-tab/channel-messages-tab.component';
 
@@ -27,7 +26,6 @@ export class CommunityReportDiscussionComponent {
   readonly active = input(false);
   private readonly client = inject(CommunityReportsClient);
   private readonly boards = inject(MessageBoardService);
-  private readonly presence = inject(CommunityPresenceService);
   private readonly destroy = inject(DestroyRef);
   private readonly messages = viewChild(ChannelMessagesTab);
   protected readonly channelID = signal<string | null>(null);
@@ -37,10 +35,6 @@ export class CommunityReportDiscussionComponent {
   private generation = 0;
 
   constructor() {
-    effect(onCleanup => {
-      const channel = this.channelID();
-      if (this.active() && channel) onCleanup(untracked(() => this.presence.viewChannel(channel)));
-    });
     effect(() => {
       this.communityID(); this.reportID();
       untracked(() => {++this.generation; this.operation = reportOperationId(); this.channelID.set(null); this.error.set(''); this.loading.set(false);});
