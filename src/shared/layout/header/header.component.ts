@@ -1,3 +1,6 @@
+import {PostComposerState} from '@core/services/posts/post-composer-state';
+import {PostNotificationService} from '@core/services/posts/post-notification.service';
+import {HlmSpinnerImports} from '@spartan-ng/helm/spinner';
 import {CurrentServerSummary} from '@pages/login/server-status';
 import {UpdateButton} from '@shared/components/update-button/update-button';
 import {DesktopWindowService} from '@core/services/desktop-window.service';
@@ -29,7 +32,7 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
 
 @Component({
   selector: 'site-header',
-  imports: [CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
+  imports: [HlmSpinnerImports, CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
   providers: [provideIcons({lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer})],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',
@@ -47,6 +50,17 @@ export class SiteHeader {
     {initialValue: this.router.url},
   );
   readonly window = inject(DesktopWindowService);
+  protected readonly postUpload = inject(PostNotificationService);
+  private readonly composer = inject(PostComposerState);
+  protected readonly uploadThumbnail = computed(() => {
+    const {nsfw, spoilered} = this.composer.model();
+    if (nsfw || spoilered) return undefined;
+    return this.composer.files().find(item => item.file.type.startsWith('image/'))?.previewUrl;
+  });
+  protected readonly uploadProfileRoute = computed(() => {
+    const username = this.profiles.myUser()?.username;
+    return username ? ['/a/u', username] : ['/profile'];
+  });
   readonly notifications = inject(NotificationCountService);
   private readonly channels = inject(ChannelService);
   readonly directMessageUnreadCount = computed(() => this.channels.dmChannels().reduce(

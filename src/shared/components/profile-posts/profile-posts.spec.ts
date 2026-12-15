@@ -104,7 +104,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
           useValue: {
             active: uploading, uploading, uploadProgress: progress,
             beginUpload: () => { progress.set(0); uploading.set(true); }, updateUploadProgress: (value: number) => progress.set(value),
-            complete: () => uploading.set(false),
+            complete: () => uploading.set(false), cancelledUpload: () => uploading.set(false),
           },
         },
         {
@@ -176,8 +176,62 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(pending().textContent.trim()).toBe('Publishing post…');
     expect(fixture.nativeElement.querySelector('.posts-empty')).toBeNull();
 
+    fixture.nativeElement.querySelector('.post-tile--pending').click();
+    await fixture.whenStable();
+    expect(document.querySelector('.composer-remove-button')).toBeNull();
+    expect(document.querySelector<HTMLFieldSetElement>('.audience-choice')?.disabled).toBe(true);
+    expect(document.querySelector('.composer-file-progress')?.getAttribute('aria-label')).toBe('Uploaded');
     finish();
     await vi.waitFor(() => expect(pending()).toBeNull());
+  });
+
+  it('saves a description-only draft and reopens it without publishing', async () => {
+    const component = fixture.componentInstance;
+    component.openComposer();
+    component.onDescriptionInput('Finish this later');
+    await fixture.whenStable();
+    const save = Array.from(document.querySelectorAll<HTMLButtonElement>('.post-composer__footer button'))
+      .find(button => button.textContent.trim() === 'Save as draft')!;
+    save.click();
+    await vi.waitFor(() => expect(component.composerOpen()).toBe(false));
+    expect(TestBed.inject(PostDraftService).save).toHaveBeenCalledWith(
+      expect.objectContaining({description:'Finish this later', media:[]}), expect.any(Function), expect.any(Function));
+    fixture.nativeElement.querySelector('.post-tile--draft').click();
+    await fixture.whenStable();
+    expect(component.composerModel().description).toBe('Finish this later');
+    expect(TestBed.inject(PostService).publishFiles).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('reopens an upload after returning to the profile and cancels it (discard=%s)', async discard => {
+    const owner = fixture.componentInstance;
+    const file = new File(['sample'], 'sample.webp', {type:'image/webp'});
+    owner.composerFiles.set([{id:'photo', file, previewUrl:''}]);
+    vi.mocked(TestBed.inject(PostDraftService).load).mockResolvedValue({
+      id:'draft', description:'', audience:'anyone', createdAt:1, updatedAt:1,
+      media:[{id:'photo', name:file.name, type:file.type, blob:file}],
+    });
+    vi.mocked(TestBed.inject(PostService).publishFiles).mockImplementation(async (...args) => {
+      args[5](55, 0, 55);
+      await new Promise<void>((_, reject) => args[6]!.addEventListener('abort', () => reject(args[6]!.reason), {once:true}));
+    });
+    const publishing = owner.publish();
+    await vi.waitFor(() => expect(owner.uploadLabel()).toBe('55% uploaded'));
+    fixture.destroy();
+    fixture = TestBed.createComponent(ProfilePostsComponent);
+    fixture.componentRef.setInput('userID', USER_ID);
+    fixture.componentRef.setInput('ownProfile', true);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('.post-tile--pending').click();
+    await fixture.whenStable();
+    expect(document.querySelector('.composer-file-progress')?.textContent.trim()).toBe('55%');
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.post-composer__footer button'))
+      .find(b => b.textContent.trim() === (discard ? 'Delete draft' : 'Cancel upload'))!;
+    button.click();
+    await publishing;
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.post-tile--pending')).toBeNull();
+    expect(fixture.componentInstance.hasDraftTile()).toBe(!discard);
+    expect(TestBed.inject(PostDraftService).clear).toHaveBeenCalledTimes(discard ? 1 : 0);
   });
 
   it('keeps a rejected edit available to retry and validates the description limit', async () => {

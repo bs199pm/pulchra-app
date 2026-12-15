@@ -1,4 +1,4 @@
-<header class="site-header" [class.desktop-titlebar]="window.enabled()" [class.has-unread-notifications]="showNotificationBell()" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
+<header class="site-header" [class.desktop-titlebar]="window.enabled()" [class.has-post-upload]="postUpload.uploading()" [class.has-unread-notifications]="showNotificationBell()" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
   <hlm-sheet side="left" #communitySheet="hlmSheet" [restoreFocus]="communityTrigger"
     (stateChanged)="communitySheetStateChanged($event)">
     <button #communityTrigger hlmBtn hlmSheetTrigger type="button" class="home-link" variant="ghost" size="sm"
@@ -145,6 +145,19 @@
     </a>
   }
   <app-update-button />
+  @if (postUpload.uploading()) {
+    @let percent = postUpload.uploadProgress();
+    <button hlmBtn variant="ghost" size="sm" type="button" class="post-upload-progress"
+      [routerLink]="uploadProfileRoute()" [queryParams]="{tab: 'posts', upload: 'open'}"
+      [attr.aria-label]="percent === 100 ? 'Open publishing post' : 'Open uploading post, ' + percent + '% uploaded'"
+      title="Open post upload">
+      @if (uploadThumbnail(); as thumbnail) {
+        <img class="upload-thumbnail" [src]="thumbnail" alt="" />
+      }
+      <hlm-spinner aria-hidden="true" />
+      {{ percent === 100 ? 'Publishing' : percent + '%' }}
+    </button>
+  }
   <hlm-sheet class="account-menu" side="right" #accountSheet="hlmSheet" [restoreFocus]="accountTrigger">
     <button #accountTrigger hlmBtn hlmSheetTrigger type="button" variant="ghost" size="icon-sm"
       class="current-account" aria-label="Open account menu" hlmTooltip="Your account" position="bottom">

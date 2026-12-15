@@ -46,6 +46,7 @@
 .post-composer__footer {
   box-sizing: border-box;
   flex-direction: row;
+  flex-wrap: wrap;
   width: 100%;
   max-width: 100%;
   margin-top: auto;
@@ -140,7 +141,7 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.post-tile--pending { display: grid; place-items: center; cursor: default; }
+.post-tile--pending { display: grid; place-items: center; cursor: pointer; }
 .post-tile--draft { display: grid; place-items: center; }
 :is(.post-tile--pending, .post-tile--draft) img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pending-upload-status {

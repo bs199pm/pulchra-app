@@ -37,14 +37,14 @@
       (cdkDropListDropped)="reorderPosts($event)"
     >
       @if (pendingUpload()) {
-        <div class="post-tile post-tile--pending" aria-label="Pending post">
+        <button type="button" class="post-tile post-tile--pending" aria-label="View pending post" (click)="openComposer()">
           @if (composerFiles()[0]; as cover) {
             @if (!composerModel().nsfw && !composerModel().spoilered && cover.file.type.startsWith('image/')) {
               <img [src]="cover.previewUrl" alt="" />
             }
           }
           <span class="pending-upload-status" role="status"><hlm-spinner aria-hidden="true" />{{ uploadLabel() }}</span>
-        </div>
+        </button>
       } @else if (hasDraftTile() && !submitting()) {
         <button class="post-tile post-tile--draft" type="button" (click)="openComposer()">
           @if (composerFiles()[0]; as cover) {
@@ -333,8 +333,8 @@
       class="post-composer-dialog"
     >
       <hlm-dialog-header class="post-composer-dialog__header">
-        <h2 hlmDialogTitle>New post</h2>
-        <p hlmDialogDescription>{{ submitting() ? 'You can close this dialog and follow the upload on your profile.' : 'Saved on this device until processing finishes' }}</p>
+        <h2 hlmDialogTitle>{{ submitting() ? 'Uploading post' : 'New post' }}</h2>
+        <p hlmDialogDescription>{{ submitting() ? 'You can close this dialog and follow the upload on your profile.' : 'Save a draft to finish later, or share your post.' }}</p>
       </hlm-dialog-header>
 
       <form class="post-composer" (submit)="$event.preventDefault(); publish()">
@@ -345,7 +345,7 @@
             cdkDropList
             cdkDropListOrientation="mixed"
             [cdkDropListData]="composerFiles()"
-            [cdkDropListDisabled]="submitting()"
+            [cdkDropListDisabled]="editingLocked()"
             (cdkDropListDropped)="reorderComposerMedia($event)"
           >
             @for (item of composerFiles(); track item.id; let index = $index) {
@@ -371,6 +371,7 @@
                   </span>
                 }
                 <span class="composer-media-index">{{ index + 1 }}</span>
+                @if (!editingLocked()) {
                 <button
                   hlmBtn
                   class="composer-drag-handle"
@@ -386,6 +387,7 @@
                   <ng-icon name="lucideX" />
                 </button>
 
+                }
                 <ng-template cdkDragPreview [matchSize]="true">
                   <div class="composer-drag-preview">
                     @if (item.file.type.startsWith('video/')) {
@@ -404,7 +406,7 @@
                 </ng-template>
               </figure>
             }
-            @if (composerFiles().length < 20) {
+            @if (!editingLocked() && composerFiles().length < 20) {
               <label class="composer-add">
                 <input type="file" appNativeFileDialog multiple [accept]="accept" (change)="onFilesSelected($event)" />
                 <ng-icon name="lucideImages" />
@@ -418,13 +420,13 @@
             <span>Description</span>
             <message-composer [embedded]="true" ariaLabel="Description" describedBy="post-description-count"
               [value]="composerModel().description" (valueChange)="onDescriptionInput($event)"
-              [disabled]="submitting()" [canAddAttachments]="false" [canSetSpoiler]="false"
+              [disabled]="editingLocked()" [canAddAttachments]="false" [canSetSpoiler]="false"
               [invalid]="characterCount() > 500" />
             <small id="post-description-count" [class.limit-reached]="characterCount() > 500">{{ characterCount() }}/500</small>
           </div>
 
           <div class="composer-options">
-          <fieldset class="audience-choice">
+          <fieldset class="audience-choice" [disabled]="editingLocked()">
             <legend>Who can see this post?</legend>
             <button type="button" [disabled]="globalPostsPermission() !== 'anyone'" [class.selected]="composerModel().audience === 'anyone'" (click)="setAudience('anyone')">
               <ng-icon name="lucideGlobe2" /> Anyone
@@ -444,19 +446,25 @@
               <div class="composer-warning">
                 <label for="post-nsfw">NSFW</label>
                 <hlm-switch inputId="post-nsfw" aria-label="NSFW" [checked]="!!composerModel().nsfw"
-                  [disabled]="submitting()" (checkedChange)="setContentWarning('nsfw', $event)" />
+                  [disabled]="editingLocked()" (checkedChange)="setContentWarning('nsfw', $event)" />
               </div>
               <div class="composer-warning">
                 <label for="post-spoiler">Spoiler</label>
                 <hlm-switch inputId="post-spoiler" aria-label="Spoiler" [checked]="!!composerModel().spoilered"
-                  [disabled]="submitting()" (checkedChange)="setContentWarning('spoilered', $event)" />
+                  [disabled]="editingLocked()" (checkedChange)="setContentWarning('spoilered', $event)" />
               </div>
             </div>
           </div>
 
         </div>
         <hlm-dialog-footer class="post-composer__footer">
-          <button hlmBtn type="button" variant="ghost" [disabled]="submitting()" (click)="discardDraft()">Discard draft</button>
+          @if (submitting()) {
+            <button hlmBtn type="button" variant="destructive" [disabled]="composer.committing()" (click)="cancelUpload(true)">Delete draft</button>
+            <button hlmBtn type="button" variant="outline" [disabled]="composer.committing()" (click)="cancelUpload()">Cancel upload</button>
+          } @else {
+            <button hlmBtn type="button" variant="destructive" [disabled]="editingLocked()" (click)="discardDraft()">Discard draft</button>
+            <button hlmBtn type="button" variant="outline" [disabled]="editingLocked() || !hasDraftTile()" (click)="saveDraft()">Save as draft</button>
+          }
           <button hlmBtn type="submit" [disabled]="!canSubmit()">
             @if (submitting()) {
               <hlm-spinner aria-hidden="true" />

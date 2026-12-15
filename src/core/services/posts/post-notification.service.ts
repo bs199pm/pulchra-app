@@ -163,6 +163,10 @@ export class PostNotificationService {
     });
   }
 
+  cancelledUpload(): void {
+    this.clearStatus();
+  }
+
   finishUpload(): void {
     this.uploadProgressState.set(40);
     this.uploadingState.set(false);

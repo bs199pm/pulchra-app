@@ -7,6 +7,7 @@
 
 .site-header {
   --notification-header-space: 0rem;
+  --upload-header-space: 0rem;
   position: relative;
   display: flex;
   align-items: center;
@@ -24,14 +25,14 @@
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  width: min(28rem, calc(100% - 8rem - var(--notification-header-space)));
+  width: min(28rem, calc(100% - 8rem - var(--notification-header-space) - var(--upload-header-space)));
   min-width: 0;
   padding-block: 0.25rem;
   -webkit-app-region: no-drag;
 }
 
 .desktop-titlebar .header-search {
-  width: min(28rem, max(0px, calc(100% - 24rem - var(--notification-header-space))));
+  width: min(28rem, max(0px, calc(100% - 24rem - var(--notification-header-space) - var(--upload-header-space))));
 }
 
 .current-community {
@@ -41,7 +42,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  max-width: calc(100% - 13rem - var(--notification-header-space));
+  max-width: calc(100% - 13rem - var(--notification-header-space) - var(--upload-header-space));
   min-width: 0;
   color: var(--foreground);
   font-size: 0.875rem;
@@ -393,13 +394,25 @@
 
 .desktop-titlebar { padding-right: 0; background: var(--background); user-select: none; }
 .account-controls { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
+.has-post-upload { --upload-header-space: 13rem; }
+.post-upload-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.upload-thumbnail { width: 1.5rem; height: 1.5rem; border-radius: .25rem; object-fit: cover; }
 .notification-bell { position: relative; }
 .notification-dot { position: absolute; top: 0.125rem; right: 0.125rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--destructive); }
 .has-unread-notifications { --notification-header-space: 5rem; }
-.desktop-titlebar .current-community { max-width: calc(100% - 24rem - var(--notification-header-space)); }
+.desktop-titlebar .current-community { max-width: calc(100% - 24rem - var(--notification-header-space) - var(--upload-header-space)); }
 .desktop-titlebar .current-community > * { pointer-events: none; }
 @media (max-width: 640px) {
-  .desktop-titlebar .current-community { max-width: max(0px, calc(100% - 23rem - var(--notification-header-space))); }
+  .desktop-titlebar .current-community { max-width: max(0px, calc(100% - 23rem - var(--notification-header-space) - var(--upload-header-space))); }
   .desktop-titlebar .current-community-avatar { display: none; }
 }
 

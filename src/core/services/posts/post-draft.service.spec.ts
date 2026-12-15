@@ -1,9 +1,11 @@
 import {TestBed} from '@angular/core/testing';
-import {Subject} from 'rxjs';
+import {EMPTY, Subject} from 'rxjs';
 import {describe, expect, it, vi} from 'vitest';
 const host={file:{contentPiece:vi.fn()}};
 import {ApiService} from '../api.service';
 import {MediaService} from '../media.service';
+import {PostService} from './post.service';
+import {RealtimeService} from '../realtime.service';
 import {PostDraftService, type PostDraft} from './post-draft.service';
 import {ProtocolMediaTransferService} from '../protocol-media-transfer.service';
 
@@ -31,6 +33,27 @@ describe('Account-scoped profile uploads', () => {
     return {id: 'draft', description: 'Private account A text', audience: 'followers', createdAt: 1, updatedAt: 1,
       media: [{id: 'photo', name: 'photo.png', type: 'image/png', blob: Object.assign(new Blob(['photo'], {type: 'image/png'}),{arrayBuffer:async()=>new TextEncoder().encode('photo').buffer})}]};
   }
+
+  it('cancels a pending publication before starting the next attachment or publishing', async () => {
+    const {upload} = setup();
+    TestBed.overrideProvider(MediaService, {useValue:{
+      prepareUploadFile: async (file: File) => file, uploadCentralFile: upload,
+    }});
+    TestBed.overrideProvider(RealtimeService, {useValue:{onEvent: () => EMPTY}});
+    const controller = new AbortController();
+    upload.mockImplementation(async (_scope, _file, _id, _progress, _remote, signal) => {
+      expect(signal).toBe(controller.signal);
+      return new Promise<string>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), {once:true}));
+    });
+    const files = ['one.png','two.png'].map(name => new File(['sample'], name, {type:'image/png'}));
+    const publishing = TestBed.inject(PostService).publishFiles('sample-draft', 'hello', 'followers', files, {}, vi.fn(), controller.signal);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    const stopped = expect(publishing).rejects.toThrow('Cancelled');
+    controller.abort(new Error('Cancelled'));
+    await stopped;
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/posts/prepare']);
+  });
 
   it('preserves both content warnings when saving and restoring a draft', async () => {
     const {api} = setup();

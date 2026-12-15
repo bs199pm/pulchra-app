@@ -1,3 +1,4 @@
+import {PostComposerState, type ComposerFile} from '@core/services/posts/post-composer-state';
 import {IMAGE_INPUT_ACCEPT, imageInputType} from '@core/utils/image-input';
 import {postContentWarning} from '@core/services/posts/post.service';
 import {LoginService} from '@core/services/login.service';
@@ -78,23 +79,6 @@ import {
   PostSortDirection,
   ProfilePost,
 } from '@core/services/posts/post.service';
-
-interface ComposerModel {
-  nsfw?: boolean;
-  spoilered?: boolean;
-  description: string;
-  audience: PostAudience;
-}
-
-interface ComposerFile {
-  id: string;
-  file: File;
-  previewUrl: string;
-  processing?: boolean;
-  progressLabel?: string;
-  uploadPercent?: number;
-  failed?: boolean;
-}
 
 interface PostActionTransitionOrigin {
   readonly left: number;
@@ -233,17 +217,20 @@ export class ProfilePostsComponent {
   readonly selectedPostID = signal<string | null>(null);
   readonly postPendingDeletion = signal<ProfilePost | null>(null);
   readonly deleteDialogState = signal<BrnDialogState>('closed');
+  private readonly uploadRequested = signal(false);
   readonly composerOpen = signal(false);
-  readonly composerFiles = signal<readonly ComposerFile[]>([]);
-  readonly uploadFailed = signal(false);
-  readonly hasDraftTile = computed(() => this.ownProfile() && this.composerFiles().length > 0);
+  readonly composer = inject(PostComposerState);
+  readonly composerFiles = this.composer.files;
+  readonly uploadFailed = this.composer.failed;
+  readonly hasDraftTile = computed(() => this.ownProfile() && (this.composerFiles().length > 0 || !!this.composerModel().description.trim()));
   readonly pendingUpload = computed(() => this.ownProfile() && this.postNotifications.uploading());
   readonly uploadLabel = computed(() => {
     const percent = this.postNotifications.uploadProgress();
     return percent === 100 ? 'Publishing post…' : percent + '% uploaded';
   });
   readonly postUploadActive = this.postNotifications.active;
-  readonly submitting = signal(false);
+  readonly submitting = computed(() => !!this.composer.upload());
+  readonly editingLocked = computed(() => this.submitting() || this.composer.saving());
   readonly mutatingPostID = signal<string | null>(null);
   readonly postActionsOpen = signal(false);
   readonly actionPost = signal<ProfilePost | null>(null);
@@ -267,7 +254,8 @@ export class ProfilePostsComponent {
   readonly postContentWarning = postContentWarning;
 
   setContentWarning(field: 'nsfw' | 'spoilered', checked: boolean): void {
-    this.composerEdited = true;
+    if (this.editingLocked()) return;
+    this.composer.edited = true;
     this.composerModel.update(model => ({...model, [field]: checked}));
     this.saveDraftInBackground();
   }
@@ -309,10 +297,7 @@ export class ProfilePostsComponent {
     if (saved) this.editingPost.set(null);
   }
 
-  readonly composerModel = signal<ComposerModel>({
-    description: '',
-    audience: 'anyone',
-  });
+  readonly composerModel = this.composer.model;
 
   readonly selectedPost = computed(() =>
     this.posts().find((post) => post.postID === this.selectedPostID()),
@@ -323,16 +308,23 @@ export class ProfilePostsComponent {
       this.composerFiles().length >= 1 &&
       this.composerFiles().length <= MAX_POST_MEDIA &&
       this.characterCount() <= 500 &&
-      !this.submitting() &&
+      !this.editingLocked() &&
       !this.composerFiles().some(item => item.processing || item.failed) &&
       !this.postUploadActive(),
   );
 
   private readonly login = inject(LoginService);
   private draftNeedsSave = false;
-  private composerEdited = false;
+
 
   constructor() {
+    effect(() => { this.composer.revision(); this.composerOpen.set(false); });
+    effect(() => {
+      if (!this.uploadRequested() || !this.ownProfile()) return;
+      this.uploadRequested.set(false);
+      if (this.composer.upload() || this.composer.failed()) this.openComposer();
+      void this.router.navigate([], {relativeTo: this.route, queryParams: {upload: null}, queryParamsHandling: 'merge', replaceUrl: true});
+    });
     effect(onCleanup => {
       const target = this.continuation()?.nativeElement;
       if (!target || !this.cursor() || this.loading() || this.loadingMore() || this.loadFailed()
@@ -357,7 +349,7 @@ export class ProfilePostsComponent {
     });
 
     effect(() => {
-      if (this.ownProfile()) void this.restoreDraftAndProcessing();
+      if (this.ownProfile()) untracked(() => void this.restoreDraftAndProcessing());
     });
 
     this.realtime.onEvent<{ userID?: unknown }>('post.posted')
@@ -384,6 +376,7 @@ export class ProfilePostsComponent {
     this.route.queryParamMap
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((params) => {
+        this.uploadRequested.set(params.get('upload') === 'open');
         const postID = params.get(POST_QUERY_PARAM);
         const viewerWasOpen = this.selectedPostID() !== null;
         this.selectedPostID.set(postID);
@@ -403,7 +396,7 @@ export class ProfilePostsComponent {
       }
       this.postActionsRef?.setCloseHandler((_result, finishClose) => finishClose());
       this.postActionsRef?.close();
-      this.composerFiles().forEach((item) => URL.revokeObjectURL(item.previewUrl));
+
     });
   }
 
@@ -429,7 +422,7 @@ export class ProfilePostsComponent {
   }
 
   openComposer(): void {
-    if (!this.ownProfile() || this.postUploadActive()) return;
+    if (!this.ownProfile()) return;
     this.composerOpen.set(true);
   }
 
@@ -674,7 +667,8 @@ export class ProfilePostsComponent {
   }
 
   addFiles(files: readonly File[]): void {
-    this.composerEdited = true;
+    if (this.editingLocked()) return;
+    this.composer.edited = true;
     const available = MAX_POST_MEDIA - this.composerFiles().length;
     const supported = files.map(file => {
       const generic = !file.type || file.type === 'application/octet-stream';
@@ -703,6 +697,8 @@ export class ProfilePostsComponent {
   }
 
   removeComposerFile(id: string): void {
+    if (this.editingLocked()) return;
+    this.composer.edited = true;
     const item = this.composerFiles().find((candidate) => candidate.id === id);
     if (item) URL.revokeObjectURL(item.previewUrl);
     this.composerFiles.update((items) => items.filter((candidate) => candidate.id !== id));
@@ -710,6 +706,7 @@ export class ProfilePostsComponent {
   }
 
   reorderComposerMedia(event: CdkDragDrop<readonly ComposerFile[]>): void {
+    if (this.editingLocked()) return;
     if (event.previousContainer !== event.container || event.previousIndex === event.currentIndex) {
       return;
     }
@@ -722,24 +719,51 @@ export class ProfilePostsComponent {
   }
 
   setAudience(audience: PostAudience): void {
-    this.composerEdited = true;
+    if (this.editingLocked()) return;
+    this.composer.edited = true;
     this.composerModel.update((model) => ({ ...model, audience }));
     this.saveDraftInBackground();
   }
 
   onDescriptionInput(description: string): void {
-    this.composerEdited = true;
+    if (this.editingLocked()) return;
+    this.composer.edited = true;
     this.composerModel.update(model => ({...model, description}));
     this.saveDraftInBackground();
   }
 
+  async saveDraft(): Promise<void> {
+    if (this.editingLocked() || !this.hasDraftTile()) return;
+    const session = this.api.sessionToken();
+    this.composer.saving.set(true);
+    try {
+      await this.persistDraft();
+      if (session === this.api.sessionToken()) this.composerOpen.set(false);
+    } catch (error) {
+      if (session === this.api.sessionToken()) this.appNotifications.sendAppNotification({level:'error', message:'Your draft could not be saved. Try again.'});
+    } finally {
+      if (session === this.api.sessionToken()) this.composer.saving.set(false);
+    }
+  }
+
+  cancelUpload(discard = false): void {
+    if (!this.composer.committing()) this.composer.upload()?.abort(discard ? 'discard' : 'keep');
+  }
+
   async discardDraft(): Promise<void> {
-    this.uploadFailed.set(false);
-    this.composerFiles().forEach((item) => URL.revokeObjectURL(item.previewUrl));
-    this.composerFiles.set([]);
-    this.composerModel.set({ description: '', audience: 'anyone' });
-    this.composerOpen.set(false);
-    await this.drafts.clear();
+    if (this.editingLocked()) return;
+    const session = this.api.sessionToken();
+    this.composer.saving.set(true);
+    try {
+      await this.composer.writes;
+      if (session !== this.api.sessionToken()) return;
+      await this.drafts.clear();
+      if (session === this.api.sessionToken()) this.composer.reset(this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers');
+    } catch {
+      if (session === this.api.sessionToken()) this.appNotifications.sendAppNotification({level:'error', message:'Your draft could not be deleted. Try again.'});
+    } finally {
+      if (session === this.api.sessionToken()) this.composer.saving.set(false);
+    }
   }
 
   async publish(): Promise<void> {
@@ -749,13 +773,16 @@ export class ProfilePostsComponent {
       if (session !== this.api.sessionToken()) throw new Error('The post account session changed.');
     };
     this.uploadFailed.set(false);
-    this.submitting.set(true);
+    const controller = new AbortController();
+    this.composer.upload.set(controller);
     const files = this.composerFiles().map((item) => item.file);
     this.composerFiles.update(items => items.map(item => ({...item, uploadPercent: undefined})));
     this.postNotifications.beginUpload(files);
     try {
       await this.persistDraft();
+      controller.signal.throwIfAborted();
       const draft = await this.drafts.load();
+      controller.signal.throwIfAborted();
       requireSession();
       if (!draft) throw Error('The saved post draft is unavailable.');
       await this.postsService.publishFiles(draft.id, draft.description, draft.audience,
@@ -767,21 +794,36 @@ export class ProfilePostsComponent {
             this.composerFiles.update(items => items.map((item, i) => i === index
               ? {...item, uploadPercent: filePercent} : item));
           }
-        });
+        }, controller.signal, () => this.composer.committing.set(true));
       requireSession();
       this.composerOpen.set(false);
       await this.postNotifications.complete();
       requireSession();
-      this.composerFiles().forEach(item => URL.revokeObjectURL(item.previewUrl));
-      this.composerFiles.set([]);
-      this.composerModel.set({description: '', audience: this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers'});
-    } catch (error) {reportError(error,'profile-posts.ts:688');
+      this.composer.reset(this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers');
+    } catch (error) {
       if (session !== this.api.sessionToken()) return;
+      if (controller.signal.aborted) {
+        this.postNotifications.cancelledUpload();
+        if (controller.signal.reason === 'discard') {
+          try {
+            await this.drafts.clear();
+            requireSession();
+            this.composer.reset(this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers');
+          } catch {
+            if (session === this.api.sessionToken()) this.appNotifications.sendAppNotification({level:'error', message:'Upload stopped. Your draft could not be deleted.'});
+          }
+        }
+        return;
+      }
+      reportError(error,'profile-posts.publish');
       this.uploadFailed.set(true);
       this.postNotifications.recoverAfterUploadFailure(error);
       this.appNotifications.sendAppNotification({level: 'error', message: error instanceof Error ? error.message : 'The post could not be uploaded.'});
     } finally {
-      this.submitting.set(false);
+      if (this.composer.upload() === controller) {
+        this.composer.committing.set(false);
+        this.composer.upload.set(null);
+      }
     }
   }
 
@@ -1273,11 +1315,11 @@ export class ProfilePostsComponent {
   private async restoreDraftAndProcessing(): Promise<void> {
     const session = this.api.sessionToken();
     const [draft, settings] = await Promise.all([
-      this.drafts.load().catch((caughtError) => {reportError(caughtError,'profile-posts.ts:1163');return null;}),
+      (this.composer.edited ? Promise.resolve(null) : this.drafts.load()).catch((caughtError) => {reportError(caughtError,'profile-posts.ts:1163');return null;}),
       this.settings.getOwnUserSettings().catch((caughtError) => {reportError(caughtError,'profile-posts.ts:1164');return null;}),
     ]);
     if (this.destroyed || session !== this.api.sessionToken()) return;
-    if (draft && !this.composerEdited && this.composerFiles().length === 0) {
+    if (draft && !this.composer.edited && this.composerFiles().length === 0) {
       this.composerModel.set({
         description: draft.description,
         nsfw: draft.nsfw === true,
@@ -1293,7 +1335,7 @@ export class ProfilePostsComponent {
       this.globalPostsPermission.set(settings.postsPermission);
       this.postSharingEnabled.set(settings.postSharingEnabled ?? true);
     }
-    if (!draft && !this.composerEdited && settings?.postsPermission !== 'anyone') {
+    if (!draft && !this.composer.edited && settings?.postsPermission !== 'anyone') {
       this.composerModel.update((model) => ({ ...model, audience: 'followers' }));
     }
   }
@@ -1306,24 +1348,30 @@ export class ProfilePostsComponent {
     const media = this.composerFiles().map(({id, file}) => ({
       id, name: file.name, type: file.type, blob: file,
     }));
-    const existing = await this.drafts.loadMetadata();
-    if (session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
-    const now = Date.now();
-    const draft: PostDraft = {
-      ...model, media,
-      id: existing?.id ?? crypto.randomUUID(),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
+    const save = async () => {
+      if (session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
+      const existing = await this.drafts.loadMetadata();
+      if (session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
+      const now = Date.now();
+      const draft: PostDraft = {
+        ...model, media,
+        id: existing?.id ?? crypto.randomUUID(),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      await this.drafts.save(draft, (id, asset) => {
+        if (session !== this.api.sessionToken()) return;
+        this.composerFiles.update(items => items.map(item => item.id === id
+          ? {...item, previewUrl: protocolMediaUrl(asset.url), processing: false, failed: false} : item));
+      }, (id, progressLabel) => {
+        if (session !== this.api.sessionToken()) return;
+        this.composerFiles.update(items => items.map(item => item.id === id && item.processing
+          ? {...item, progressLabel} : item));
+      });
     };
-    await this.drafts.save(draft, (id, asset) => {
-      if (this.destroyed || session !== this.api.sessionToken()) return;
-      this.composerFiles.update(items => items.map(item => item.id === id
-        ? {...item, previewUrl: protocolMediaUrl(asset.url), processing: false, failed: false} : item));
-    }, (id, progressLabel) => {
-      if (this.destroyed || session !== this.api.sessionToken()) return;
-      this.composerFiles.update(items => items.map(item => item.id === id && item.processing
-        ? {...item, progressLabel} : item));
-    });
+    const pending = this.composer.writes.then(save);
+    this.composer.writes = pending.catch(() => {});
+    await pending;
   }
 
   retryComposerMedia(): void {

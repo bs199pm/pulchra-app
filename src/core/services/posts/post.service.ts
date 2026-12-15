@@ -148,13 +148,14 @@ export interface ReorderedPostPosition {
 
 @Injectable({ providedIn: 'root' })
 export class PostService {
-  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void): Promise<void> {
+  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void, signal?: AbortSignal, onCommitting?: () => void): Promise<void> {
     const session=this.api.sessionToken(),host=centralHost();
-    const current=()=>{if(session!==this.api.sessionToken())throw Error('The post account session changed.');};
+    const current=()=>{signal?.throwIfAborted();if(session!==this.api.sessionToken())throw Error('The post account session changed.');};
     if(files.length<1||files.length>20)throw Error('A post requires 1Ã¢â‚¬â€œ20 attachments.');
     const manifests=await Promise.all(files.map(file=>this.manifest(file)));current();
     const requestId=await postRequestId('publish',draftId,description,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
-    const prepared=await host.post.prepare({requestId,text:description,followersOnly:audience==='followers',nsfw:warnings.nsfw===true,spoilered:warnings.spoilered===true});current();
+    const preparation = {requestId, draftId, text: description, followersOnly: audience === 'followers', nsfw: warnings.nsfw === true, spoilered: warnings.spoilered === true};
+    const prepared = await host.post.prepare(preparation);current();
     const attachments:string[]=[];
     const totalBytes = manifests.reduce((sum, manifest) => sum + manifest.fileSizeBytes, 0);
     let uploadedBytes = 0;
@@ -166,7 +167,7 @@ export class PostService {
       const attachment = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, percent => {
         const bytes = uploadedBytes + fileBytes * percent / 100;
         onProgress(Math.floor(100 * bytes / totalBytes), index, percent);
-      });
+      }, true, signal);
       current();
       attachments.push(attachment);
       uploadedBytes += fileBytes;
@@ -182,6 +183,8 @@ export class PostService {
         more = page.hasMore;
       } while (more);
     }
+    current();
+    onCommitting?.();
     await host.post.publish({requestId,attachments});current();
     const own=(await host.server.session()).identityId;current();
     onProgress(100);this.invalidateProfilePosts(own,true);

@@ -1,3 +1,4 @@
+import {PostNotificationService} from '@core/services/posts/post-notification.service';
 import {DesktopUpdates} from '@core/services/desktop-updates';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
@@ -34,6 +35,7 @@ import {communityTheme} from '@core/utils/community-theme';
 beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
 ]}});TestBed.configureTestingModule({providers: [
+  {provide: PostNotificationService, useValue: {uploading: signal(false), uploadProgress: signal(0)}},
   {provide: ChannelService, useValue: {dmChannels: () => []}},
   {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(0), unread: signal(0), refresh: vi.fn()}},
   {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},

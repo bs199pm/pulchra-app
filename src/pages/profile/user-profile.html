@@ -226,10 +226,9 @@
                 hlmBtn
                 type="button"
                 size="icon-sm"
-                hlmTooltip="New post"
+                [hlmTooltip]="postUploadActive() ? 'View pending post' : 'New post'"
                 position="bottom"
-                [disabled]="postUploadActive()"
-                aria-label="Create a new post"
+                [attr.aria-label]="postUploadActive() ? 'View uploading post' : 'Create a new post'"
                 (click)="openPostComposer()"
               >
                 <ng-icon name="lucidePlus" />
