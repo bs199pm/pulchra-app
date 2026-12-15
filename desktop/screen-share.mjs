@@ -19,7 +19,7 @@ export function installScreenSharing(window, origin, {desktopCapturer, ipcMain, 
     if (!display) return true;
     const border = new BrowserWindow({...display.bounds, frame: false, transparent: true, show: false,
       focusable: false, skipTaskbar: true, resizable: false, hasShadow: false,
-      webPreferences: {sandbox: true, contextIsolation: true, nodeIntegration: false}});
+      webPreferences: {devTools: false, sandbox: true, contextIsolation: true, nodeIntegration: false}});
     outline = border;
     border.setIgnoreMouseEvents(true);
     border.setAlwaysOnTop(true, 'screen-saver');

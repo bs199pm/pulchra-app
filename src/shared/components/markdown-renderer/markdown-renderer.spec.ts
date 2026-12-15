@@ -1,6 +1,7 @@
 import {TestBed} from '@angular/core/testing';
-import {signal} from '@angular/core';
-import {provideRouter, Router} from '@angular/router';
+import {Component, signal} from '@angular/core';
+import {RouterTestingHarness} from '@angular/router/testing';
+import {NavigationEnd, provideRouter, Router} from '@angular/router';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {describe, expect, it} from 'vitest';
 import {MarkdownRendererComponent} from './markdown-renderer';
@@ -120,12 +121,51 @@ describe('emoji-only message size', () => {
   });
 });
 
+const feet = 'scope_' + 'b'.repeat(51) + 'a';
+const general = 'scope_' + 'c'.repeat(51) + 'a';
+@Component({imports:[MarkdownRendererComponent], template:'<markdown-renderer [markdown]="message" />'})
+class MentionRouteFixture {
+  readonly message = `<#${feet}> <#${general}>`;
+}
+
 describe('Profile chat markdown', () => {
+  it('keeps the mounted community and scroll position when clicking channel mentions', async () => {
+    const community = 'scope_' + 'd'.repeat(51) + 'a';
+    const channels = [{channelID:feet, name:'feet', permissions:1}, {channelID:general, name:'General Chat', permissions:1}];
+    TestBed.configureTestingModule({providers:[
+      provideRouter([{path:'a/c/:communityId',component:MentionRouteFixture}, {path:'message-boards',component:MentionRouteFixture}]),
+      {provide:MessageBoardService,useValue:{boardChannels:()=>channels, selectedChannel:()=>channels[0],
+        prototype:{activeCommunity:()=>({community_id:community})}}},
+    ]});
+    const url = `/a/c/${community}?selectedChannelID=${feet}`;
+    const harness = await RouterTestingHarness.create(url);
+    const router = TestBed.inject(Router);
+    const root = harness.routeNativeElement!;
+    const links = root.querySelectorAll<HTMLElement>('[data-channel-id]');
+    expect(links.length).toBe(2);
+    const navigations: string[] = [];
+    router.events.subscribe(event => {if(event instanceof NavigationEnd) navigations.push(event.urlAfterRedirects);});
+    root.style.cssText='display:block;height:20px;overflow:auto';
+    root.appendChild(document.createElement('div')).style.height='500px';
+    root.scrollTop=80;
+    links[0].click();
+    await harness.fixture.whenStable();
+    expect(router.url).toBe(url);
+    expect(navigations).toHaveLength(0);
+    expect(root.scrollTop).toBe(80);
+    links[1].click();
+    await harness.fixture.whenStable();
+    expect(navigations).toHaveLength(1);
+    expect(router.url.split('?')[0]).toBe(url.split('?')[0]);
+    expect(router.parseUrl(router.url).queryParams['selectedChannelID']).toBe(general);
+    expect(harness.routeNativeElement).toBe(root);
+  });
+
   it('renders and opens a visible scope channel mention and hides it when access is removed', async () => {
     const channelID = 'scope_' + 'b'.repeat(51) + 'a';
     const channels = signal([{channelID, name: 'feet', permissions: 1}]);
     TestBed.configureTestingModule({providers: [provideRouter([]),
-      {provide: MessageBoardService, useValue: {boardChannels: channels}},
+      {provide: MessageBoardService, useValue: {boardChannels: channels, prototype: {activeCommunity: () => ({community_id: "test-community"})}}},
       {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
     ]});
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -135,8 +175,8 @@ describe('Profile chat markdown', () => {
     const root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).toBe('look #feet');
     root.querySelector<HTMLElement>('[data-channel-id]')!.click();
-    expect(navigate).toHaveBeenCalledWith(['/message-boards'], expect.objectContaining({
-      queryParams: {selectedChannelID: channelID, selectedMessageID: null, channelTab: 'messages'},
+    expect(navigate).toHaveBeenCalledWith(['/a/c','test-community'], expect.objectContaining({
+      queryParams: expect.objectContaining({selectedChannelID: channelID, tab:'messages'}),
     }));
     channels.update(rows => rows.map(channel => ({...channel, permissions: 0})));
     await fixture.whenStable();
@@ -154,7 +194,7 @@ describe('Profile chat markdown', () => {
     const channels = signal([{channelID, name: 'General', permissions: 1, mentionColor: '#e879f9' as string | null}]);
     TestBed.configureTestingModule({providers: [provideRouter([]),
       {provide: MessageBoardService, useValue: {currentUser: () => null, userByID: () => ({displayName: 'bot-username'}), boardChannels: channels,
-        prototype: {communityRealtime: () => [{identity_id: identity, account_profile_id: accountID, departed: false, is_bot: bot()}]}}},
+        prototype: {activeCommunity: () => ({community_id: "test-community"}), communityRealtime: () => [{identity_id: identity, account_profile_id: accountID, departed: false, is_bot: bot()}]}}},
       {provide: UserService, useValue: {getUserByID: () => ({displayName: displayName()})}},
       {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
       {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
@@ -192,7 +232,7 @@ describe('Profile chat markdown', () => {
     await fixture.whenStable();
     expect(root.querySelector('[data-user-id]')?.textContent).toBe('Updated bot display name');
     root.querySelector<HTMLElement>('[data-channel-id]')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-    expect(navigate).toHaveBeenLastCalledWith(['/message-boards'], expect.objectContaining({queryParams: {selectedChannelID: channelID, selectedMessageID: null, channelTab: 'messages'}}));
+    expect(navigate).toHaveBeenLastCalledWith(['/a/c','test-community'], expect.objectContaining({queryParams: expect.objectContaining({selectedChannelID: channelID, tab:'messages'})}));
     channels.set([]); await fixture.whenStable();
     expect(root.textContent).toContain('#private channel');
     expect(root.querySelector('[data-channel-id]')).toBeNull();

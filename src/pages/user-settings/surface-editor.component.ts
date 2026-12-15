@@ -1,10 +1,11 @@
-import {ChangeDetectionStrategy, Component, effect, input, signal, untracked} from '@angular/core';
+import {ChangeDetectionStrategy, Component, effect, input, output, signal, untracked} from '@angular/core';
 import {FormControl, ReactiveFormsModule} from '@angular/forms';
 import {HlmToggleGroupImports} from '@spartan-ng/helm/toggle-group';
 import {HlmSliderImports} from '@spartan-ng/helm/slider';
 import {HlmInputImports} from '@spartan-ng/helm/input';
 import {ColorInputComponent} from '@shared/components/color-input/color-input.component';
 import {parseProfileColor} from '@core/utils/profile-color';
+import {PROFILE_BACKDROP_BLUR} from '@core/services/user.service';
 import {defaultNameGradient, nameGradientImage, type NameGradientLayer} from '@core/utils/name-gradient';
 import {GradientEditorComponent, gradientLayersForm, gradientLayerForm} from './gradient-editor.component';
 
@@ -50,6 +51,9 @@ export class SurfaceEditorComponent {
   readonly control = input.required<FormControl<string>>();
   readonly inputId = input.required<string>();
   readonly label = input.required<string>();
+  readonly blurPx = input<number>();
+  readonly blurChange = output<number[]>();
+  readonly maxBlur = PROFILE_BACKDROP_BLUR.max;
   readonly mode = signal<'none' | 'solid' | 'gradient' | 'custom'>('none');
   readonly advanced = signal(false);
   readonly color = new FormControl('#00000080', {nonNullable:true});

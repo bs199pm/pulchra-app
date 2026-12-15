@@ -3,6 +3,33 @@ import {AccountSecurityService} from '@core/services/account-security.service';
 import {PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
 import {SecuritySettingsComponent} from './security-settings.component';
 
+it('shows focus unlock only after the lock switch is verified and saved', async () => {
+  const saved = {mfa_enabled:false, windows_hello:false, pin:true, lock_on_blur:false};
+  TestBed.configureTestingModule({providers: [
+    {provide:AccountSecurityService, useValue:{
+      status:async () => saved,
+      setLockOnBlur:async (enabled:boolean) => ({...saved, lock_on_blur:enabled}),
+    }},
+    {provide:PULCHRA_AUTHENTICATION_CLIENT, useValue:{windowsHelloAvailability:async () => ({kind:'unavailable'})}},
+  ]});
+  const fixture = TestBed.createComponent(SecuritySettingsComponent);
+  await fixture.whenStable();
+  const root: HTMLElement = fixture.nativeElement;
+  const component = fixture.componentInstance;
+  const options = () => root.querySelector('#security-focus-label');
+  expect(options()).toBeNull();
+  for (const enabled of [true, false]) {
+    root.querySelector<HTMLElement>('#lock-on-blur')!.click();
+    await fixture.whenStable();
+    expect(component.verifying()).toBe('focus-lock');
+    expect(!!options()).toBe(!enabled);
+    component.fields.update(fields => ({...fields, password:'Current password 7!'}));
+    await component.verify(new Event('submit'));
+    await fixture.whenStable();
+    expect(!!options()).toBe(enabled);
+  }
+});
+
 it('retains the saved focus options when successful verification closes the popup', async () => {
   TestBed.configureTestingModule({providers: [
     {provide:AccountSecurityService, useValue:{

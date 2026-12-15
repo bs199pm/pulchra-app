@@ -114,7 +114,7 @@ else {
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',
     ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
-      contextIsolation:true,nodeIntegration:false,sandbox:true}});
+      devTools:!app.isPackaged,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   let stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});

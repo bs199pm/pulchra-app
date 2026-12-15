@@ -200,13 +200,7 @@ export class SdkPrototypeClient implements PrototypeClient {
     const appearance=await host.community.appearance(communityId);current();
     const fileId=kind==='avatar'?appearance.details.avatarFileId:appearance.details.bannerFileId;
     if(!fileId)return {kind:'unavailable'};
-    let complete=false;
-    for(let step=0;step<70;step++){const status=await host.file.download(fileId);current();if(status.availableLocally){complete=true;break;}}
-    if(!complete)throw new PrototypeBoundaryError('unavailable');
-    const content=await host.file.content(fileId);current();
-    if(!['image/webp','image/apng'].includes(content.mimeType)||content.contentBase64.length>5592408)throw new PrototypeBoundaryError('unavailable');
-    const result:CommunityImageContent={kind:'available',data_url:'data:'+content.mimeType+';base64,'+content.contentBase64};
-    if(!isCommunityImageContent(result))throw new PrototypeBoundaryError('unavailable');return result;
+    return readCatalogImage(host, fileId, current);
 
   }
 
@@ -712,6 +706,7 @@ function isCommunityImagePreview(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > MAX_COMMUNITY_IMAGE_RESPONSE_BYTES) return false;
   const prefix = [
     'data:image/webp;base64,',
+    'data:image/apng;base64,',
     'data:image/avif;base64,',
     'data:image/png;base64,',
     'data:image/jpeg;base64,',
@@ -727,6 +722,16 @@ function isCommunityImageRequest(
   return exact(value, ['community_id', 'kind']) &&
     isCommunityId(value['community_id']) &&
     member(['avatar', 'banner'] as const, value['kind']);
+}
+
+export async function readCatalogImage(host: ReturnType<typeof centralHost>, fileId: string, current: () => void): Promise<CommunityImageContent> {
+  let complete=false;
+  for(let step=0;step<70;step++){const status=await host.file.download(fileId);current();if(status.availableLocally){complete=true;break;}}
+  if(!complete)throw new PrototypeBoundaryError('unavailable');
+  const content=await host.file.content(fileId);current();
+  if(!['image/webp','image/apng'].includes(content.mimeType)||content.contentBase64.length>5592408)throw new PrototypeBoundaryError('unavailable');
+  const result:CommunityImageContent={kind:'available',data_url:'data:'+content.mimeType+';base64,'+content.contentBase64};
+  if(!isCommunityImageContent(result))throw new PrototypeBoundaryError('unavailable');return result;
 }
 
 function isCommunityImageContent(value: unknown): value is CommunityImageContent {

@@ -37,15 +37,19 @@ export interface UserProfilePicture {
 
 export type ProfileBackgroundSize = 'cover' | 'contain' | 'auto';
 
+export const PROFILE_BACKDROP_BLUR = { default: 24, max: 48 } as const;
+
 export interface UserProfileTheme {
   accentColor: string;
   secondaryAccentColor: string;
+  controlTextColor?: string;
   pageBackgroundMediaID?: UUIDv4;
   pageBackgroundColor: string;
   pageBackgroundPosition: string;
   pageBackgroundSize: ProfileBackgroundSize;
   pageBackgroundOverlay: string;
   contentBackground: string;
+  contentBlurPx?: number;
 }
 
 export interface UserProfileRole {
@@ -1096,6 +1100,7 @@ export class UserService implements OnDestroy {
 
     return {
       accentColor: this.toHexColor(value.accentColor, 'Profile theme accent color'),
+      ...(value.controlTextColor ? {controlTextColor: this.toHexColor(value.controlTextColor, 'Button and input text color')} : {}),
       secondaryAccentColor: this.toHexColor(
         value.secondaryAccentColor,
         'Profile theme secondary accent color'
@@ -1116,6 +1121,9 @@ export class UserService implements OnDestroy {
         value.pageBackgroundOverlay,
         'pageBackgroundOverlay'
       ),
+      contentBlurPx: typeof value.contentBlurPx === 'number' && Number.isFinite(value.contentBlurPx)
+        ? Math.max(0, Math.min(PROFILE_BACKDROP_BLUR.max, Math.round(value.contentBlurPx)))
+        : PROFILE_BACKDROP_BLUR.default,
       contentBackground: this.toProfileThemeString(
         value.contentBackground,
         'contentBackground'

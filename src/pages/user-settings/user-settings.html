@@ -26,9 +26,10 @@
 </ng-template>
 <div #settingsRoot
   class="settings-page"
-  [class.settings-page--has-background]="!!displayedBackgroundUrl()"
-  [style.--profile-accent]="previewProfileTheme().accentColor"
-  [style.--profile-secondary-accent]="previewProfileTheme().secondaryAccentColor"
+  [class.settings-page--blur-backdrop]="blurContentBackdrop()"
+  [style]="profileColorStyles()"
+  [style.--settings-content-backdrop]="previewProfileTheme().contentBackground"
+  [style.--content-blur.px]="form.controls.contentBlurPx.value"
 >
   @if (displayedBackgroundUrl()) {
     <div
@@ -47,7 +48,9 @@
   ></div>
 
   <hlm-sidebar-wrapper>
-    <hlm-sidebar collapsible="offcanvas" translucentBackground aria-label="Profile settings">
+    <hlm-sidebar collapsible="offcanvas" [surfaceBackground]="previewProfileTheme().contentBackground"
+      [surfaceBlurPx]="form.controls.contentBlurPx.value" [translucentBackground]="blurContentBackdrop()" aria-label="Profile settings">
+      <div class="settings-sidebar-theme" [style]="profileColorStyles()">
       <div hlmSidebarHeader class="settings-sidebar-heading">
         <a hlmBtn variant="ghost" size="icon-sm" [routerLink]="profileRoute()" aria-label="Back to profile" (click)="sidebar.setOpenMobile(false)">
           <ng-icon name="lucideArrowLeft" aria-hidden="true" />
@@ -71,7 +74,7 @@
           </ul>
         </nav>
       </div>
-      <div hlmSidebarFooter class="settings-sidebar-footer" [style.--profile-accent]="previewProfileTheme().accentColor">
+      <div hlmSidebarFooter class="settings-sidebar-footer">
         @if (activeTab() !== 'content-warnings' && activeTab() !== 'security') {
           <button
             hlmBtn
@@ -93,6 +96,7 @@
         }
       </div>
       <button hlmSidebarRail type="button"></button>
+      </div>
     </hlm-sidebar>
     <section hlmSidebarInset appSidebarSwipe transparentBackground class="settings-workspace" [class.settings-workspace--sidebar-hidden]="sidebar.isMobile() || !sidebar.open()" aria-label="Profile settings workspace">
   @if (sidebar.isMobile() || !sidebar.open()) {
@@ -166,7 +170,7 @@
           }
           @case ('privacy') {
             <div class="settings-panel">
-              @for (permission of [0, 1, 2, 3, 4, 5, 6]; track permission) {
+              @for (permission of [0, 1, 2, 3, 4, 5, 6, 7]; track permission) {
                 <div class="permission-group" [class.permission-group--audience]="permission < 3">
                   <div class="permission-copy settings-loading-copy"><app-skeleton class="h-5 w-36" shape="text" /><app-skeleton class="h-5 w-72 max-w-full" shape="text" /></div>
                   <app-skeleton [class.h-8]="permission < 3" [class.h-5]="permission >= 3" [class.w-64]="permission < 3" [class.w-9]="permission >= 3" />
@@ -445,8 +449,18 @@
                     <hlm-field-error id="secondary-accent-color-error" forceShow>{{ colorError }}</hlm-field-error>
                   }
                   <p hlmFieldDescription class="secondary-accent-color-description">
-                    Badges, details, and helper text.
+                    Borders, badges, details, and helper text.
                   </p>
+                </div>
+                <div hlmField [forceInvalid]="colorInvalid(form.controls.controlTextColor)">
+                  <label hlmFieldLabel for="control-text-color">Button and input text</label>
+                  <app-color-input inputId="control-text-color" pickerLabel="Choose button and input text color"
+                    placeholder="Automatic" [control]="form.controls.controlTextColor"
+                    [describedBy]="colorInvalid(form.controls.controlTextColor) ? 'control-text-color-error' : null" />
+                  @if (colorInvalid(form.controls.controlTextColor)) {
+                    <hlm-field-error id="control-text-color-error" forceShow>{{ colorError }}</hlm-field-error>
+                  }
+                  <p hlmFieldDescription>Clear the color to use automatic contrast on filled buttons and the default text color in fields.</p>
                 </div>
               </div>
             </div>
@@ -463,7 +477,7 @@
                 <input #backgroundInput appNativeFileDialog class="sr-only" type="file" aria-label="Choose profile background image" [accept]="acceptedImageTypes" (change)="onBackgroundFileSelected($event)" />
                 <div class="file-actions">
                   <button hlmBtn type="button" variant="outline" (click)="backgroundInput.click()"><ng-icon name="lucideImage" /> Choose image</button>
-                  @if (displayedBackgroundUrl()) { <button hlmBtn type="button" variant="destructive-ghost" (click)="clearBackgroundImage()"><ng-icon name="lucideTrash2" /> Remove</button> }
+                  @if (displayedBackgroundUrl()) { <button hlmBtn type="button" variant="destructive" (click)="clearBackgroundImage()"><ng-icon name="lucideTrash2" /> Remove</button> }
                 </div>
               </div>
               </div>
@@ -471,8 +485,14 @@
               <div class="theme-image-options">
               <div hlmField class="image-backing-color-control" [forceInvalid]="colorInvalid(form.controls.pageBackgroundColor)">
                 <label hlmFieldLabel for="page-background-color">Image backing color</label>
-                <app-color-input inputId="page-background-color" pickerLabel="Choose image backing color" [control]="form.controls.pageBackgroundColor"
+                <div class="backing-color-editor">
+                  <span class="backing-color-preview" role="img" aria-label="Background image on the selected backing color"
+                    [style.background-color]="previewProfileTheme().pageBackgroundColor">
+                    <img [src]="displayedBackgroundUrl()" alt="" />
+                  </span>
+                  <app-color-input inputId="page-background-color" pickerLabel="Choose image backing color" [control]="form.controls.pageBackgroundColor"
                     [describedBy]="colorInvalid(form.controls.pageBackgroundColor) ? 'page-background-color-error' : null" />
+                </div>
                   @if (colorInvalid(form.controls.pageBackgroundColor)) {
                     <hlm-field-error id="page-background-color-error" forceShow>{{ colorError }}</hlm-field-error>
                   }
@@ -544,7 +564,9 @@
                   <p hlmFieldDescription>The surface behind your profile content.</p>
                 </div>
 
-                <app-surface-editor class="settings-layout" inputId="content-background" label="Content backdrop" [control]="form.controls.contentBackground" />
+                <app-surface-editor class="settings-layout" inputId="content-background" label="Content backdrop"
+                  [control]="form.controls.contentBackground" [blurPx]="form.controls.contentBlurPx.value"
+                  (blurChange)="setSliderValue(form.controls.contentBlurPx, $event)" />
 
               </section>
             </div>
@@ -553,10 +575,6 @@
           
 
           <div [hidden]="activeTab() !== 'privacy'" class="settings-panel">
-            @if (activeTab() === 'privacy') {
-              <app-notification-preview-setting />
-              <hlm-separator />
-            }
             <div class="permission-group permission-group--audience" role="group" aria-labelledby="dm-permission-label">
               <div class="permission-copy">
                 <h3 id="dm-permission-label">Direct messages</h3>
@@ -651,6 +669,10 @@
             </div>
             <hlm-separator />
 
+            @if (activeTab() === 'privacy') {
+              <app-notification-preview-setting />
+              <hlm-separator />
+            }
             <section class="blocked-users-section" aria-labelledby="blocked-users-heading">
               <div class="blocked-users-heading">
                 <div>

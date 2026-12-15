@@ -975,7 +975,7 @@ describe('UserProfileComponent', () => {
     expect(page.classList.contains('profile-page--has-background')).toBe(false);
     expect(fixture.nativeElement.querySelector('.profile-page-background')).toBeNull();
     expect(fixture.nativeElement.querySelector('.profile-page-overlay')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('.profile-content-backdrop')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.profile-content-backdrop')).toBeNull();
     expect(fixture.componentInstance.profileTheme()).toMatchObject({
       pageBackgroundOverlay: 'none',
       contentBackground: 'none',
@@ -1006,6 +1006,7 @@ describe('UserProfileComponent', () => {
         pageBackgroundSize: 'contain',
         pageBackgroundOverlay: 'linear-gradient(#000000, #111111)',
         contentBackground: 'linear-gradient(#111111, #222222)',
+        contentBlurPx: 13,
       },
     } as User);
 
@@ -1015,6 +1016,7 @@ describe('UserProfileComponent', () => {
       'A persisted profile description.',
     );
     expect(fixture.componentInstance.profileTheme().accentColor).toBe('#123456');
+    expect(fixture.nativeElement.querySelector('.profile-content-backdrop').style.getPropertyValue('--content-blur')).toBe('13px');
     expect(
       fixture.nativeElement
         .querySelector('.profile-page')

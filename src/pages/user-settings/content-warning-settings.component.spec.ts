@@ -11,12 +11,16 @@ describe('content warning settings', () => {
   it('groups same-named channels by community and restores only the chosen warning', async () => {
     const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
       get: vi.fn().mockResolvedValue({disableAll: false, channelIDs: [first, saved]}), put: vi.fn().mockResolvedValue({})};
-    const host = {community: {list: async () => ({communities:['art','blocked','photos'].map(id => ({
+    const image = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+    const host = {file: {
+      download: vi.fn(async () => ({availableLocally:true})),
+      content: vi.fn(async () => ({mimeType:'image/webp',contentBase64:image.split(',')[1]})),
+    }, community: {appearance: async (id:string) => ({details:{avatarFileId:id === 'art' ? 'art-avatar' : null}}), list: async () => ({communities:['art','blocked','photos'].map(id => ({
       scopeId:id, kind:'community', status:'accepted', name:id === 'art' ? 'Art community' : 'Photography community'
     }))})}, channel: {list: async ({parentScopeId,after}: {parentScopeId:string;after:number}) => {
       if (parentScopeId === 'blocked') throw Object.assign(new Error('Access denied'), {status:403});
       if (parentScopeId === 'photos' && after === 0) return {channels:[],next:1,hasMore:true};
-      return {channels:[{scopeId:parentScopeId === 'art' ? first : saved, keyStatus:'available',name:'Artwork'}],hasMore:false};
+      return {channels:[{scopeId:parentScopeId === 'art' ? first : saved, keyStatus:'available',name:'Artwork',iconStillFileId:parentScopeId === 'art' ? 'art-channel' : null}],hasMore:false};
     }}};
     TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api},{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
     const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
@@ -28,6 +32,14 @@ describe('content warning settings', () => {
     expect(root.querySelectorAll('summary')[0].textContent).toContain('Art community');
     expect(root.querySelectorAll('summary')[1].textContent).toContain('Photography community');
     expect(root.querySelectorAll('details[open]')).toHaveLength(0);
+    const art = root.querySelector('details')!;
+    art.querySelector('summary')!.click();
+    await vi.waitFor(() => {
+      expect(art.querySelector('summary img')?.getAttribute('src')).toBe(image);
+      expect(art.querySelector('.mt-4 img')?.getAttribute('src')).toBe(image);
+    });
+    expect(host.file.content).toHaveBeenCalledWith('art-avatar');
+    expect(host.file.content).toHaveBeenCalledWith('art-channel');
     expect(root.textContent).toContain('Artwork');
     expect(root.textContent).not.toContain('Other channel');
     expect(root.querySelectorAll('hlm-switch')).toHaveLength(1);

@@ -9,11 +9,11 @@
           <div class="security-copy">
             <div class="skeleton-heading-line"><app-skeleton class="skeleton-heading" shape="text" /></div>
             <div class="skeleton-copy-line"><app-skeleton class="skeleton-description" shape="text" /></div>
-            @if (row === 1 || row === 2) {
+            @if (row === 1 || row === 3) {
               <div class="skeleton-copy-line"><app-skeleton class="skeleton-detail" shape="text" /></div>
             }
           </div>
-          <app-skeleton class="skeleton-action" [class.skeleton-switch]="row === 3" />
+          <app-skeleton class="skeleton-action" [class.skeleton-switch]="row === 2" />
         </div>
         @if (!$last) { <hlm-separator aria-hidden="true" /> }
       }
@@ -91,15 +91,6 @@
     <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('mfa')">{{ status()!.mfa_enabled ? 'Disable MFA' : 'Set up MFA' }}</button>
   </section>
   <hlm-separator />
-  <section class="security-row" aria-labelledby="security-focus-label">
-    <div class="security-copy">
-      <h3 id="security-focus-label">Focus unlock</h3>
-      <p hlmFieldDescription>Choose how to unlock when returning to the app.</p>
-      <p hlmFieldDescription>PIN: {{ status()!.pin ? 'Enabled' : 'Not enabled' }} @if (windowsDesktop) { &middot; Windows Hello: {{ status()!.windows_hello ? 'Enabled' : 'Not enabled' }} }</p>
-    </div>
-    <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('focus')">Configure focus unlock</button>
-  </section>
-  <hlm-separator />
   <section class="security-row">
     <div class="security-copy">
       <label hlmFieldLabel for="lock-on-blur">Lock when app loses focus</label>
@@ -108,6 +99,17 @@
     <hlm-switch inputId="lock-on-blur" [disabled]="busy()" [checked]="verifying() === 'focus-lock' ? requestedFocusLock() : status()!.lock_on_blur" (checkedChange)="editFocusLock($event)" />
   </section>
   <hlm-separator />
+  @if (status()!.lock_on_blur) {
+    <section class="security-row" aria-labelledby="security-focus-label">
+      <div class="security-copy">
+        <h3 id="security-focus-label">Focus unlock</h3>
+        <p hlmFieldDescription>Choose how to unlock when returning to the app.</p>
+        <p hlmFieldDescription>PIN: {{ status()!.pin ? 'Enabled' : 'Not enabled' }} @if (windowsDesktop) { &middot; Windows Hello: {{ status()!.windows_hello ? 'Enabled' : 'Not enabled' }} }</p>
+      </div>
+      <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('focus')">Configure focus unlock</button>
+    </section>
+    <hlm-separator />
+  }
   <section class="security-row" aria-labelledby="security-delete-label">
     <div class="security-copy">
       <h3 id="security-delete-label">Delete account</h3>

@@ -14,6 +14,15 @@
 @if (mode() === 'gradient') {
   <app-gradient-editor [layers]="layers" [compact]="true" [idPrefix]="inputId()" />
 }
+@if (blurPx() !== undefined && mode() !== 'none') {
+  <div class="solid-fields">
+    <div class="opacity-field">
+      <label for="content-blur">Blur <output>{{ blurPx() }} px</output></label>
+      <hlm-slider id="content-blur" aria-label="Content backdrop blur" [value]="[blurPx()!]"
+        [min]="0" [max]="maxBlur" [step]="1" (valueChange)="blurChange.emit($event)" />
+    </div>
+  </div>
+}
 <details [open]="advanced()" (toggle)="advanced.set($any($event.target).open)">
   <summary>Advanced</summary>
   @if (mode() === 'custom') { <p>This style uses custom CSS. Choose Solid or Gradient to replace it with visual controls.</p> }

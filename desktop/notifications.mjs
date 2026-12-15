@@ -1,5 +1,5 @@
 import {uiOrigin} from './origin.mjs';
-import {BrowserWindow, ipcMain, screen, session, powerMonitor} from 'electron';
+import {app, BrowserWindow, ipcMain, screen, session, powerMonitor} from 'electron';
 import {fileURLToPath} from 'node:url';
 
 /** One presentation-only window. Account ownership and click targets remain in the bridge. */
@@ -59,7 +59,7 @@ export function createDesktopNotifications({openDesktop, log, url, mute, paused 
     const created = new BrowserWindow({show: false, width: 420, height: 1, frame: false, transparent: true,
       title: 'Pulchra notifications', skipTaskbar: true, alwaysOnTop: true, resizable: false, maximizable: false,
       minimizable: false, fullscreenable: false, hasShadow: false,
-      webPreferences: {preload: fileURLToPath(new URL('./notification-preload.cjs', import.meta.url)),
+      webPreferences: {devTools: !app.isPackaged, preload: fileURLToPath(new URL('./notification-preload.cjs', import.meta.url)),
         session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
         autoplayPolicy: 'no-user-gesture-required'}});
     window = created; position();

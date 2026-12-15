@@ -76,6 +76,7 @@ import {
   DisplayNameStyle,
   DISPLAY_NAME_STYLE_LIMITS,
   UpdateUserProfileRequest,
+  PROFILE_BACKDROP_BLUR,
   User,
   UserProfileTheme,
   UserService,
@@ -125,9 +126,9 @@ function optionalMaxLength(maxLength: number): ValidatorFn {
     control.value.length <= maxLength ? null : { maxlength: true };
 }
 
-function themeColorValidator(): ValidatorFn {
+function themeColorValidator(optional = false): ValidatorFn {
   return (control: AbstractControl<string>): ValidationErrors | null =>
-    parseProfileColor(control.value) !== null ? null : { themeColor: true };
+    (optional && !control.value.trim()) || parseProfileColor(control.value) !== null ? null : { themeColor: true };
 }
 
 @Component({
@@ -417,6 +418,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       ],
     ],
     accentColor: [DEFAULT_PROFILE_THEME.accentColor, [themeColorValidator()]],
+    controlTextColor: ['', [themeColorValidator(true)]],
     secondaryAccentColor: [
       DEFAULT_PROFILE_THEME.secondaryAccentColor,
       [themeColorValidator()],
@@ -431,6 +433,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       DEFAULT_PROFILE_THEME.pageBackgroundOverlay,
       [Validators.required, Validators.maxLength(4096)],
     ],
+    contentBlurPx: [Number(PROFILE_BACKDROP_BLUR.default), [Validators.min(0), Validators.max(PROFILE_BACKDROP_BLUR.max)]],
     contentBackground: [
       DEFAULT_PROFILE_THEME.contentBackground,
       [Validators.required, Validators.maxLength(4096)],
@@ -500,14 +503,27 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
 
     return {
       accentColor: this.colorValue(controls.accentColor.value),
+      controlTextColor: parseProfileColor(controls.controlTextColor.value) ?? undefined,
       secondaryAccentColor: this.colorValue(controls.secondaryAccentColor.value),
       pageBackgroundColor: this.colorValue(controls.pageBackgroundColor.value),
       pageBackgroundPosition: controls.pageBackgroundPosition.value.trim(),
       pageBackgroundSize: controls.pageBackgroundSize.value,
       pageBackgroundOverlay: controls.pageBackgroundOverlay.value.trim(),
-      contentBackground: controls.contentBackground.value.trim(),
+      contentBackground: controls.contentBackground.value.trim() || 'none',
+      contentBlurPx: controls.contentBlurPx.value,
     };
   });
+  readonly profileColorStyles = computed(() => {
+    const theme = this.previewProfileTheme();
+    return {
+      '--profile-accent': theme.accentColor,
+      '--profile-secondary-accent': theme.secondaryAccentColor,
+      '--profile-control-text': theme.controlTextColor ?? null,
+    };
+  });
+  readonly blurContentBackdrop = computed(() =>
+    this.previewProfileTheme().contentBackground !== 'none' && this.form.controls.contentBlurPx.value > 0
+  );
   readonly acceptedImageTypes = IMAGE_INPUT_ACCEPT;
 
   constructor() {
@@ -720,11 +736,13 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     this.form.patchValue({
       accentColor: DEFAULT_PROFILE_THEME.accentColor,
       secondaryAccentColor: DEFAULT_PROFILE_THEME.secondaryAccentColor,
+      controlTextColor: '',
       pageBackgroundColor: DEFAULT_PROFILE_THEME.pageBackgroundColor,
       pageBackgroundPosition: DEFAULT_PROFILE_THEME.pageBackgroundPosition,
       pageBackgroundSize: DEFAULT_PROFILE_THEME.pageBackgroundSize,
       pageBackgroundOverlay: DEFAULT_PROFILE_THEME.pageBackgroundOverlay,
       contentBackground: DEFAULT_PROFILE_THEME.contentBackground,
+      contentBlurPx: PROFILE_BACKDROP_BLUR.default,
     });
     this.clearBackgroundImage();
     this.form.markAsDirty();
@@ -824,11 +842,13 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       ...this.nameStyleValues(style),
       accentColor: theme.accentColor,
       secondaryAccentColor: theme.secondaryAccentColor,
+      controlTextColor: theme.controlTextColor ?? '',
       pageBackgroundColor: theme.pageBackgroundColor,
       pageBackgroundPosition: theme.pageBackgroundPosition,
       pageBackgroundSize: theme.pageBackgroundSize,
       pageBackgroundOverlay: theme.pageBackgroundOverlay,
       contentBackground: theme.contentBackground,
+      contentBlurPx: theme.contentBlurPx ?? PROFILE_BACKDROP_BLUR.default,
       dmPermission: settings.dmPermission,
       presenceVisible: user.presenceVisible !== false,
       profileChatPermission: settings.profileChatPermission,
@@ -926,6 +946,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       profileTheme: {
         accentColor: this.colorValue(controls.accentColor.value),
         secondaryAccentColor: this.colorValue(controls.secondaryAccentColor.value),
+        ...(controls.controlTextColor.value.trim() ? {controlTextColor: this.colorValue(controls.controlTextColor.value)} : {}),
         ...(!this.removeBackgroundImage() && backgroundMediaID
           ? { pageBackgroundMediaID: backgroundMediaID }
           : {}),
@@ -934,6 +955,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
         pageBackgroundSize: controls.pageBackgroundSize.value,
         pageBackgroundOverlay: controls.pageBackgroundOverlay.value.trim(),
         contentBackground: controls.contentBackground.value.trim(),
+        contentBlurPx: controls.contentBlurPx.value,
       },
       ...(clearFields.length ? { clearFields } : {}),
     };

@@ -255,6 +255,69 @@ describe('profile settings loading', () => {
     expect(TestBed.inject(HeaderContent).search()).toBeNull();
   });
 
+  it('updates the backing color on the page and beside the picker before saving', async ({onTestFinished}) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('theme');
+    test.component.backgroundPreviewUrl.set('blob:preview');
+    await test.fixture.whenStable();
+    const root: HTMLElement = test.fixture.nativeElement;
+    const picker = root.querySelector<HTMLInputElement>('[aria-label="Choose image backing color"]')!;
+    picker.value = '#4000ff';
+    picker.dispatchEvent(new Event('input'));
+    await test.fixture.whenStable();
+    for (const selector of ['.settings-page-background', '.backing-color-preview']) {
+      expect(root.querySelector<HTMLElement>(selector)?.style.backgroundColor).toBe('rgb(64, 0, 255)');
+    }
+    expect(root.querySelector('.backing-color-preview img')?.getAttribute('src')).toBe('blob:preview');
+    expect(test.update).not.toHaveBeenCalled();
+  });
+
+  it('previews the content backdrop on the settings sidebar before saving', async ({onTestFinished}) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('theme');
+    test.component.backgroundPreviewUrl.set('blob:preview');
+    for (const backdrop of ['#ff000080', 'linear-gradient(red, blue)', 'none']) {
+      test.component.form.controls.contentBackground.setValue(backdrop);
+      await test.fixture.whenStable();
+      const root: HTMLElement = test.fixture.nativeElement;
+      const content = root.querySelector<HTMLElement>('.settings-page')!.style.getPropertyValue('--settings-content-backdrop');
+      const expected = document.createElement('div');
+      expected.style.background = content;
+      expect(content).toBe(backdrop);
+      expect(!!root.querySelector('#content-blur')).toBe(backdrop !== 'none');
+      expect(root.querySelector('.settings-page--blur-backdrop') !== null).toBe(backdrop !== 'none');
+      expect(root.querySelector('[data-slot="sidebar-inner"]')!.className.includes('backdrop-blur')).toBe(backdrop !== 'none');
+      expect(root.querySelector<HTMLElement>('[data-slot="sidebar-inner"]')!.style.background).toBe(expected.style.background);
+    }
+    expect(test.update).not.toHaveBeenCalled();
+    test.component.form.controls.contentBackground.setValue('#ff000080');
+    await test.fixture.whenStable();
+    const root: HTMLElement = test.fixture.nativeElement;
+    const thumb = root.querySelector<HTMLElement>('#content-blur [role="slider"]')!;
+    expect(thumb.getAttribute('aria-valuenow')).toBe('24');
+    thumb.dispatchEvent(new KeyboardEvent('keydown', {key: 'Home', bubbles: true}));
+    await test.fixture.whenStable();
+    expect(root.querySelector('.settings-page--blur-backdrop')).toBeNull();
+    expect(root.querySelector<HTMLElement>('.settings-page')!.style.getPropertyValue('--content-blur')).toBe('0px');
+    thumb.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+    await test.fixture.whenStable();
+    expect(root.querySelector<HTMLElement>('hlm-sidebar')!.style.getPropertyValue('--content-blur')).toBe('1px');
+    root.querySelector<HTMLButtonElement>('.settings-save')!.click();
+    await vi.waitFor(() => expect(test.update).toHaveBeenCalledWith({
+      profileTheme: expect.objectContaining({contentBlurPx: 1, contentBackground: '#ff000080'}),
+    }));
+  });
+
   it('saves a profile theme even when the privacy settings service cannot write', async ({onTestFinished}) => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     onTestFinished(() => { vi.unstubAllGlobals(); });
@@ -268,11 +331,14 @@ describe('profile settings loading', () => {
     await test.fixture.whenStable();
     const root: HTMLElement = test.fixture.nativeElement;
     const accent = root.querySelector<HTMLInputElement>('#accent-color')!;
-    accent.value = '#765abc';
+    accent.value = '#000000';
     accent.dispatchEvent(new Event('input'));
+    const textColor = root.querySelector<HTMLInputElement>('#control-text-color')!;
+    textColor.value = '#ffd966';
+    textColor.dispatchEvent(new Event('input'));
     root.querySelector<HTMLButtonElement>('.settings-save')!.click();
     await vi.waitFor(() => expect(test.update).toHaveBeenCalledWith({
-      profileTheme: expect.objectContaining({accentColor: '#765abc'}),
+      profileTheme: expect.objectContaining({accentColor: '#000000', controlTextColor: '#ffd966'}),
     }));
     expect(privacy).not.toHaveBeenCalled();
     expect(test.component.saveSuccess()).toBe(true);
@@ -288,6 +354,10 @@ describe('profile settings loading', () => {
       await test.fixture.whenStable();
       expect(test.fixture.nativeElement.querySelector(result.selector), result.label).not.toBeNull();
     }
+    const page: HTMLElement = test.fixture.nativeElement;
+    const previews = page.querySelector('#notification-previews')!;
+    expect(page.querySelector('#post-view-counts-public')!.compareDocumentPosition(previews) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(previews.compareDocumentPosition(page.querySelector('#blocked-users-heading')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('randomizes through the icon, previews default-fill effects, and saves only on request', async () => {

@@ -307,15 +307,26 @@ export class MarkdownRendererComponent {
 
       event.preventDefault();
       event.stopPropagation();
-      const board = isCommunityChannelID(mentionedChannelID);
-      void this.router.navigate([board ? '/message-boards' : '/a/home'], {
-        queryParams: {
-          selectedChannelID: mentionedChannelID,
-          ...(board ? {selectedMessageID: null} : {}),
-          channelTab: 'messages'
-        },
-        queryParamsHandling: 'merge'
-      });
+      if (isCommunityChannelID(mentionedChannelID)) {
+        const community = this.boards.prototype.activeCommunity()?.community_id;
+        if (!community) return;
+        const destination = ['/a/c', community];
+        const inCommunity = this.router.isActive(this.router.createUrlTree(destination), {
+          paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored',
+        });
+        const params = this.router.parseUrl(this.router.url).queryParams;
+        if (inCommunity && this.boards.selectedChannel()?.channelID === mentionedChannelID
+            && !params['view'] && (params['tab'] ?? 'messages') === 'messages') return;
+        void this.router.navigate(destination, {
+          queryParams: {selectedChannelID: mentionedChannelID, tab: 'messages', selectedMessageID: null, view: null, channelTab: null},
+          queryParamsHandling: inCommunity ? 'merge' : 'replace',
+        });
+      } else {
+        void this.router.navigate(['/a/home'], {
+          queryParams: {selectedChannelID: mentionedChannelID, channelTab: 'messages'},
+          queryParamsHandling: 'merge',
+        });
+      }
       return;
     }
 

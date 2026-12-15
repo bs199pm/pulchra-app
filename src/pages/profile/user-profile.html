@@ -8,8 +8,10 @@
   [class.profile-page--scrolled]="postsHeaderCollapsed()"
   (scroll)="onProfileScroll()"
   [class.profile-page--has-background]="!!profileBackgroundUrl()"
+  [class.profile-page--themed-controls]="profileTheme().controlTextColor || profileTheme().accentColor !== 'var(--foreground)'"
   [style.--profile-accent]="profileTheme().accentColor"
   [style.--profile-secondary-accent]="profileTheme().secondaryAccentColor"
+  [style.--profile-control-text]="profileTheme().controlTextColor"
 >
   @if (profileBackgroundImage(); as backgroundImage) {
     <div
@@ -26,11 +28,15 @@
     aria-hidden="true"
     [style.background]="profileTheme().pageBackgroundOverlay"
   ></div>
-  <div
-    class="profile-content-backdrop"
-    aria-hidden="true"
-    [style.background]="profileTheme().contentBackground"
-  ></div>
+  @if (profileTheme().contentBackground && profileTheme().contentBackground !== 'none') {
+    <div
+      class="profile-content-backdrop"
+      aria-hidden="true"
+      [style.background]="profileTheme().contentBackground"
+      [style.--content-blur.px]="profileTheme().contentBlurPx"
+      [style.backdrop-filter]="profileTheme().contentBlurPx === 0 ? 'none' : null"
+    ></div>
+  }
 
   @if (profileLoading()) {
     <profile-skeleton [tab]="activeProfileTab()" />

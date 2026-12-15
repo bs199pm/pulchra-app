@@ -21,6 +21,8 @@ import { injectHlmSidebarConfig } from './hlm-sidebar.token';
 	imports: [NgTemplateOutlet, HlmSheetImports],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: {
+		'[style.background]': 'collapsible() === "none" ? surfaceBackground() : null',
+		'[style.--content-blur.px]': 'surfaceBlurPx()',
 		'[attr.data-slot]': '_dataSlot()',
 		'[attr.data-state]': '_dataState()',
 		'[attr.data-collapsible]': '_dataCollapsible()',
@@ -50,6 +52,8 @@ import { injectHlmSidebarConfig } from './hlm-sidebar.token';
 					data-sidebar="sidebar"
 					data-mobile="true"
 					[class]="_mobileSurfaceComputedClass()"
+					[style.background]="surfaceBackground()"
+					[style.--content-blur.px]="surfaceBlurPx()"
 					[style.--sidebar-width]="sidebarWidthMobile()"
 				>
 					<div class="flex h-full w-full flex-col">
@@ -61,7 +65,7 @@ import { injectHlmSidebarConfig } from './hlm-sidebar.token';
 			<!-- Sidebar gap on desktop -->
 			<div data-slot="sidebar-gap" [class]="_sidebarGapComputedClass()"></div>
 			<div data-slot="sidebar-container" [attr.data-side]="_dataSide()" [class]="_sidebarContainerComputedClass()">
-				<div data-sidebar="sidebar" data-slot="sidebar-inner" [class]="_desktopSurfaceComputedClass()">
+				<div data-sidebar="sidebar" data-slot="sidebar-inner" [class]="_desktopSurfaceComputedClass()" [style.background]="surfaceBackground()">
 					<ng-container *ngTemplateOutlet="contentContainer" />
 				</div>
 			</div>
@@ -92,13 +96,18 @@ export class HlmSidebar {
 	public readonly ariaLabel = input<string>('Navigation sidebar', { alias: 'aria-label' });
 	public readonly variant = input<SidebarVariant>(this._sidebarService.variant());
 	public readonly collapsible = input<'offcanvas' | 'icon' | 'none'>('offcanvas');
+	public readonly surfaceBackground = input<string>();
+	public readonly surfaceBlurPx = input<number>();
 	public readonly translucentBackground = input<boolean, BooleanInput>(false, {
 		transform: booleanAttribute,
 	});
 
-	private readonly _surfaceBackgroundClass = computed(() =>
-		this.translucentBackground() ? 'bg-background/60 backdrop-blur-md' : 'bg-sidebar',
-	);
+	private readonly _surfaceBackgroundClass = computed(() => {
+		if (this.surfaceBackground()) {
+			return this.translucentBackground() ? 'backdrop-blur-[var(--content-blur,1.5rem)] backdrop-saturate-[0.9]' : '';
+		}
+		return this.translucentBackground() ? 'bg-background/60 backdrop-blur-md' : 'bg-sidebar';
+	});
 
 	protected readonly _mobileSurfaceComputedClass = computed(() =>
 		hlm(

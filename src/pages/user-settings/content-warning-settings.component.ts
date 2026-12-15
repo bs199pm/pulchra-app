@@ -1,23 +1,61 @@
-import {ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, resource, signal} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmFieldImports} from '@spartan-ng/helm/field';
 import {HlmSwitchImports} from '@spartan-ng/helm/switch';
-import {COMMUNITY_CATALOG_HOST} from '@core/services/sdk-prototype-client';
+import {COMMUNITY_CATALOG_HOST, readCatalogImage} from '@core/services/sdk-prototype-client';
 import {ApiService} from '@core/services/api.service';
 import {NsfwWarningPreferencesService} from '@core/services/nsfw-warning-preferences.service';
 
 interface WarningCommunity {
   communityID: string;
   name: string;
-  channels: {channelID: string; name: string}[];
+  channels: {channelID: string; name: string; icon: string | null}[];
+}
+
+@Component({
+  selector: 'warning-exception-icon',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {'aria-hidden': 'true'},
+  styles: `
+    :host { display: inline-grid; place-items: center; vertical-align: middle; width: 1.5rem; height: 1.5rem;
+      overflow: hidden; border-radius: .375rem; background: var(--muted); margin-inline-end: .375rem; }
+    img { width: 100%; height: 100%; object-fit: cover; }
+  `,
+  template: `@if (image.value(); as url) { <img [src]="url" alt="" /> } @else { {{ fallback() }} }`,
+})
+export class WarningExceptionIcon {
+  readonly community = input<string>();
+  readonly file = input<string | null>();
+  readonly fallback = input('#');
+  private readonly host = inject(COMMUNITY_CATALOG_HOST);
+  private readonly api = inject(ApiService);
+  readonly image = resource({
+    params: () => ({community: this.community(), file: this.file(), session: this.api.sessionToken()}),
+    loader: async ({params, abortSignal}) => {
+      if (!params.session || (!params.community && !params.file)) return null;
+      const host = this.host();
+      const current = () => {
+        abortSignal.throwIfAborted();
+        if (params.session !== this.api.sessionToken()) throw new Error('Session changed');
+      };
+      try {
+        const appearance = params.community ? await host.community.appearance(params.community) : null;
+        current();
+        const file = appearance?.details.avatarStillFileId ?? appearance?.details.avatarFileId ?? params.file;
+        if (!file) return null;
+        const image = await readCatalogImage(host, file, current);
+        return image.kind === 'available' ? image.data_url : null;
+      } catch { return null; }
+    },
+  });
 }
 
 @Component({
   selector: 'app-content-warning-settings',
-  imports: [HlmButtonImports, HlmFieldImports, HlmSwitchImports],
+  imports: [WarningExceptionIcon, HlmButtonImports, HlmFieldImports, HlmSwitchImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    :host { display: block; max-width: 48rem; margin-inline: auto; }
+    :host { display: block; }
     .warning-settings { display: grid; gap: 1.5rem; }
     h2, h3, p { margin: 0; }
     h2 + p, h3 + p { margin-top: .25rem; }
@@ -58,12 +96,12 @@ interface WarningCommunity {
       @for (group of groups(); track group.communityID) {
         <details class="rounded-lg border border-border p-4">
           <summary class="cursor-pointer break-words font-medium">
-            {{ group.name }} <span class="text-sm font-normal text-muted-foreground">({{ group.channels.length }})</span>
+            <warning-exception-icon [community]="group.communityID" [fallback]="group.name.slice(0, 1)" />{{ group.name }} <span class="text-sm font-normal text-muted-foreground">({{ group.channels.length }})</span>
           </summary>
           <div class="mt-4 grid gap-3">
             @for (channel of group.channels; track channel.channelID) {
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <span class="min-w-0 break-words">{{ channel.name }}</span>
+                <span class="min-w-0 break-words"><warning-exception-icon [file]="channel.icon" />{{ channel.name }}</span>
                 <button hlmBtn type="button" variant="outline" [id]="'warning-' + channel.channelID"
                   [attr.aria-label]="'Turn warnings back on for ' + channel.name + ' in ' + group.name"
                   [disabled]="!preferences.ready() || preferences.saving()"
@@ -150,7 +188,7 @@ export class ContentWarningSettingsComponent implements OnInit {
             const page = await host.channel.list({parentScopeId: community.scopeId, after});
             for (const channel of page.channels) {
               if (channel.keyStatus === 'available' && remaining.delete(channel.scopeId)) {
-                channels.push({channelID: channel.scopeId, name: channel.name});
+                channels.push({channelID: channel.scopeId, name: channel.name, icon: channel.iconStillFileId ?? channel.iconFileId ?? null});
               }
             }
             if (!page.hasMore) break;
