@@ -2,6 +2,7 @@ import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import type {BoardChannel} from '@core/interfaces/message-board';
 import {MessageBoardService} from '@core/services/message-board.service';
+import {VISIBLE_CHANNEL_AT_LATEST} from '../channel-display/message-viewport';
 import {ChannelName} from './channel-name.component';
 
 describe('channel icon playback', () => {
@@ -54,22 +55,27 @@ describe('channel icon playback', () => {
       reopened.destroy();
     } finally { TestBed.resetTestingModule(); vi.unstubAllGlobals(); }
   });
-  it('mutes only confirmed empty sidebar names, highlights confirmed unread, and leaves headers unchanged', async () => {
+  it('highlights sidebar channels only when they have visible unread messages', async () => {
     const channel: BoardChannel = {channelID: 'channel', kind: 'board', name: 'General', description: '', nsfw: false};
     const unread = signal<number | null>(null);
     TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {
       boardChannels: signal([channel]), selectedChannel: signal(channel),
-      unreadCountForChannel: () => unread() ?? 0, isChannelRead: () => unread() === 0,
+      unreadCountForChannel: () => unread() ?? 0,
     }}]});
     const fixture = TestBed.createComponent(ChannelName);
     fixture.componentRef.setInput('channelID', 'channel');
     fixture.componentRef.setInput('muteWhenRead', true);
     await fixture.whenStable();
     const title = fixture.nativeElement.querySelector('.channel-title') as HTMLElement;
-    expect(title.classList.contains('channel-title-read')).toBe(false);
+    expect(title.classList.contains('channel-title-read')).toBe(true);
     unread.set(0); await fixture.whenStable();
     expect(title.classList.contains('channel-title-read')).toBe(true);
     unread.set(2); await fixture.whenStable();
+    expect(title.classList.contains('channel-title-read')).toBe(false);
+    const visibleAtLatest = TestBed.inject(VISIBLE_CHANNEL_AT_LATEST);
+    visibleAtLatest.set(channel.channelID); await fixture.whenStable();
+    expect(title.classList.contains('channel-title-read')).toBe(true);
+    visibleAtLatest.set(null); await fixture.whenStable();
     expect(title.classList.contains('channel-title-read')).toBe(false);
     unread.set(0); await fixture.whenStable();
     expect(title.classList.contains('channel-title-read')).toBe(true);

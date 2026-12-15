@@ -1,3 +1,4 @@
+import {Skeleton} from '@shared/components/skeleton/skeleton';
 import {reportError} from '@core/services/report-error';
 import {
   afterNextRender,
@@ -64,6 +65,7 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DiscoverySearch,
+    Skeleton,
     ChannelDisplayComponent,
     ChannelListComponent,
     MentionUserSearchComponent,

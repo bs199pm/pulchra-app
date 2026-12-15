@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {Component, inject, input} from '@angular/core';
+import {Component, inject, input, signal} from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
@@ -56,4 +56,37 @@ it('opens the DM starter with the selected recipient and supports discovery from
   await header.whenStable();
   expect(TestBed.inject(Router).url).toBe('/community-hub?q=gardening');
   expect(TestBed.inject(HeaderContent).search()).toBeNull();
+});
+
+it('shows sidebar skeletons only while loading an inbox without cached conversations', async () => {
+  const channels = signal<{channelID: string}[]>([]);
+  let finish!: () => void;
+  const refresh = new Promise<void>(resolve => { finish = resolve; });
+  TestBed.configureTestingModule({providers: [
+    provideRouter([{path: 'a/dm', component: MessagesComponent}]),
+    {provide: ApiService, useValue: {sessionToken: () => 'test'}},
+    {provide: LoginService, useValue: {authenticated: () => true}},
+    {provide: UserService, useValue: {myUser: () => undefined, loadMyUser: async () => {}}},
+    {provide: ChannelService, useValue: {
+      dmChannels: channels, selectedChannel: () => undefined, hasUnreadChannels: () => false,
+      clearSelectedChannel: vi.fn(), refreshDirectChannels: () => refresh,
+      loadChannelReadStatesFromApi: async () => {},
+    }},
+  ]});
+  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent]}, add: {imports: [EmptyChannelList]}});
+  const harness = await RouterTestingHarness.create();
+  await harness.navigateByUrl('/a/dm', MessagesComponent);
+  await harness.fixture.whenStable();
+  // On narrow screens the sidebar is rendered in a sheet outside the routed element.
+  const root = document;
+  const placeholders = () => root.querySelector('[aria-label="Loading conversations"]');
+  expect(placeholders()?.querySelectorAll('app-skeleton[shape=circle]').length).toBe(3);
+  expect(document.body.textContent).not.toContain('Loading conversations');
+  channels.set([{channelID:'existing'}]);
+  await harness.fixture.whenStable();
+  expect(placeholders()).toBeNull();
+  expect(root.querySelector('channel-list')).toBeTruthy();
+  finish();
+  await harness.fixture.whenStable();
+  expect(root.querySelector('channel-list')).toBeTruthy();
 });
