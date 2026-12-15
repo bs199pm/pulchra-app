@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, needsImagePreparation} from '@core/utils/image-input';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
 import {CentralHostError} from '@pulchra/standard-library/browser';
 import {TablePaginationComponent} from '@shared/components/table-pagination.component';
@@ -26,6 +27,7 @@ import {HlmDialogImports} from '@spartan-ng/helm/dialog';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SoundboardComponent {
+  readonly imageAccept = IMAGE_INPUT_ACCEPT;
   protected readonly collapsed = signal(false);
   readonly management = input(false);
   readonly canManage = input(false);
@@ -134,7 +136,7 @@ export class SoundboardComponent {
   }
   protected selectImage(event: Event): void {
     const file = (event.target as HTMLInputElement).files?.[0] ?? null;
-    if (file && file.size > 2 * 1024 * 1024) {this.error.set('Choose an image of at most 2 MB.'); return;}
+    if (file && !needsImagePreparation(file) && file.size > 2 * 1024 * 1024) {this.error.set('Choose an image of at most 2 MB.'); return;}
     this.image.set(file);
   }
   protected rename(id: string, name: string): void {this.cancel(); this.token = this.catalog.scopeToken(); this.editing.set(id); this.name.set(name);}

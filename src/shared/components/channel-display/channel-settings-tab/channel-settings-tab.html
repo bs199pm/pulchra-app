@@ -20,7 +20,7 @@
                       <ng-icon [name]="directMessageType === 'group' ? 'lucideUsersRound' : 'lucideUserRound'" size="32px" aria-label="Default conversation icon" />
                     }
                   </div>
-                  <button hlmBtn variant="outline" size="icon-sm" type="button" aria-label="Upload image" title="Upload image (PNG, JPG, SVG, GIF, WebP, AVIF, BMP, TIFF, HEIC, HEIF, or ICO)" [disabled]="busy || !iconEditable" (click)="iconSelect.emit()">
+                  <button hlmBtn variant="outline" size="icon-sm" type="button" aria-label="Upload image" title="Upload channel image" [disabled]="busy || !iconEditable" (click)="iconSelect.emit()">
                     <ng-icon name="lucideUpload" size="18px" aria-hidden="true" />
                   </button>
                   @if (hasChannelIcon) {

@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, imageInputType} from '@core/utils/image-input';
 import {postContentWarning} from '@core/services/posts/post.service';
 import {LoginService} from '@core/services/login.service';
 import {protocolMediaUrl} from '@core/services/protocol-media-transfer.service';
@@ -244,7 +245,7 @@ export class ProfilePostsComponent {
   });
   readonly canSortPost = (index: number, drag: CdkDrag<ProfilePost>): boolean =>
     !drag.data.pinned && index >= this.pinnedCount();
-  readonly accept = [...ACCEPTED_MEDIA_MIME_TYPES, '.heic', '.heif', '.hif', '.mov'].join(',');
+  readonly accept = [IMAGE_INPUT_ACCEPT, ...ACCEPTED_MEDIA_MIME_TYPES.filter(type => type.startsWith('video/')), '.mov'].join(',');
   readonly placeholders = Array.from({ length: 12 }, (_, index) => index);
   readonly loadMorePlaceholders = [0, 1, 2];
 
@@ -670,9 +671,7 @@ export class ProfilePostsComponent {
       // Windows file pickers can omit the MIME type for iPhone media.
       if (file.type && file.type !== 'application/octet-stream') return file;
       const extension = file.name.split('.').at(-1)?.toLowerCase();
-      const type = extension === 'heic' ? 'image/heic'
-        : extension === 'heif' || extension === 'hif' ? 'image/heif'
-        : extension === 'mov' ? 'video/quicktime' : undefined;
+      const type = imageInputType(file.name, file.type) ?? (extension === 'mov' ? 'video/quicktime' : undefined);
       return type ? new File([file], file.name, {type, lastModified: file.lastModified}) : file;
     }).filter(file => (ACCEPTED_MEDIA_MIME_TYPES as readonly string[]).includes(file.type));
     const accepted = supported.slice(0, available);

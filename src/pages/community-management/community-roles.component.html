@@ -112,7 +112,7 @@
                   <span class="hint">No icon</span>
                 }
               </div>
-              <input appNativeFileDialog class="sr-only" #roleIconInput id="role-icon" type="file" accept="image/png,image/apng,.apng,image/jpeg,image/webp,image/gif" [disabled]="iconBusy()" (change)="selectIcon($event)" />
+              <input appNativeFileDialog class="sr-only" #roleIconInput id="role-icon" type="file" [attr.accept]="imageAccept" [disabled]="iconBusy()" (change)="selectIcon($event)" />
               <button hlmBtn variant="outline" size="icon" type="button" aria-label="Upload icon" hlmTooltip="Upload icon" [disabled]="iconBusy()" (click)="roleIconInput.click()"><ng-icon name="lucideUpload" aria-hidden="true" /></button>
               @if (iconBusy()) { <span role="status">Preparing icon...</span> }
               @if (iconPreview()) {

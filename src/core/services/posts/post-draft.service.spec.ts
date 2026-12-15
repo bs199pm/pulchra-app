@@ -92,10 +92,11 @@ describe('Account-scoped profile uploads', () => {
     const {api, upload} = setup();
     const original = draft();
     const mediaID = 'blob_'+ 'a'.repeat(52);
-    api.get.mockResolvedValueOnce({...original, media: [{id: 'photo', name: 'photo.png', type: 'image/png', mediaID}]});
+    api.get.mockResolvedValueOnce({...original, media: [{id: 'photo', name: 'photo.HEIC', type: 'image/heic', mediaID}]});
     host.file.contentPiece.mockResolvedValue({fileId:mediaID,filename:'photo.webp',index:0,totalPieces:1,contentBase64:btoa('converted'),plaintextBytes:9,mimeType:'image/webp'});
     const service = TestBed.inject(PostDraftService);
     const restored = await service.load();
+    expect(restored?.media[0].name).toBe('photo.webp');
     expect(restored?.media[0].type).toBe('image/webp');
     expect(restored?.media[0].blob.type).toBe('image/webp');
     await service.save({...restored!, media:restored!.media.map(item=>({...item,blob:service.restoredFile(item)}))});

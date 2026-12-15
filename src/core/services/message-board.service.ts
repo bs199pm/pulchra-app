@@ -1,3 +1,4 @@
+import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {defaultAvatarColor} from '../utils/profile-color';
 import {communityChannelSections} from '../utils/community-channel-sections';
 import {watchCentralSignals} from './watch-central-signals';
@@ -1823,10 +1824,13 @@ export class MessageBoardService {
     const host=centralHost();
     // Finish the bounded local creation so cancellation always has an exact file
     // identity to clean; public transfer requests remain abortable.
-    if ((!mediaType || mediaType === 'application/octet-stream') && /\.(heic|heif|hif)$/i.test(displayName)) {
-      mediaType = /\.heic$/i.test(displayName) ? 'image/heic' : 'image/heif';
+    if (needsImagePreparation(file)) {
+      file = await prepareImageInput(file, 2560);
+      current();
+      displayName = file.name;
+      mediaType = file.type;
     }
-    const image=mediaType.startsWith('image/')||/\.(?:png|apng|jpe?g|gif|webp|avif|bmp|tiff?|heic|heif|ico)$/i.test(displayName);
+    const image=mediaType.startsWith('image/') || !!imageInputType(displayName, mediaType);
     const convertVideo=mediaType.startsWith('video/')&&!['video/mp4','video/webm','video/ogg'].includes(mediaType);
     const asset=await (async()=>{
       if(file.size>4*1024*1024||convertVideo){

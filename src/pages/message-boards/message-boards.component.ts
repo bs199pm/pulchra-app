@@ -1,3 +1,4 @@
+import {imageInputType} from '@core/utils/image-input';
 import {DatePipe} from '@angular/common';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
@@ -440,9 +441,9 @@ export class MessageBoards implements OnDestroy {
       const picked = await this.iconPicker.pickAttachment(undefined, 'channel-icon');
       if (this.destroyRef.destroyed || generation !== this.creationGeneration || picked.kind === 'cancelled') return;
       if (picked.kind !== 'selected') throw new Error('The image picker is unavailable.');
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/apng', 'image/gif'].includes(picked.mediaType ?? '')
+      if (!imageInputType(picked.displayName ?? '', picked.mediaType ?? '')
         || BigInt(picked.declaredSize) < 1n || BigInt(picked.declaredSize) > 2n * 1024n * 1024n) {
-        throw new Error('Choose a PNG, JPG, GIF or WebP no larger than 2 MB. Animated WebP is not supported.');
+        throw new Error('Choose a supported image no larger than 2 MB.');
       }
       this.createChannelOptions.update(options => ({...options, icon: picked}));
     } catch (error) {reportError(error,'message-boards.component.ts:354');

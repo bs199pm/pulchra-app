@@ -1,3 +1,4 @@
+import {needsImagePreparation} from '@core/utils/image-input';
 import {reportError} from '../report-error';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {postRequestId} from './post-request-id';
@@ -61,9 +62,11 @@ export class PostDraftService {
       const parts: Uint8Array<ArrayBuffer>[] = [];
       let offset = 0;
       let length = 0;
+      let normalizedName = item.name;
       let contentType: string | undefined;
       do {
         const piece = await centralHost().file.contentPiece(item.mediaID, offset / CHUNK_BYTES);
+        if (piece.filename) normalizedName = piece.filename;
         const chunk = {data: piece.contentBase64, fileSizeBytes: piece.plaintextBytes, mimeType: piece.mimeType};
         this.requireSession(session);
         if (typeof chunk.mimeType !== 'string' || !/^(image|video)\/[a-z0-9.+-]+$/u.test(chunk.mimeType)
@@ -80,7 +83,7 @@ export class PostDraftService {
       const blob = new Blob(parts, {type: contentType});
       this.requireSession(session);
       this.uploaded.set(blob, item.mediaID);
-      media.push({id: item.id, name: item.name, type: blob.type, blob});
+      media.push({id: item.id, name: normalizedName, type: blob.type, blob});
     }
     this.requireSession(session);
     return {...stored, media};
@@ -111,10 +114,13 @@ export class PostDraftService {
           this.requireSession(session);
           const prepared = await centralHost().post.prepare({requestId, text: '', followersOnly: true, nsfw: false, spoilered: false});
           this.requireSession(session);
-          const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await item.blob.arrayBuffer()));
-          const uploadId = await postRequestId('draft-file', draft.id, item.id, item.name, item.type, Array.from(manifest));
+          const original = new File([item.blob], item.name, {type: item.type});
+          const file = needsImagePreparation(original) ? await this.media.prepareUploadFile(original) : original;
+          const bytes = file === original ? item.blob : file;
+          const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
+          const uploadId = await postRequestId('draft-file', draft.id, item.id, file.name, file.type, Array.from(manifest));
           this.requireSession(session);
-          mediaID = await this.media.uploadCentralFile(prepared.scopeId, new File([item.blob], item.name, {type: item.type}), uploadId, undefined, false);
+          mediaID = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, undefined, false);
           this.requireSession(session);
           this.uploaded.set(item.blob, mediaID);
         }

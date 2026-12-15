@@ -1,3 +1,4 @@
+import {prepareImageInput} from '@core/utils/image-input';
 import {computed, Injectable, signal} from '@angular/core';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {CentralHostError,newRequestId} from '@pulchra/standard-library/browser';
@@ -100,6 +101,8 @@ export class CommunitySoundbiteService {
     return {audio:audio.bytes,image};
   }
   async upload(name: string, audio: Uint8Array, image: File | null, token: number): Promise<void> {
+    this.current(token);
+    if (image) image = await prepareImageInput(image, 512);
     this.current(token);
     if (image && image.size > 2*1024*1024) throw new Error('Choose an image of at most 2 MB.');
     const host = centralHost(), scopeId = this.scope()!;

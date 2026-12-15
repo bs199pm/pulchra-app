@@ -87,7 +87,7 @@
       @if (adding()) {
         <div class="image-row">
           <label class="image-upload" [class.disabled]="busy()">
-            <input class="file-input" type="file" appNativeFileDialog aria-label="Image (optional)" accept="image/png,image/jpeg,image/gif,image/webp" (change)="selectImage($event)" [disabled]="busy()" />
+            <input class="file-input" type="file" appNativeFileDialog aria-label="Image (optional)" [attr.accept]="imageAccept" (change)="selectImage($event)" [disabled]="busy()" />
             <ng-icon name="lucideImagePlus" size="20px" aria-hidden="true" />
             <span class="file-copy"><strong>{{ image()?.name || 'Add an image' }}</strong><span>{{ image() ? 'Click to replace' : 'Optional' }}</span></span>
           </label>

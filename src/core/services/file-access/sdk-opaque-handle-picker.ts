@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, prepareImageInput} from '@core/utils/image-input';
 import {CommunityImageCropService} from '../community-image-crop';
 import {fileBase64} from '../browser-files';
 import {reportError} from '@core/services/report-error';
@@ -107,10 +108,11 @@ export class SdkOpaqueHandlePicker implements TrustedOpaqueHandlePicker {
 
   async pickAttachment(onProgress?: (progress: AttachmentPickProgress) => void, purpose?: 'channel-icon' | 'community-emoji' | 'report-image'): Promise<AttachmentPickResult> {
     return this.nativeDialogs.run(async () => {
-      const file = await this.selectFile(purpose ? 'image/*' : '');
+      let file = await this.selectFile(purpose ? IMAGE_INPUT_ACCEPT : '');
       if (!file) return {kind: 'cancelled'};
       onProgress?.({displayName:file.name});
       try {
+        if (purpose) file = await prepareImageInput(file);
         if (purpose === 'report-image') return {kind:'selected',declaredSize:String(file.size) as DecimalU64,displayName:file.name,mediaType:file.type,sourceFile:file};
         if (purpose === 'channel-icon' || purpose === 'community-emoji') {
           if (file.size > 2 * 1024 * 1024) return {kind: 'unavailable'};

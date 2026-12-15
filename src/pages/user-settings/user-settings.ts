@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {SETTINGS_SEARCH, type SettingResult, type SettingsTab} from './settings-search';
@@ -505,7 +506,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       contentBackground: controls.contentBackground.value.trim(),
     };
   });
-  readonly acceptedImageTypes = ACCEPTED_IMAGE_MIME_TYPES.join(',');
+  readonly acceptedImageTypes = IMAGE_INPUT_ACCEPT;
 
   constructor() {
     effect(onCleanup => {
@@ -698,6 +699,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   }
 
   clearAvatarImage(): void {
+    this.imageSelection.avatar++;
     this.avatarFile.set(null);
     this.replacePreviewUrl(this.avatarPreviewUrl, null);
     this.removeAvatarImage.set(true);
@@ -705,6 +707,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   }
 
   clearBackgroundImage(): void {
+    this.imageSelection.background++;
     this.backgroundFile.set(null);
     this.replacePreviewUrl(this.backgroundPreviewUrl, null);
     this.removeBackgroundImage.set(true);
@@ -1001,7 +1004,17 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     };
   }
 
+  private readonly imageSelection = {avatar: 0, background: 0};
+
   private async setImageFile(target: 'avatar' | 'background', file: File): Promise<void> {
+    const selection = ++this.imageSelection[target];
+    const session = this.api.sessionToken();
+    const current = () => !this.destroyed && selection === this.imageSelection[target] && session === this.api.sessionToken();
+    if (needsImagePreparation(file)) {
+      try { file = await prepareImageInput(file, target === 'background' ? 2560 : 2048); }
+      catch { if (current()) this.saveError.set('Could not prepare this photo.'); return; }
+      if (!current()) return;
+    }
     if (!ACCEPTED_IMAGE_MIME_TYPES.includes(file.type as typeof ACCEPTED_IMAGE_MIME_TYPES[number])) {
       this.saveError.set('Choose a supported image file.');
       return;
@@ -1012,14 +1025,13 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     }
 
     if (target === 'avatar') {
-      const session = this.api.sessionToken();
       try {
         const image = await this.imageCrop.prepare(file, 'profile');
-        if (!image || this.destroyed || session !== this.api.sessionToken()) return;
+        if (!image || !current()) return;
         file = new File([image], 'profile-picture.png', {type: image.type});
       } catch (error) {
         reportError(error, 'profile-picture-crop');
-        if (!this.destroyed) this.saveError.set('Could not prepare profile picture. Choose another image.');
+        if (current()) this.saveError.set('Could not prepare profile picture. Choose another image.');
         return;
       }
     }

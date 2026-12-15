@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, prepareImageInput} from '@core/utils/image-input';
 import {ManagementLoadRetry} from './management-load-retry';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
@@ -53,6 +54,7 @@ type RoleCell = TemplateRef<{$implicit: CellContext<typeof roleTableFeatures, Ro
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityRolesComponent {
+  readonly imageAccept = IMAGE_INPUT_ACCEPT;
   private readonly loadRetry = new ManagementLoadRetry();
   private readonly crop = inject(CommunityImageCropService);
   private readonly confirm = injectConfirmation();
@@ -87,11 +89,12 @@ export class CommunityRolesComponent {
   private iconEpoch = 0;
   protected async selectIcon(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
-    const file = input.files?.[0]; input.value = '';
+    let file = input.files?.[0]; input.value = '';
     if (!file || !this.editable() || this.busy() || this.pending()) return;
     const epoch = ++this.iconEpoch, account = accountTransition, scope = this.context.scope();
     this.iconBusy.set(true); this.iconError.set(null);
     try {
+      file = await prepareImageInput(file);
       if (!file.size || file.size > 2 * 1024 * 1024) throw new Error('Choose an image smaller than 2 MB.');
       const selected = await this.crop.role(file);
       if (!selected || this.destroyRef.destroyed || epoch !== this.iconEpoch || account !== accountTransition || scope !== this.context.scope()) return;

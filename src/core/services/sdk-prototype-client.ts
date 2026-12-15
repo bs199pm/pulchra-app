@@ -1,3 +1,4 @@
+import {IMAGE_INPUT_ACCEPT, imageInputType, prepareImageInput} from '@core/utils/image-input';
 import {centralInviteUri, parseCentralInvite, parseInviteLink, resolveCentralInvite} from './central-invite-uri';
 import {jsonByteLength} from '@core/services/sdk-json';
 import {reportError} from '@core/services/report-error';
@@ -377,10 +378,11 @@ export class SdkPrototypeClient implements PrototypeClient {
 
   async pickCommunityImage(kind: 'avatar' | 'banner', onPreparing?: () => void): Promise<CommunityImagePickResult> {
     const session=accountTransition;
-    const file=await this.selectFile('image/png,image/jpeg,image/gif,image/webp');
+    let file=await this.selectFile(IMAGE_INPUT_ACCEPT);
     if (!file) return {kind:'cancelled'};
-    if (!['image/png','image/jpeg','image/gif','image/webp'].includes(file.type)) return {kind:'unavailable'};
     try {
+      file=await prepareImageInput(file);
+      if (!imageInputType(file.name, file.type)) return {kind:'unavailable'};
       onPreparing?.();
       const limit=(kind==='avatar' ? 2 : 8)*1024*1024;
       if (file.size > limit) return {kind:'unavailable'};

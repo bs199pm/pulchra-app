@@ -1,34 +1,14 @@
+import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {injectConfirmation} from '@shared/components/confirmation/confirmation.service';
 import {computed, inject, signal, type Signal} from '@angular/core';
 import {ChannelService, type Channel, type UpdateChannelRequest} from '@core/services/channel.service';
-import {MediaService, ACCEPTED_IMAGE_MIME_TYPES, type AcceptedImageMimeType} from '@core/services/media.service';
+import {MediaService} from '@core/services/media.service';
 import {UserService} from '@core/services/user.service';
 import {CHANNEL_DESCRIPTION_MAX_LENGTH} from '@core/constants/channel.constants';
 import {reportError} from '@core/services/report-error';
 import type {UUIDv4} from '@core/types/id.types';
 import type {BrnDialogState} from '@spartan-ng/brain/dialog';
 import type {DirectMessageSettingsAction} from './channel-settings-tab/channel-settings-tab';
-
-const CHANNEL_ICON_EXTENSION_MIME_TYPES: Record<string, AcceptedImageMimeType> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.apng': 'image/apng',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.avif': 'image/avif',
-  '.bmp': 'image/bmp',
-  '.tif': 'image/tiff',
-  '.tiff': 'image/tiff',
-  '.heic': 'image/heic',
-  '.heif': 'image/heif',
-  '.ico': 'image/x-icon'
-};
-const CHANNEL_ICON_ACCEPT_TYPES = [
-  ...ACCEPTED_IMAGE_MIME_TYPES,
-  ...Object.keys(CHANNEL_ICON_EXTENSION_MIME_TYPES)
-].join(',');
 
 /** Settings state owned by one channel view, retained when its tab is hidden. */
 export class ChannelSettings {
@@ -52,6 +32,7 @@ export class ChannelSettings {
   }
 
   destroy(): void {
+    this.iconSelection++;
     this.clearIconPreview();
   }
 
@@ -92,7 +73,7 @@ export class ChannelSettings {
 
   readonly iconPreviewUrl = signal<string | undefined>(undefined);
 
-  readonly acceptedIconTypes = CHANNEL_ICON_ACCEPT_TYPES;
+  readonly acceptedIconTypes = IMAGE_INPUT_ACCEPT;
 
   readonly descriptionMaxLength = CHANNEL_DESCRIPTION_MAX_LENGTH;
 
@@ -244,6 +225,7 @@ export class ChannelSettings {
     }
 
     this.mediaIDDraft.set(null);
+    this.iconSelection++;
     this.pendingIconFile.set(undefined);
     this.clearIconPreview();
     this.clearMessages();
@@ -345,6 +327,7 @@ export class ChannelSettings {
   resetDraft(
     options: { clearChannelIconPreview: boolean } = { clearChannelIconPreview: true }
   ): void {
+    this.iconSelection++;
     this.nameDraft.set(undefined);
     this.descriptionDraft.set(undefined);
     this.callingEnabledDraft.set(undefined);
@@ -369,7 +352,9 @@ export class ChannelSettings {
     return this.channel()?.currentUserPermissions?.includes(permission) === true;
   }
 
-  private stageIcon(file: File | null | undefined): void {
+  private iconSelection = 0;
+
+  private async stageIcon(file: File | null | undefined): Promise<void> {
     if (!file) {
       return;
     }
@@ -377,13 +362,16 @@ export class ChannelSettings {
     this.error.set(undefined);
     this.notice.set(undefined);
 
+    const selection = ++this.iconSelection;
     try {
-      const uploadFile = this.toChannelIconUploadFile(file);
+      const uploadFile = needsImagePreparation(file) ? await prepareImageInput(file) : this.toChannelIconUploadFile(file);
 
+      if (selection !== this.iconSelection) return;
       this.pendingIconFile.set(uploadFile);
       this.setIconPreview(uploadFile);
       this.notice.set('Channel icon selected. Save changes to upload and apply it.');
     } catch (error) {reportError(error,'channel-settings');
+      if (selection !== this.iconSelection) return;
       this.pendingIconFile.set(undefined);
       this.clearIconPreview();
       this.error.set(this.toErrorMessage(error, 'Failed to select channel icon.'));
@@ -408,36 +396,8 @@ export class ChannelSettings {
   }
 
   private toChannelIconUploadFile(file: File): File {
-    const mimeType = file.type.trim().toLowerCase();
-
-    if ((ACCEPTED_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType)) {
-      return file;
-    }
-
-    if (mimeType && !mimeType.startsWith('image/') && mimeType !== 'application/octet-stream') {
-      throw new Error('Channel icon must be a supported image file.');
-    }
-
-    const inferredMimeType = this.inferChannelIconMimeType(file.name);
-
-    if (!inferredMimeType) {
-      throw new Error('Channel icon must be a supported image file.');
-    }
-
-    return new File([file], file.name, {
-      type: inferredMimeType,
-      lastModified: file.lastModified
-    });
-  }
-
-  private inferChannelIconMimeType(fileName: string): AcceptedImageMimeType | undefined {
-    const normalizedFileName = fileName.trim().toLowerCase();
-    const extension = Object.keys(CHANNEL_ICON_EXTENSION_MIME_TYPES)
-      .find(candidateExtension => normalizedFileName.endsWith(candidateExtension));
-
-    return extension
-      ? CHANNEL_ICON_EXTENSION_MIME_TYPES[extension]
-      : undefined;
+    if (!imageInputType(file.name, file.type)) throw new Error('Channel icon must be a supported image file.');
+    return file;
   }
 
   private setIconPreview(file: File): void {

@@ -126,7 +126,7 @@ export class CommunityBranding {
         } else {
           this.setCommunityImageProgress(kind, {
             phase: 'failed',
-            message: 'Choose a PNG, JPG, GIF or WebP within the size limit (2 MB profile picture, 8 MB banner).',
+            message: 'Choose a supported image within the size limit (2 MB profile picture, 8 MB banner).',
           });
         }
       } catch (caughtError) {reportError(caughtError,'community-branding:pick');

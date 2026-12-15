@@ -1,3 +1,4 @@
+import {ACCEPTED_IMAGE_MIME_TYPES, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {CentralHostError} from '@pulchra/standard-library/central';
@@ -20,23 +21,7 @@ import { EpochSecond } from '../types/datetime.types';
 import { UserID, UUIDv4, UUIDv7 } from '../types/id.types';
 import { toEpochSecond } from '../utils/datetime.utils';
 import { toUUID, toUUIDv4, toUUIDv7 } from '../utils/uuid.utils';
-import {prepareProfileImage} from '../utils/profile-image';
-
-export const ACCEPTED_IMAGE_MIME_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/apng',
-  'image/gif',
-  'image/webp',
-  'image/svg+xml',
-  'image/avif',
-  'image/bmp',
-  'image/tiff',
-  'image/heic',
-  'image/heif',
-  'image/x-icon',
-  'image/vnd.microsoft.icon'
-] as const;
+export {ACCEPTED_IMAGE_MIME_TYPES} from '../utils/image-input';
 
 export const ACCEPTED_VIDEO_MIME_TYPES = [
   'video/mp4',
@@ -185,6 +170,7 @@ export class MediaService implements OnDestroy {
     const current = () => { signal?.throwIfAborted(); if (session !== this.apiService.sessionToken()) throw Error('The upload account session changed.'); };
     current();
     if (file.size < 1 || file.size > MAX_MEDIA_FILE_SIZE_BYTES) throw Error('File exceeds the permitted size.');
+    if (needsImagePreparation(file)) { file = await this.prepareUploadFile(file); current(); }
     const stage = await host.file.stage({requestId, scopeId, filename: file.name, mimeType: file.type || 'application/octet-stream', plaintextBytes: file.size}, {signal});
     current();
     if (stage.cancelled) throw Error('Upload was cancelled.');
@@ -232,11 +218,11 @@ export class MediaService implements OnDestroy {
   private preparedImages = new WeakMap<File, Promise<File>>();
 
   prepareUploadFile(file: File): Promise<File> {
-    if (file.type !== 'image/svg+xml') return Promise.resolve(file);
+    if (!needsImagePreparation(file)) return Promise.resolve(file);
     const existing = this.preparedImages.get(file);
     if (existing) return existing;
     const generation = this.mediaAssetBatchGeneration;
-    const result = prepareProfileImage(file).then(prepared => {
+    const result = prepareImageInput(file, 2560).then(prepared => {
       if (generation !== this.mediaAssetBatchGeneration) throw new Error('The upload account session changed.');
       return prepared;
     }).catch(error => {reportError(error,'media.service.ts:183');
