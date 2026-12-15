@@ -17,6 +17,7 @@ export const SETTINGS_SEARCH: readonly SettingResult[] = [
   {tab:'theme', label:'Background image', selector:'#user-settings-form .theme-image-heading', keywords:'picture wallpaper position fit backing color'},
   {tab:'theme', label:'Background overlay', selector:'app-surface-editor[inputId="background-overlay"]', keywords:'shade tint opacity solid gradient'},
   {tab:'theme', label:'Content backdrop', selector:'app-surface-editor[inputId="content-background"]', keywords:'background surface opacity solid gradient'},
+  {tab:'privacy', label:'Message previews in notifications', selector:'#notification-previews', keywords:'desktop popup OS message text'},
   {tab:'privacy', label:'Direct messages', selector:'[aria-labelledby="dm-permission-label"]', keywords:'dm anyone followers nobody'},
   {tab:'privacy', label:'Profile chat', selector:'[aria-labelledby="profile-chat-permission-label"]', keywords:'messages audience'},
   {tab:'privacy', label:'Posts', selector:'[aria-labelledby="posts-permission-label"]', keywords:'audience followers visibility'},

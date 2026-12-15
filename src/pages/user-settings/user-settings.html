@@ -553,6 +553,10 @@
           
 
           <div [hidden]="activeTab() !== 'privacy'" class="settings-panel">
+            @if (activeTab() === 'privacy') {
+              <app-notification-preview-setting />
+              <hlm-separator />
+            }
             <div class="permission-group permission-group--audience" role="group" aria-labelledby="dm-permission-label">
               <div class="permission-copy">
                 <h3 id="dm-permission-label">Direct messages</h3>

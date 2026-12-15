@@ -121,6 +121,29 @@ describe('emoji-only message size', () => {
 });
 
 describe('Profile chat markdown', () => {
+  it('renders and opens a visible scope channel mention and hides it when access is removed', async () => {
+    const channelID = 'scope_' + 'b'.repeat(51) + 'a';
+    const channels = signal([{channelID, name: 'feet', permissions: 1}]);
+    TestBed.configureTestingModule({providers: [provideRouter([]),
+      {provide: MessageBoardService, useValue: {boardChannels: channels}},
+      {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
+    ]});
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(MarkdownRendererComponent);
+    fixture.componentRef.setInput('markdown', `look <#${channelID}>`);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toBe('look #feet');
+    root.querySelector<HTMLElement>('[data-channel-id]')!.click();
+    expect(navigate).toHaveBeenCalledWith(['/message-boards'], expect.objectContaining({
+      queryParams: {selectedChannelID: channelID, selectedMessageID: null, channelTab: 'messages'},
+    }));
+    channels.update(rows => rows.map(channel => ({...channel, permissions: 0})));
+    await fixture.whenStable();
+    expect(root.textContent).toBe('look #private channel');
+    expect(root.querySelector('[data-channel-id]')).toBeNull();
+  });
+
   it('resolves community mentions and opens the mapped account or authorized channel by mouse and keyboard', async () => {
     const identity = 'a'.repeat(64);
     const userID = `profile05_${identity}`;

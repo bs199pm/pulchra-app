@@ -307,10 +307,11 @@ export class MarkdownRendererComponent {
 
       event.preventDefault();
       event.stopPropagation();
-      void this.router.navigate([mentionedChannelID.startsWith('channel05_') ? '/message-boards' : '/a/home'], {
+      const board = isCommunityChannelID(mentionedChannelID);
+      void this.router.navigate([board ? '/message-boards' : '/a/home'], {
         queryParams: {
           selectedChannelID: mentionedChannelID,
-          ...(mentionedChannelID.startsWith('channel05_') ? {selectedMessageID: null} : {}),
+          ...(board ? {selectedMessageID: null} : {}),
           channelTab: 'messages'
         },
         queryParamsHandling: 'merge'
@@ -371,8 +372,8 @@ export class MarkdownRendererComponent {
   }
 
   private accessibleBoardChannel(channelID: string): Channel | BoardChannel | undefined {
-    if (channelID.startsWith('channel05_')) return this.boards.boardChannels()
-      .find(channel => channel.channelID === channelID && ((channel.permissions ?? 1) & 1) !== 0);
+    if (isCommunityChannelID(channelID)) return this.boards.boardChannels()
+      .find(channel => channel.channelID === channelID && !channel.internal && ((channel.permissions ?? 1) & 1) !== 0);
     let channel: Channel | undefined;
 
     try {
@@ -383,6 +384,10 @@ export class MarkdownRendererComponent {
 
     return channel?.kind === 'board' ? channel : undefined;
   }
+}
+
+function isCommunityChannelID(id: string): boolean {
+  return id.startsWith('scope_') || id.startsWith('channel05_');
 }
 
 function decodeFormattedText(value: string): string {

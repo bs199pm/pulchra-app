@@ -1,3 +1,4 @@
+import {NotificationPreviewSetting} from './notification-preview-setting';
 import {IMAGE_INPUT_ACCEPT, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
@@ -135,6 +136,7 @@ function themeColorValidator(): ValidatorFn {
   styleUrls: ['./user-settings.css', './user-settings.desktop.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NotificationPreviewSetting,
     HlmInputGroupImports,
     GradientEditorComponent,
     SurfaceEditorComponent,
