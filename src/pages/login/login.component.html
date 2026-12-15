@@ -44,7 +44,7 @@
         @if (pendingMfa(); as enrollment) {
           <header class="account-heading">
             <h1 id="account-title">Verify your account</h1>
-            <p>Enter the current six-digit code from the authenticator you just configured.</p>
+            <p>Add the manual key to your authenticator as a time-based account. Select SHA-256, six digits, and a 30-second period. Then enter the current code.</p>
           </header>
 
           <form class="account-form" (ngSubmit)="completeMfaEnrollment()" novalidate>
@@ -79,7 +79,7 @@
                 </brn-input-otp>
               </div>
             </div>
-            <button hlmBtn size="lg" type="submit" [disabled]="authenticationBusy()">
+            <button hlmBtn size="lg" type="submit" [disabled]="authenticationBusy() || mfaCode().length !== 6">
               @if (authenticationBusy()) {
                 <hlm-spinner aria-hidden="true" />
               }
@@ -218,9 +218,10 @@
             <section class="focus-unlock-options" aria-labelledby="focus-unlock-heading">
               <div class="focus-unlock-heading">
                 <h2 id="focus-unlock-heading">Unlock after switching windows (optional)</h2>
-                <p>To skip this step, leave both options off and select <strong>Create Account</strong>. Your session will unlock automatically when you return.</p>
+                <p>To skip this step, leave optional unlock methods off and select <strong>Create Account</strong>. Your session will unlock automatically when you return.</p>
               </div>
 
+              @if (windowsDesktop) {
               <div hlmField orientation="horizontal" class="authentication-check">
                 <hlm-checkbox
                   inputId="enable-windows-hello"
@@ -249,6 +250,7 @@
                 </div>
               </div>
 
+              }
               <div hlmField orientation="horizontal" class="authentication-check">
                 <hlm-checkbox
                   inputId="enable-focus-pin"
@@ -260,7 +262,7 @@
                 <div hlmFieldContent>
                   <label hlmFieldLabel for="enable-focus-pin">Use a Pulchra PIN</label>
                   <p hlmFieldDescription>
-                    Use 4–12 digits. If Windows Hello is also enabled, the PIN is your fallback.
+                    Use 4–12 digits. @if (windowsDesktop) { If Windows Hello is also enabled, the PIN is your fallback. }
                   </p>
                 </div>
               </div>

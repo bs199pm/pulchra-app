@@ -28,6 +28,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly success = signal('');
+  readonly windowsDesktop = window.pulchraDesktop?.platform === 'win32';
   readonly helloAvailable = signal(false);
   readonly action = signal<SecurityAction | null>(null);
   readonly verifying = signal<SecurityAction | null>(null);
@@ -55,7 +56,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     this.busy.set(true); this.error.set('');
     try {
       this.status.set(await this.security.status());
-      this.helloAvailable.set((await this.authentication.windowsHelloAvailability()).kind === 'available');
+      this.helloAvailable.set(this.windowsDesktop && (await this.authentication.windowsHelloAvailability()).kind === 'available');
     } catch { this.error.set('Security settings could not be loaded. Please try again.'); }
     finally { this.busy.set(false); }
   }

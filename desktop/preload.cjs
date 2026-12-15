@@ -24,6 +24,7 @@ const subscribe=(name,receive)=>{
   ipcRenderer.on(name,listener);return ()=>ipcRenderer.removeListener(name,listener);
 };
 contextBridge.exposeInMainWorld('pulchraDesktop',{
+  platform:process.platform,
   server:ipcRenderer.sendSync('desktop:server'),
   currentServer:()=>ipcRenderer.sendSync('desktop:server'),
   currentHost:()=>({endpoint:ipcRenderer.sendSync('desktop:host-origin'),token:ipcRenderer.sendSync('desktop:host-token')}),

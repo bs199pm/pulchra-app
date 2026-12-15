@@ -1,6 +1,7 @@
 import {TestBed} from '@angular/core/testing';
-import {Component, input} from '@angular/core';
-import {provideRouter} from '@angular/router';
+import {Component, inject, input} from '@angular/core';
+import {NgTemplateOutlet} from '@angular/common';
+import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {UserService} from '@core/services/user.service';
 import {ApiService} from '@core/services/api.service';
@@ -11,15 +12,25 @@ import {PresenceService} from '@core/services/presence.service';
 import {AccountPresenceService} from '@core/services/account-presence.service';
 import {ChannelListComponent} from '@shared/components/channel-list/channel-list';
 import {MessagesComponent} from './messages';
+import {HeaderContent} from '@shared/layout/header/header-content.service';
+import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
+import {CommunityNavigation} from '@core/services/community-navigation';
+import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 
 @Component({selector: 'channel-list', template: ''})
 class EmptyChannelList { readonly kind = input<string>(); }
 
-it('opens the DM starter with the mini profile recipient selected', async () => {
+@Component({imports:[NgTemplateOutlet], template:'<header><ng-container [ngTemplateOutlet]="content.search()" /></header>'})
+class SearchHeader { readonly content = inject(HeaderContent); }
+
+it('opens the DM starter with the selected recipient and supports discovery from the header', async () => {
   const recipient = 'pid_' + 'b'.repeat(51) + 'a';
   const getUserProfile = vi.fn().mockResolvedValue({userID: recipient, displayName: 'Alice', username: 'alice'});
   TestBed.configureTestingModule({providers: [
-    provideRouter([{path: 'a/dm', component: MessagesComponent}]),
+    provideRouter([{path: 'a/dm', component: MessagesComponent}, {path:'community-hub', children:[]}]),
+    {provide: PrototypeCoordinator, useValue: {busy:()=>false, publicSearchBusy:()=>false, communities:()=>[]}},
+    {provide: CommunityNavigation, useValue: {}},
+    {provide: PROTOTYPE_CLIENT, useValue: {}},
     {provide: ApiService, useValue: {sessionToken: () => undefined}},
     {provide: LoginService, useValue: {authenticated: () => false}},
     {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
@@ -35,4 +46,14 @@ it('opens the DM starter with the mini profile recipient selected', async () => 
   expect(getUserProfile).toHaveBeenCalledWith(recipient);
   expect(harness.routeNativeElement?.querySelector('button[aria-label="Remove Alice"]')).toBeTruthy();
   expect(harness.routeNativeElement?.querySelector('.messages-new-dm-selection-row')?.textContent).toContain('Alice');
+  const header = TestBed.createComponent(SearchHeader);
+  await header.whenStable();
+  const search = header.nativeElement.querySelector('header input') as HTMLInputElement;
+  expect(search.placeholder).toBe('Search people, communities, or a Pulchra link');
+  search.value = 'gardening';
+  search.dispatchEvent(new Event('input'));
+  search.form!.dispatchEvent(new Event('submit', {cancelable:true}));
+  await header.whenStable();
+  expect(TestBed.inject(Router).url).toBe('/community-hub?q=gardening');
+  expect(TestBed.inject(HeaderContent).search()).toBeNull();
 });

@@ -149,7 +149,7 @@ export class LoginPage {
       this.enrollmentStep.set('credentials');
       this.accountCheckFailed.set(false);
       if(this.authenticationStatus()?.kind==='enrollment_required'){
-        this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(()=>({kind:'unavailable'} as const)));
+        if (this.windowsDesktop) this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(()=>({kind:'unavailable'} as const)));
       }else{
         this.authenticationStatus.set({kind:'ready'});
       }
@@ -191,6 +191,7 @@ export class LoginPage {
   protected readonly mfaCode = signal('');
   protected readonly mfaRequired = signal(false);
   protected readonly enableMfa = signal(false);
+  protected readonly windowsDesktop = window.pulchraDesktop?.platform === 'win32';
   protected readonly windowsHelloAvailability = signal<WindowsHelloAvailability | null>(null);
   protected readonly enableWindowsHello = signal(false);
   protected readonly enableFocusPin = signal(false);
@@ -361,7 +362,7 @@ export class LoginPage {
     this.mfaRequired.set(false);
     this.enrollmentStep.set('credentials');
     this.authenticationStatus.set({kind: 'enrollment_required'});
-    this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(() => ({kind: 'unavailable'} as const)));
+    if (this.windowsDesktop) this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(() => ({kind: 'unavailable'} as const)));
   }
 
   protected async useExistingAccount(): Promise<void> {
@@ -432,7 +433,7 @@ export class LoginPage {
         username,
         passphrase,
         this.enableMfa(),
-        this.enableWindowsHello(),
+        this.windowsDesktop && this.enableWindowsHello(),
         this.enableFocusPin() ? this.focusPin() : null,
       );
       this.passphrase.set('');
@@ -515,7 +516,7 @@ export class LoginPage {
     try {
       const status = await this.authentication.status();
       this.authenticationStatus.set(status);
-      if (status.kind === 'enrollment_required') {
+      if (this.windowsDesktop && status.kind === 'enrollment_required') {
         try {
           this.windowsHelloAvailability.set(
             await this.authentication.windowsHelloAvailability(),
@@ -560,10 +561,10 @@ export function authenticationSetupFailureCopy(error: unknown): {
       description: 'Try again, or turn off Windows Hello to create the account without it.',
     };
   }
-  if (error.fieldPath === 'account_setup') {
+  if (error.fieldPath === 'account_setup' || error.code === 'unauthorized') {
     return {
-      title: 'The local credential state rejected this account setup.',
-      description: 'Return to sign in, start account creation again, and retry.',
+      title: 'Account registration could not finish.',
+      description: 'Check the selected server. If you already started setup on this device, try signing in with the same username and password.',
     };
   }
   if (error.displayCode === 'invalid_request') {

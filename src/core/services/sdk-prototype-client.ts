@@ -138,21 +138,27 @@ export class SdkPrototypeClient implements PrototypeClient {
     }
 
     const metadata=row.kind==='community'&&row.name!==null&&row.description!=null&&row.createdAtUnixMs!=null?row:await host.community.get(scope);
-    let summary=await host.community.summary(scope);
-    // One existing bounded host receive operation can hydrate a new scope.
-    // Unknown child unread counts do not block account/community navigation.
-    // Preserve null until verified channel history supplies the aggregate.
-    if(summary.brandingState!=='available'){await host.message.sync(scope);summary=await host.community.summary(scope);}
     if(metadata.kind!=='community'||metadata.status!=='accepted'||metadata.name==null||metadata.description==null||metadata.createdAtUnixMs==null||
-      (metadata.visibility!=='private'&&metadata.visibility!=='public')||summary.brandingState!=='available'||
-      summary.hasAvatar==null||summary.hasBanner==null||summary.brandingRevision==null){throw new PrototypeBoundaryError('unavailable');}
-    if(!boundedString(metadata.name,128)||!boundedString(metadata.description,2048,true)||!safeUnsigned(metadata.createdAtUnixMs)||
-      !safeUnsigned(summary.memberCount)||
-      (summary.unreadState==='pending'?summary.unreadCount!==null:!safeUnsigned(summary.unreadCount)||summary.unreadCount!>100)){throw new PrototypeBoundaryError('unavailable');}
+      (metadata.visibility!=='private'&&metadata.visibility!=='public')||!boundedString(metadata.name,128)||
+      !boundedString(metadata.description,2048,true)||!safeUnsigned(metadata.createdAtUnixMs))throw new PrototypeBoundaryError('unavailable');
+
+    // Membership comes from the authenticated catalog. A failed aggregate read
+    // can leave the counts unknown while the community and its appearance are available.
+    const readSummary=()=>host.community.summary(scope).catch((error:unknown)=>{
+      const status=(error as {status?:number}|null)?.status;
+      if(status===403 || status===429 || (status!==undefined && status>=500))return null;
+      throw error;
+    });
+    let summary=await readSummary();
+    if(summary && summary.brandingState!=='available'){await host.message.sync(scope);summary=await readSummary();}
+    if(summary && (summary.brandingState!=='available'||summary.hasAvatar==null||summary.hasBanner==null||summary.brandingRevision==null||
+      !safeUnsigned(summary.memberCount)||(summary.unreadState==='pending'?summary.unreadCount!==null:!safeUnsigned(summary.unreadCount)||summary.unreadCount!>100))){
+      throw new PrototypeBoundaryError('unavailable');
+    }
     const appearance=await this.readAppearance(scope);
     return {community_id:scope,network_id:scope,community_name:appearance.details.name,description:appearance.details.description,
       created_at_unix_ms:metadata.createdAtUnixMs,visibility:metadata.visibility,has_avatar:appearance.details.avatarFileId!==null,has_banner:appearance.details.bannerFileId!==null,
-      branding_revision:appearance.brandingRevision,can_edit_branding:appearance.canManage,theme_color:appearance.details.themeColor,member_count:summary.memberCount,unread_count:summary.unreadCount??null,
+      branding_revision:appearance.brandingRevision,can_edit_branding:appearance.canManage,theme_color:appearance.details.themeColor,member_count:summary?.memberCount??null,unread_count:summary?.unreadCount??null,
       admission_state:'active',active:scope===selected};
   }
 

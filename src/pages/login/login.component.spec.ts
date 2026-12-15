@@ -459,7 +459,9 @@ describe('LoginPage', () => {
     expect(getComputedStyle(onboarding!).boxShadow).toBe('none');
   });
 
-  it('configures optional Windows Hello and PIN focus unlock during account creation', async () => {
+  for (const platform of ['linux', 'darwin', 'win32']) it(`creates an account with the unlock options available on ${platform}`, async ({onTestFinished}) => {
+    vi.stubGlobal('pulchraDesktop', {...window.pulchraDesktop, platform});
+    onTestFinished(() => { vi.unstubAllGlobals(); });
     prototype.showFirstAccountSetup();
     const fixture = TestBed.createComponent(LoginPage);
     fixture.detectChanges();
@@ -485,7 +487,8 @@ describe('LoginPage', () => {
     clickButton(root, 'Continue');
     await fixture.whenStable();
     expect(root.textContent).toContain('Unlock after switching windows');
-    expect(root.textContent).toContain('PIN is your fallback');
+    expect(root.textContent?.includes('Windows Hello')).toBe(platform === 'win32');
+    expect(root.querySelector('#enable-windows-hello') !== null).toBe(platform === 'win32');
     controls.enableWindowsHello.set(true);
     controls.enableFocusPin.set(true);
     controls.focusPin.set('2468');
@@ -499,7 +502,7 @@ describe('LoginPage', () => {
         username: 'HelloUser',
         passphrase: 'Correct horse battery staple 2!',
         enableMfa: false,
-        enableWindowsHello: true,
+        enableWindowsHello: platform === 'win32',
         focusPin: '2468',
       },
     ]);
@@ -621,6 +624,7 @@ describe('LoginPage', () => {
   });
 
   it('translates bounded enrollment failures into specific recovery guidance', () => {
+    expect(authenticationSetupFailureCopy(new AuthenticationBoundaryError('unauthorized')).description).toContain('try signing in');
     expect(authenticationSetupFailureCopy(
       new AuthenticationBoundaryError('internal', 'resource_unavailable'),
     )).toEqual({

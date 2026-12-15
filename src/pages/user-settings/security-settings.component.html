@@ -61,9 +61,9 @@
             <input hlmInput id="security-pin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Enter a 4–12 digit PIN" [formField]="form.pin" />
             <p>Enter 4–12 digits. Re-enter your existing PIN to keep it, or enter a new one.</p>
           }
-          @if (helloAvailable() || status()!.windows_hello) {
+          @if (windowsDesktop && (helloAvailable() || status()!.windows_hello)) {
             <label class="check"><input type="checkbox" [formField]="form.hello" /> Use Windows Hello</label>
-          } @else { <p>Windows Hello is not available here. Configure it in Windows and use the desktop app to enable it.</p> }
+          } @else if (windowsDesktop) { <p>Windows Hello is not available here. Configure it in Windows and use the desktop app to enable it.</p> }
           <p>Your password and MFA still protect full sign-in. Unchecking an option removes that focus-unlock method.</p>
         } @else if (status()!.mfa_enabled) { <p>After disabling MFA, sign-in will require only your password.</p> }
       </fieldset>
@@ -95,7 +95,7 @@
     <div class="security-copy">
       <h3 id="security-focus-label">Focus unlock</h3>
       <p hlmFieldDescription>Choose how to unlock when returning to the app.</p>
-      <p hlmFieldDescription>PIN: {{ status()!.pin ? 'Enabled' : 'Not enabled' }} &middot; Windows Hello: {{ status()!.windows_hello ? 'Enabled' : 'Not enabled' }}</p>
+      <p hlmFieldDescription>PIN: {{ status()!.pin ? 'Enabled' : 'Not enabled' }} @if (windowsDesktop) { &middot; Windows Hello: {{ status()!.windows_hello ? 'Enabled' : 'Not enabled' }} }</p>
     </div>
     <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="edit('focus')">Configure focus unlock</button>
   </section>

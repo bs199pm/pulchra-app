@@ -8,7 +8,9 @@ import {
   inject,
   OnDestroy,
   signal,
-  untracked
+  TemplateRef,
+  untracked,
+  viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -48,6 +50,8 @@ import { ChannelListComponent } from '@shared/components/channel-list/channel-li
 import { MentionUserSearchComponent } from '@shared/components/mention-user-search/mention-user-search';
 import { UserDisplayComponent } from '@shared/components/user-display/user-display';
 import { SidebarSwipe } from '@core/directives/sidebar-swipe';
+import { DiscoverySearch } from '@shared/components/discovery-search/discovery-search';
+import { HeaderContent } from '@shared/layout/header/header-content.service';
 
 const SELECTED_CHANNEL_ID_QUERY_PARAM = 'selectedChannelID';
 const CHANNEL_TAB_QUERY_PARAM = 'channelTab';
@@ -59,6 +63,7 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
   styleUrl: './messages.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    DiscoverySearch,
     ChannelDisplayComponent,
     ChannelListComponent,
     MentionUserSearchComponent,
@@ -80,6 +85,11 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
   })]
 })
 export class MessagesComponent implements OnDestroy {
+  private readonly headerContent = inject(HeaderContent);
+  private readonly searchTemplate = viewChild.required<TemplateRef<unknown>>('messageHeaderSearch');
+  protected openPublicSearch(query: string): void {
+    void this.router.navigate(['/community-hub'], {queryParams: {q: query}});
+  }
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private disposed = false;
@@ -129,6 +139,13 @@ export class MessagesComponent implements OnDestroy {
   private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
 
   constructor() {
+    effect(onCleanup => {
+      const template = this.searchTemplate();
+      this.headerContent.search.set(template);
+      onCleanup(() => {
+        if (this.headerContent.search() === template) this.headerContent.search.set(null);
+      });
+    });
     effect(() => {
       const session = this.api.sessionToken();
       if (this.login.authenticated()) untracked(() => { void this.loadInbox(session); });

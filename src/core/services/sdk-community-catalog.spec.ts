@@ -64,6 +64,11 @@ describe('central community catalog pending counts',()=>{
    expect((await client.listCommunities()).some(row=>row.active)).toBe(false);
    expect(selection).toHaveBeenCalledOnce();
  });
+ it('keeps the owner in their selected community when its summary request is rejected',async()=>{
+   summary.mockRejectedValueOnce(Object.assign(new Error('Local host operation failed (rejected).'),{status:403}));
+   const [card]=await TestBed.inject(PROTOTYPE_CLIENT).listCommunities();
+   expect(card).toMatchObject({network_id:scope,community_name:'Community',admission_state:'active',active:true,member_count:null,unread_count:null});
+ });
  it('uses the real count when history catches up',async()=>{
    const client=TestBed.inject(PROTOTYPE_CLIENT);expect((await client.listCommunities())[0].unread_count).toBeNull();
    summary.mockResolvedValue({...pending,unreadState:'available',unreadCount:4});

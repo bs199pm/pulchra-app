@@ -776,7 +776,10 @@ export class UserService implements OnDestroy {
         }
         if (generation !== this.cacheGeneration) return null;
         snapshot = await host.account.profile();
-        if (generation !== this.cacheGeneration || snapshot.identityId !== own.identityId) return null;
+        if (generation !== this.cacheGeneration) return null;
+        if (snapshot.identityId !== own.identityId || snapshot.phase !== 'published') {
+          throw new Error('Your public profile has not finished publishing.');
+        }
       }
       const publicProfile=snapshot.phase==='published'?snapshot.profile:null;
       if(snapshot.phase==='published'&&(!publicProfile||!publicProfile.keyBindingVerified||publicProfile.identityId!==own.identityId))throw new Error('Invalid own public profile.');

@@ -1,3 +1,6 @@
+<ng-template #messageHeaderSearch>
+  <app-discovery-search (publicSearch)="openPublicSearch($event)" />
+</ng-template>
 <hlm-sidebar-wrapper>
     <hlm-sidebar collapsible="offcanvas" translucentBackground aria-label="Direct messages">
         <div hlmSidebarHeader>

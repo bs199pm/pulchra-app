@@ -25,9 +25,10 @@ describe('central own profile presentation',()=>{
   const service=setup({phase:'not_enrolled',username:'local_owner',identityId:null,registeredAtUnixMs:null,profile:null,avatarState:'unknown'});
   expect(await service.loadMyUser()).toBeNull();expect(service.myUserError()).toBeNull();
  });
- it('presents unpublished local name with actual central registration time',async()=>{
+ it('keeps an unsuccessful initial publication retryable',async()=>{
   const service=setup({phase:'unpublished',username:'local_owner',identityId:identity,registeredAtUnixMs:1700000000123,profile:null,avatarState:'absent'});
-  expect(await service.loadMyUser()).toMatchObject({userID:identity,username:'local_owner',displayName:'local_owner',creationTimestamp:1700000000,profilePicture:{backgroundColor:'#0f766e'}});
+  expect(await service.loadMyUser()).toBeNull();
+  expect(service.myUserError()).toContain('publishing');
  });
  it('uses the verified published identity rather than the device-local label',async()=>{
   const profile={identityId:identity,deviceId:'pdev_'+'a'.repeat(52),username:'public_owner',displayName:'Public Owner',bio:'Profile bio',revision:'1',listed:false,keyBindingVerified:true,authorization:'requires_server_operation'};

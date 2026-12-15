@@ -1,7 +1,8 @@
-import {ChangeDetectionStrategy, Component, computed, inject, OnInit, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmFieldImports} from '@spartan-ng/helm/field';
 import {HlmSwitchImports} from '@spartan-ng/helm/switch';
+import {COMMUNITY_CATALOG_HOST} from '@core/services/sdk-prototype-client';
 import {ApiService} from '@core/services/api.service';
 import {NsfwWarningPreferencesService} from '@core/services/nsfw-warning-preferences.service';
 
@@ -79,7 +80,6 @@ interface WarningCommunity {
       }
       @if (loadError() || (!loading() && unavailable().length)) {
         <p role="alert" class="text-sm text-muted-foreground">Some saved channels couldn't be identified. They may be unavailable or belong to a community you've left.</p>
-        <button hlmBtn type="button" variant="outline" (click)="loadChannels()" [disabled]="loading()">Retry loading channels</button>
       }
       @if (!loading() && unavailable().length) {
         <details class="rounded-lg border border-border p-4">
@@ -103,6 +103,10 @@ interface WarningCommunity {
 })
 export class ContentWarningSettingsComponent implements OnInit {
   readonly preferences = inject(NsfwWarningPreferencesService);
+  private readonly host = inject(COMMUNITY_CATALOG_HOST);
+  private readonly destroyRef = inject(DestroyRef);
+  private retryDelay = 2000;
+  private retryTimer?: number;
   private readonly api = inject(ApiService);
   private readonly catalog = signal<{session: string; communities: WarningCommunity[]} | null>(null);
   readonly loading = signal(false);
@@ -120,22 +124,54 @@ export class ContentWarningSettingsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => window.clearTimeout(this.retryTimer));
     void this.loadChannels();
   }
 
   async loadChannels(): Promise<void> {
     if (this.loading()) return;
+    const session = this.api.sessionToken();
+    const current = () => !this.destroyRef.destroyed && session === this.api.sessionToken();
     this.loading.set(true);
     this.loadError.set(false);
     try {
-      if (!await this.preferences.load() || !this.preferences.preferences().channelIDs.length) return;
-      const session = this.api.sessionToken();
-      const result = await this.api.get<{communities: WarningCommunity[]}>('/users/me/preferences/nsfw-warnings/channels');
-      if (session === this.api.sessionToken()) this.catalog.set({session, communities: result.communities});
-    } catch {
-      this.loadError.set(true);
+      if (!await this.preferences.load() || !current() || !this.preferences.preferences().channelIDs.length) return;
+      const remaining = new Set(this.preferences.preferences().channelIDs);
+      const host = this.host();
+      const {communities} = await host.community.list();
+      const groups: WarningCommunity[] = [];
+      for (const community of communities) {
+        if (!current() || !remaining.size) break;
+        if (community.kind !== 'community' || community.status !== 'accepted' || !community.name) continue;
+        const channels: WarningCommunity['channels'] = [];
+        let after = 0;
+        try {
+          while (current() && remaining.size) {
+            const page = await host.channel.list({parentScopeId: community.scopeId, after});
+            for (const channel of page.channels) {
+              if (channel.keyStatus === 'available' && remaining.delete(channel.scopeId)) {
+                channels.push({channelID: channel.scopeId, name: channel.name});
+              }
+            }
+            if (!page.hasMore) break;
+            if (page.next <= after) throw new Error('Channel catalog cursor did not advance.');
+            after = page.next;
+          }
+        } catch (error) {
+          if (current() && (error as {status?: number})?.status !== 403) this.loadError.set(true);
+        }
+        if (channels.length) groups.push({communityID: community.scopeId, name: community.name, channels});
+      }
+      if (current()) this.catalog.set({session, communities: groups});
+    } catch (error) {
+      if (current() && (error as {status?: number})?.status !== 403) this.loadError.set(true);
     } finally {
       this.loading.set(false);
+      if (current() && this.loadError() && this.unavailable().length) {
+        window.clearTimeout(this.retryTimer);
+        this.retryTimer = window.setTimeout(() => { if (current()) void this.loadChannels(); }, this.retryDelay);
+        this.retryDelay = Math.min(this.retryDelay * 2, 30000);
+      }
     }
   }
 }

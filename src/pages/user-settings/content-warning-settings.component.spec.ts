@@ -1,24 +1,30 @@
 import {TestBed} from '@angular/core/testing';
 import {Subject} from 'rxjs';
+import {COMMUNITY_CATALOG_HOST} from '@core/services/sdk-prototype-client';
 import {ApiService} from '@core/services/api.service';
 import {NsfwWarningPreferencesService} from '@core/services/nsfw-warning-preferences.service';
 import {ContentWarningSettingsComponent} from './content-warning-settings.component';
 
-const first = `channel05_${'a'.repeat(64)}`;
-const saved = `channel05_${'b'.repeat(64)}`;
+const first = `scope_${'a'.repeat(52)}`;
+const saved = `scope_${'b'.repeat(51)}a`;
 describe('content warning settings', () => {
   it('groups same-named channels by community and restores only the chosen warning', async () => {
     const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
-      get: vi.fn().mockImplementation(async (path: string) => path.endsWith('/channels') ? {communities: [
-        {communityID: 'art', name: 'Art community', channels: [{channelID: first, name: 'Artwork'}]},
-        {communityID: 'photos', name: 'Photography community', channels: [{channelID: saved, name: 'Artwork'}]},
-      ]} : {disableAll: false, channelIDs: [first, saved]}), put: vi.fn().mockResolvedValue({})};
-    TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api}]});
+      get: vi.fn().mockResolvedValue({disableAll: false, channelIDs: [first, saved]}), put: vi.fn().mockResolvedValue({})};
+    const host = {community: {list: async () => ({communities:['art','blocked','photos'].map(id => ({
+      scopeId:id, kind:'community', status:'accepted', name:id === 'art' ? 'Art community' : 'Photography community'
+    }))})}, channel: {list: async ({parentScopeId,after}: {parentScopeId:string;after:number}) => {
+      if (parentScopeId === 'blocked') throw Object.assign(new Error('Access denied'), {status:403});
+      if (parentScopeId === 'photos' && after === 0) return {channels:[],next:1,hasMore:true};
+      return {channels:[{scopeId:parentScopeId === 'art' ? first : saved, keyStatus:'available',name:'Artwork'}],hasMore:false};
+    }}};
+    TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api},{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
     const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const preferences = TestBed.inject(NsfwWarningPreferencesService);
     await vi.waitFor(() => expect(root.querySelectorAll('details')).toHaveLength(2));
+    expect(api.get.mock.calls).toEqual([['/users/me/preferences/nsfw-warnings']]);
     expect(root.querySelectorAll('summary')[0].textContent).toContain('Art community');
     expect(root.querySelectorAll('summary')[1].textContent).toContain('Photography community');
     expect(root.querySelectorAll('details[open]')).toHaveLength(0);
@@ -52,19 +58,38 @@ describe('content warning settings', () => {
     expect(root.textContent).toContain("No channel exceptions.");
   });
 
+  it('can restore a warning when its community rejects the channel lookup', async () => {
+    const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
+      get: vi.fn().mockResolvedValue({disableAll:false, channelIDs:[saved]}), put: vi.fn().mockResolvedValue({})};
+    const host = {community:{list:async () => ({communities:[{scopeId:'photos', kind:'community', status:'accepted', name:'Photos'}]})},
+      channel:{list:vi.fn().mockRejectedValue(Object.assign(new Error('Access denied'), {status:403}))}};
+    TestBed.configureTestingModule({providers:[{provide:ApiService, useValue:api}, {provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
+    const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => expect(root.querySelector('details')).toBeTruthy());
+    const details = root.querySelector('details')!;
+    expect(details.textContent).toContain('Unavailable channels (1)');
+    details.open = true;
+    details.querySelector('button')!.click();
+    await fixture.whenStable();
+    expect(api.put).toHaveBeenCalledWith('/users/me/preferences/nsfw-warnings',{disableAll:false,channelIDs:[]});
+    expect(root.textContent).toContain('No channel exceptions.');
+  });
+
   it('keeps unresolved exceptions available and retries the community lookup', async () => {
     const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
-      get: vi.fn().mockResolvedValueOnce({disableAll: false, channelIDs: [saved]})
-        .mockRejectedValueOnce(new Error('unavailable'))
-        .mockResolvedValueOnce({communities: [{communityID: 'photos', name: 'Photography community',
-          channels: [{channelID: saved, name: 'Photos'}]}]}), put: vi.fn().mockResolvedValue({})};
-    TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api}]});
+      get: vi.fn().mockResolvedValue({disableAll: false, channelIDs: [saved]}), put: vi.fn().mockResolvedValue({})};
+    const host = {community:{list:vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({
+      communities:[{scopeId:'photos',kind:'community',status:'accepted',name:'Photography community'}]
+    })},channel:{list:async () => ({channels:[{scopeId:saved,keyStatus:'available',name:'Photos'}],hasMore:false})}};
+    TestBed.configureTestingModule({providers: [{provide: ApiService, useValue: api},{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
     const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     await vi.waitFor(() => expect(root.querySelector('summary')?.textContent).toContain('Unavailable channels (1)'));
     expect(root.textContent).toContain(saved);
-    await fixture.componentInstance.loadChannels();
+    await vi.waitFor(() => expect(host.community.list).toHaveBeenCalledTimes(2), {timeout:5000});
     await fixture.whenStable();
     expect(root.querySelector('summary')?.textContent).toContain('Photography community');
     expect(root.textContent).not.toContain('Unavailable channels');

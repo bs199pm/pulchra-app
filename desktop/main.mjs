@@ -296,7 +296,7 @@ else {
     trayIcon=nativeImage.createFromPath(path.join(uiRoot,'logo-colorized.png')).resize({width:22});
     trayIcon.setTemplateImage(true);
   }else if(process.platform==='linux'){
-    trayIcon=nativeImage.createFromPath(path.join(root,'desktop/taskbar-unread.png')).resize({width:18,height:18});
+    trayIcon=nativeImage.createFromPath(path.join(uiRoot,'logo-colorized.png')).resize({width:22});
   }
   tray=new Tray(trayIcon);
   tray.setToolTip('Pulchra');
