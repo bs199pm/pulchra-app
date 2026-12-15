@@ -233,7 +233,7 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0.85rem 0 0;
-  color: var(--muted-foreground);
+  color: var(--profile-secondary-accent);
   font-size: 0.75rem;
 }
 
@@ -305,10 +305,20 @@
 
 .profile-tabs-list button {
   min-height: 2.5rem;
+  color: var(--profile-secondary-accent);
 }
 
-.profile-tabs-list button[data-state='active'] {
+.profile-tabs-list button:hover,
+.profile-tabs-list button[aria-selected='true'] {
   color: var(--profile-accent);
+}
+
+.profile-actions [variant='ghost'],
+.profile-tabs-bar .post-sort-trigger,
+.profile-tabs-bar .profile-chat-mark-read-trigger {
+  color: var(--profile-control-text, var(--profile-accent));
+  --accent: color-mix(in oklch, var(--profile-accent) 22%, transparent);
+  --ring: var(--profile-secondary-accent);
 }
 
 .profile-tabs .profile-tabs-list[data-variant='line'] button::after {
@@ -325,7 +335,6 @@
   top: 50%;
   left: calc(75% + 3rem);
   min-height: 2rem;
-  color: var(--foreground);
   transform: translateY(-50%);
 }
 
@@ -352,7 +361,6 @@
   top: 50%;
   left: calc(25% + 3rem);
   min-height: 2rem;
-  color: var(--foreground);
   transform: translateY(-50%);
 }
 

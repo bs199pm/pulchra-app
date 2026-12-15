@@ -23,7 +23,8 @@
 } @else if (enrollment(); as setup) {
   <section class="security-editor">
     <h3>Set up your authenticator</h3>
-    <p>Add a time-based account in your authenticator using this setup key. Select SHA-256, six digits, and a 30-second period.</p>
+    <p>Scan the QR code with your authenticator, then enter its six-digit code. For manual setup, use the key below with SHA-256 and a 30-second period.</p>
+    <app-authenticator-qr [uri]="setup.otpauth_uri" />
     <label for="setup-key">Setup key</label>
     <input hlmInput id="setup-key" class="secret" readonly placeholder="Authenticator setup key" [value]="setup.secret" />
     <a hlmBtn variant="outline" [href]="setup.otpauth_uri">Open authenticator app</a>

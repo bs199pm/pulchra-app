@@ -44,10 +44,11 @@
         @if (pendingMfa(); as enrollment) {
           <header class="account-heading">
             <h1 id="account-title">Verify your account</h1>
-            <p>Add the manual key to your authenticator as a time-based account. Select SHA-256, six digits, and a 30-second period. Then enter the current code.</p>
+            <p>Scan the QR code with your authenticator, then enter its six-digit code. For manual setup, use the key below with SHA-256 and a 30-second period.</p>
           </header>
 
           <form class="account-form" (ngSubmit)="completeMfaEnrollment()" novalidate>
+            <app-authenticator-qr [uri]="enrollment.otpauth_uri" />
             <div class="authentication-secret">
               <span>Manual setup key</span>
               <code>{{ enrollment.secret }}</code>

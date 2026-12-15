@@ -148,7 +148,7 @@ export interface ReorderedPostPosition {
 
 @Injectable({ providedIn: 'root' })
 export class PostService {
-  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number) => void): Promise<void> {
+  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void): Promise<void> {
     const session=this.api.sessionToken(),host=centralHost();
     const current=()=>{if(session!==this.api.sessionToken())throw Error('The post account session changed.');};
     if(files.length<1||files.length>20)throw Error('A post requires 1Ã¢â‚¬â€œ20 attachments.');
@@ -156,10 +156,31 @@ export class PostService {
     const requestId=await postRequestId('publish',draftId,description,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
     const prepared=await host.post.prepare({requestId,text:description,followersOnly:audience==='followers',nsfw:warnings.nsfw===true,spoilered:warnings.spoilered===true});current();
     const attachments:string[]=[];
+    const totalBytes = manifests.reduce((sum, manifest) => sum + manifest.fileSizeBytes, 0);
+    let uploadedBytes = 0;
     // One bounded transfer at a time; no simultaneous full-file host sealing.
     for(let index=0;index<files.length;index++){
       const uploadId=await postRequestId('publish-file',requestId,index);current();
-      attachments.push(await this.media.uploadCentralFile(prepared.scopeId,files[index],uploadId,percent=>onProgress(Math.floor((index+percent/100)*95/files.length))));current();
+      const file = files[index];
+      const fileBytes = manifests[index].fileSizeBytes;
+      const attachment = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, percent => {
+        const bytes = uploadedBytes + fileBytes * percent / 100;
+        onProgress(Math.floor(100 * bytes / totalBytes), index, percent);
+      });
+      current();
+      attachments.push(attachment);
+      uploadedBytes += fileBytes;
+    }
+    // The host builds the public copy from local history. A batch of file
+    // reservations and commits can span several history pages before the post.
+    if (audience === 'anyone') {
+      let more: boolean;
+      do {
+        const page = await host.message.sync(prepared.scopeId, {catchUp:true});
+        current();
+        if (!('hasMore' in page)) throw Error('Post history is unavailable. Retry to finish publishing.');
+        more = page.hasMore;
+      } while (more);
     }
     await host.post.publish({requestId,attachments});current();
     const own=(await host.server.session()).identityId;current();

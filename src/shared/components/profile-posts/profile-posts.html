@@ -1,4 +1,5 @@
 <section class="posts-shell" aria-label="Profile posts">
+  @let galleryReady = !loading() && !loadFailed() && !postsPrivate();
   @if (loading()) {
     <div class="post-grid post-grid--loading" role="status" aria-label="Loading posts">
       @for (placeholder of placeholders; track placeholder) {
@@ -17,13 +18,14 @@
       <strong>Posts are unavailable</strong>
       <button hlmBtn type="button" variant="outline" (click)="retryLoad()">Try again</button>
     </div>
-  } @else if (posts().length === 0) {
+  } @else if (posts().length === 0 && !pendingUpload() && !hasDraftTile()) {
     <div class="posts-empty">
       <ng-icon name="lucideImages" />
       <strong>No posts yet</strong>
       <span>{{ ownProfile() ? 'Share up to 20 images or videos in your first post.' : 'This person has not posted anything yet.' }}</span>
     </div>
-  } @else {
+  }
+  @if (hasDraftTile() || pendingUpload() || (galleryReady && posts().length > 0)) {
     <div
       cdkDropList
       cdkDropListOrientation="mixed"
@@ -34,7 +36,26 @@
       [cdkDropListSortPredicate]="canSortPost"
       (cdkDropListDropped)="reorderPosts($event)"
     >
-      @for (post of posts(); track post.postID) {
+      @if (pendingUpload()) {
+        <div class="post-tile post-tile--pending" aria-label="Pending post">
+          @if (composerFiles()[0]; as cover) {
+            @if (!composerModel().nsfw && !composerModel().spoilered && cover.file.type.startsWith('image/')) {
+              <img [src]="cover.previewUrl" alt="" />
+            }
+          }
+          <span class="pending-upload-status" role="status"><hlm-spinner aria-hidden="true" />{{ uploadLabel() }}</span>
+        </div>
+      } @else if (hasDraftTile() && !submitting()) {
+        <button class="post-tile post-tile--draft" type="button" (click)="openComposer()">
+          @if (composerFiles()[0]; as cover) {
+            @if (!composerModel().nsfw && !composerModel().spoilered && cover.file.type.startsWith('image/')) {
+              <img [src]="cover.previewUrl" alt="" />
+            }
+          }
+          <span class="pending-upload-status">{{ uploadFailed() ? 'Upload failed · Retry' : 'Open draft' }}</span>
+        </button>
+      }
+      @for (post of (galleryReady ? posts() : []); track post.postID) {
         <button
           cdkDrag
           [cdkDragData]="post"
@@ -310,11 +331,10 @@
     <hlm-dialog-content
       *hlmDialogPortal
       class="post-composer-dialog"
-      [showCloseButton]="!submitting()"
     >
       <hlm-dialog-header class="post-composer-dialog__header">
         <h2 hlmDialogTitle>New post</h2>
-        <p hlmDialogDescription>Saved on this device until processing finishes</p>
+        <p hlmDialogDescription>{{ submitting() ? 'You can close this dialog and follow the upload on your profile.' : 'Saved on this device until processing finishes' }}</p>
       </hlm-dialog-header>
 
       <form class="post-composer" (submit)="$event.preventDefault(); publish()">
@@ -331,7 +351,7 @@
             @for (item of composerFiles(); track item.id; let index = $index) {
               <figure cdkDrag [cdkDragData]="item">
                 @if (item.processing) {
-                  <div class="composer-media-status" role="status"><hlm-spinner />Processing media&hellip;</div>
+                  <div class="composer-media-status" role="status"><hlm-spinner />{{ item.progressLabel || 'Queued' }}</div>
                 } @else if (item.failed) {
                   <div class="composer-media-status" role="alert">
                     Could not prepare media
@@ -341,6 +361,14 @@
                   <video [src]="item.previewUrl" muted playsinline preload="metadata"></video>
                 } @else {
                   <img [src]="item.previewUrl" [alt]="'Selected media ' + (index + 1)" />
+                }
+                @if (submitting() && !item.processing) {
+                  @let percent = item.uploadPercent;
+                  @let status = percent === undefined ? 'Waiting to upload' : percent === 100 ? 'Uploaded' : percent + '% uploaded';
+                  <span class="composer-file-progress" role="img" [attr.aria-label]="status" [attr.title]="status">
+                    <ng-icon [name]="percent === undefined ? 'lucideClock' : percent === 100 ? 'lucideCheck' : 'lucideUpload'" aria-hidden="true" />
+                    @if (percent !== undefined && percent < 100) { <span>{{ percent }}%</span> }
+                  </span>
                 }
                 <span class="composer-media-index">{{ index + 1 }}</span>
                 <button
@@ -430,8 +458,12 @@
         <hlm-dialog-footer class="post-composer__footer">
           <button hlmBtn type="button" variant="ghost" [disabled]="submitting()" (click)="discardDraft()">Discard draft</button>
           <button hlmBtn type="submit" [disabled]="!canSubmit()">
-            @if (submitting()) { <hlm-spinner aria-label="Uploading post" /> }
-            Share post
+            @if (submitting()) {
+              <hlm-spinner aria-hidden="true" />
+              {{ uploadLabel() }}
+            } @else {
+              {{ uploadFailed() ? 'Retry upload' : 'Share post' }}
+            }
           </button>
         </hlm-dialog-footer>
       </form>

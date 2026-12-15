@@ -52,3 +52,29 @@ it('retains the saved focus options when successful verification closes the popu
   expect(component.fields().usePin).toBe(true);
   fixture.destroy();
 });
+
+it('shows the authenticator QR code and manual key after authorizing MFA setup', async () => {
+  const secret = 'A'.repeat(52);
+  const uri = 'otpauth://totp/Pulchra:Member?secret=' + secret + '&issuer=Pulchra&algorithm=SHA256&digits=6&period=30';
+  TestBed.configureTestingModule({providers: [
+    {provide:AccountSecurityService, useValue:{
+      status:async () => ({mfa_enabled:false, windows_hello:false, pin:false, lock_on_blur:false}),
+      authorize:async () => 'a'.repeat(64), cancel:async () => {},
+      updateAuthorized:async () => ({kind:'mfa_pending', secret, otpauth_uri:uri}),
+    }},
+    {provide:PULCHRA_AUTHENTICATION_CLIENT, useValue:{windowsHelloAvailability:async () => ({kind:'unavailable'})}},
+  ]});
+  const fixture = TestBed.createComponent(SecuritySettingsComponent);
+  await fixture.whenStable();
+  const component = fixture.componentInstance;
+  component.edit('mfa');
+  component.fields.update(fields => ({...fields, password:'Current password 7!'}));
+  await component.verify(new Event('submit'));
+  await component.save(new Event('submit'));
+  await fixture.whenStable();
+  const root: HTMLElement = fixture.nativeElement;
+  const image = root.querySelector<HTMLImageElement>('app-authenticator-qr img')!;
+  await image.decode();
+  expect(image.naturalWidth).toBeGreaterThan(100);
+  expect(root.querySelector<HTMLInputElement>('#setup-key')?.value).toBe(secret);
+});

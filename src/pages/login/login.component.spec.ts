@@ -407,6 +407,41 @@ describe('LoginPage', () => {
     expect(TestBed.inject(Router).url).toBe('/profile');
   });
 
+  it('shows the authenticator QR code and manual key after signup with MFA', async () => {
+    prototype.showFirstAccountSetup();
+    const secret = 'A'.repeat(52);
+    const uri = 'otpauth://totp/Pulchra:NewUser?secret=' + secret + '&issuer=Pulchra&algorithm=SHA256&digits=6&period=30';
+    vi.spyOn(authentication, 'beginEnrollment').mockResolvedValue({kind:'mfa_pending', secret, otpauth_uri:uri});
+    const fixture = TestBed.createComponent(LoginPage);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const password = 'Correct horse battery staple 1!';
+    setInput(root, '#register-username', 'NewUser');
+    setInput(root, '#register-passphrase', password);
+    setInput(root, '#register-repeat-passphrase', password);
+    await fixture.whenStable();
+    clickButton(root, 'Continue');
+    await fixture.whenStable();
+    root.querySelector<HTMLElement>('#enable-mfa')!.click();
+    await fixture.whenStable();
+    clickButton(root, 'Continue');
+    await fixture.whenStable();
+    clickButton(root, 'Create Account');
+    await fixture.whenStable();
+    const image = root.querySelector<HTMLImageElement>('app-authenticator-qr img')!;
+    await image.decode();
+    expect(image.naturalWidth).toBeGreaterThan(100);
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    expect(context.getImageData(0, 0, 1, 1).data[3]).toBe(0);
+    expect([...context.getImageData(16, 16, 1, 1).data]).toEqual([192, 132, 252, 255]);
+    const qr = image.getBoundingClientRect();
+    const form = image.closest('form')!.getBoundingClientRect();
+    expect(Math.abs((qr.left + qr.right - form.left - form.right) / 2)).toBeLessThan(1);
+    expect(root.querySelector('.authentication-secret code')?.textContent).toBe(secret);
+  });
+
   it('collects credentials before showing first-community setup', async () => {
     prototype.showFirstAccountSetup();
     const fixture = TestBed.createComponent(LoginPage);

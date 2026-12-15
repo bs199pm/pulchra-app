@@ -1,3 +1,4 @@
+import {AuthenticatorQr} from '@shared/components/authenticator-qr';
 import {switchDesktopServer} from '@core/runtime/client.mjs';
 import {NgTemplateOutlet} from '@angular/common';
 import type {ServerEntry} from '@core/interfaces/desktop';
@@ -53,7 +54,7 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
 
 @Component({
   selector: 'app-login',
-  imports: [ServerStatusIcon, ServerSettingsPage, NgTemplateOutlet,
+  imports: [AuthenticatorQr, ServerStatusIcon, ServerSettingsPage, NgTemplateOutlet,
     PasswordRequirements,
     FormsModule,
     NgIcon,

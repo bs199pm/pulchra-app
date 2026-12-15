@@ -27,6 +27,9 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { firstValueFrom } from 'rxjs';
 import {
+  lucideCheck,
+  lucideClock,
+  lucideUpload,
   lucidePencil,
   lucideFlag,
   lucideGlobe2,
@@ -88,6 +91,8 @@ interface ComposerFile {
   file: File;
   previewUrl: string;
   processing?: boolean;
+  progressLabel?: string;
+  uploadPercent?: number;
   failed?: boolean;
 }
 
@@ -137,6 +142,9 @@ const POST_QUERY_PARAM = 'postID';
   ],
   providers: [
     provideIcons({
+      lucideCheck,
+      lucideClock,
+      lucideUpload,
       lucidePencil,
       lucideFlag,
       lucideGlobe2,
@@ -227,6 +235,13 @@ export class ProfilePostsComponent {
   readonly deleteDialogState = signal<BrnDialogState>('closed');
   readonly composerOpen = signal(false);
   readonly composerFiles = signal<readonly ComposerFile[]>([]);
+  readonly uploadFailed = signal(false);
+  readonly hasDraftTile = computed(() => this.ownProfile() && this.composerFiles().length > 0);
+  readonly pendingUpload = computed(() => this.ownProfile() && this.postNotifications.uploading());
+  readonly uploadLabel = computed(() => {
+    const percent = this.postNotifications.uploadProgress();
+    return percent === 100 ? 'Publishing post…' : percent + '% uploaded';
+  });
   readonly postUploadActive = this.postNotifications.active;
   readonly submitting = signal(false);
   readonly mutatingPostID = signal<string | null>(null);
@@ -349,12 +364,6 @@ export class ProfilePostsComponent {
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
         if (this.reordering() || this.preparingReorder()) return;
-        this.composerFiles().forEach((item) => URL.revokeObjectURL(item.previewUrl));
-        this.composerFiles.set([]);
-        this.composerModel.set({
-          description: '',
-          audience: this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers',
-        });
         if (typeof event.payload?.userID !== 'string' && this.ownProfile()) {
           this.postsService.invalidateProfilePosts(this.userID(), true);
         }
@@ -725,6 +734,7 @@ export class ProfilePostsComponent {
   }
 
   async discardDraft(): Promise<void> {
+    this.uploadFailed.set(false);
     this.composerFiles().forEach((item) => URL.revokeObjectURL(item.previewUrl));
     this.composerFiles.set([]);
     this.composerModel.set({ description: '', audience: 'anyone' });
@@ -738,17 +748,26 @@ export class ProfilePostsComponent {
     const requireSession = () => {
       if (session !== this.api.sessionToken()) throw new Error('The post account session changed.');
     };
+    this.uploadFailed.set(false);
     this.submitting.set(true);
     const files = this.composerFiles().map((item) => item.file);
+    this.composerFiles.update(items => items.map(item => ({...item, uploadPercent: undefined})));
     this.postNotifications.beginUpload(files);
     try {
       await this.persistDraft();
       const draft = await this.drafts.load();
       requireSession();
       if (!draft) throw Error('The saved post draft is unavailable.');
-      await this.postsService.publishFiles(draft.id, this.composerModel().description,
-        this.composerModel().audience, draft.media.map(item => new File([item.blob], item.name, {type: item.type})), this.composerModel(),
-        percent => this.postNotifications.updateUploadProgress(percent));
+      await this.postsService.publishFiles(draft.id, draft.description, draft.audience,
+        draft.media.map(item => new File([item.blob], item.name, {type: item.type})), draft,
+        (percent, index, filePercent) => {
+          requireSession();
+          this.postNotifications.updateUploadProgress(percent);
+          if (index !== undefined && filePercent !== undefined) {
+            this.composerFiles.update(items => items.map((item, i) => i === index
+              ? {...item, uploadPercent: filePercent} : item));
+          }
+        });
       requireSession();
       this.composerOpen.set(false);
       await this.postNotifications.complete();
@@ -758,6 +777,7 @@ export class ProfilePostsComponent {
       this.composerModel.set({description: '', audience: this.globalPostsPermission() === 'anyone' ? 'anyone' : 'followers'});
     } catch (error) {reportError(error,'profile-posts.ts:688');
       if (session !== this.api.sessionToken()) return;
+      this.uploadFailed.set(true);
       this.postNotifications.recoverAfterUploadFailure(error);
       this.appNotifications.sendAppNotification({level: 'error', message: error instanceof Error ? error.message : 'The post could not be uploaded.'});
     } finally {
@@ -1280,21 +1300,18 @@ export class ProfilePostsComponent {
 
   private async persistDraft(): Promise<void> {
     const session = this.api.sessionToken();
+    // Capture the edit while the composer owns it. Saving belongs to the
+    // signed-in session and can finish after navigation destroys this view.
+    const model = this.composerModel();
+    const media = this.composerFiles().map(({id, file}) => ({
+      id, name: file.name, type: file.type, blob: file,
+    }));
     const existing = await this.drafts.loadMetadata();
-    if (this.destroyed || session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
+    if (session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
     const now = Date.now();
     const draft: PostDraft = {
+      ...model, media,
       id: existing?.id ?? crypto.randomUUID(),
-      description: this.composerModel().description,
-      nsfw: this.composerModel().nsfw === true,
-      spoilered: this.composerModel().spoilered === true,
-      audience: this.composerModel().audience,
-      media: this.composerFiles().map((item) => ({
-        id: item.id,
-        name: item.file.name,
-        type: item.file.type,
-        blob: item.file,
-      })),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -1302,6 +1319,10 @@ export class ProfilePostsComponent {
       if (this.destroyed || session !== this.api.sessionToken()) return;
       this.composerFiles.update(items => items.map(item => item.id === id
         ? {...item, previewUrl: protocolMediaUrl(asset.url), processing: false, failed: false} : item));
+    }, (id, progressLabel) => {
+      if (this.destroyed || session !== this.api.sessionToken()) return;
+      this.composerFiles.update(items => items.map(item => item.id === id && item.processing
+        ? {...item, progressLabel} : item));
     });
   }
 

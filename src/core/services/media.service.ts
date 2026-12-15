@@ -174,19 +174,31 @@ export class MediaService implements OnDestroy {
     const stage = await host.file.stage({requestId, scopeId, filename: file.name, mimeType: file.type || 'application/octet-stream', plaintextBytes: file.size}, {signal});
     current();
     if (stage.cancelled) throw Error('Upload was cancelled.');
+    if (!remote && onProgress) onProgress(stage.finished ? 100 : Math.floor(100 * stage.receivedPieces / stage.totalPieces));
     if (!stage.finished) for (let index = stage.receivedPieces; index < stage.totalPieces; index++) {
       const bytes = new Uint8Array(await file.slice(index * 1048576, (index + 1) * 1048576).arrayBuffer());
       current();
       let binary = '';
       for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
       await host.file.stagePiece(requestId, {index, contentBase64: btoa(binary)}, {signal});
-      current(); onProgress?.(Math.floor(45 * (index + 1) / stage.totalPieces));
+      current();
+      if (!remote) onProgress?.(Math.floor(100 * (index + 1) / stage.totalPieces));
     }
     const asset = await host.file.finishStage(requestId, {signal}); current();
     if (remote) {
+      if (stage.finished) {
+        const saved = await host.file.status(asset.fileId, {signal});
+        current();
+        if (saved.availableRemotely) {
+          onProgress?.(100);
+          return asset.fileId;
+        }
+      }
       for (let step = 0; step < 420; step++) {
         const status = await host.file.upload(asset.fileId, {signal}); current();
         if (status.availableRemotely) { onProgress?.(100); return asset.fileId; }
+        const totalChunks = Math.ceil(asset.ciphertextBytes / 65536);
+        onProgress?.(Math.min(99, Math.floor(100 * status.uploadedChunks / totalChunks)));
       }
       throw Error('Attachment upload remains incomplete. Retry to resume.');
     }

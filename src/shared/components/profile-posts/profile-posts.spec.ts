@@ -48,6 +48,8 @@ describe('ProfilePostsComponent mobile post actions', () => {
   let reorder: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    const progress = signal(0);
+    const uploading = signal(false);
     const queryParamMap = new BehaviorSubject(convertToParamMap({}));
     setPinned = vi.fn().mockResolvedValue({ ...POST, pinned: true });
     reorder = vi.fn().mockImplementation(async (posts: readonly ProfilePost[]) =>
@@ -80,6 +82,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
             list: vi.fn().mockResolvedValue({ pinnedItems: [], items: [], cursor: null }),
             profilePostsChanged: EMPTY,
             invalidateProfilePosts: vi.fn(),
+            publishFiles: vi.fn(),
             setPinned,
             setAudience: vi.fn(),
             edit: vi.fn(),
@@ -98,7 +101,11 @@ describe('ProfilePostsComponent mobile post actions', () => {
         },
         {
           provide: PostNotificationService,
-          useValue: { active: signal(false) },
+          useValue: {
+            active: uploading, uploading, uploadProgress: progress,
+            beginUpload: () => { progress.set(0); uploading.set(true); }, updateUploadProgress: (value: number) => progress.set(value),
+            complete: () => uploading.set(false),
+          },
         },
         {
           provide: RealtimeService,
@@ -126,6 +133,51 @@ describe('ProfilePostsComponent mobile post actions', () => {
 
     fixture.componentInstance.posts.set([POST]);
     await fixture.whenStable();
+  });
+
+  it('shows upload progress on Share post until publication finishes', async () => {
+    const file = new File(['test'], 'photo.webp', {type: 'image/webp'});
+    const draft = {id: 'draft', description: '', audience: 'anyone' as const, createdAt: 1, updatedAt: 1,
+      media: [{id: 'photo', name: file.name, type: file.type, blob: file}]};
+    vi.mocked(TestBed.inject(PostDraftService).load).mockResolvedValue(draft);
+    let finish!: () => void;
+    let progress!: Parameters<PostService['publishFiles']>[5];
+    vi.mocked(TestBed.inject(PostService).publishFiles).mockImplementation(async (...args) => {
+      progress = args[5];
+      await new Promise<void>(resolve => { finish = resolve; });
+    });
+    const composer = fixture.componentInstance;
+    composer.composerFiles.set([{id: 'photo', file, previewUrl: ''}]);
+    composer.posts.set([]);
+    composer.composerOpen.set(true);
+    await fixture.whenStable();
+    const button = document.querySelector<HTMLButtonElement>('.post-composer__footer button[type=submit]')!;
+    expect(button.textContent?.trim()).toBe('Share post');
+    button.click();
+    await vi.waitFor(() => expect(progress).toBeTypeOf('function'));
+    const badge = document.querySelector<HTMLElement>('.composer-file-progress')!;
+    expect(badge.getAttribute('aria-label')).toBe('Waiting to upload');
+    expect(badge.textContent?.trim()).toBe('');
+    expect(badge.querySelector('ng-icon')).toBeTruthy();
+    progress(55, 0, 55);
+    await fixture.whenStable();
+    expect(badge.textContent?.trim()).toBe('55%');
+    expect(badge.getBoundingClientRect().width).toBeLessThan(badge.closest('figure')!.getBoundingClientRect().width);
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector('hlm-spinner')).toBeTruthy();
+    expect(button.textContent?.trim()).toBe('55% uploaded');
+    progress(100, 0, 100);
+    await fixture.whenStable();
+    expect(badge.getAttribute('aria-label')).toBe('Uploaded');
+    expect(badge.textContent?.trim()).toBe('');
+    document.querySelector<HTMLButtonElement>('.post-composer-dialog button[hlmDialogClose]')!.click();
+    await vi.waitFor(() => expect(composer.composerOpen()).toBe(false));
+    const pending = () => fixture.nativeElement.querySelector('.pending-upload-status');
+    expect(pending().textContent.trim()).toBe('Publishing post…');
+    expect(fixture.nativeElement.querySelector('.posts-empty')).toBeNull();
+
+    finish();
+    await vi.waitFor(() => expect(pending()).toBeNull());
   });
 
   it('keeps a rejected edit available to retry and validates the description limit', async () => {

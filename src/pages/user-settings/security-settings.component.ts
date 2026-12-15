@@ -1,3 +1,4 @@
+import {AuthenticatorQr} from '@shared/components/authenticator-qr';
 import {ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal} from '@angular/core';
 import {form, FormField, maxLength} from '@angular/forms/signals';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
@@ -15,7 +16,7 @@ import {PULCHRA_AUTHENTICATION_CLIENT, type AuthenticationEnrollment} from '@cor
 const emptyFields = () => ({password: '', code: '', newPassword: '', repeatPassword: '', confirmation: '', pin: '', deletion: '', usePin: false, hello: false});
 @Component({
   selector: 'app-security-settings',
-  imports: [PasswordRequirements, Skeleton, FormField, HlmDialogImports, HlmButtonImports, HlmInputImports, HlmFieldImports, HlmSeparatorImports, HlmSwitchImports],
+  imports: [AuthenticatorQr, PasswordRequirements, Skeleton, FormField, HlmDialogImports, HlmButtonImports, HlmInputImports, HlmFieldImports, HlmSeparatorImports, HlmSwitchImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './security-settings.component.html',
   styleUrl: './security-settings.component.css',

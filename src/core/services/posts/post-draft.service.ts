@@ -103,7 +103,8 @@ export class PostDraftService {
     return {id: stored.id, createdAt: stored.createdAt};
   }
 
-  async save(draft: PostDraft, mediaReady?: (id: string, asset: MediaAsset) => void): Promise<void> {
+  async save(draft: PostDraft, mediaReady?: (id: string, asset: MediaAsset) => void,
+    mediaProgress?: (id: string, label: string) => void): Promise<void> {
     return this.enqueue(async (session) => {
       const attachments: StoredDraft['media'][number][] = [];
       for (const item of draft.media) {
@@ -115,12 +116,13 @@ export class PostDraftService {
           const prepared = await centralHost().post.prepare({requestId, text: '', followersOnly: true, nsfw: false, spoilered: false});
           this.requireSession(session);
           const original = new File([item.blob], item.name, {type: item.type});
+          mediaProgress?.(item.id, 'Preparing media…');
           const file = needsImagePreparation(original) ? await this.media.prepareUploadFile(original) : original;
           const bytes = file === original ? item.blob : file;
           const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
           const uploadId = await postRequestId('draft-file', draft.id, item.id, file.name, file.type, Array.from(manifest));
           this.requireSession(session);
-          mediaID = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, undefined, false);
+          mediaID = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, mediaProgress ? percent => mediaProgress(item.id, percent === 100 ? 'Finishing draft…' : percent + '% saved to draft') : undefined, false);
           this.requireSession(session);
           this.uploaded.set(item.blob, mediaID);
         }

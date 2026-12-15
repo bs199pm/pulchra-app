@@ -75,7 +75,18 @@
           [style.--member-secondary]="displayUser?.profileTheme?.secondaryAccentColor"
           tabindex="-1" (pointerenter)="cancelPreviewTimer()" (pointerleave)="previewLeave()"
           (focusout)="previewFocusOut($event, trigger)">
-          <div class="mini-profile-body" [style.background]="displayUser?.profileTheme?.contentBackground">
+          @let theme = displayUser?.profileTheme;
+          @if (theme?.pageBackgroundMediaID; as mediaID) {
+            <div class="mini-profile-wallpaper" aria-hidden="true" [pmProfileWallpaper]="mediaID"
+              [style.background-position]="theme?.pageBackgroundPosition"
+              [style.background-size]="theme?.pageBackgroundSize"></div>
+          }
+          @if (theme?.pageBackgroundOverlay && theme?.pageBackgroundOverlay !== 'none') {
+            <div class="mini-profile-overlay" aria-hidden="true" [style.background]="theme?.pageBackgroundOverlay"></div>
+          }
+          <div class="mini-profile-body" [style.background]="theme?.contentBackground"
+            [class.with-backdrop-blur]="theme?.contentBackground && theme?.contentBackground !== 'none' && theme?.contentBlurPx !== 0"
+            [style.--content-blur.px]="theme?.contentBlurPx">
             <pm-mini-profile-membership (dismissed)="closePreview(); previewOverlay.detachOverlay()" [channel]="previewChannel()" [identity]="previewIdentity() ?? displayUser?.userID"
               [isBot]="isBot()" [username]="displayUser?.username" [accountCreatedSeconds]="displayUser?.creationTimestamp" [displayName]="displayUser?.displayName || displayUser?.username">
               <pm-user-display class="mini-profile-identity" [userSnapshot]="displayUser" [userID]="displayUser?.userID" [isBot]="isBot()" [roleIcon]="roleIcon()"

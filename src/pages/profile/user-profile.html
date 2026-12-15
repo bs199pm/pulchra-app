@@ -7,7 +7,7 @@
   [class.profile-page--posts]="activeProfileTab() === 'posts'"
   [class.profile-page--scrolled]="postsHeaderCollapsed()"
   (scroll)="onProfileScroll()"
-  [class.profile-page--has-background]="!!profileBackgroundUrl()"
+  [class.profile-page--has-background]="!!profileBackgroundImage()"
   [class.profile-page--themed-controls]="profileTheme().controlTextColor || profileTheme().accentColor !== 'var(--foreground)'"
   [style.--profile-accent]="profileTheme().accentColor"
   [style.--profile-secondary-accent]="profileTheme().secondaryAccentColor"

@@ -14,6 +14,7 @@ import {
   numberAttribute,
   signal
 } from '@angular/core';
+import {ProfileWallpaperDirective} from './profile-wallpaper.directive';
 import {MiniProfileMembership} from './mini-profile-membership';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -57,6 +58,7 @@ export interface UserDisplaySnapshot {
   imports: [
     NameFontReadinessDirective,
     MiniProfileMembership,
+    ProfileWallpaperDirective,
     NgClass,
     NgStyle,
     NgTemplateOutlet,

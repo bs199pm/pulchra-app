@@ -194,6 +194,40 @@ describe('DiscordMessageFormat', () => {
     expect(name?.style.animation).toBe('display-name-gradient-loop 4s linear infinite');
   });
 
+  it('loads the author wallpaper on opening the card and covers it with the saved backdrop', async () => {
+    const identity = 'pid_' + 'a'.repeat(52);
+    const mediaID = '9c5f5017-8894-4b6e-b39e-e8bd813df920';
+    const wallpaper = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const asset = signal<{mimeType: string; url: string} | undefined>(undefined);
+    const load = vi.fn(async () => asset.set({mimeType: 'image/gif', url: wallpaper}));
+    TestBed.overrideProvider(MediaService, {useValue: {getMediaAssetByID: asset, APILoadMediaAssetByID: load}});
+    TestBed.overrideProvider(AccountUserService, {useValue: {
+      myUser: () => ({...user(), userID: identity, profileTheme: {
+        pageBackgroundMediaID: mediaID, pageBackgroundSize: 'contain', pageBackgroundPosition: 'left top',
+        pageBackgroundOverlay: 'rgba(20, 30, 40, 0.2)', contentBackground: 'linear-gradient(red, transparent)', contentBlurPx: 7,
+      }}),
+      getUserByID: () => undefined,
+    }});
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID: identity});
+    await fixture.whenStable();
+    expect(load).not.toHaveBeenCalled();
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    expect(load).toHaveBeenCalledWith(mediaID);
+    const card = document.querySelector<HTMLElement>('.mini-profile')!;
+    const image = card.querySelector<HTMLElement>('.mini-profile-wallpaper')!;
+    const overlay = card.querySelector<HTMLElement>('.mini-profile-overlay')!;
+    const body = card.querySelector<HTMLElement>('.mini-profile-body')!;
+    expect(getComputedStyle(image).backgroundImage).toContain(wallpaper);
+    expect(getComputedStyle(image).backgroundSize).toBe('contain');
+    expect(image.style.backgroundPosition).toBe('left top');
+    expect(getComputedStyle(overlay).backgroundColor).toBe('rgba(20, 30, 40, 0.2)');
+    expect(getComputedStyle(body).backgroundImage).toContain('linear-gradient');
+    expect(getComputedStyle(body).backdropFilter).toContain('blur(7px)');
+    expect(image.getBoundingClientRect().toJSON()).toEqual(body.getBoundingClientRect().toJSON());
+  });
+
   it('uses the author mini profile colors over the community palette', async () => {
     const identity = "pid_" + "a".repeat(52);
     TestBed.overrideProvider(AccountUserService, {useValue: {
@@ -254,7 +288,7 @@ describe('DiscordMessageFormat', () => {
     expect(dates.compareDocumentPosition(card.querySelector('.mini-profile-about')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.querySelector('.mini-profile-about')?.textContent).toContain('About me');
     expect(card.textContent!.indexOf('About me')).toBeLessThan(card.textContent!.indexOf('Roles'));
-    expect(getComputedStyle(card).scrollbarWidth).toBe('none');
+    expect(getComputedStyle(card.querySelector('.mini-profile-body')!).scrollbarWidth).toBe('none');
     expect(getComputedStyle(card).backgroundColor).toBe('rgb(22, 64, 63)');
     expect(getComputedStyle(card).color).toBe('rgb(215, 252, 218)');
     expect(getComputedStyle(card.querySelector('dt')!).color).toBe('rgb(155, 196, 184)');
@@ -272,7 +306,7 @@ describe('DiscordMessageFormat', () => {
     trigger.click();
     await fixture.whenStable();
     const panel = document.querySelector('[role="dialog"][aria-label="Alice profile"]');
-    expect(panel?.firstElementChild?.classList.contains('mini-profile-body')).toBe(true);
+    expect(panel?.querySelector(':scope > .mini-profile-body')).toBeTruthy();
     expect(panel?.textContent).toContain('alice');
     expect(panel?.textContent).toContain('Feb 4, 2026');
     expect(panel?.textContent).toContain('Artist');

@@ -217,9 +217,9 @@
     --member-secondary: var(--muted-foreground);
     --member-surface: var(--background);
     width: min(20rem, calc(100vw - 1rem));
-    max-height: calc(100dvh - 1rem);
-    overflow: auto;
-    scrollbar-width: none;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     border: 1px solid color-mix(in srgb, var(--member-accent) 24%, var(--member-surface));
     border-radius: .9rem;
     background: var(--member-surface);
@@ -227,7 +227,22 @@
     box-shadow: var(--profile-card-shadow);
 }
 
+.mini-profile-wallpaper, .mini-profile-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.mini-profile-wallpaper {
+    background: center / cover no-repeat;
+}
+.mini-profile-body.with-backdrop-blur {
+    backdrop-filter: blur(var(--content-blur, 1.5rem)) saturate(.9);
+}
 .mini-profile-body {
+    position: relative;
+    max-height: calc(100dvh - 1rem - 2px);
+    overflow: auto;
+    scrollbar-width: none;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: .85rem;

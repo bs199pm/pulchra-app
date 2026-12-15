@@ -90,6 +90,7 @@
     "ipaddr.js": "1.9.1",
     "luxon": "^3.7.2",
     "parse5": "8.0.1",
+    "qrcode-generator": "2.0.4",
     "quickjs-emscripten-core": "0.32.0",
     "refractor": "^5.0.0",
     "rxjs": "~7.8.0",

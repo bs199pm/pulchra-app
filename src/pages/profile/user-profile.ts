@@ -73,7 +73,7 @@ import { LoginService } from '@core/services/login.service';
 import { ApiError, ApiService } from '@core/services/api.service';
 import {ContributionService, type ContributionSummary, type ContributionBreakdown, type ContributionCategory} from '@core/services/contribution.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
-import { MediaService } from '@core/services/media.service';
+import { profileWallpaper } from '@core/utils/profile-wallpaper';
 import { BlockService } from '@core/services/block.service';
 import { ChannelService } from '@core/services/channel.service';
 import { AppTitleStrategy } from '@core/services/app-title.strategy';
@@ -234,7 +234,6 @@ export class UserProfileComponent {
   private readonly loginService = inject(LoginService);
   private readonly apiService = inject(ApiService);
   private readonly contributionService = inject(ContributionService);
-  private readonly mediaService = inject(MediaService);
   private readonly followService = inject(FollowService);
   private readonly blockService = inject(BlockService);
   private readonly appTitle = inject(AppTitleStrategy);
@@ -934,31 +933,7 @@ export class UserProfileComponent {
     this.profilePrivate() ? DEFAULT_PROFILE_THEME : this.user()?.profileTheme ?? DEFAULT_PROFILE_THEME
   );
 
-  readonly profileBackgroundMediaID = computed(
-    () => this.profileTheme().pageBackgroundMediaID,
-  );
-
-  readonly profileBackgroundUrl = computed(() => {
-    const mediaID = this.profileBackgroundMediaID();
-    const mediaAsset = mediaID ? this.mediaService.getMediaAssetByID(mediaID) : undefined;
-
-    return mediaAsset?.mimeType.startsWith('image/') ? mediaAsset.url : undefined;
-  });
-
-  readonly profileBackgroundImage = computed(() => {
-    const url = this.profileBackgroundUrl();
-    return url ? `url("${url.replaceAll('"', '\\"')}")` : undefined;
-  });
-
-  private readonly loadProfileBackground = effect(() => {
-    const mediaID = this.profileBackgroundMediaID();
-
-    if (!mediaID || this.mediaService.getMediaAssetByID(mediaID)) {
-      return;
-    }
-
-    void this.mediaService.APILoadMediaAssetByID(mediaID).catch((caughtError) => {reportError(caughtError,'user-profile.ts:844');return undefined;});
-  });
+  readonly profileBackgroundImage = profileWallpaper(() => this.profileTheme().pageBackgroundMediaID);
 
   private reconcileViewedProfile(): Promise<void> {
     this.profileReconcileAgain = true;
