@@ -13,7 +13,8 @@ import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideHash} from '@ng-icons/lucide';
 import {MediaDisplay} from '@shared/components/media-display/media-display.component';
 import {reportError} from '@core/services/report-error';
-import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
+import {afterRenderEffect, ChangeDetectionStrategy, Component, computed, DOCUMENT, ElementRef, inject, input, signal, viewChildren} from '@angular/core';
+import {LoginService} from '@core/services/login.service';
 import {MessageComposer} from '@shared/components/message-composer/message-composer.component';
 import {AnonymousBoardService, type AnonymousPost} from '@core/services/anonymous-board.service';
 import {MessageBoardService} from '@core/services/message-board.service';
@@ -21,6 +22,7 @@ import {DiscordMessageFormat} from '@shared/components/user-message/discord-mess
 
 @Component({
   selector: 'anonymous-messages',
+  host: {'(document:visibilitychange)': 'visible.set(!document.hidden)'},
   imports: [VoiceHistoryEvent,ChannelEvent, MessageSurface, MessageRow, MessageActions, UserDisplay, MarkdownRenderer, MessageComposer, HlmEmptyImports, NgIcon, MediaDisplay, DiscordMessageFormat],
   templateUrl: './anonymous-messages.html',
   providers: [provideIcons({lucideHash})],
@@ -28,10 +30,34 @@ import {DiscordMessageFormat} from '@shared/components/user-message/discord-mess
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AnonymousMessages {
+  readonly active = input(true);
+  protected readonly document = inject(DOCUMENT);
+  protected readonly visible = signal(!this.document.hidden);
+  private readonly login = inject(LoginService);
+  private readonly postRows = viewChildren('postRow', {read: ElementRef<HTMLElement>});
   readonly boards = inject(MessageBoardService);
   readonly channel = this.boards.selectedChannel;
   readonly namedHistory = computed(() => this.boards.messages().filter(message => message.channelID === this.boards.selectedChannel()?.channelID));
   readonly anonymous = inject(AnonymousBoardService);
+  private readonly latestPostID = computed(() => this.anonymous.state()?.posts.at(-1)?.id);
+
+  constructor() {
+    afterRenderEffect(cleanup => {
+      const channel = this.channel()?.channelID, id = this.latestPostID();
+      if (!channel || !id || !this.active() || !this.visible() || this.login.shielded()
+          || !this.boards.unreadCountForChannel(channel)) return;
+      const row = this.postRows().find(ref => ref.nativeElement.id === id)?.nativeElement;
+      if (!row) return;
+      const observer = new IntersectionObserver(entries => {
+        if (entries.at(-1)?.isIntersecting && row.isConnected && this.active() && !this.document.hidden
+            && !this.login.shielded() && channel === this.channel()?.channelID && id === this.latestPostID()) {
+          void this.boards.markChannelRead(channel, id);
+        }
+      });
+      observer.observe(row);
+      cleanup(() => observer.disconnect());
+    });
+  }
   readonly history = channelVoiceHistory(() => this.anonymous.state() ? this.channel()?.channelID ?? null : null);
   readonly displayItems = computed(() => messageDisplayItems(this.history.timeline((this.anonymous.state()?.posts ?? []).map(post => ({
     ...post, createdAtMs: post.sent_at_ms ?? undefined,

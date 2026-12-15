@@ -5,7 +5,10 @@
 
 <app-background>
   @if (missingIntegration()) {
-    <p role="alert">This feature is unavailable in this version of Pulchra.</p>
+    <div class="flex items-center justify-between gap-3 px-3 py-1">
+      <p role="alert">This feature is unavailable in this version of Pulchra.</p>
+      <button hlmBtn type="button" variant="outline" size="sm" (click)="missingIntegration.set(null)">Dismiss</button>
+    </div>
   }
   @if (suspendingView() && !focusLockActive()) {
     <account-titlebar />

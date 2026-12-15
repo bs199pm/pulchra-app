@@ -1,5 +1,6 @@
 import {ADMIN_HOST} from '@core/services/community-admin-client';
 import {SessionService} from '@core/services/session.service';
+import {missingStandardLibraryIntegration, SDK_REQUEST} from '@core/services/standard-library-bridge';
 import {PROFILE_EVENT_LISTEN} from '@core/services/realtime.service';
 import {COMMUNITY_PRESENCE_LISTEN} from '@core/services/community-presence.service';
 import {MESSAGE_BOARD_NATIVE_CHANGES, MESSAGE_BOARD_READINESS_CHANGES, NATIVE_CALL_CHANGES, NATIVE_CATALOG_CHANGES, NATIVE_PRESENCE_CHANGES} from '@core/services/message-board-native-changes';
@@ -501,7 +502,7 @@ describe('App shell', () => {
       ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_CATALOG_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
       {provide:ADMIN_HOST,useValue:()=>({})},
       {provide:AccountSecurityService,useValue:{setAccount:vi.fn(),lockOnBlur:()=>false}},
-      provideRouter([]),{provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
+      provideRouter([{path:'a/u/:username/settings',component:TestOwnProfile}]),{provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
       {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
       {provide:PULCHRA_AUTHENTICATION_CLIENT,useClass:RequiredAuthenticationClient},
     ]});
@@ -516,7 +517,24 @@ describe('App shell', () => {
     expect(refresh).toHaveBeenCalledOnce();expect(verify).not.toHaveBeenCalled();
     window.dispatchEvent(new Event('blur'));await fixture.whenStable();
     expect(fixture.nativeElement.textContent).not.toContain('Pulchra is currently locked');
-    expect(TestBed.inject(Router).url).toBe('/profile');fixture.destroy();
+    const router=TestBed.inject(Router);
+    expect(router.url).toBe('/profile');
+    try {
+      await expect(TestBed.inject(SDK_REQUEST)('social.request')).rejects.toMatchObject({code:'integration_missing'});
+      await fixture.whenStable();
+      const banner='This feature is unavailable in this version of Pulchra.';
+      expect(fixture.nativeElement.textContent).toContain(banner);
+      findButton(fixture.nativeElement, 'Dismiss').click();
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain(banner);
+      expect(router.url).toBe('/profile');
+      await expect(TestBed.inject(SDK_REQUEST)('social.request')).rejects.toMatchObject({code:'integration_missing'});
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain(banner);
+      await router.navigateByUrl('/a/u/alice/settings?tab=theme');
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).not.toContain(banner);
+    } finally { missingStandardLibraryIntegration.set(null); fixture.destroy(); }
   });
 
   it.each(['locked', 'focus_required'] as const)('defers protected startup reads for a %s renderer session', async kind => {

@@ -203,6 +203,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   private destroyed = false;
   private loadedProfileRequest?: UpdateUserProfileRequest;
+  private loadedSettings?: UpdateUserSettingsRequest;
 
   private readonly headerContent = inject(HeaderContent);
   private readonly searchTemplate = viewChild<TemplateRef<unknown>>('settingsSearch');
@@ -745,15 +746,20 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       if (this.destroyed || session !== this.api.sessionToken()) return;
       const backgroundMediaID = await this.uploadSelectedImage(this.backgroundFile());
       if (this.destroyed || session !== this.api.sessionToken()) return;
-      const profileRequest = this.changedProfileRequest(this.buildProfileRequest(avatarMediaID, backgroundMediaID));
+      const profile = this.buildProfileRequest(avatarMediaID, backgroundMediaID);
+      const profileRequest = this.changedProfileRequest(profile);
       const settingsRequest = this.buildSettingsRequest();
+      const changedSettings = Object.fromEntries(Object.entries(settingsRequest).filter(([key, value]) =>
+        this.loadedSettings?.[key as keyof UpdateUserSettingsRequest] !== value));
 
       await Promise.all([
         ...(Object.keys(profileRequest).length ? [this.userService.updateOwnUserProfile(profileRequest)] : []),
-        this.userSettingsService.updateOwnUserSettings(settingsRequest),
+        ...(Object.keys(changedSettings).length ? [this.userSettingsService.updateOwnUserSettings(changedSettings)] : []),
       ]);
       if (this.destroyed || session !== this.api.sessionToken()) return;
 
+      this.loadedProfileRequest = profile;
+      this.loadedSettings = settingsRequest;
       this.avatarFile.set(null);
       this.backgroundFile.set(null);
       this.replacePreviewUrl(this.avatarPreviewUrl, null);
@@ -827,6 +833,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       followApprovalRequired: settings.followApprovalRequired ?? false,
     });
     this.loadedProfileRequest = this.buildProfileRequest();
+    this.loadedSettings = this.buildSettingsRequest();
   }
 
   private nameStyleValues(style: DisplayNameStyle | null | undefined) {

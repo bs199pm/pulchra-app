@@ -48,7 +48,7 @@
     @if (anonymous.unavailable()) {
       <p role="alert">Channel posting mode is unavailable. Reconnect before sending.</p>
     } @else if (anonymous.enabled()) {
-      <anonymous-messages />
+      <anonymous-messages [active]="channelTab() === 'messages'" />
     } @else if (anonymous.state() || channel()?.anonymousEnabled === false) {
     <channel-messages-tab
       [channelID]="channelID()"

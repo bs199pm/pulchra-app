@@ -2151,7 +2151,9 @@ export class MessageBoardService {
 
   async markChannelRead(channelID: string, lastReadPostID: string, _explicit = false): Promise<boolean> {
     const row=this.messages().find(message=>message.channelID===channelID&&message.messageID===lastReadPostID&&message.state==='ready');
-    return row?.sequence ? this.advanceReadPosition(channelID,row.sequence) : false;
+    const sequence = row?.sequence ?? (channelID === this.selectedChannel()?.channelID
+      ? this.centralAnonymous.find(post => post.operationId === lastReadPostID)?.sequence : undefined);
+    return sequence ? this.advanceReadPosition(channelID,sequence) : false;
   }
 
   private async advanceReadPosition(channelID:string,sequence:string):Promise<boolean> {

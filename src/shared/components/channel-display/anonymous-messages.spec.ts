@@ -4,6 +4,7 @@ import {UserDisplay} from '../user-display/user-display.component';
 import type {AnonymousPost} from '@core/services/anonymous-board.service';
 import {AnonymousBoardService} from '@core/services/anonymous-board.service';
 import {MessageBoardService} from '@core/services/message-board.service';
+import {LoginService} from '@core/services/login.service';
 import {AnonymousMessages} from './anonymous-messages';
 
 @Component({selector: 'user-display', template: '{{ showDisplayName() ? "My styled name" : "My avatar" }}'})
@@ -18,19 +19,45 @@ class LocalProfileStub {
 }
 
 describe('Anonymous channel presentation', () => {
-  async function setup() {
+  async function setup(unreadCount = 0) {
     const state = signal({can_post: true, keys_ready: true, posts: [] as AnonymousPost[]});
     const create = vi.fn().mockResolvedValue(undefined);
     const revise = vi.fn().mockResolvedValue(undefined);
+    const markChannelRead = vi.fn().mockResolvedValue(true);
     TestBed.configureTestingModule({providers: [
-      {provide: MessageBoardService, useValue: {currentUser: () => ({userID: 'local-user'}), messages: () => [], selectedChannel: () => ({channelID: 'anon', name: 'Anon Vent'})}},
+      {provide: LoginService, useValue: {shielded: () => false}},
+      {provide: MessageBoardService, useValue: {currentUser: () => ({userID: 'local-user'}), messages: () => [], pinEvents: () => [], unreadCountForChannel: () => unreadCount, markChannelRead, selectedChannel: () => ({channelID: 'anon', name: 'Anon Vent'})}},
       {provide: AnonymousBoardService, useValue: {state, unavailable: () => false, status: () => 'Waiting for anonymous delivery.', create, revise}},
     ]});
     TestBed.overrideComponent(AnonymousMessages, {remove: {imports: [UserDisplay]}, add: {imports: [LocalProfileStub]}});
     const fixture = TestBed.createComponent(AnonymousMessages);
     await fixture.whenStable();
-    return {fixture, state, create, revise, element: fixture.nativeElement as HTMLElement};
+    return {fixture, state, create, revise, markChannelRead, element: fixture.nativeElement as HTMLElement};
   }
+
+  it('acknowledges the newest visible anonymous post', async () => {
+    let intersection: ((visible: boolean) => void) | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: {isIntersecting: boolean}[]) => void) {}
+      observe(row: HTMLElement) {
+        if (row.id === 'received') intersection = visible => this.callback([{isIntersecting: visible}]);
+      }
+      disconnect() {}
+    });
+    try {
+      const {fixture, state, markChannelRead, element} = await setup(1);
+      state.update(value => ({...value, posts: [
+        {id: 'received', own: false, text: 'Unread post', pending: false, reply_to: null, revision: '1'},
+      ]}));
+      await fixture.whenStable();
+      expect(element.querySelector('#received')?.textContent).toContain('Unread post');
+      expect(intersection).toBeDefined();
+      intersection!(false);
+      expect(markChannelRead).not.toHaveBeenCalled();
+      intersection!(true);
+      expect(markChannelRead).toHaveBeenCalledWith('anon', 'received');
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it('uses shared rows with local profile styling only for owned posts', async () => {
     const {fixture, state, element} = await setup();

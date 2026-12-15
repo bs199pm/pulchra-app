@@ -255,6 +255,29 @@ describe('profile settings loading', () => {
     expect(TestBed.inject(HeaderContent).search()).toBeNull();
   });
 
+  it('saves a profile theme even when the privacy settings service cannot write', async ({onTestFinished}) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const test = setup(true);
+    const privacy = vi.mocked(TestBed.inject(UserSettingsService).updateOwnUserSettings);
+    privacy.mockRejectedValue(new Error('Privacy settings unavailable'));
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('theme');
+    await test.fixture.whenStable();
+    const root: HTMLElement = test.fixture.nativeElement;
+    const accent = root.querySelector<HTMLInputElement>('#accent-color')!;
+    accent.value = '#765abc';
+    accent.dispatchEvent(new Event('input'));
+    root.querySelector<HTMLButtonElement>('.settings-save')!.click();
+    await vi.waitFor(() => expect(test.update).toHaveBeenCalledWith({
+      profileTheme: expect.objectContaining({accentColor: '#765abc'}),
+    }));
+    expect(privacy).not.toHaveBeenCalled();
+    expect(test.component.saveSuccess()).toBe(true);
+  });
+
   it('every profile, name, theme and privacy search result resolves to a mounted control', async () => {
     const test = setup(true);
     await test.fixture.whenStable();

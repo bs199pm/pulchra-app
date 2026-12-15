@@ -20,13 +20,15 @@ export class ChannelName {
   readonly channelID = input.required<string>();
   readonly compact = input(false);
   readonly showDescription = input(true);
+  readonly showUnreadCount = input(true);
   readonly muteWhenRead = input(false);
   readonly read = computed(() => this.muteWhenRead() && this.boards.isChannelRead(this.channelID()));
   readonly channel = computed<BoardChannel | null>(
     () => this.boards.boardChannels().find((channel) => channel.channelID === this.channelID()) ?? null,
   );
   private readonly visibleAtLatest = inject(VISIBLE_CHANNEL_AT_LATEST);
-  readonly unreadCount = computed(() => this.visibleAtLatest() === this.channelID() ? 0 : this.boards.unreadCountForChannel(this.channelID()));
+  readonly unreadCount = computed(() => !this.showUnreadCount() || this.visibleAtLatest() === this.channelID()
+    ? 0 : this.boards.unreadCountForChannel(this.channelID()));
   readonly selected = computed(() => this.boards.selectedChannel()?.channelID === this.channelID());
   readonly stillIconID = computed(() => this.channel()?.stillMediaID ?? this.channel()?.mediaID);
   readonly animatedIcon = viewChild<MediaDisplay>('animatedIcon');

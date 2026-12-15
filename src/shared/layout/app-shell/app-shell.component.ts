@@ -21,14 +21,15 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import {toSignal} from '@angular/core/rxjs-interop';
+import {takeUntilDestroyed, toSignal} from '@angular/core/rxjs-interop';
 import {DOCUMENT, Location} from '@angular/common';
 import {communityTheme} from '@core/utils/community-theme';
 import {CommunityThemePreview} from '@core/services/community-theme-preview';
 import {OverlayContainer} from '@angular/cdk/overlay';
-import {NavigationEnd, Router, RouterOutlet} from '@angular/router';
+import {NavigationEnd, NavigationStart, Router, RouterOutlet} from '@angular/router';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {HlmAlertDialogImports} from '@spartan-ng/helm/alert-dialog';
+import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmToasterImports} from '@spartan-ng/helm/sonner';
 import {filter, map} from 'rxjs';
 import {displayCopy} from '@core/services/display-copy';
@@ -69,6 +70,7 @@ export const WINDOW_FOCUS_SHIELD_ENABLED = new InjectionToken<boolean>('Window f
     RouterOutlet,
     SiteHeader,
     HlmAlertDialogImports,
+    HlmButtonImports,
     HlmToasterImports,
     OverlayHostComponent,
     CallPopout,
@@ -216,6 +218,8 @@ export class AppShell implements OnInit {
   private joinedCommunityActivation: Promise<void> | null = null;
 
   constructor() {
+    this.router.events.pipe(filter(event => event instanceof NavigationStart), takeUntilDestroyed())
+      .subscribe(() => missingStandardLibraryIntegration.set(null));
     let handledCommunityUrl: string | null = null;
     effect(() => {
       const url = this.routeUrl();

@@ -69,7 +69,7 @@
   </div>
   <section class="insight wide"><h3>Channel activity</h3>
     <div class="table-scroll" tabindex="-1"><table><thead><tr><th>Channel</th><th>Active members</th><th>Participants</th><th>Messages</th><th>Reactions</th><th>Viewing time</th></tr></thead>
-    <tbody>@for (channel of channels(); track channel.channel_id) {<tr><td>@if (channel.catalogID; as id) {<channel-name [channelID]="id" [compact]="true" [showDescription]="false" />} @else {Channel {{channel.channel_id.slice(0,8) }}}</td><td>{{channel.active_members | number}}</td><td>{{channel.participants | number}}</td><td>{{channel.messages | number}}</td><td>{{channel.reactions | number}}</td><td>{{duration(channel.total_ms)}}</td></tr>}
+    <tbody>@for (channel of channels(); track channel.channel_id) {<tr><td>@if (channel.catalogID; as id) {<channel-name [channelID]="id" [compact]="true" [showDescription]="false" [showUnreadCount]="false" />} @else {Channel {{channel.channel_id.slice(0,8) }}}</td><td>{{channel.active_members | number}}</td><td>{{channel.participants | number}}</td><td>{{channel.messages | number}}</td><td>{{channel.reactions | number}}</td><td>{{duration(channel.total_ms)}}</td></tr>}
     @empty {<tr><td colspan="6">No channel activity recorded in this period.</td></tr>}</tbody></table></div>
   </section>
   <section class="insight wide"><h3>Peak activity times</h3>

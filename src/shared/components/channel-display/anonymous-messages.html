@@ -20,7 +20,7 @@
           @if ('system' in post) {
             <li class="voice-event" [voiceHistoryEvent]="post" (messageSelected)="jumpToPin($event)"></li>
           } @else {
-          <li messageSurface [attr.id]="post.id" tabindex="0">
+          <li #postRow messageSurface [attr.id]="post.id" tabindex="0">
             <ng-template #avatar>
               @if (boards.currentUser(); as user) {
                 <user-display [userID]="user.userID" [userSnapshot]="user" [showDisplayName]="false" [showUsername]="false" [profilePictureSize]="40" />
