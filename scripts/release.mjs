@@ -78,7 +78,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
   const tag = `v${manifest.version}`;
   const download = `https://github.com/${repository}/releases/download/${tag}/Pulchra-Desktop-${manifest.version}-`;
   // GitHub's list endpoints can briefly lag successful create/upload/edit calls.
-  // Retry only bounded reads; never repeat a mutation or prune unverified state.
+  // Wait for verification before publishing or pruning.
   async function settled(read, ready, message) {
     let cause;
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -107,15 +107,28 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
     && github.api(`commits/${tag}`).sha !== manifest.sourceRevision) throw new Error('Existing release tag points to different source.');
   const uploaded = github.inventory(`releases/${release.id}/assets`);
   if (uploaded.some(remote => !assets.some(asset => asset.name === remote.name))) throw new Error('Release contains unexpected assets.');
-  const missing = [];
   for (const asset of assets) {
-    const existing = uploaded.find(remote => remote.name === asset.name);
-    if (existing && existing.digest !== `sha256:${asset.sha256}`) throw new Error(`Existing uploaded asset differs: ${asset.name}`);
-    if (!existing) missing.push(path.join(directory, asset.name));
-  }
-  if (missing.length) {
-    if (!release.draft) throw new Error('Published release is incomplete; refusing to alter it.');
-    github.gh('release', 'upload', tag, ...missing, '--repo', repository);
+    let existing = uploaded.find(remote => remote.name === asset.name);
+    for (let attempt = 1; ; attempt++) {
+      if (existing?.digest === `sha256:${asset.sha256}`) break;
+      if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
+      if (existing) {
+        if (existing.state !== 'starter' || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1) {
+          throw new Error(`Existing uploaded asset differs: ${asset.name}`);
+        }
+        github.gh('api', '--method', 'DELETE', `repos/${repository}/releases/assets/${existing.id}`);
+      }
+      try {
+        github.gh('release', 'upload', tag, path.join(directory, asset.name), '--repo', repository);
+        break;
+      } catch (error) {
+        await (github.pause ?? delay)(1000 * 2 ** (attempt - 1));
+        existing = github.inventory(`releases/${release.id}/assets`).find(remote => remote.name === asset.name);
+        if (existing?.digest === `sha256:${asset.sha256}`) break;
+        if (attempt >= 4) throw error;
+        github.log?.(`Retrying upload of ${asset.name} (attempt ${attempt + 1}/4).`);
+      }
+    }
   }
   await settled(() => github.inventory(`releases/${release.id}/assets`),
     verified => verified.length === assets.length && assets.every(asset => verified.some(remote => remote.name === asset.name && remote.digest === `sha256:${asset.sha256}`)),
@@ -201,6 +214,16 @@ async function build(version, revision, dirty) {
   console.log(`Verified build ready: ${directory}`);
   return {directory, manifest};
 }
+function canResumeDraft(manifest, revision) {
+  if (!manifest || manifest.offline || manifest.sourceDirty || !versionPattern.test(manifest.version)
+      || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) return false;
+  const changed = git('diff', '--name-only', manifest.sourceRevision, revision, '--', '.',
+    ':(exclude)scripts/release.mjs', ':(exclude)scripts/release.test.mjs');
+  if (changed) return false;
+  const draft = findRelease(`v${manifest.version}`);
+  return draft?.draft && draft.target_commitish === manifest.sourceRevision;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.length > 1 || args.length === 1 && !['--package-only', '--publish-only', '--prepare-release'].includes(args[0])) {
@@ -218,6 +241,10 @@ async function main() {
     let result;
     if (args[0] === '--publish-only') {
       if (!local) throw new Error('No completed build. Run npm run package or npm run release first.');
+      result = local;
+    } else if (!packageOnly && canResumeDraft(local?.manifest, revision)) {
+      await verifyAssets(local.directory, local.manifest);
+      console.log(`Resuming verified Pulchra Desktop draft v${local.manifest.version}.`);
       result = local;
     } else {
       const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));

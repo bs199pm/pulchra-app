@@ -164,7 +164,10 @@ function fakeGitHub(manifest, options = {}) {
       if (args[1] === 'create') created = true;
       if (args[1] === 'upload') {
         if (options.failUpload) throw new Error('Upload interrupted');
-        uploaded = options.assets.map(a => ({name: a.name, digest: `sha256:${options.badDigest ? '0'.repeat(64) : a.sha256}`}));
+        const name = path.basename(args[3]);
+        const asset = options.assets.find(a => a.name === name);
+        if (options.timeout === name) {options.timeout = null; throw new Error('HTTP 408');}
+        uploaded.push({name, digest: `sha256:${options.badDigest ? '0'.repeat(64) : asset.sha256}`});
       }
       if (args[1] === 'edit') published = true;
     },
@@ -240,7 +243,8 @@ test('brief GitHub draft, upload and publication visibility delays settle withou
   const {directory, manifest} = await artifact(t);
   const {github, calls} = fakeGitHub(manifest, {assets: await verifyAssets(directory, manifest), draftDelay: 1, assetDelay: 1, publishDelay: 1});
   await publishBuild(directory, manifest, github);
-  for (const operation of ['create', 'upload', 'edit']) assert.equal(calls.filter(c => c[1] === operation).length, 1);
+  assert.equal(calls.filter(c => c[1] === 'upload').length, (await verifyAssets(directory, manifest)).length);
+  for (const operation of ['create', 'edit']) assert.equal(calls.filter(c => c[1] === operation).length, 1);
   assert.equal(calls.filter(c => c.includes('DELETE')).length, 2);
 });
 
@@ -270,4 +274,15 @@ test('a release still reported as draft cannot complete publication or prune', a
   const {github, calls} = fakeGitHub(manifest, {assets: await verifyAssets(directory, manifest), stayDraft: true});
   await assert.rejects(publishBuild(directory, manifest, github), /Publication not confirmed/);
   assert.equal(calls.some(c => c.includes('DELETE')), false);
+});
+
+test('retries only the timed-out AppImage upload', async t => {
+  const {directory, manifest} = await artifact(t);
+  const assets = await verifyAssets(directory, manifest);
+  const name = assets.find(a => a.name.endsWith('.AppImage')).name;
+  const {github, calls} = fakeGitHub(manifest, {assets, timeout:name});
+  await publishBuild(directory, manifest, github);
+  const uploads = calls.filter(c => c[1] === 'upload');
+  assert.equal(uploads.length, assets.length + 1);
+  assert.equal(uploads.filter(c => path.basename(c[3]) === name).length, 2);
 });
