@@ -63,6 +63,7 @@ it('opens the active upload from the community hub and clears the header when pu
 
   await fixture.whenStable();
   expect(indicator().textContent.trim()).toBe('55%');
+  expect(indicator().querySelector('hlm-spinner')).toBeNull();
   expect(indicator().nextElementSibling.querySelector('.current-account')).toBeTruthy();
   expect(indicator().querySelector('img')?.getAttribute('src')).toBe(thumbnail);
   composer.model.update(model => ({...model, spoilered:true}));

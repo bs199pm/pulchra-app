@@ -154,7 +154,6 @@
       @if (uploadThumbnail(); as thumbnail) {
         <img class="upload-thumbnail" [src]="thumbnail" alt="" />
       }
-      <hlm-spinner aria-hidden="true" />
       {{ percent === 100 ? 'Publishing' : percent + '%' }}
     </button>
   }

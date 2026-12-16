@@ -196,6 +196,7 @@ export class MediaService implements OnDestroy {
       }
       for (let step = 0; step < 420; step++) {
         const status = await host.file.upload(asset.fileId, {signal}); current();
+        if (status.status === 'quota') throw Error('This upload exceeds your account’s server storage limit.');
         if (status.availableRemotely) { onProgress?.(100); return asset.fileId; }
         const totalChunks = Math.ceil(asset.ciphertextBytes / 65536);
         onProgress?.(Math.min(99, Math.floor(100 * status.uploadedChunks / totalChunks)));
