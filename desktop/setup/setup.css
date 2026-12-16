@@ -1,0 +1,102 @@
+:root {
+  color-scheme: dark;
+  font: 15px system-ui,sans-serif;
+  color: #f3eef8;
+  background: #100b19;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(150px,28%) 1fr;
+  gap: 28px;
+}
+
+aside {
+  border-radius: 12px;
+  background: linear-gradient(#29133e,#191023);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+aside img {
+  width: 94px;
+  align-self: center;
+  margin: 6px 0 16px;
+}
+
+strong {
+  font-size: 25px;
+}
+
+ol {
+  padding-left: 20px;
+  line-height: 2;
+  color: #c1acd4;
+}
+
+li[aria-current] {
+  color: white;
+  font-weight: 650;
+}
+
+small {
+  margin-top: auto;
+  color: #c1acd4;
+}
+
+main {
+  align-self: center;
+}
+
+h1 {
+  font-size: 27px;
+  margin: 0 0 14px;
+}
+
+p {
+  color: #cfc2da;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  margin: 14px 0;
+}
+
+input {
+  accent-color: #a445dd;
+}
+
+button {
+  font: inherit;
+  border: 1px solid #68447e;
+  border-radius: 7px;
+  background: #291c36;
+  padding: 8px 13px;
+  margin: 6px 5px 0 0;
+  color: white;
+  cursor: pointer;
+}
+
+#next,#install,#finish {
+  background: #7627ae;
+}
+
+progress {
+  width: 100%;
+  accent-color: #a445dd;
+}
+
+[hidden] {
+  display: none!important;
+}

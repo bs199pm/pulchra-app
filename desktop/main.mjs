@@ -109,7 +109,16 @@ else {
     return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json'))};
   }
   let {hostOptions,selectedChannels}=await prepareHost(list);
-  let hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;
+  let hostConnection=await ensureHost(hostOptions);
+  if(process.platform!=='win32' && process.argv.includes('--apply-setup') && hostConnection.reused){
+    await stopHost(hostConnection.pid);
+    hostConnection=await ensureHost(hostOptions);
+  }
+  hostOrigin=hostConnection.endpoint;
+  if(process.platform!=='win32' && process.argv.includes('--open-browser')){
+    const {browserAddress}=await import('./setup/browser.mjs');
+    await shell.openExternal(browserAddress);
+  }
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',
     ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
@@ -140,7 +149,7 @@ else {
           const {relaunchMacBundle}=await import('./update-mac.mjs');
           relaunchMacBundle(app);
         }
-        if(process.platform==='linux' && options?.relaunch!==false)app.relaunch({execPath:process.env.APPIMAGE,args:[]});
+        if(process.platform==='linux' && options?.relaunch!==false)app.relaunch({execPath:process.env.APPIMAGE,args:process.argv.includes('--portable')?['--portable']:[]});
         installerLaunched=true;
         app.quit();
       } catch(error){
@@ -171,6 +180,27 @@ else {
     if(!trusted(event)) throw new Error('Unavailable desktop operation');
     if(!['desktop:state','desktop:update-state'].includes(name))log.event('desktop_action',{action:name});
     try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
+  });
+  invoke('desktop:manage-installation',async()=>{
+    if(!app.isPackaged)throw Error('Installation management is available in an installed desktop build.');
+    if(process.platform==='win32'){
+      const manager=path.join(process.env.LOCALAPPDATA,'Pulchra','Setup','Pulchra Setup.exe');
+      const error=await shell.openPath(manager);
+      if(error)throw Error('Could not open the installed setup program. Run the current Pulchra installer once to restore it.');
+      return;
+    }
+    const {openSetup}=await import('./setup/window.mjs');
+    await openSetup({parent:window,beforeChange:async()=>{
+      if(updates.state().phase==='installing')throw Error('An update is being installed.');
+      stopSupervision();
+      await window.loadURL('about:blank');
+      const current=await ensureHost(hostOptions);
+      await stopHost(current.pid);
+    },recover:async()=>{
+      hostConnection=await ensureHost(hostOptions);
+      stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
+      await window.loadURL(origin);
+    },finish:()=>{installerLaunched=true;app.quit();}});
   });
   ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
   ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});

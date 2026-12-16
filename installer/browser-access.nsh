@@ -35,6 +35,21 @@
     SetErrorLevel 1
     Abort
   ${EndIf}
+  ReadEnvStr $0 "PULCHRA_SETUP_EXECUTABLE"
+  ${If} $0 != ""
+  ${AndIf} $0 != "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe"
+    CreateDirectory "$LOCALAPPDATA\Pulchra\Setup"
+    System::Call 'kernel32::CopyFileW(w r0, w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", i 0) i.r1'
+    ${If} $1 == 0
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    System::Call 'kernel32::MoveFileExW(w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe", i 9) i.r1'
+    ${If} $1 == 0
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Pulchra Background Host"
   !insertmacro PulchraProgress 0 "Configuring Windows options"
   ${IfNot} ${isUpdated}
@@ -75,6 +90,8 @@
       SetErrorLevel 1
       Abort
     ${EndIf}
+    Delete /REBOOTOK "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe"
+    RMDir /REBOOTOK "$LOCALAPPDATA\Pulchra\Setup"
     ${If} $pulchraFullUninstall == "1"
       nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\browser-access\uninstall-data.ps1" -Full'
       Pop $0

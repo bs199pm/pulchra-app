@@ -33,6 +33,7 @@ import {
   lucidePalette,
   lucideRotateCcw,
   lucideSave,
+  lucideHardDrive,
   lucideDices,
   lucideCopy,
   lucideClipboardPaste,
@@ -181,6 +182,7 @@ function themeColorValidator(optional = false): ValidatorFn {
       lucidePalette,
       lucideRotateCcw,
       lucideSave,
+      lucideHardDrive,
       lucideDices,
       lucideCopy,
       lucideClipboardPaste,
@@ -219,6 +221,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   readonly searchResults = computed(() => {
     const words = this.settingsQuery().trim().toLowerCase().split(/\s+/).filter(Boolean);
     return words.length ? SETTINGS_SEARCH.filter(setting => {
+      if (!this.sections.some(section => section.id === setting.tab)) return false;
       const text = `${setting.label} ${setting.keywords} ${this.sections.find(s => s.id === setting.tab)?.label}`.toLowerCase();
       return words.every(word => text.includes(word));
     }) : [];
@@ -295,6 +298,14 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     });
   });
 
+  readonly installationAvailable = !!globalThis.window?.pulchraDesktop?.manageInstallation;
+  readonly installationError = signal('');
+  async openInstallation(): Promise<void> {
+    this.installationError.set('');
+    try { await window.pulchraDesktop?.manageInstallation?.(); }
+    catch (error) { this.installationError.set(error instanceof Error ? error.message : 'Could not open desktop setup.'); }
+  }
+
   readonly activeTab = signal<SettingsTab>('profile');
   readonly sidebar = inject(HlmSidebarService);
   readonly sections: readonly {id: SettingsTab; label: string; icon: string}[] = [
@@ -304,6 +315,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     {id:'privacy', label:'Privacy', icon:'lucideLockKeyhole'},
     {id:'security', label:'Security', icon:'lucideShieldCheck'},
     {id:'content-warnings', label:'Content warnings', icon:'lucideShieldCheck'},
+    ...(this.installationAvailable ? [{id:'installation' as const, label:'Manage installation', icon:'lucideHardDrive'}] : []),
   ];
   readonly sectionTitle = computed(() => this.sections.find(section => section.id === this.activeTab())!.label);
   readonly loading = signal(true);
@@ -676,6 +688,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   }
 
   private toSettingsTab(value: string | null): SettingsTab {
+    if (value === 'installation' && this.installationAvailable) return value;
     return value === 'name-style' || value === 'theme' || value === 'privacy' || value === 'security' || value === 'content-warnings'
       ? value
       : 'profile';
@@ -749,7 +762,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   }
 
   async save(): Promise<void> {
-    if (this.activeTab() === 'content-warnings') return;
+    if (this.activeTab() === 'content-warnings' || this.activeTab() === 'installation') return;
     if (this.loading() || this.loadError() || this.saving() || this.destroyed) return;
     const session = this.api.sessionToken();
     this.saveError.set(null);

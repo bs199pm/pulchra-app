@@ -204,6 +204,25 @@ describe('profile settings loading', () => {
     return {fixture, component: fixture.componentInstance, session, user, reads, update};
   }
 
+  it('opens desktop setup from the installation tab without saving the profile', async () => {
+    const open = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('pulchraDesktop', {manageInstallation: open});
+    try {
+      const test = setup(true);
+      await test.fixture.whenStable();
+      const root = test.fixture.nativeElement as HTMLElement;
+      const tab = Array.from(root.querySelectorAll('a')).find(link => link.textContent?.includes('Manage installation'));
+      expect(tab).toBeDefined();
+      tab!.click();
+      await vi.waitFor(() => expect(test.component.activeTab()).toBe('installation'));
+      await test.fixture.whenStable();
+      root.querySelector<HTMLButtonElement>('#manage-installation')!.click();
+      expect(open).toHaveBeenCalledOnce();
+      expect(root.querySelector('[aria-label="Save changes"]')).toBeNull();
+      expect(test.update).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('searches from the action bar and highlights settings including account deletion without losing edits', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const test = setup(true);

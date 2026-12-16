@@ -1,7 +1,8 @@
-export type SettingsTab = 'profile' | 'name-style' | 'theme' | 'privacy' | 'security' | 'content-warnings';
+export type SettingsTab = 'profile' | 'name-style' | 'theme' | 'privacy' | 'security' | 'content-warnings' | 'installation';
 export interface SettingResult { tab: SettingsTab; label: string; selector: string; keywords: string; }
 
 export const SETTINGS_SEARCH: readonly SettingResult[] = [
+  {tab:'installation', label:'Manage installation', selector:'#manage-installation', keywords:'setup browser access shortcut uninstall desktop'},
   {tab:'profile', label:'Profile picture', selector:'#user-settings-form .avatar-editor', keywords:'avatar image photo'},
   {tab:'profile', label:'Display name', selector:'#display-name', keywords:'username nickname'},
   {tab:'profile', label:'Typing indicator', selector:'#typing-indicator', keywords:'typing venting status'},

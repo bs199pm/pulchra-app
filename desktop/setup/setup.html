@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+    <title>
+      Pulchra Desktop Setup
+    </title>
+    <link rel="stylesheet" href="setup.css">
+  </head>
+  <body>
+    <aside>
+      <img src="../mac-dock-icon.png" alt="">
+      <strong>
+        PULCHRA
+      </strong>
+      <span>
+        Desktop setup
+      </span>
+      <ol>
+        <li>
+          Welcome
+        </li>
+        <li>
+          Options
+        </li>
+        <li>
+          Installation
+        </li>
+      </ol>
+      <small id="version">
+      </small>
+    </aside>
+    <main>
+      <section id="welcome">
+        <h1>
+        </h1>
+        <p id="intro">
+        </p>
+        <div>
+          <button id="next" autofocus>
+            Continue
+          </button>
+          <button id="portable" hidden>
+            Run portable
+          </button>
+          <button id="remove" hidden>
+            Uninstall
+          </button>
+        </div>
+      </section>
+      <section id="options" hidden>
+        <h1>
+          Installation options
+        </h1>
+        <p id="location">
+        </p>
+        <label>
+          <input id="shortcut" type="checkbox">
+          Create a desktop shortcut
+        </label>
+        <label>
+          <input id="browser" type="checkbox">
+          Enable browser access at pulchra.mors:8443
+        </label>
+        <p id="browser-help">
+        </p>
+        <div>
+          <button id="back">
+            Back
+          </button>
+          <button id="install">
+            Install Pulchra
+          </button>
+        </div>
+      </section>
+      <section id="progress" hidden>
+        <h1 id="heading">
+          Installing Pulchra
+        </h1>
+        <progress aria-label="Installation in progress">
+        </progress>
+        <p id="status" role="status">
+        </p>
+        <div>
+          <button id="retry" hidden>
+            Review options
+          </button>
+          <button id="open-browser" hidden>
+            Open in browser
+          </button>
+          <button id="finish" hidden>
+            Open Pulchra
+          </button>
+        </div>
+      </section>
+    </main>
+    <script src="setup.js">
+    </script>
+  </body>
+</html>

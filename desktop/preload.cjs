@@ -25,6 +25,7 @@ const subscribe=(name,receive)=>{
 };
 contextBridge.exposeInMainWorld('pulchraDesktop',{
   platform:process.platform,
+  manageInstallation:()=>ipcRenderer.invoke('desktop:manage-installation'),
   server:ipcRenderer.sendSync('desktop:server'),
   currentServer:()=>ipcRenderer.sendSync('desktop:server'),
   currentHost:()=>({endpoint:ipcRenderer.sendSync('desktop:host-origin'),token:ipcRenderer.sendSync('desktop:host-token')}),

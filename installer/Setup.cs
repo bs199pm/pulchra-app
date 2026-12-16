@@ -97,6 +97,7 @@ namespace Pulchra.Setup {
                 string progressFile = Path.Combine(directory, "progress.txt");
                 string errorFile = Path.Combine(directory, "browser-error.txt");
                 var start = new ProcessStartInfo(engine, arguments) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory };
+                start.EnvironmentVariables["PULCHRA_SETUP_EXECUTABLE"] = Executable;
                 start.EnvironmentVariables["PULCHRA_SETUP_ERROR_FILE"] = errorFile;
                 start.EnvironmentVariables["PULCHRA_SETUP_PROGRESS_FILE"] = progressFile;
                 using (var process = StartEngine(start, update, status)) {

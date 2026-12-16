@@ -75,7 +75,7 @@
         </nav>
       </div>
       <div hlmSidebarFooter class="settings-sidebar-footer">
-        @if (activeTab() !== 'content-warnings' && activeTab() !== 'security') {
+        @if (activeTab() !== 'content-warnings' && activeTab() !== 'security' && activeTab() !== 'installation') {
           <button
             hlmBtn
             class="settings-save"
@@ -105,7 +105,15 @@
 
   <section class="settings-scroll" [attr.aria-label]="sectionTitle()" tabindex="0">
   <div class="settings-shell">
-    @if (activeTab() === 'security') {
+    @if (activeTab() === 'installation') {
+      <section class="settings-panel">
+        <div class="theme-section-heading">
+          <div><h2>Manage installation</h2><p hlmFieldDescription>Change browser access and shortcuts, or uninstall Pulchra Desktop.</p></div>
+          <button hlmBtn id="manage-installation" type="button" (click)="openInstallation()">Open desktop setup</button>
+        </div>
+        @if (installationError()) { <p role="alert">{{ installationError() }}</p> }
+      </section>
+    } @else if (activeTab() === 'security') {
       <app-security-settings />
     } @else if (activeTab() === 'content-warnings') {
       <app-content-warning-settings />
