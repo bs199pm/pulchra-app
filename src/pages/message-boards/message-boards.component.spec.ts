@@ -609,7 +609,8 @@ describe('MessageBoards', () => {
       root.querySelector('channel-users-tab [data-slot="input-group-control"]'),
     ).not.toBeNull();
     expect(root.querySelector('channel-pins-tab [data-slot="empty"]')).not.toBeNull();
-    expect(root.querySelector('channel-media-tab [data-slot="empty"]')).not.toBeNull();
+    expect(root.querySelector('channel-media-tab')).toBeNull();
+    expect(root.querySelector('channel-settings-tab')).toBeNull();
     expect(
       Array.from(root.querySelectorAll('.quick-reactions button')).every(
         (button) => button.getAttribute('data-slot') === 'button',

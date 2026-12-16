@@ -1,4 +1,4 @@
-import {centralBotForm,centralCardPresentation} from './central-bot-form';
+import {centralBotForm,cardPresentationReader} from './central-bot-form';
 import {botEmbedControls,validBotEmbedValue} from './bot-embed';
 const form={format:'pulchra.bot-form.v1',title:'Private form',fields:{note:{kind:'text',required:false,maxLength:128},enabled:{kind:'boolean',required:true},count:{kind:'integer',required:true,min:0,max:5},choice:{kind:'select',required:true,options:['yes','no']}},values:{note:''}};
 describe('central bot forms use retained helpers',()=>{
@@ -10,7 +10,9 @@ describe('central bot forms use retained helpers',()=>{
    const tree=centralBotForm({...form,fields:{},values:{}},'1',[action]);
    const blob=new Response(JSON.stringify({tree})).body!.pipeThrough(new CompressionStream('gzip'));
    const encoded=btoa(String.fromCharCode(...new Uint8Array(await new Response(blob).arrayBuffer())));
-   expect(await centralCardPresentation(encoded,'2',[])).toBeNull();
-   expect((await centralCardPresentation(encoded,'2',[action]))?.revision).toBe('2');
+   const read=cardPresentationReader();
+   expect((await read(encoded,'2',[action]))?.revision).toBe('2');
+   expect(await read(encoded,'2',[])).toBeNull();
+   expect((await read(encoded,'3',[action]))?.revision).toBe('3');
  });
 });

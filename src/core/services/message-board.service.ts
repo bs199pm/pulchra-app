@@ -1416,7 +1416,14 @@ export class MessageBoardService {
         this.centralThrough=through;this.centralAnonymous=messages.filter(row=>row.anonymous);
         this.anonymous.select(this.conversationChannel()?.channelID===channel.channelID?'':channel.channelID);this.anonymous.acceptMessages(channel.channelID,messages);
         operation='message-board.history-display';
-        const projected=await this.channelMessages(channel.channelID,messages,read.signal);
+        // Only an opening page has a completion promise for concurrent older-page requests.
+        const showPending = this.openingMessages?.generation === generation && this.messageLoadStateValue() === 'loading';
+        const projected=await this.channelMessages(channel.channelID,messages,read.signal,showPending ? pending=>{
+          if(!current())return;
+          this.centralPinEvents.set(pins);
+          this.centralMessages.set(pending);
+          this.messageLoadStateValue.set('ready');
+        } : undefined);
         if(!current())return;
         this.centralPinEvents.set(pins);this.centralMessages.set(projected);this.reconcileSentMessages(projected);
         this.loadedMessagesChannelID=channel.channelID;this.loadedMessagesSession=this.boardSession();
@@ -1449,18 +1456,46 @@ export class MessageBoardService {
     }
   }
 
-  private async channelMessages(scope:string,rows:readonly CentralMessage[],signal:AbortSignal):Promise<BoardMessage[]>{
+  private async channelMessages(scope:string,rows:readonly CentralMessage[],signal:AbortSignal,onPending?:(rows:BoardMessage[])=>void):Promise<BoardMessage[]>{
     const messages:BoardMessage[]=[];
+    const cards:{row:CentralMessage; index:number}[]=[];
     for(const row of rows){
       if(row.anonymous)continue;
-      const message=this.centralMessage(scope,row);
-      if(!row.forwardReference && row.text.startsWith('{"format":"pulchra.bot-form.v1",')){
-        try{
-          const embed=await this.botCommands.publicCard(scope,row,signal);
-          if(embed){message.embed=embed;message.message='';message.botReplyScope=scope;}
-        }catch(error){signal.throwIfAborted();reportError(error,'message-board.bot-card');}
+      const index=messages.push(this.centralMessage(scope,row))-1;
+      if(!row.forwardReference && row.text.startsWith('{"format":"pulchra.bot-form.v1",')) cards.push({row,index});
+    }
+    if(cards.length){
+      const preview=onPending ? messages.slice() : null;
+      if(preview && onPending){
+        for(const {index} of cards) preview[index]={...messages[index],message:'',pendingBotCard:true};
+        onPending(preview.slice());
       }
-      messages.push(message);
+      let frame:number|undefined;
+      const readCard=this.botCommands.publicCardReader(scope,signal);
+      // History is oldest first, but an opening channel shows the newest rows.
+      // Keep four reads in flight without making fast cards wait for a slow sibling.
+      const readNext=async()=>{
+        for(let card=cards.pop();card;card=cards.pop()){
+          signal.throwIfAborted();
+          const {row,index}=card, message=messages[index];
+          try{
+            const embed=await readCard(row);
+            if(embed)messages[index]={...message,embed,message:'',botReplyScope:scope};
+          }catch(error){signal.throwIfAborted();reportError(error,'message-board.bot-card');}
+          if(preview && onPending && !signal.aborted){
+            preview[index]=messages[index];
+            if(frame===undefined)frame=requestAnimationFrame(()=>{
+              frame=undefined;
+              if(!signal.aborted)onPending(preview.slice());
+            });
+          }
+        }
+      };
+      try{
+        await Promise.all(Array.from({length:Math.min(cards.length,4)},readNext));
+      }finally{
+        if(frame!==undefined)cancelAnimationFrame(frame);
+      }
     }
     return messages;
   }
@@ -1571,6 +1606,11 @@ export class MessageBoardService {
   }
 
   async loadOlderMessages(): Promise<void> {
+    const opening=this.openingMessages;
+    if(opening && this.centralMessages().some(row=>row.pendingBotCard)){
+      await opening.done;
+      if(opening.channel!==this.selectedChannel()?.channelID || opening.generation!==this.messageRefreshGeneration)return;
+    }
     if (this.olderMessagesLoading() || !this.hasOlderMessages()) return;
     const history=this.centralHistory,channel=this.selectedChannel(),scope=this.channelScope();
     if(!history?.before||!channel||history.scope!==channel.channelID||history.session!==accountTransition)return;

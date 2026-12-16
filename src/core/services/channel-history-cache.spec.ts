@@ -126,3 +126,53 @@ it('reuses image bytes after authorization without sharing mutable buffers with 
   board.clearImageCache();expect(board.imageCache.size).toBe(0);expect(board.imageCacheBytes).toBe(0);
   expect(second.bytes[0]).toBe(120);
 });
+
+
+it('shows ordinary messages in order while the bot card is pending', async () => {
+  const board = fixture();
+  let resolveCard!: (embed: object) => void;
+  const card = new Promise<object>(resolve => resolveCard = resolve);
+  board.centralMessage = (_scope: string, row: {text: string}) => ({message: row.text});
+  board.botCommands = {publicCardReader: () => () => card};
+  const preview = vi.fn();
+  const done = board.channelMessages('a', [
+    {text: 'Before'},
+    {text: '{"format":"pulchra.bot-form.v1","title":"Card"}'},
+    {text: 'After'},
+  ], new AbortController().signal, preview);
+  expect(preview).toHaveBeenCalledWith([
+    {message: 'Before'}, {message: '', pendingBotCard: true}, {message: 'After'},
+  ]);
+  const embed = {tag: 'text', text: 'Card'};
+  resolveCard(embed);
+  expect(await done).toEqual([
+    {message: 'Before'}, {message: '', embed, botReplyScope: 'a'}, {message: 'After'},
+  ]);
+});
+
+it('displays a completed recent card while an older card is still waiting', async () => {
+  const board = fixture();
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => release = resolve);
+  const read = vi.fn(async (row: {id: number}) => {
+    if (row.id === 0) await delayed;
+    return {text: String(row.id)};
+  });
+  board.centralMessage = (_scope: string, row: {id: number}) => ({messageID: String(row.id), message: ''});
+  board.botCommands = {publicCardReader: () => read};
+  const rows = Array.from({length: 7}, (_, id) => ({id, text: '{"format":"pulchra.bot-form.v1","title":"Test"}'}));
+  const progress = vi.fn();
+  const done = board.channelMessages('a', rows, new AbortController().signal, progress);
+  try {
+    expect(read.mock.calls.slice(0, 4).map(([row]) => row.id)).toEqual([6, 5, 4, 3]);
+    await vi.waitFor(() => {
+      const displayed = progress.mock.lastCall?.[0];
+      expect(displayed?.[0]?.pendingBotCard).toBe(true);
+      expect(displayed?.[6]?.embed?.text).toBe('6');
+    });
+  } finally {
+    release();
+    await done;
+  }
+  expect((await done).map((message: {messageID: string}) => message.messageID)).toEqual(rows.map(row => String(row.id)));
+});

@@ -23,6 +23,11 @@
   overflow-anchor: none;
 }
 
+// Let ResizeObserver measure the rows themselves while filling a short viewport.
+.channel-message-content:has(> [data-message-id]) {
+  min-height: 0;
+}
+
 .send-message-area {
   position: relative;
   flex: 0 0 auto;

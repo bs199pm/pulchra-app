@@ -5,7 +5,7 @@ import {commandSpan} from './command-trace';
 import {jsonByteLength} from '@core/services/sdk-json';
 import {inject, Injectable, InjectionToken} from '@angular/core';
 import {SDK_REQUEST,accountTransition} from './standard-library-bridge';
-import {centralBotForm,centralCardPresentation} from '../interfaces/central-bot-form';
+import {centralBotForm,centralCardPresentation,cardPresentationReader} from '../interfaces/central-bot-form';
 import {centralHost} from '@core/runtime/central-host.mjs';
 export const CENTRAL_BOT_API=new InjectionToken<Pick<ReturnType<typeof centralHost>['bot'],'list'|'call'|'status'|'replyAction'|'openCatalog'|'watchStatus'>>('CENTRAL_BOT_API',{providedIn:'root',factory:()=>({watchStatus:(...args)=>centralHost().bot.watchStatus(...args),list:(...args)=>centralHost().bot.list(...args),call:(...args)=>centralHost().bot.call(...args),status:(...args)=>centralHost().bot.status(...args),replyAction:(...args)=>centralHost().bot.replyAction(...args),openCatalog:(...args)=>centralHost().bot.openCatalog(...args)})});
 
@@ -108,29 +108,43 @@ export class BotCommandsService {
     return {rows, next: page['next'] as string | null};
   }
 
-  private async currentBot(scope:string,message:Message,signal?:AbortSignal):Promise<boolean>{
-    let after='';
-    for(let count=0;count<64;count++){
-      const page=await this.bots.list({scopeId:scope,after},{signal});
-      if(page.scopeId!==scope)throw Error('Invalid bot catalog scope.');
-      if(page.items.some(c=>c.status==='available' && c.scopeId===page.rootScopeId &&
-        c.botIdentity===message.authorIdentity && c.botDevice===message.authorDevice))return true;
-      if(!page.next)return false;
-      if(page.next===after)throw Error('Invalid bot catalog continuation.');
-      after=page.next;
-    }
-    return false;
+  private botCatalogReader(scope:string,signal?:AbortSignal) {
+    const pages=new Map<string,ReturnType<typeof this.bots.list>>();
+    return async (message:Message):Promise<boolean>=>{
+      let after='';
+      for(let count=0;count<64;count++){
+        let pending=pages.get(after);
+        if(!pending){
+          pending=this.bots.list({scopeId:scope,after},{signal});
+          pages.set(after,pending);
+        }
+        const page=await pending;
+        if(page.scopeId!==scope)throw Error('Invalid bot catalog scope.');
+        if(page.items.some(c=>c.status==='available' && c.scopeId===page.rootScopeId &&
+          c.botIdentity===message.authorIdentity && c.botDevice===message.authorDevice))return true;
+        if(!page.next)return false;
+        if(page.next===after)throw Error('Invalid bot catalog continuation.');
+        after=page.next;
+      }
+      return false;
+    };
   }
 
-  async publicCard(scope:string,message:Message,signal?:AbortSignal):Promise<BotEmbedNode|null>{
+  publicCardReader(scope:string,signal?:AbortSignal) {
+    const authorized=this.botCatalogReader(scope,signal);
+    const decode=cardPresentationReader();
+    return (message:Message) => this.publicCard(scope,message,authorized,decode,signal);
+  }
+
+  private async publicCard(scope:string,message:Message,authorized:(message:Message)=>Promise<boolean>,decode:typeof centralCardPresentation,signal?:AbortSignal):Promise<BotEmbedNode|null>{
     if(message.anonymous||!message.text.startsWith('{"format":"pulchra.bot-form.v1",'))return null;
     const client=centralHost(),epoch=accountTransition;
-    if(!await this.currentBot(scope,message,signal))return null;
+    if(!await authorized(message))return null;
     const state=await client.bot.replyState({scopeId:scope,operationId:message.operationId},{signal});
     if(!('controls' in state)||!state.form||state.dismissed||state.objectRevision!==message.objectRevision)return null;
     const presentation:unknown=JSON.parse(message.text).presentation;
     if(typeof presentation!=='string')return null;
-    const tree=await centralCardPresentation(presentation,message.objectRevision,state.controls);
+    const tree=await decode(presentation,message.objectRevision,state.controls);
     if(epoch!==accountTransition)throw Error('Account changed.');
     if(tree?.script)tree.script_authorized=true;
     return tree;
@@ -139,9 +153,10 @@ export class BotCommandsService {
   async embeds(channelID: string, postIDs: readonly string[]): Promise<Map<string, BotEmbedNode>> {
     const result = new Map<string, BotEmbedNode>();
     if(channelID.startsWith('scope_')){
+      const readCard=this.publicCardReader(channelID);
       for(const operationId of new Set(postIDs)){
         const {message}=await centralHost().message.get(channelID,operationId);
-        if(message){const tree=await this.publicCard(channelID,message);if(tree)result.set(operationId,tree);}
+        if(message){const tree=await readCard(message);if(tree)result.set(operationId,tree);}
       }
       return result;
     }
@@ -359,7 +374,7 @@ export class BotCommandsService {
       if(typeof form.presentation==='string'){
         const tree=await centralCardPresentation(form.presentation,message.objectRevision,reply.controls);
         if(!tree)return {state:'pending',responseID:null,reply:null};
-        if(tree.script)tree.script_authorized=await this.currentBot(sourceScopeId,message);
+        if(tree.script)tree.script_authorized=await this.botCatalogReader(sourceScopeId)(message);
         embed=tree;
       }else embed=centralBotForm(reply.form,message.objectRevision,reply.controls);
     }

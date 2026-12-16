@@ -1,7 +1,7 @@
 <div class="page channel-messages-page" [notificationSeen]="notificationCommunity() ? {kinds: ['community_accepted'], communityId: notificationCommunity()!.community_id} : null"
   [notificationSeenEnabled]="active() && boards.messageLoadState() === 'ready'">
   <div #messageArea class="channel-message-area" (scroll)="onScroll()" (scrollend)="onScrollEnd()"
-    (wheel)="onViewportInteraction()" (pointerdown)="onViewportInteraction()"
+    (wheel)="onViewportInteraction($event)" (pointerdown)="onViewportInteraction()"
     (touchstart)="onViewportInteraction()" (keydown)="onViewportInteraction()" tabindex="-1" role="region" aria-label="Channel messages">
     <div #messageContent class="channel-message-content" [messageArrivals]="displayItems()"
       [arrivalContext]="channelID()" [arrivalsReady]="boards.messageLoadState() === 'ready'" [arrivalsActive]="active()">

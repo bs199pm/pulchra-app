@@ -67,7 +67,11 @@
     <channel-users-tab />
   </div>
   <div hlmTabsContent="media" class="channel-tab-panel">
-    <channel-media-tab [channelID]="channelID()" />
+    @for (id of [channelID()]; track id) {
+      @defer (when channelTab() === 'media') {
+        <channel-media-tab [channelID]="id" />
+      }
+    }
   </div>
   @if (callingEnabled()) {
     <div hlmTabsContent="vc" class="channel-tab-panel">
@@ -75,6 +79,10 @@
     </div>
   }
   <div hlmTabsContent="settings" class="channel-tab-panel">
-    <channel-settings-tab [channelID]="channelID()" [active]="channelTab() === 'settings'" />
+    @for (id of [channelID()]; track id) {
+      @defer (when channelTab() === 'settings') {
+        <channel-settings-tab [channelID]="id" [active]="channelTab() === 'settings'" />
+      }
+    }
   </div>
 </div>

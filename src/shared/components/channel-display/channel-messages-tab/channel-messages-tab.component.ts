@@ -95,6 +95,7 @@ export class ChannelMessagesTab {
   private handledTarget: string | null = null;
   private readonly visibleAtLatest = inject(VISIBLE_CHANNEL_AT_LATEST);
   private readTimer: ReturnType<typeof setTimeout> | null = null;
+  private newerFrame = 0;
   readonly channel = computed(() => this.boards.selectedChannel());
   readonly emptyAnimatedIcon = viewChild<MediaDisplay>('emptyAnimatedIcon');
   private readonly drafts = inject(MessageDraftsService);
@@ -111,31 +112,48 @@ export class ChannelMessagesTab {
   });
   // The host pages channel history, but session-local private replies also enter
   // this timeline. Page the combined view before creating message components.
-  private readonly historyPageSize = 50;
+  // Start with a small batch. ResizeObserver adds rows until the viewport and
+  // its scroll buffer are full, including on tall displays or after resizing.
+  private readonly renderBatchSize = 2;
+  private readonly latestRowCount = linkedSignal({
+    source: this.channelID, computation: () => this.renderBatchSize,
+  });
   private readonly firstReadingID = linkedSignal<string, string | null>({
     source: this.channelID, computation: () => null,
   });
+  private readonly extraViewportRows = linkedSignal({source: this.channelID, computation: () => 0});
   private readonly pageStart = computed(() => {
     const rows = this.loadedMessages(), first = this.firstReadingID();
-    const latest = Math.max(0, rows.length - this.historyPageSize);
+    const latest = Math.max(0, rows.length - this.latestRowCount());
     const anchor = first ? rows.findIndex(row => row.messageID === first) : -1;
     return anchor < 0 ? latest : Math.min(latest, anchor);
   });
-  readonly messages = computed(() => this.loadedMessages().slice(this.pageStart()));
+  // Keep the measured viewport plus overscan mounted as its leading row moves.
+  // Host pages stay in memory so reversing direction does not refetch history.
+  private readonly pageEnd = computed(() => Math.min(this.loadedMessages().length,
+    this.pageStart() + Math.max(24, this.latestRowCount() + 8) + this.extraViewportRows()));
+  readonly messages = computed(() => this.loadedMessages().slice(this.pageStart(), this.pageEnd()));
+  private readonly loadedIDs = computed(() => this.loadedMessages().map(row => row.messageID));
   readonly hasOlderMessages = computed(() => this.pageStart() > 0 || this.boards.hasOlderMessages() || !!this.history.cursor());
   async loadOlderMessages(): Promise<void> {
     const channel = this.channelID(), start = this.pageStart();
     if (start > 0) {
-      this.firstReadingID.set(this.loadedMessages()[Math.max(0, start - this.historyPageSize)].messageID);
+      this.firstReadingID.set(this.loadedMessages()[Math.max(0, start - this.renderBatchSize)].messageID);
       return;
     }
     const first = this.loadedMessages()[0]?.messageID;
+    const leading = this.firstReadingID();
+    await this.fetchOlderMessages(channel);
+    if (channel === this.channelID() && leading === this.firstReadingID() &&
+        first && this.loadedMessages()[0]?.messageID !== first) {
+      const previous = this.loadedIDs().indexOf(first);
+      this.firstReadingID.set(this.loadedMessages()[Math.max(0, previous - this.renderBatchSize)]?.messageID ?? null);
+    }
+  }
+  private async fetchOlderMessages(channel: string): Promise<void> {
     await this.history.loadOlder();
     if (channel !== this.channelID()) return;
     if (this.boards.hasOlderMessages()) await this.boards.loadOlderMessages();
-    if (channel === this.channelID() && this.loadedMessages()[0]?.messageID !== first) {
-      this.firstReadingID.set(this.loadedMessages()[0]?.messageID ?? null);
-    }
   }
   readonly displayItems = computed(() => messageDisplayItems(this.messages()).map(item => ({...item,
     key: 'system' in item.message ? item.message.messageID : this.composer()?.timelineKey(item.message) ?? item.message.messageID})));
@@ -146,26 +164,39 @@ export class ChannelMessagesTab {
       const area = this.messageArea()?.nativeElement;
       const content = this.messageContent()?.nativeElement;
       if (!area || !content || typeof ResizeObserver === 'undefined') return;
+      let fillFrame = 0;
+      const needsRows = () => area.isConnected && this.active() && this.initialized &&
+        this.currentChannel === this.channelID() && (this.pageStart() > 0 || this.pageEnd() < this.loadedMessages().length) &&
+        area.clientHeight > 0 && area.scrollHeight < area.clientHeight + MESSAGE_PAGE_EDGE_PX;
       const observer = new ResizeObserver(() => {
         if (!area.isConnected || !this.active() || !this.initialized || this.currentChannel !== this.channelID()) return;
+        if (!fillFrame && needsRows()) {
+          fillFrame = requestAnimationFrame(() => {
+            fillFrame = 0;
+            if (!needsRows()) return;
+            if (this.viewport.followedLatest) this.latestRowCount.update(count => count + this.renderBatchSize);
+            else if (this.pageEnd() < this.loadedMessages().length) this.extraViewportRows.update(count => count + this.renderBatchSize);
+            else if (this.pageStart() > 0) void this.loadOlderMessages();
+          });
+        }
         this.viewport.restore(area);
         this.updatePosition();
       });
       observer.observe(area); observer.observe(content);
-      onCleanup(() => observer.disconnect());
+      onCleanup(() => { observer.disconnect(); cancelAnimationFrame(fillFrame); });
     });
-    inject(DestroyRef).onDestroy(() => { this.cancelReadTimer(); this.viewport.destroy(); });
+    inject(DestroyRef).onDestroy(() => { this.cancelReadTimer(); cancelAnimationFrame(this.newerFrame); this.viewport.destroy(); });
   }
 
   private reconcileScroll(): void {
     const channel = this.channelID();
     const active = this.active();
     const state = this.boards.messageLoadState();
-    const messages = this.messages();
+    this.messages();
     const target = this.selectedMessageID();
     const area = this.messageArea()?.nativeElement;
     // Read these even during loading so older-page completion resumes a pending jump.
-    const more = this.hasOlderMessages();
+    const more = this.boards.hasOlderMessages() || !!this.history.cursor();
     const loadingOlder = this.boards.olderMessagesLoading();
     const historyError = this.boards.olderMessagesError();
     if (!active) { this.cancelReadTimer(); this.wasActive = false; this.viewport.smoothScrollTarget = null; return; }
@@ -180,9 +211,18 @@ export class ChannelMessagesTab {
       if (this.returningPosition) this.viewport.resume(this.returningPosition);
     }
     if (!area?.isConnected || state !== 'ready') { this.cancelReadTimer(); return; }
+    const wanted = target && target !== this.handledTarget ? target :
+      (!this.returningPosition?.followedLatest && this.returningPosition?.anchor?.id);
+    if (wanted && !this.messageElement(wanted)) {
+      const index = this.loadedIDs().indexOf(wanted);
+      if (index >= 0) {
+        this.firstReadingID.set(this.loadedMessages()[Math.max(0, index - this.renderBatchSize)].messageID);
+        return;
+      }
+    }
     if (!target && this.returningPosition?.anchor && !this.returningPosition.followedLatest
         && !this.messageElement(this.returningPosition.anchor.id) && more && !historyError) {
-      if (!loadingOlder) void this.loadOlderMessages();
+      if (!loadingOlder) void this.fetchOlderMessages(channel);
       return;
     }
     this.returningPosition = null;
@@ -194,10 +234,10 @@ export class ChannelMessagesTab {
         this.viewport.showTarget(area, target);
         this.handledTarget = target;
         this.initialized = true;
-        this.viewport.observeMessages(messages.map(message => message.messageID));
+        this.viewport.observeMessages(this.loadedIDs());
         this.updatePosition();
       } else if (more) {
-        if (!loadingOlder && !historyError) void this.loadOlderMessages();
+        if (!loadingOlder && !historyError) void this.fetchOlderMessages(channel);
       } else {
         this.handledTarget = target;
         this.appNotifications.sendAppNotification({level: 'error', message: 'That message is unavailable in this channel. It may have been deleted or is not synced yet.'});
@@ -209,7 +249,7 @@ export class ChannelMessagesTab {
       return;
     }
     if (!target) { this.handledTarget = null; this.viewport.targetAnchor = null; }
-    this.viewport.observeMessages(messages.map(message => message.messageID));
+    this.viewport.observeMessages(this.loadedIDs());
     this.viewport.restore(area);
     this.initialized = true;
     this.updatePosition();
@@ -220,8 +260,36 @@ export class ChannelMessagesTab {
     else if (this.active() && this.initialized) this.updatePosition();
   }
 
-  onViewportInteraction(): void {
+  onViewportInteraction(wheel?: WheelEvent): void {
     this.viewport.targetAnchor = null;
+    if (wheel && wheel.deltaY > 0) {
+      this.queueNewerRows();
+    } else {
+      cancelAnimationFrame(this.newerFrame);
+      this.newerFrame = 0;
+    }
+  }
+
+  // Refill ahead of continued downward travel between wheel events. Waiting
+  // for the physical bottom clips the remainder of a large wheel delta.
+  private queueNewerRows(): void {
+    if (this.newerFrame || this.pageEnd() >= this.loadedMessages().length) return;
+    const channel = this.channelID();
+    this.newerFrame = requestAnimationFrame(() => {
+      this.newerFrame = 0;
+      const area = this.messageArea()?.nativeElement;
+      if (!area?.isConnected || !this.active() || this.channelID() !== channel ||
+          this.pageEnd() >= this.loadedMessages().length ||
+          area.scrollHeight - area.clientHeight - area.scrollTop > Math.max(240, area.clientHeight / 2)) return;
+      const rows = area.querySelectorAll<HTMLElement>('[data-message-id]');
+      const lastToRemove = rows[this.renderBatchSize - 1];
+      if (lastToRemove && lastToRemove.getBoundingClientRect().bottom <= area.getBoundingClientRect().top) {
+        this.firstReadingID.set(this.loadedMessages()[this.pageStart() + this.renderBatchSize].messageID);
+      } else {
+        this.extraViewportRows.update(count => count + this.renderBatchSize);
+      }
+      this.queueNewerRows();
+    });
   }
 
   onScroll(): void {
@@ -235,8 +303,13 @@ export class ChannelMessagesTab {
       this.firstReadingID.set(this.messages()[0]?.messageID ?? null);
     }
     const area = this.messageArea()?.nativeElement;
-    if (area && this.viewport.smoothScrollTarget === null && area.scrollTop <= MESSAGE_PAGE_EDGE_PX && !this.viewport.followedLatest && !this.boards.olderMessagesError()) {
-      void this.loadOlderMessages();
+    if (area && !this.viewport.followedLatest && this.viewport.smoothScrollTarget === null) {
+      if (area.scrollTop <= MESSAGE_PAGE_EDGE_PX && !this.boards.olderMessagesError()) {
+        void this.loadOlderMessages();
+      } else if (this.pageEnd() < this.loadedMessages().length &&
+                 area.scrollHeight - area.clientHeight - area.scrollTop <= MESSAGE_PAGE_EDGE_PX) {
+        this.queueNewerRows();
+      }
     }
   }
 
@@ -257,7 +330,7 @@ export class ChannelMessagesTab {
     }
     this.measuredScrollHeight = area.scrollHeight;
     this.measuredClientHeight = area.clientHeight;
-    this.viewport.updatePosition(area);
+    this.viewport.updatePosition(area, this.pageEnd() === this.loadedMessages().length);
     this.boards.rememberReadingPosition(this.channelID(), this.viewport.readingPosition());
     if (this.viewport.followedLatest) {
       const last = this.boards.messages().filter(message => message.channelID === this.channelID() && message.state === 'ready').at(-1);

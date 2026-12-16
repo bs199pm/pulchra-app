@@ -52,6 +52,7 @@ export interface BoardMessage {
   botReplyScope?: string;
   localCommandState?: 'pending' | 'expired' | 'unconfirmed' | 'failed';
   embed?: import('./bot-embed').BotEmbedNode;
+  pendingBotCard?: boolean;
   commandInvocation?: {userID: string; name: string};
   messageID: ResourceId | PostId | string;
   channelID: ResourceId | string;

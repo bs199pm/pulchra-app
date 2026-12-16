@@ -8,7 +8,7 @@
   <span class="period">14 days &middot; UTC</span>
  </div>
   <div class="usage-charts" id="channel-usage-content" [hidden]="!expanded()">
-   @for(chart of charts();track chart.name){
+   @for(chart of active() && expanded() ? charts() : [];track chart.name){
     <figure [attr.aria-label]="chart.name">
      <figcaption><h3>{{chart.name}}</h3></figcaption>
      <app-insights-chart [title]="chart.name" [dates]="chart.dates" [series]="chart.series" [formatValue]="chart.format" />

@@ -173,6 +173,10 @@ describe('Message day events', () => {
     fixture.componentRef.setInput('channelID', 'general');
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
+    if (fixture.componentInstance.hasOlderMessages()) {
+      await fixture.componentInstance.loadOlderMessages();
+      await fixture.whenStable();
+    }
     expect(root.querySelectorAll('channel-event')).toHaveLength(1);
     expect(root.querySelector('channel-event .with-divider')?.textContent).toBe('Today');
     const rows = fixture.debugElement.queryAll(By.directive(MessageStub))
@@ -241,8 +245,8 @@ describe('Channel history scrolling', () => {
     const area = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('.channel-message-area')!;
     let top = 0;
     Object.defineProperties(area, {
-      clientHeight: {get: () => 300},
-      scrollHeight: {get: () => messages().length * 100 + extraHeight},
+      clientHeight: {configurable: true, get: () => 300},
+      scrollHeight: {configurable: true, get: () => messages().length * 100 + extraHeight},
       scrollTop: {get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, area.scrollHeight - 300)); }},
     });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
@@ -261,13 +265,39 @@ describe('Channel history scrolling', () => {
     messages.set(Array.from({length:1200}, (_, i) => ({...post(String(i), i * 1000), ephemeral:true})));
     await fixture.whenStable();
     const view = fixture.componentInstance;
-    expect(view.messages()[0].messageID).toBe('1150');
-    expect(fixture.nativeElement.querySelectorAll('[data-message-id]')).toHaveLength(50);
+    expect(view.messages()[0].messageID).toBe('1198');
+    expect(fixture.nativeElement.querySelectorAll('[data-message-id]')).toHaveLength(2);
     await view.loadOlderMessages();
-    expect(view.messages()[0].messageID).toBe('1100');
+    expect(view.messages()[0].messageID).toBe('1196');
+    for (let i = 0; i < 30; i++) await view.loadOlderMessages();
+    await fixture.whenStable();
+    expect(view.messages()[0].messageID).toBe('1136');
+    expect(fixture.nativeElement.querySelectorAll('[data-message-id]')).toHaveLength(24);
     expect(loadOlder).not.toHaveBeenCalled();
     view.jumpToLatest();
-    expect(view.messages()).toHaveLength(50);
+    expect(view.messages()).toHaveLength(2);
+    fixture.destroy();
+  });
+
+  it('fills a tall viewport around a linked row without marking the newest message read', async () => {
+    messages.set(Array.from({length: 400}, (_, i) => post(String(i), i * 1000)));
+    const {fixture, area} = await mount('200');
+    const view = fixture.componentInstance;
+    expect(view.highlightedMessageID()).toBe('200');
+    expect(loadOlder).not.toHaveBeenCalled();
+    Object.defineProperties(area, {
+      clientHeight: {get: () => 720},
+      scrollHeight: {get: () => view.messages().length * 24},
+    });
+    while (view.messages().length < 35) {
+      const before = view.messages().length;
+      resize!();
+      await new Promise(requestAnimationFrame);
+      await fixture.whenStable();
+      expect(view.messages().length).toBeGreaterThan(before);
+    }
+    expect(view.messages().some(row => row.messageID === '200')).toBe(true);
+    expect(view.atBottom()).toBe(false);
     fixture.destroy();
   });
 

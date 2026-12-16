@@ -22,7 +22,7 @@ export function centralBotForm(value:unknown,revision:string,controls:readonly {
 }
 
 
-export async function centralCardPresentation(encoded:string,revision:string,controls:readonly {actionId:string;permissions:number}[]):Promise<BotEmbedNode|null>{
+async function decodeCardTree(encoded:string):Promise<Record<string,unknown>>{
   if(encoded.length>16384)throw Error('Invalid bot card size.');
   const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
   const reader=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip')).getReader();
@@ -41,7 +41,25 @@ export async function centralCardPresentation(encoded:string,revision:string,con
   let offset=0;for(const chunk of chunks){expanded.set(chunk,offset);offset+=chunk.length;}
   const payload:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(expanded));
   if(!record(payload)||!record(payload['tree']))throw Error('Invalid bot card.');
-  const tree=validateBotEmbed({...payload['tree'],revision});
+  return payload['tree'];
+}
+
+// Identical cards are common in bot feeds. Share only the decoded template,
+// scoped to this read. Revisions and signed controls are checked on every use.
+export function cardPresentationReader():typeof centralCardPresentation {
+  let recent:{encoded:string; tree:ReturnType<typeof decodeCardTree>} | undefined;
+  return async (encoded,revision,controls)=>{
+    if(recent?.encoded!==encoded)recent={encoded,tree:decodeCardTree(encoded)};
+    return checkedCardTree(await recent.tree,revision,controls);
+  };
+}
+
+export async function centralCardPresentation(encoded:string,revision:string,controls:readonly {actionId:string;permissions:number}[]):Promise<BotEmbedNode|null>{
+  return checkedCardTree(await decodeCardTree(encoded),revision,controls);
+}
+
+function checkedCardTree(raw:Record<string,unknown>,revision:string,controls:readonly {actionId:string;permissions:number}[]):BotEmbedNode|null{
+  const tree=validateBotEmbed({...raw,revision});
   const permissions=new Map(controls.map(c=>[c.actionId,String(c.permissions)]));
   let awaitingControls=false;
   function check(node:BotEmbedNode){

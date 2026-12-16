@@ -11,17 +11,20 @@ export class NameFontReadinessDirective {
     let previous = '';
     let revision = 0;
     inject(DestroyRef).onDestroy(() => revision++);
-    afterEveryRender(() => {
+    afterEveryRender({earlyRead: () => {
       const text = this.readyNameFonts();
       const key = JSON.stringify([text, this.nameFont()]);
       if (key === previous) return;
       previous = key;
-      const current = ++revision;
-      const pending = loadNameFonts(this.element, text);
-      this.element.style.visibility = pending ? 'hidden' : '';
+      return {current: ++revision, pending: loadNameFonts(this.element, text, !this.nameFont())};
+    }, write: result => {
+      if (!result) return;
+      const {current, pending} = result;
+      const visibility = pending ? 'hidden' : '';
+      if (this.element.style.visibility !== visibility) this.element.style.visibility = visibility;
       if (pending) void pending.then(() => {
         if (current === revision) this.element.style.visibility = '';
       });
-    });
+    }});
   }
 }

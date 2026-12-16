@@ -48,6 +48,8 @@
             @if (commandState === 'failed') { <strong>Command failed: </strong> }{{ message().message }}
           </span>
         </div>
+      } @else if (message().pendingBotCard) {
+        <div hlmSkeleton class="h-12 w-64 max-w-full" role="status" aria-label="Loading bot card"></div>
       } @else if (message().message.trim() && !(message().ephemeral && message().embed)) {
         @if (communityInvite(); as uri) {
           <community-invite-card [inviteUri]="uri" />

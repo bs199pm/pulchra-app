@@ -1,4 +1,5 @@
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
+import {HlmSkeletonImports} from '@spartan-ng/helm/skeleton';
 import {CommunityInviteCard} from '../../community-invite-card/community-invite-card';
 import {MediaDisplay} from '../../media-display/media-display.component';
 import {ChangeDetectionStrategy, Component, computed, inject, input, output} from '@angular/core';
@@ -13,7 +14,7 @@ import {BotEmbed} from '../../bot-embed/bot-embed.component';
 import {PostEmbedCardComponent} from '../../post-embed-card/post-embed-card';
 import {readSharedProfilePost} from '@core/services/shared-profile-post';
 
-@Component({selector: 'discord-message-format', imports: [CommunityInviteCard, PostEmbedCardComponent, LinkPreviewCard, MediaDisplay, MessageRow, MarkdownRenderer, UserDisplay, CommunityForwardAttribution, BotCommandAttribution, BotEmbed], templateUrl: './discord-message-format.component.html', styleUrl: './discord-message-format.component.scss', changeDetection: ChangeDetectionStrategy.OnPush})
+@Component({selector: 'discord-message-format', imports: [HlmSkeletonImports, CommunityInviteCard, PostEmbedCardComponent, LinkPreviewCard, MediaDisplay, MessageRow, MarkdownRenderer, UserDisplay, CommunityForwardAttribution, BotCommandAttribution, BotEmbed], templateUrl: './discord-message-format.component.html', styleUrl: './discord-message-format.component.scss', changeDetection: ChangeDetectionStrategy.OnPush})
 export class DiscordMessageFormat {
   readonly boards = inject(MessageBoardService);
   readonly message = input.required<BoardMessage>();
