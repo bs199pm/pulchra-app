@@ -1,4 +1,3 @@
-import {AuthenticatorQr} from '@shared/components/authenticator-qr';
 import {switchDesktopServer} from '@core/runtime/client.mjs';
 import {NgTemplateOutlet} from '@angular/common';
 import type {ServerEntry} from '@core/interfaces/desktop';
@@ -32,17 +31,14 @@ import {
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmSelectImports} from '@spartan-ng/helm/select';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
-import {HlmCheckboxImports} from '@spartan-ng/helm/checkbox';
 import {HlmFieldImports} from '@spartan-ng/helm/field';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {HlmInputOtpImports} from '@spartan-ng/helm/input-otp';
 import {HlmSpinnerImports} from '@spartan-ng/helm/spinner';
 import {
   AuthenticationBoundaryError,
-  AuthenticationEnrollment,
   AuthenticationStatus,
   PULCHRA_AUTHENTICATION_CLIENT,
-  WindowsHelloAvailability,
 } from '@core/services/authentication-client';
 import {PULCHRA_APP_VERSION_READER} from '@core/services/app-version';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
@@ -54,7 +50,7 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
 
 @Component({
   selector: 'app-login',
-  imports: [AuthenticatorQr, ServerStatusIcon, ServerSettingsPage, NgTemplateOutlet,
+  imports: [ServerStatusIcon, ServerSettingsPage, NgTemplateOutlet,
     PasswordRequirements,
     FormsModule,
     NgIcon,
@@ -63,7 +59,6 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
     HlmButtonImports,
     HlmTooltipImports,
     HlmSelectImports,
-    HlmCheckboxImports,
     HlmFieldImports,
     HlmInputGroupImports,
     HlmInputOtpImports,
@@ -142,16 +137,9 @@ export class LoginPage {
       this.confirmedPassphrase.set('');
       this.mfaCode.set('');
       this.mfaRequired.set(false);
-      this.pendingMfa.set(null);
-      this.enableWindowsHello.set(false);
-      this.enableFocusPin.set(false);
-      this.focusPin.set('');
-      this.confirmedFocusPin.set('');
-      this.enrollmentStep.set('credentials');
+
       this.accountCheckFailed.set(false);
-      if(this.authenticationStatus()?.kind==='enrollment_required'){
-        if (this.windowsDesktop) this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(()=>({kind:'unavailable'} as const)));
-      }else{
+      if (this.authenticationStatus()?.kind !== 'enrollment_required') {
         this.authenticationStatus.set({kind:'ready'});
       }
     } catch {
@@ -181,9 +169,6 @@ export class LoginPage {
   );
   protected readonly authenticationStatus = signal<AuthenticationStatus | null>(null);
   protected readonly accountCheckFailed = signal(false);
-  protected readonly pendingMfa = signal<
-    Extract<AuthenticationEnrollment, {kind: 'mfa_pending'}> | null
-  >(null);
   protected readonly authenticationBusy = signal(false);
   protected readonly appVersion = signal<string | null>(null);
   protected readonly username = signal('');
@@ -191,14 +176,6 @@ export class LoginPage {
   protected readonly confirmedPassphrase = signal('');
   protected readonly mfaCode = signal('');
   protected readonly mfaRequired = signal(false);
-  protected readonly enableMfa = signal(false);
-  protected readonly windowsDesktop = window.pulchraDesktop?.platform === 'win32';
-  protected readonly windowsHelloAvailability = signal<WindowsHelloAvailability | null>(null);
-  protected readonly enableWindowsHello = signal(false);
-  protected readonly enableFocusPin = signal(false);
-  protected readonly focusPin = signal('');
-  protected readonly confirmedFocusPin = signal('');
-  protected readonly enrollmentStep = signal<'credentials' | 'mfa' | 'unlock'>('credentials');
   protected readonly authenticatedUsername = signal<string | null>(null);
   protected readonly currentAuthenticatedUsername = computed(
     () => this.authenticatedUsername() ?? this.authenticatedSessionUsername(),
@@ -220,11 +197,6 @@ export class LoginPage {
       passphraseBytes <= 128
     );
   });
-  protected readonly focusPinValid = computed(
-    () =>
-      !this.enableFocusPin() ||
-      (/^\d{4,12}$/u.test(this.focusPin()) && this.focusPin() === this.confirmedFocusPin()),
-  );
   protected readonly enrollmentCredentialsComplete = computed(() => {
     return (
       !this.needsServer && !this.failedServer() &&
@@ -354,16 +326,15 @@ export class LoginPage {
     this.mfaCode.set('');
   }
 
-  protected async createAnotherAccount(): Promise<void> {
+  protected createAnotherAccount(): void {
     if (this.authenticationBusy() || this.prototype.busy() || this.ui.busy()) return;
     this.username.set('');
     this.passphrase.set('');
     this.confirmedPassphrase.set('');
     this.mfaCode.set('');
     this.mfaRequired.set(false);
-    this.enrollmentStep.set('credentials');
+
     this.authenticationStatus.set({kind: 'enrollment_required'});
-    if (this.windowsDesktop) this.windowsHelloAvailability.set(await this.authentication.windowsHelloAvailability().catch(() => ({kind: 'unavailable'} as const)));
   }
 
   protected async useExistingAccount(): Promise<void> {
@@ -374,7 +345,7 @@ export class LoginPage {
     this.confirmedPassphrase.set('');
     this.mfaCode.set('');
     this.mfaRequired.set(false);
-    this.enrollmentStep.set('credentials');
+
     this.authenticatedUsername.set(null);
     this.setAccountAuthenticated(false);
     // Signing in selects the existing account through account.authenticate.
@@ -383,107 +354,29 @@ export class LoginPage {
     this.authenticationBusy.set(false);
   }
 
-  protected showEnrollmentStep(step: 'credentials' | 'mfa' | 'unlock'): void {
-    if (this.authenticationBusy()) return;
-    if (step !== 'credentials' && !this.enrollmentCredentialsComplete()) return;
-    this.enrollmentStep.set(step);
-  }
-
-  protected enrollmentSubmissionReady(): boolean {
-    switch (this.enrollmentStep()) {
-      case 'credentials':
-        return this.enrollmentCredentialsComplete();
-      case 'mfa':
-        return true;
-      case 'unlock':
-        return this.focusPinValid();
-    }
-  }
-
-  protected async advanceEnrollment(): Promise<void> {
-    switch (this.enrollmentStep()) {
-      case 'credentials':
-        this.showEnrollmentStep('mfa');
-        return;
-      case 'mfa':
-        this.showEnrollmentStep('unlock');
-        return;
-      case 'unlock':
-        await this.beginAuthenticationEnrollment();
-    }
-  }
-
-  protected previousEnrollmentStep(): void {
-    this.showEnrollmentStep(this.enrollmentStep() === 'unlock' ? 'mfa' : 'credentials');
-  }
-
   protected async beginAuthenticationEnrollment(): Promise<void> {
     if (this.authenticationBusy()) return;
     const username = this.username().trim();
     const passphrase = this.passphrase();
-    if (
-      !this.enrollmentCredentialsComplete()
-      || !this.focusPinValid()
-    ) {
-      this.appNotifications.sendAppNotification({level: 'error', message: 'Complete every password and PIN requirement before creating the account.', important: true});
+    if (!this.enrollmentCredentialsComplete()) {
+      this.appNotifications.sendAppNotification({level: 'error', message: 'Enter a valid username and matching passwords before creating the account.', important: true});
       return;
     }
     this.authenticationBusy.set(true);
     try {
-      const enrollment = await this.authentication.beginEnrollment(
-        username,
-        passphrase,
-        this.enableMfa(),
-        this.windowsDesktop && this.enableWindowsHello(),
-        this.enableFocusPin() ? this.focusPin() : null,
-      );
+      const enrollment = await this.authentication.beginEnrollment(username, passphrase, false, false, null);
+      if (enrollment.kind !== 'configured') throw new AuthenticationBoundaryError();
       this.passphrase.set('');
       this.confirmedPassphrase.set('');
-      this.focusPin.set('');
-      this.confirmedFocusPin.set('');
-      if (enrollment.kind === 'mfa_pending') {
-        this.pendingMfa.set(enrollment);
 
-      } else {
-        await this.refreshAuthentication();
-        this.authenticatedUsername.set(username);
-        this.setAccountAuthenticated(true);
-        this.username.set('');
-        await this.router.navigateByUrl('/profile');
-      }
-    } catch (error: unknown) {reportError(error,'login.component.ts:372');
-      if (error instanceof AuthenticationBoundaryError && error.fieldPath === 'username') {
-        this.enrollmentStep.set('credentials');
-      }
-      const failure = authenticationSetupFailureCopy(error);
-      this.appNotifications.sendAppNotification({level: 'error', message: failure.title, description: failure.description, important: true});
-    } finally {
-      this.authenticationBusy.set(false);
-    }
-  }
-
-  protected async completeMfaEnrollment(): Promise<void> {
-    if (this.authenticationBusy() || this.pendingMfa() === null) return;
-    const username = this.username().trim();
-    this.authenticationBusy.set(true);
-    try {
-      const status = await this.authentication.completeEnrollment(this.mfaCode().trim());
-      this.authenticationStatus.set(status);
+      await this.refreshAuthentication();
       this.authenticatedUsername.set(username);
       this.setAccountAuthenticated(true);
-      this.pendingMfa.set(null);
       this.username.set('');
-      this.mfaCode.set('');
       await this.router.navigateByUrl('/profile');
-    } catch (caughtError) {reportError(caughtError,'login.component.ts:396');
-      if (caughtError instanceof AuthenticationBoundaryError && caughtError.fieldPath === 'username') {
-        this.pendingMfa.set(null);
-        this.enrollmentStep.set('credentials');
-        this.appNotifications.sendAppNotification({level:'error', message:authenticationSetupFailureCopy(caughtError).title, important:true});
-      } else {
-        this.appNotifications.sendAppNotification({level: 'error', message: 'That authenticator code was not accepted.', important: true});
-      }
-      this.mfaCode.set('');
+    } catch (error: unknown) {reportError(error,'login.component.ts:372');
+      const failure = authenticationSetupFailureCopy(error);
+      this.appNotifications.sendAppNotification({level: 'error', message: failure.title, description: failure.description, important: true});
     } finally {
       this.authenticationBusy.set(false);
     }
@@ -503,31 +396,16 @@ export class LoginPage {
     if(this.needsServer){this.authenticationStatus.set({kind:'ready'});return;}
     this.accountCheckFailed.set(false);
     this.authenticationStatus.set(null);
-    this.pendingMfa.set(null);
+
     this.username.set('');
     this.passphrase.set('');
     this.confirmedPassphrase.set('');
     this.mfaCode.set('');
     this.mfaRequired.set(false);
-    this.enableWindowsHello.set(false);
-    this.enableFocusPin.set(false);
-    this.focusPin.set('');
-    this.confirmedFocusPin.set('');
-    this.enrollmentStep.set('credentials');
+
     try {
       const status = await this.authentication.status();
       this.authenticationStatus.set(status);
-      if (this.windowsDesktop && status.kind === 'enrollment_required') {
-        try {
-          this.windowsHelloAvailability.set(
-            await this.authentication.windowsHelloAvailability(),
-          );
-        } catch (caughtError) {reportError(caughtError,'login.component.ts:435');
-          this.windowsHelloAvailability.set({kind: 'unavailable'});
-        }
-      } else {
-        this.windowsHelloAvailability.set(null);
-      }
     } catch (caughtError) {reportError(caughtError,'login.component.ts:441');
       this.accountCheckFailed.set(true);
     }

@@ -2,9 +2,11 @@ import {needsImagePreparation} from '@core/utils/image-input';
 import {reportError} from '../report-error';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {postRequestId} from './post-request-id';
+import {forEachPostMedia} from './post-media-batch';
 import { inject, Injectable } from '@angular/core';
 import { ApiService } from '../api.service';
-import { MediaService, type MediaAsset } from '../media.service';
+import { MAX_MEDIA_FILE_SIZE_BYTES, MAX_VIDEO_SOURCE_SIZE_BYTES, MediaService, type MediaAsset } from '../media.service';
+import {encodePostVideo, VideoTooLarge} from './post-video';
 
 import type { PostAudience } from './post.service';
 
@@ -37,6 +39,7 @@ export class PostDraftService {
   private readonly api = inject(ApiService);
   private readonly media = inject(MediaService);
   private uploaded = new WeakMap<Blob, string>();
+  private readonly oversized = new WeakSet<Blob>();
   private writes: Promise<void> = Promise.resolve();
 
   constructor() {
@@ -58,7 +61,8 @@ export class PostDraftService {
     if (stored === null) return null;
     if (!Array.isArray(stored.media) || stored.media.length > 20) throw new Error('Invalid saved draft.');
     const media: PostDraftMedia[] = [];
-    for (const item of stored.media) {
+    await forEachPostMedia(stored.media, async (item, index) => {
+      this.requireSession(session);
       const parts: Uint8Array<ArrayBuffer>[] = [];
       let offset = 0;
       let length = 0;
@@ -83,8 +87,8 @@ export class PostDraftService {
       const blob = new Blob(parts, {type: contentType});
       this.requireSession(session);
       this.uploaded.set(blob, item.mediaID);
-      media.push({id: item.id, name: normalizedName, type: blob.type, blob});
-    }
+      media[index] = {id: item.id, name: normalizedName, type: blob.type, blob};
+    });
     this.requireSession(session);
     return {...stored, media};
   }
@@ -104,34 +108,26 @@ export class PostDraftService {
   }
 
   async save(draft: PostDraft, mediaReady?: (id: string, asset: MediaAsset) => void,
-    mediaProgress?: (id: string, label: string) => void): Promise<void> {
+    mediaProgress?: (id: string, label: string) => void, mediaFailed?: (id: string, error: unknown) => void): Promise<void> {
     return this.enqueue(async (session) => {
       const attachments: StoredDraft['media'][number][] = [];
-      for (const item of draft.media) {
+      const failures: {name: string; error: unknown}[] = [];
+      let scope: Promise<string> | undefined;
+      const getScope = () => scope ??= this.prepareScope(session, draft.id);
+      await forEachPostMedia(draft.media, async (item, index) => {
         this.requireSession(session);
-        let mediaID = this.uploaded.get(item.blob);
-        if (mediaID === undefined) {
-          const requestId = await postRequestId('draft-scope', draft.id);
+        try {
+          const mediaID = await this.prepareItem(session, draft.id, item, getScope, mediaReady, mediaProgress);
+          attachments[index] = {id: item.id, name: item.name, type: item.type, mediaID};
+        } catch (error) {
           this.requireSession(session);
-          const prepared = await centralHost().post.prepare({requestId, text: '', followersOnly: true, nsfw: false, spoilered: false});
-          this.requireSession(session);
-          const original = new File([item.blob], item.name, {type: item.type});
-          mediaProgress?.(item.id, 'Preparing media…');
-          const file = needsImagePreparation(original) ? await this.media.prepareUploadFile(original) : original;
-          const bytes = file === original ? item.blob : file;
-          const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
-          const uploadId = await postRequestId('draft-file', draft.id, item.id, file.name, file.type, Array.from(manifest));
-          this.requireSession(session);
-          mediaID = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, mediaProgress ? percent => mediaProgress(item.id, percent === 100 ? 'Finishing draft…' : percent + '% saved to draft') : undefined, false);
-          this.requireSession(session);
-          this.uploaded.set(item.blob, mediaID);
+          mediaFailed?.(item.id, error);
+          failures.push({name: item.name, error});
         }
-        if (mediaReady) {
-          const asset = await this.media.APILoadMediaAssetByID(mediaID);
-          this.requireSession(session);
-          mediaReady(item.id, asset);
-        }
-        attachments.push({id: item.id, name: item.name, type: item.type, mediaID});
+      });
+      if (failures.length) {
+        const {name, error} = failures[0];
+        throw new Error(`${name}: ${error instanceof Error ? error.message : 'Could not prepare media.'}`, {cause: error});
       }
       this.requireSession(session);
       await this.api.put(DRAFT, {...draft, media: attachments});
@@ -140,6 +136,54 @@ export class PostDraftService {
       // Forget removed blobs so adding one again obtains a fresh reservation.
       this.uploaded = new WeakMap(draft.media.map((item, index) => [item.blob, attachments[index].mediaID]));
     });
+  }
+
+  private async prepareScope(session: string, draftId: string): Promise<string> {
+    const requestId = await postRequestId('draft-scope', draftId);
+    this.requireSession(session);
+    const prepared = await centralHost().post.prepare({requestId, text: '', followersOnly: true, nsfw: false, spoilered: false});
+    return prepared.scopeId;
+  }
+
+  private async prepareItem(session: string, draftId: string, item: PostDraftMedia, getScope: () => Promise<string>,
+    mediaReady?: (id: string, asset: MediaAsset) => void,
+    mediaProgress?: (id: string, label: string) => void): Promise<string> {
+    let mediaID = this.uploaded.get(item.blob);
+    if (mediaID === undefined) {
+      if (this.oversized.has(item.blob)) throw new VideoTooLarge();
+      const scopeId = await getScope();
+      this.requireSession(session);
+      const original = new File([item.blob], item.name, {type: item.type});
+      mediaProgress?.(item.id, 'Preparing media…');
+      let file = needsImagePreparation(original) ? await this.media.prepareUploadFile(original) : original;
+      if (original.type.startsWith('video/') && original.size <= MAX_VIDEO_SOURCE_SIZE_BYTES &&
+          (original.size > MAX_MEDIA_FILE_SIZE_BYTES || original.type === 'video/quicktime')) {
+        try {
+          file = await encodePostVideo(original, MAX_MEDIA_FILE_SIZE_BYTES, undefined,
+            percent => mediaProgress?.(item.id, `Compressing video · ${percent}%`));
+        } catch (error) {
+          if (error instanceof VideoTooLarge) {
+            this.oversized.add(item.blob);
+            throw error;
+          }
+          // The native host can still normalize codecs unavailable to WebCodecs.
+          this.requireSession(session);
+        }
+      }
+      const bytes = file === original ? item.blob : file;
+      const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
+      const uploadId = await postRequestId('draft-file', draftId, item.id, file.name, file.type, Array.from(manifest));
+      this.requireSession(session);
+      mediaID = await this.media.uploadCentralFile(scopeId, file, uploadId, mediaProgress ? percent => mediaProgress(item.id, percent === 100 ? 'Finishing draft…' : percent + '% saved to draft') : undefined, false);
+      this.requireSession(session);
+      this.uploaded.set(item.blob, mediaID);
+    }
+    if (mediaReady) {
+      const asset = await this.media.APILoadMediaAssetByID(mediaID);
+      this.requireSession(session);
+      mediaReady(item.id, asset);
+    }
+    return mediaID;
   }
 
   async clear(): Promise<void> {

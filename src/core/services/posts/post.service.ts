@@ -2,6 +2,8 @@ import {reportError} from '../report-error';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {postRequestId} from './post-request-id';
+import {createPostPoster, postBody, posterBudget, readPostBody} from './post-poster';
+import {forEachPostMedia} from './post-media-batch';
 import { Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject } from 'rxjs';
@@ -10,7 +12,7 @@ import type { EpochSecond } from '../../types/datetime.types';
 import type { UUIDv4, UUIDv7 } from '../../types/id.types';
 import { toEpochSecond } from '../../utils/datetime.utils';
 import { toUUID, toUUIDv4, toUUIDv7 } from '../../utils/uuid.utils';
-import { ApiService } from '../api.service';
+import { ApiService, type ProfilePostListing } from '../api.service';
 import { MediaAsset, MediaService } from '../media.service';
 import { RealtimeService, type RealtimeEvent } from '../realtime.service';
 
@@ -67,6 +69,7 @@ export interface ProfilePost {
   userID: string;
   postID: UUIDv7;
   description: string;
+  posters?: readonly string[];
   audience: PostAudience;
   state: PostState;
   progress: number;
@@ -98,6 +101,7 @@ export interface PostUploadReservation {
 }
 
 export interface ListPostsRequest {
+  listing?: ProfilePostListing;
   cursor?: string | null;
   limit?: number;
   sort?: PostSort;
@@ -152,26 +156,43 @@ export class PostService {
     const session=this.api.sessionToken(),host=centralHost();
     const current=()=>{signal?.throwIfAborted();if(session!==this.api.sessionToken())throw Error('The post account session changed.');};
     if(files.length<1||files.length>20)throw Error('A post requires 1Ã¢â‚¬â€œ20 attachments.');
-    const manifests=await Promise.all(files.map(file=>this.manifest(file)));current();
-    const requestId=await postRequestId('publish',draftId,description,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
-    const preparation = {requestId, draftId, text: description, followersOnly: audience === 'followers', nsfw: warnings.nsfw === true, spoilered: warnings.spoilered === true};
+    const manifests: PostUploadManifest[] = [];
+    const posters: string[] = [];
+    await forEachPostMedia(files, async (file, index) => {
+      current();
+      manifests[index] = await this.manifest(file);
+      current();
+      posters[index] = await createPostPoster(file, posterBudget(description, files.length, index));
+    });
+    current();
+    const text = postBody(description, posters);
+    const requestId=await postRequestId('publish',draftId,text,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
+    const preparation = {requestId, draftId, text, followersOnly: audience === 'followers', nsfw: warnings.nsfw === true, spoilered: warnings.spoilered === true};
     const prepared = await host.post.prepare(preparation);current();
     const attachments:string[]=[];
     const totalBytes = manifests.reduce((sum, manifest) => sum + manifest.fileSizeBytes, 0);
-    let uploadedBytes = 0;
-    // One bounded transfer at a time; no simultaneous full-file host sealing.
-    for(let index=0;index<files.length;index++){
-      const uploadId=await postRequestId('publish-file',requestId,index);current();
-      const file = files[index];
-      const fileBytes = manifests[index].fileSizeBytes;
-      const attachment = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, percent => {
-        const bytes = uploadedBytes + fileBytes * percent / 100;
-        onProgress(Math.floor(100 * bytes / totalBytes), index, percent);
-      }, true, signal);
+    const uploadedBytes = files.map(() => 0);
+    let failure: Error | undefined;
+    await forEachPostMedia(files, async (file, index) => {
       current();
-      attachments.push(attachment);
-      uploadedBytes += fileBytes;
-    }
+      const uploadId=await postRequestId('publish-file',requestId,index);current();
+      const fileBytes = manifests[index].fileSizeBytes;
+      try {
+        const attachment = await this.media.uploadCentralFile(prepared.scopeId, file, uploadId, percent => {
+          current();
+          uploadedBytes[index] = fileBytes * percent / 100;
+          const bytes = uploadedBytes.reduce((sum, sent) => sum + sent, 0);
+          onProgress(Math.floor(100 * bytes / totalBytes), index, percent);
+        }, true, signal);
+        current();
+        attachments[index] = attachment;
+        uploadedBytes[index] = fileBytes;
+      } catch (error) {
+        current();
+        failure ??= new Error(`${file.name}: ${error instanceof Error ? error.message : 'Upload failed.'}`, {cause: error});
+      }
+    });
+    if (failure) throw failure;
     // The host builds the public copy from local history. A batch of file
     // reservations and commits can span several history pages before the post.
     if (audience === 'anyone') {
@@ -187,7 +208,9 @@ export class PostService {
     onCommitting?.();
     await host.post.publish({requestId,attachments});current();
     const own=(await host.server.session()).identityId;current();
-    onProgress(100);this.invalidateProfilePosts(own,true);
+    onProgress(100);
+    this.invalidateProfilePosts(own);
+    this.profilePostsChangedSubject.next({userID: own, published: true});
   }
   private readonly pendingChanges = new Map<string,{requestId:string;revision:number}>();
   private readonly api = inject(ApiService);
@@ -200,7 +223,7 @@ export class PostService {
   private readonly profilePostCacheRevisions = new Map<string, number>();
   private readonly cachedFeeds = new Map<FeedScope, FeedCacheSnapshot>();
   private readonly feedPageRequests = new Map<string, Promise<ListFeedResponse>>();
-  private readonly profilePostsChangedSubject = new Subject<string>();
+  private readonly profilePostsChangedSubject = new Subject<{userID: string; published?: boolean}>();
   private viewCacheGeneration = 0;
   readonly profilePostsChanged = this.profilePostsChangedSubject.asObservable();
 
@@ -210,6 +233,7 @@ export class PostService {
       .subscribe(() => {
         this.pendingChanges.clear();
         this.viewCacheGeneration += 1;
+        this.openingListing = undefined;
         this.cachedViews.clear();
         this.viewRequests.clear();
         this.cachedProfilePostPages.clear();
@@ -224,6 +248,33 @@ export class PostService {
     this.realtime?.onEvent<FeedUpdatedPayload>('feed.updated')
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.markCachedFeedUpdated('following'));
+  }
+
+  private openingListing?: {identityId: string; session: string; page: Promise<ProfilePostListing>};
+
+  async countVisible(userID: string, signal: AbortSignal, onSecondPage?: (cursor: string, page: ProfilePostListing) => void): Promise<number> {
+    // The host filters listings by viewer before paging. Count only scope IDs,
+    // without waiting for encrypted post bodies, attachments or reactions.
+    const identityId = toUUID(userID);
+    const host = centralHost();
+    const session = this.api.sessionToken();
+    const scopes = new Set<string>();
+    const first = this.openingListing;
+    let after = '';
+    let index = 0;
+    do {
+      signal.throwIfAborted();
+      const page = !after && first?.identityId === identityId && first.session === session
+        ? await first.page
+        : await host.post.list({identityId, after, sort: 'curated', direction: 'asc'}, {signal});
+      signal.throwIfAborted();
+      if (session !== this.api.sessionToken()) throw Error('The post account session changed.');
+      if (index++ === 1 && page.items.length) onSecondPage?.(after, page);
+      for (const item of page.items) scopes.add(item.scopeId);
+      if (page.next && page.next === after) throw Error('Repeated profile post cursor.');
+      after = page.next ?? '';
+    } while (after);
+    return scopes.size;
   }
 
   async list(userID: string, request: ListPostsRequest = {}): Promise<ListPostsResponse> {
@@ -251,9 +302,15 @@ export class PostService {
       return existingRequest;
     }
     const cacheGeneration = this.viewCacheGeneration;
+    const opening = initialPage && normalizedUserID.startsWith('pid_') && request.sort === 'curated' && request.direction === 'asc' && !request.force
+      ? {identityId: normalizedUserID, session: this.api.sessionToken(),
+         page: centralHost().post.list({identityId: normalizedUserID, after: '', sort: 'curated', direction: 'asc'})}
+      : undefined;
+    if (opening) this.openingListing = opening;
     const load = this.api.get<{ pinnedItems?: unknown; items: unknown; cursor: unknown }>(
       `/users/${normalizedUserID}/posts`,
       {
+        profilePostListing: opening?.page ?? (request.listing && Promise.resolve(request.listing)),
         query: {
           cursor: request.cursor,
           limit: request.limit,
@@ -283,6 +340,7 @@ export class PostService {
       }
       return this.cloneListPostsResponse(response);
     }).finally(() => {
+      if (this.openingListing === opening) this.openingListing = undefined;
       if (this.profilePostPageRequests.get(requestKey) === load) {
         this.profilePostPageRequests.delete(requestKey);
       }
@@ -291,8 +349,30 @@ export class PostService {
     return load;
   }
 
+  async listAfterPublication(userID: string, current: readonly ProfilePost[], sort: PostSort, direction: PostSortDirection, pageSize: number): Promise<ListPostsResponse> {
+    const existing = new Map(current.flatMap(post => post.scopeId ? [[post.scopeId, post] as const] : []));
+    const session = this.api.sessionToken();
+    const items: ProfilePost[] = [];
+    let cursor: string | null = null;
+    const limit = Math.max(pageSize, current.length + 1);
+    do {
+      const page: {items: ProfilePost[]; cursor: string | null} = await this.api.get(`/users/${toUUID(userID)}/posts`, {
+        query: {cursor, sort, direction, limit: Math.min(pageSize, limit - items.length)},
+        existingProfilePosts: existing,
+      });
+      if (session !== this.api.sessionToken()) throw Error('The post account session changed.');
+      for (const post of page.items) {
+        items.push(post.scopeId && existing.get(post.scopeId) === post ? post : this.toPost(post));
+      }
+      if (page.cursor && page.cursor === cursor) throw Error('Repeated profile post cursor.');
+      cursor = page.cursor;
+    } while (cursor && items.length < limit);
+    return {pinnedItems: [], items, cursor};
+  }
+
   invalidateProfilePosts(userID: string, notify = false): void {
     const normalizedUserID = toUUID(userID);
+    if (this.openingListing?.identityId === normalizedUserID) this.openingListing = undefined;
     this.profilePostCacheRevisions.set(
       normalizedUserID,
       (this.profilePostCacheRevisions.get(normalizedUserID) ?? 0) + 1,
@@ -304,7 +384,7 @@ export class PostService {
       }
     }
     if (notify) {
-      this.profilePostsChangedSubject.next(normalizedUserID);
+      this.profilePostsChangedSubject.next({userID: normalizedUserID});
     }
   }
 
@@ -421,7 +501,7 @@ export class PostService {
     const read=await centralHost().post.read({scopeId:this.scope(post)});
     if(session!==this.api.sessionToken())throw Error('The post account session changed.');
     if(read.historyPending||!read.message||read.updatedAtMs==null)throw Error('Post history is still synchronizing.');
-    const updated={...post,description:read.message.text,nsfw:read.nsfw===true,spoilered:read.spoilered===true,
+    const updated={...post,...readPostBody(read.message.text),nsfw:read.nsfw===true,spoilered:read.spoilered===true,
       reactionCount:Number(read.reactionCount),shareCount:Number(read.shareCount),sharingEnabled:read.sharingEnabled,
       pinned:read.message.pinState?.active===true,updatedAt:toEpochSecond(Math.floor(read.updatedAtMs/1000)) as EpochSecond};
     this.invalidateProfilePosts(post.userID);return updated;
@@ -443,7 +523,8 @@ export class PostService {
     if(session!==this.api.sessionToken())throw Error('The post account session changed.');
     if(!read.message)throw Error('Post history is still synchronizing.');
     const pending=this.change(key,Number(read.message.objectRevision));
-    await host.post.edit({requestId:pending.requestId,scopeId,operationId:postID,objectRevision:pending.revision,text:changes.description,nsfw:changes.nsfw,spoilered:changes.spoilered});
+    const text = postBody(changes.description, readPostBody(read.message.text).posters);
+    await host.post.edit({requestId:pending.requestId,scopeId,operationId:postID,objectRevision:pending.revision,text,nsfw:changes.nsfw,spoilered:changes.spoilered});
     if(session!==this.api.sessionToken())throw Error('The post account session changed.');
     await host.message.sync(scopeId);
     const updated=await this.refreshPost(post!,session);this.pendingChanges.delete(key);return updated;
@@ -605,7 +686,7 @@ export class PostService {
       ...(typeof item['scopeId'] === 'string' ? {scopeId: item['scopeId'], scopeRevision: Number(item['scopeRevision'])} : {}),
       userID: toUUID(String(item['userID'] ?? '')),
       postID: toUUIDv7(String(item['postID'] ?? '')),
-      description: String(item['description'] ?? ''),
+      ...readPostBody(String(item['description'] ?? '')),
       audience: this.audience(item['audience']),
       nsfw: item['nsfw'] === true,
       spoilered: item['spoilered'] === true,

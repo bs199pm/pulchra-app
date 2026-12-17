@@ -158,172 +158,16 @@
   position: relative;
 }
 
-.account-steps {
-  display: grid;
-  margin: 0 0 1rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 0;
-  color: var(--muted-foreground);
-  font-size: 0.72rem;
-  font-weight: 650;
-  list-style: none;
-}
-
-.account-steps li {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.account-steps li::after {
-  height: 1px;
-  min-width: 0.5rem;
-  flex: 1 1 auto;
-  margin-inline: 0.2rem;
-  background: var(--border);
-  content: '';
-}
-
-.account-steps li:last-child::after {
-  display: none;
-}
-
-.account-steps span {
-  display: grid;
-  width: 1.35rem;
-  height: 1.35rem;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-variant-numeric: tabular-nums;
-}
-
-.account-steps .active,
-.account-steps .complete {
-  color: var(--foreground);
-}
-
-.account-steps .active span,
-.account-steps .complete span {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.wizard-copy {
-  display: grid;
-  gap: 0.3rem;
-  margin-bottom: 0.35rem;
-}
-
-.wizard-copy h2,
-.wizard-copy p {
-  margin: 0;
-}
-
-.wizard-copy h2 {
-  font-size: 1rem;
-}
-
-.wizard-copy p {
-  color: var(--muted-foreground);
-  font-size: 0.8rem;
-  line-height: 1.5;
-}
-
-.wizard-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.65rem;
-  margin-top: 0.35rem;
-}
-
-.wizard-actions > button:last-child {
-  min-width: 9rem;
-}
-
 .account-form > button {
   width: 100%;
   min-height: 2.9rem;
   margin-top: 0.25rem;
 }
 
-.authentication-check {
-  align-items: flex-start;
-  padding-block: 0.35rem;
-}
-
-.authentication-check hlm-checkbox {
-  margin-top: 0.15rem;
-}
-
-.authentication-check [hlmFieldLabel] {
-  font-size: 0.82rem;
-}
-
-.authentication-check [hlmFieldDescription] {
-  font-size: 0.78rem;
-  line-height: 1.45;
-}
-
-.focus-unlock-options {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.2rem;
-  padding-top: 0.8rem;
-  border-top: 1px solid var(--border);
-}
-
-.focus-unlock-heading {
-  display: grid;
-  gap: 0.15rem;
-  margin-bottom: 0.15rem;
-}
-
-.focus-unlock-heading h2,
-.focus-unlock-heading p {
-  margin: 0;
-}
-
-.focus-unlock-heading h2 {
-  font-size: 0.88rem;
-  font-weight: 650;
-}
-
-.focus-unlock-heading p {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  line-height: 1.45;
-}
-
-.focus-pin-fields {
-  display: grid;
-  gap: 0.55rem;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .account-otp-control {
   display: flex;
   width: 100%;
   justify-content: center;
-}
-
-.authentication-secret {
-  display: grid;
-  gap: 0.35rem;
-  margin-bottom: 0.35rem;
-  font-size: 0.75rem;
-}
-
-.authentication-secret code {
-  overflow-wrap: anywhere;
-  padding: 0.7rem;
-  border: 1px solid var(--input);
-  border-radius: 0.5rem;
-  background: var(--shadow-medium);
-  color: var(--foreground);
-  user-select: all;
 }
 
 .account-onboarding {
@@ -351,9 +195,6 @@
     width: 4.75rem;
   }
 
-  .focus-pin-fields {
-    grid-template-columns: 1fr;
-  }
 }
 
 .server-gear {

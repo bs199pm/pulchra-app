@@ -109,6 +109,7 @@ import {MediaDisplayComponent} from '../media-display/media-display';
             <button type="button" [attr.aria-label]="'Open post ' + (index + 1) + (warning ? ' (' + warning + ')' : '')"
               (click)="openPost(post.postID)">
               @if (warning) { <span>{{ warning }}</span> }
+              @else if (post.posters?.[0]; as poster) { <img [src]="poster" [alt]="post.description || 'Post cover'" /> }
               @else if (post.media[0]; as cover) {
                 <media-display inert [mediaID]="cover.mediaID" [alt]="post.description || 'Post cover'" [showVideoControls]="false" [playbackActive]="false" />
               }
@@ -122,7 +123,7 @@ import {MediaDisplayComponent} from '../media-display/media-display';
 dl { margin: 0; }
 .recent-posts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .35rem; margin-top: .3rem; }
 .recent-posts button { aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-md); background: color-mix(in srgb,currentColor 8%,transparent); color: var(--member-accent); font-size: .75rem; }
-.recent-posts media-display { display: block; width: 100%; height: 100%; pointer-events: none; }
+.recent-posts :is(media-display, img) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .mini-profile-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .85rem; }
 .mini-profile-actions { display: flex; flex: none; gap: .375rem; }
 .neutral-action {

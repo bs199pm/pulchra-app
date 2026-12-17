@@ -119,6 +119,8 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
 }
 
 :root {
+  /* Shared by the profile and its viewer, which renders in the overlay portal. */
+  --profile-panel-max-width: min(960px, calc(12.5vw + 672px));
   /* Shared semantic syntax palette for every code language. */
   --syntax-keyword: #c4a7e7;
   --syntax-string: #a6da95;

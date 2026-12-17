@@ -148,7 +148,7 @@
   @if (postUpload.uploading()) {
     @let percent = postUpload.uploadProgress();
     <button hlmBtn variant="ghost" size="sm" type="button" class="post-upload-progress"
-      [routerLink]="uploadProfileRoute()" [queryParams]="{tab: 'posts', upload: 'open'}"
+      [routerLink]="accountProfileRoute()" [queryParams]="{tab: 'posts', upload: 'open'}"
       [attr.aria-label]="percent === 100 ? 'Open publishing post' : 'Open uploading post, ' + percent + '% uploaded'"
       title="Open post upload">
       @if (uploadThumbnail(); as thumbnail) {
@@ -198,7 +198,7 @@
       </div>
       <div class="account-sheet-body">
         <nav class="account-sheet-links" aria-label="Account navigation">
-          <a hlmBtn variant="ghost" routerLink="/profile" routerLinkActive="account-link-active"
+          <a hlmBtn variant="ghost" [routerLink]="accountProfileRoute()" routerLinkActive="account-link-active"
             ariaCurrentWhenActive="page" (click)="accountSheet.close()">
             <ng-icon name="lucideUserRound" /> View profile
           </a>

@@ -1,12 +1,6 @@
 <section class="posts-shell" aria-label="Profile posts">
   @let galleryReady = !loading() && !loadFailed() && !postsPrivate();
-  @if (loading()) {
-    <div class="post-grid post-grid--loading" role="status" aria-label="Loading posts">
-      @for (placeholder of placeholders; track placeholder) {
-        <app-skeleton class="post-grid-skeleton" />
-      }
-    </div>
-  } @else if (postsPrivate()) {
+  @if (postsPrivate()) {
     <div class="posts-empty">
       <ng-icon name="lucideLockKeyhole" />
       <strong>These posts are private</strong>
@@ -18,18 +12,21 @@
       <strong>Posts are unavailable</strong>
       <button hlmBtn type="button" variant="outline" (click)="retryLoad()">Try again</button>
     </div>
-  } @else if (posts().length === 0 && !pendingUpload() && !hasDraftTile()) {
+  } @else if (galleryReady && posts().length === 0 && !pendingUpload() && !hasDraftTile()) {
     <div class="posts-empty">
       <ng-icon name="lucideImages" />
       <strong>No posts yet</strong>
       <span>{{ ownProfile() ? 'Share up to 20 images or videos in your first post.' : 'This person has not posted anything yet.' }}</span>
     </div>
   }
-  @if (hasDraftTile() || pendingUpload() || (galleryReady && posts().length > 0)) {
+  @if (loading() || hasDraftTile() || pendingUpload() || (galleryReady && posts().length > 0)) {
     <div
       cdkDropList
       cdkDropListOrientation="mixed"
       class="post-grid"
+      [class.post-grid--loading]="loading()"
+      [attr.aria-busy]="loading() || loadingMore()"
+      [attr.aria-label]="loading() ? 'Loading posts' : null"
       [class.post-grid--reordering]="reordering()"
       [cdkDropListData]="posts()"
       [cdkDropListDisabled]="!reordering()"
@@ -52,7 +49,11 @@
               <img [src]="cover.previewUrl" alt="" />
             }
           }
-          <span class="pending-upload-status">{{ uploadFailed() ? 'Upload failed · Retry' : 'Open draft' }}</span>
+          @if (uploadFailed()) {
+            <span class="pending-upload-status">Upload failed · Retry</span>
+          } @else {
+            <span class="post-tile__metrics">Draft</span>
+          }
         </button>
       }
       @for (post of (galleryReady ? posts() : []); track post.postID) {
@@ -68,12 +69,20 @@
           (pointermove)="onPostPointerMove($event)"
           (pointerup)="onPostPointerEnd($event)"
           (pointercancel)="onPostPointerEnd($event)"
+          [cdkContextMenuTriggerFor]="postActionsMenu"
+          [cdkContextMenuTriggerData]="{post, fromGrid: true}"
+          [cdkContextMenuDisabled]="!ownProfile() || reordering() || !!mutatingPostID() || longPressPointerID !== null || postActionsOpen()"
           (contextmenu)="onPostContextMenu($event)"
         >
           @if (postContentWarning(post); as warning) {
             <span class="post-content-warning"><strong>{{ warning }}</strong><span>Open to reveal</span></span>
+          } @else if (post.posters?.[0]; as poster) {
+            <img class="post-poster" [src]="poster" [alt]="post.description || 'Profile post'" />
           } @else if (post.media[0]; as cover) {
             <media-display
+              #coverDisplay
+              [class.cover-loading]="coverDisplay.isLoading()"
+              [showProcessingMessage]="false"
               [mediaID]="cover.mediaID"
               [alt]="post.description || 'Profile post'"
               [showVideoControls]="false"
@@ -122,8 +131,8 @@
           }
         </button>
       }
-      @if (loadingMore()) {
-        @for (placeholder of loadMorePlaceholders; track placeholder) {
+      @if (loading() || loadingMore()) {
+        @for (placeholder of (loading() ? placeholders : loadMorePlaceholders); track placeholder) {
           <app-skeleton class="post-grid-skeleton" />
         }
       }
@@ -133,6 +142,77 @@
     }
   }
 </section>
+
+<ng-template #postActionsMenu let-post="post" let-fromGrid="fromGrid">
+  <div hlmDropdownMenu aria-label="Post actions">
+    @if (fromGrid && post.sharingEnabled && postSharingEnabled()) {
+      <button hlmDropdownMenuItem type="button" (triggered)="sharePost(post)">
+        <ng-icon name="lucideShare2" />
+        Share
+      </button>
+    }
+    @if (ownProfile()) {
+      <button hlmDropdownMenuItem type="button" [disabled]="!!mutatingPostID()" (triggered)="editPost(post)">
+        <ng-icon name="lucidePencil" /> Edit post
+      </button>
+      <button
+        hlmDropdownMenuItem
+        type="button"
+        [disabled]="!!mutatingPostID()"
+        (triggered)="togglePin(post)"
+      >
+        <ng-icon name="lucidePin" />
+        {{ post.pinned ? 'Unpin' : 'Pin' }}
+      </button>
+      <button
+        hlmDropdownMenuItem
+        type="button"
+        [disabled]="!!mutatingPostID() || globalPostsPermission() !== 'anyone'"
+        [attr.title]="globalPostsPermission() === 'anyone'
+          ? null
+          : 'Limited by your account-level posts setting'"
+        (triggered)="changeAudience(
+          post,
+          post.audience === 'anyone' ? 'followers' : 'anyone'
+        )"
+      >
+        <ng-icon
+          [name]="globalPostsPermission() === 'anyone' && post.audience === 'anyone'
+            ? 'lucideGlobe2'
+            : 'lucideUsers'"
+        />
+        {{ globalPostsPermission() === 'anyone' && post.audience === 'anyone'
+          ? 'Anyone'
+          : 'Followers' }}
+      </button>
+      <button
+        hlmDropdownMenuItem
+        type="button"
+        class="post-actions-menu__reorder"
+        [disabled]="!canReorder() || postUploadActive()"
+        (triggered)="beginReorderingFromPostMenu()"
+      >
+        <ng-icon name="lucideGripVertical" />
+        Reorder posts
+      </button>
+      <button
+        hlmDropdownMenuItem
+        type="button"
+        variant="destructive"
+        [disabled]="!!mutatingPostID()"
+        (triggered)="requestDelete(post)"
+      >
+        <ng-icon name="lucideTrash2" />
+        Delete
+      </button>
+    } @else {
+      <button hlmDropdownMenuItem type="button" (triggered)="report(post)">
+        <ng-icon name="lucideFlag" />
+        Report
+      </button>
+    }
+  </div>
+</ng-template>
 
 <ng-template #postActionsDrawer>
   @if (actionPost(); as post) {
@@ -144,11 +224,14 @@
         >
           @if (postContentWarning(post); as warning) {
             <span class="post-content-warning"><strong>{{ warning }}</strong><span>Open to reveal</span></span>
+          } @else if (post.posters?.[0]; as poster) {
+            <img class="post-poster" [src]="poster" alt="" />
           } @else if (post.media[0]; as cover) {
             <media-display
               [mediaID]="cover.mediaID"
               alt=""
               [showVideoControls]="false"
+              [showProcessingMessage]="false"
               [loadImmediately]="true"
             />
           }
@@ -352,13 +435,24 @@
               <figure cdkDrag [cdkDragData]="item">
                 @if (item.processing) {
                   <div class="composer-media-status" role="status"><hlm-spinner />{{ item.progressLabel || 'Queued' }}</div>
+                } @else if (item.file.type.startsWith('video/') && (!item.failed || item.tooLarge)) {
+                  <button type="button" class="composer-video" [disabled]="editingLocked()"
+                    [attr.aria-label]="'Edit video ' + item.file.name + (item.tooLarge ? ', over 100 MB' : '')"
+                    (click)="editingVideo.set(item)">
+                    <video [src]="item.previewUrl" muted playsinline preload="metadata"></video>
+                    @if (item.tooLarge) {
+                      <span role="alert" title="Compressed video exceeds 100 MB. Select to edit.">
+                        <ng-icon name="lucideTriangleAlert" aria-hidden="true" /> Over 100 MB
+                      </span>
+                    } @else if (!editingLocked()) {
+                      <ng-icon class="video-edit-icon" name="lucidePencil" aria-hidden="true" />
+                    }
+                  </button>
                 } @else if (item.failed) {
                   <div class="composer-media-status" role="alert">
                     Could not prepare media
                     <button hlmBtn type="button" variant="outline" (click)="retryComposerMedia()">Retry</button>
                   </div>
-                } @else if (item.file.type.startsWith('video/')) {
-                  <video [src]="item.previewUrl" muted playsinline preload="metadata"></video>
                 } @else {
                   <img [src]="item.previewUrl" [alt]="'Selected media ' + (index + 1)" />
                 }
@@ -463,7 +557,7 @@
             <button hlmBtn type="button" variant="outline" [disabled]="composer.committing()" (click)="cancelUpload()">Cancel upload</button>
           } @else {
             <button hlmBtn type="button" variant="destructive" [disabled]="editingLocked()" (click)="discardDraft()">Discard draft</button>
-            <button hlmBtn type="button" variant="outline" [disabled]="editingLocked() || !hasDraftTile()" (click)="saveDraft()">Save as draft</button>
+            <button hlmBtn type="button" variant="outline" [disabled]="editingLocked() || !hasDraftTile() || hasOversizedVideo()" (click)="saveDraft()">Save as draft</button>
           }
           <button hlmBtn type="submit" [disabled]="!canSubmit()">
             @if (submitting()) {
@@ -475,6 +569,10 @@
           </button>
         </hlm-dialog-footer>
       </form>
+      @if (editingVideo(); as item) {
+        <post-video-editor [file]="item.file" (cancelled)="editingVideo.set(null)"
+          (applied)="applyVideoEdit(item, $event)" />
+      }
     </hlm-dialog-content>
   </hlm-dialog>
 }
@@ -490,6 +588,9 @@
     [showCloseButton]="false"
   >
     <h2 hlmDialogTitle class="sr-only">Posts viewer</h2>
+    <div class="post-viewer-backdrop" aria-hidden="true">
+      <ng-container [ngTemplateOutlet]="profileBackdrop()" />
+    </div>
     <p hlmDialogDescription class="sr-only">View post media and reactions.</p>
     <post-feed
       [posts]="posts()"
@@ -498,19 +599,13 @@
       [loadingMore]="loadingMore()"
       [showCloseButton]="true"
       [ownProfile]="ownProfile()"
-      [globalPostsPermission]="globalPostsPermission()"
+      [postActionsMenu]="postActionsMenu"
       [sharingAllowed]="postSharingEnabled()"
+      (shareRequested)="sharePost($event)"
       [mutatingPostID]="mutatingPostID()"
-      [postUploadActive]="postUploadActive()"
       (postsChange)="posts.set($event)"
       (loadMore)="requestLoadMore()"
       (closeRequested)="closePost()"
-      (togglePinRequested)="togglePin($event)"
-      (editRequested)="editPost($event)"
-      (audienceChangeRequested)="changeAudience($event.post, $event.audience)"
-      (reorderRequested)="beginReordering()"
-      (deleteRequested)="requestDelete($event)"
-      (shareRequested)="sharePost($event)"
     />
   </hlm-dialog-content>
 </hlm-dialog>

@@ -7,7 +7,9 @@
   [class.spoiler-concealed]="isSpoilerConcealed()"
   [attr.aria-busy]="isLoading()"
 >
-  @if (isLoading()) {
+  @if (postPoster() && !contentLoaded() && !isUnavailable()) {
+    <img class="thumbnail loaded" [src]="postPoster()" alt="" aria-hidden="true" />
+  } @else if (isLoading()) {
     <div class="loading-skeleton-state" role="status" aria-label="Loading media">
       <app-skeleton class="loading-skeleton" />
     </div>
@@ -28,7 +30,9 @@
       }
     </div>
   } @else if (isProcessing()) {
-    <div class="media-message" role="status">Media processing</div>
+    @if (showProcessingMessage()) {
+      <div class="media-message" role="status">Media processing</div>
+    }
   } @else if (shouldRenderMedia() && mediaAsset(); as asset) {
     @if (isImage()) {
       @if (asset.thumbnailUrl && showThumbnail() && renderThumbnail()) {
@@ -65,8 +69,9 @@
           [attr.poster]="shouldLoadSource() ? asset.thumbnailUrl || null : null"
           [controls]="showVideoControls && !canOpenFullSize() && !customVideoControls()"
           [attr.aria-hidden]="isSpoilerConcealed() ? 'true' : null"
-          preload="metadata"
-          (loadedmetadata)="markContentLoaded(asset.url)"
+          [attr.preload]="postPoster() && playbackActive() ? 'auto' : 'metadata'"
+          (loadedmetadata)="!postPoster() && markContentLoaded(asset.url)"
+          (loadeddata)="postPoster() && markContentLoaded(asset.url)"
           (error)="markContentLoadFailed(asset.url)"></video>
         @if (customVideoControls() && showVideoControls && !canOpenFullSize()) {
           <app-video-controls [video]="video" [active]="playbackActive()" />

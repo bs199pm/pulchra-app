@@ -10,6 +10,9 @@ const expectedVersion=lock.packages['node_modules/@pulchra/standard-library'].ve
 const expectedContract='f12f661a357f310839e25c30b7ce927da65dd78ae20aa515ce47fa2f798b5564';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
-if(createHash('sha256').update(source).digest('hex')!=='6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589')throw Error(`SDK ${metadata.version} central.mjs checksum mismatch.`);
+const expectedSource = expectedVersion === '0.2.280'
+  ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
+  : '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3';
+if(createHash('sha256').update(source).digest('hex')!==expectedSource)throw Error(`SDK ${metadata.version} central.mjs checksum mismatch.`);
 if(typeof connectCentralHost!=='function')throw Error(`SDK ${metadata.version} is missing the connectCentralHost browser export.`);
 console.log(`Installed central SDK ${metadata.version} and pinned local contract verified.`);

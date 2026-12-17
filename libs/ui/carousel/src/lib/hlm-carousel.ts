@@ -31,6 +31,7 @@ import { EmblaCarouselDirective } from 'embla-carousel-angular';
 			[plugins]="plugins()"
 			[options]="_emblaOptions()"
 			[subscribeToEvents]="['init', 'select', 'reInit']"
+			[eventsThrottleTime]="0"
 			(emblaChange)="onEmblaEvent($event)"
 		>
 			<ng-content select="[hlmCarouselContent],hlm-carousel-content" />

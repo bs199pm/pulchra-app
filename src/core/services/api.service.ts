@@ -13,13 +13,18 @@ import {missingStandardLibraryIntegration} from './standard-library-bridge';
 import {RealtimeService} from './realtime.service';
 import {LoginService} from './login.service';
 
+import type {ProfilePost} from './posts/post.service';
+
 export type ApiQueryValue = string | number | boolean | null | undefined | readonly (string | number | boolean)[];
 export type ApiQueryParams = URLSearchParams | Record<string, ApiQueryValue>;
+export type ProfilePostListing = Awaited<ReturnType<ReturnType<typeof centralHost>['post']['list']>>;
 export interface ApiRequestOptions {
   authenticated?: boolean;
   body?: unknown;
   headers?: HeadersInit;
   query?: ApiQueryParams;
+  existingProfilePosts?: ReadonlyMap<string, ProfilePost>;
+  profilePostListing?: Promise<ProfilePostListing>;
   signal?: AbortSignal;
 }
 export class ApiError extends Error {
@@ -303,12 +308,17 @@ export class ApiService {
     }
     const profilePosts=route.match(/^\/users\/(pid_[a-z2-7]{51}[aq])\/posts$/);
     if(profilePosts&&method==='GET'){
-      const page=await centralHost().post.list({identityId:profilePosts[1],...(query.get('operationId')?{operationId:query.get('operationId')!}:{}),after:query.get('cursor')??'',sort:query.get('sort')??'curated',direction:query.get('direction')??'asc'},{signal:options.signal});
+      const page=await (options.profilePostListing ?? centralHost().post.list({identityId:profilePosts[1],...(query.get('operationId')?{operationId:query.get('operationId')!}:{}),after:query.get('cursor')??'',sort:query.get('sort')??'curated',direction:query.get('direction')??'asc'},{signal:options.signal}));
       options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
-      const items=[];
       const limit=Number(query.get('limit'));
       const selected=Number.isInteger(limit)&&limit>0?page.items.slice(0,limit):page.items;
-      for(const item of selected){
+      // The host bounds each page to four posts. Resolve independent scopes
+      // concurrently while preserving the server's pinned and sorted order.
+      const items=await Promise.all(selected.map(async item=>{
+        const existing = options.existingProfilePosts?.get(item.scopeId);
+        if (existing && existing.userID === profilePosts[1] && existing.scopeRevision === Number(item.revision)) {
+          return existing;
+        }
         const host=centralHost(),read=await host.post.read({scopeId:item.scopeId},{signal:options.signal});
         options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
         const row=read.message;
@@ -329,10 +339,10 @@ export class ApiService {
           }
         }
         const own=Object.keys(reactions).length?await this.ownIdentity({signal:options.signal}):'';
-        items.push({reactionSummaries:Object.fromEntries(Object.entries(reactions).map(([label,actors])=>[label,actors.length])),viewerReactions:Object.entries(reactions).filter(([,actors])=>actors.includes(own)).map(([label])=>label),scopeId:item.scopeId,scopeRevision:this.centralSequence(item.revision),userID:profilePosts[1],postID:row.operationId,description:row.text,audience:item.followersOnly?'followers':'anyone',nsfw:read.nsfw,spoilered:read.spoilered,
+        return {reactionSummaries:Object.fromEntries(Object.entries(reactions).map(([label,actors])=>[label,actors.length])),viewerReactions:Object.entries(reactions).filter(([,actors])=>actors.includes(own)).map(([label])=>label),scopeId:item.scopeId,scopeRevision:this.centralSequence(item.revision),userID:profilePosts[1],postID:row.operationId,description:row.text,audience:item.followersOnly?'followers':'anyone',nsfw:read.nsfw,spoilered:read.spoilered,
           state:'posted',progress:100,position:item.position??null,media,reactionCount:this.centralSequence(read.reactionCount),shareCount:this.centralSequence(read.shareCount),viewCount:read.viewCount,
-          sharingEnabled:read.sharingEnabled,pinned:item.pinned,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)});
-      }
+          sharingEnabled:read.sharingEnabled,pinned:item.pinned,createdAt:timestamp,postedAt:timestamp,updatedAt:Math.floor(read.updatedAtMs/1000)};
+      }));
       return {pinnedItems:[],items,cursor:selected.length<page.items.length?selected.at(-1)?.orderKey:page.next??null} as T;
     }
     if(route==='/users/me/preferences/post-draft'){

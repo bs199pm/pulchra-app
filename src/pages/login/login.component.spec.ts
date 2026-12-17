@@ -389,59 +389,6 @@ describe('LoginPage', () => {
     expect(root.querySelector('hlm-checkbox[data-slot="checkbox"]')).toBeNull();
   });
 
-  it('can skip both optional steps and create a password-only account', async () => {
-    prototype.showFirstAccountSetup();
-    const fixture = TestBed.createComponent(LoginPage);
-    await fixture.whenStable();
-    const root = fixture.nativeElement as HTMLElement;
-    const password = 'Correct horse battery staple 1!';
-    setInput(root, '#register-username', 'NewUser');
-    setInput(root, '#register-passphrase', password);
-    setInput(root, '#register-repeat-passphrase', password);
-    await fixture.whenStable();
-    clickButton(root, 'Continue');
-    await fixture.whenStable();
-    clickButton(root, 'Skip and create account');
-    await fixture.whenStable();
-    expect(authentication.enrollments).toEqual([{username: 'NewUser', passphrase: password, enableMfa: false, enableWindowsHello: false, focusPin: null}]);
-    expect(TestBed.inject(Router).url).toBe('/profile');
-  });
-
-  it('shows the authenticator QR code and manual key after signup with MFA', async () => {
-    prototype.showFirstAccountSetup();
-    const secret = 'A'.repeat(52);
-    const uri = 'otpauth://totp/Pulchra:NewUser?secret=' + secret + '&issuer=Pulchra&algorithm=SHA256&digits=6&period=30';
-    vi.spyOn(authentication, 'beginEnrollment').mockResolvedValue({kind:'mfa_pending', secret, otpauth_uri:uri});
-    const fixture = TestBed.createComponent(LoginPage);
-    await fixture.whenStable();
-    const root = fixture.nativeElement as HTMLElement;
-    const password = 'Correct horse battery staple 1!';
-    setInput(root, '#register-username', 'NewUser');
-    setInput(root, '#register-passphrase', password);
-    setInput(root, '#register-repeat-passphrase', password);
-    await fixture.whenStable();
-    clickButton(root, 'Continue');
-    await fixture.whenStable();
-    root.querySelector<HTMLElement>('#enable-mfa')!.click();
-    await fixture.whenStable();
-    clickButton(root, 'Continue');
-    await fixture.whenStable();
-    clickButton(root, 'Create Account');
-    await fixture.whenStable();
-    const image = root.querySelector<HTMLImageElement>('app-authenticator-qr img')!;
-    await image.decode();
-    expect(image.naturalWidth).toBeGreaterThan(100);
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    expect(context.getImageData(0, 0, 1, 1).data[3]).toBe(0);
-    expect([...context.getImageData(16, 16, 1, 1).data]).toEqual([192, 132, 252, 255]);
-    const qr = image.getBoundingClientRect();
-    const form = image.closest('form')!.getBoundingClientRect();
-    expect(Math.abs((qr.left + qr.right - form.left - form.right) / 2)).toBeLessThan(1);
-    expect(root.querySelector('.authentication-secret code')?.textContent).toBe(secret);
-  });
-
   it('collects credentials before showing first-community setup', async () => {
     prototype.showFirstAccountSetup();
     const fixture = TestBed.createComponent(LoginPage);
@@ -461,12 +408,6 @@ describe('LoginPage', () => {
       'Correct horse battery staple 1!',
     );
     await fixture.whenStable();
-    clickButton(fixture.nativeElement, 'Continue');
-    await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('Authenticator app');
-    clickButton(fixture.nativeElement, 'Continue');
-    await fixture.whenStable();
-    expect(fixture.nativeElement.textContent).toContain('Unlock after switching windows');
     clickButton(fixture.nativeElement, 'Create Account');
     await fixture.whenStable();
     fixture.detectChanges();
@@ -492,55 +433,6 @@ describe('LoginPage', () => {
     expect(root.querySelector('app-about-pulchra')).toBeNull();
     expect(getComputedStyle(onboarding!).borderTopStyle).toBe('none');
     expect(getComputedStyle(onboarding!).boxShadow).toBe('none');
-  });
-
-  for (const platform of ['linux', 'darwin', 'win32']) it(`creates an account with the unlock options available on ${platform}`, async ({onTestFinished}) => {
-    vi.stubGlobal('pulchraDesktop', {...window.pulchraDesktop, platform});
-    onTestFinished(() => { vi.unstubAllGlobals(); });
-    prototype.showFirstAccountSetup();
-    const fixture = TestBed.createComponent(LoginPage);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
-    const controls = fixture.componentInstance as unknown as {
-      enableWindowsHello: {set(value: boolean): void};
-      enableFocusPin: {set(value: boolean): void};
-      focusPin: {set(value: string): void};
-      confirmedFocusPin: {set(value: string): void};
-    };
-
-    expect(root.textContent).toContain('Account');
-    expect(root.textContent).not.toContain('Unlock after switching windows');
-    setInput(root, '#register-username', 'HelloUser');
-    setInput(root, '#register-passphrase', 'Correct horse battery staple 2!');
-    setInput(root, '#register-repeat-passphrase', 'Correct horse battery staple 2!');
-    await fixture.whenStable();
-    clickButton(root, 'Continue');
-    await fixture.whenStable();
-    expect(root.textContent).toContain('Authenticator app');
-    clickButton(root, 'Continue');
-    await fixture.whenStable();
-    expect(root.textContent).toContain('Unlock after switching windows');
-    expect(root.textContent?.includes('Windows Hello')).toBe(platform === 'win32');
-    expect(root.querySelector('#enable-windows-hello') !== null).toBe(platform === 'win32');
-    controls.enableWindowsHello.set(true);
-    controls.enableFocusPin.set(true);
-    controls.focusPin.set('2468');
-    controls.confirmedFocusPin.set('2468');
-    fixture.detectChanges();
-    clickButton(root, 'Create Account');
-    await fixture.whenStable();
-
-    expect(authentication.enrollments).toEqual([
-      {
-        username: 'HelloUser',
-        passphrase: 'Correct horse battery staple 2!',
-        enableMfa: false,
-        enableWindowsHello: platform === 'win32',
-        focusPin: '2468',
-      },
-    ]);
   });
 
   it('requires login for a recovered account with no communities, then opens its profile', async () => {

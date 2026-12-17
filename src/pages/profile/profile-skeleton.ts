@@ -16,9 +16,7 @@ import {Skeleton} from '@shared/components/skeleton/skeleton';
       <div class="actions"><app-skeleton /><app-skeleton /></div>
     </header>
     <div class="tabs" aria-hidden="true"><app-skeleton shape="text" /><app-skeleton shape="text" /></div>
-    @if (tab() === 'posts') {
-      <div class="posts" aria-hidden="true">@for (item of [0,1,2,3,4,5,6,7,8,9,10,11]; track item) { <app-skeleton /> }</div>
-    } @else {
+    @if (tab() === 'chat') {
       <div class="chat" aria-hidden="true">
         @for (item of [0,1,2]; track item) {
           <div class="message"><app-skeleton class="message-avatar" shape="circle" /><div><app-skeleton class="message-name" shape="text" /><app-skeleton class="message-line" shape="text" /></div></div>

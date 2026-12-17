@@ -34,7 +34,32 @@ describe('Account-scoped profile uploads', () => {
       media: [{id: 'photo', name: 'photo.png', type: 'image/png', blob: Object.assign(new Blob(['photo'], {type: 'image/png'}),{arrayBuffer:async()=>new TextEncoder().encode('photo').buffer})}]};
   }
 
-  it('cancels a pending publication before starting the next attachment or publishing', async () => {
+  it('prepares 20 photos concurrently and saves them in selection order', async () => {
+    const {api, upload} = setup();
+    const media = Array.from({length:20}, (_, i) => ({...draft().media[0], id:String(i), name:i+'.png'}));
+    const ready = vi.fn();
+    let release!: () => void;
+    const first = new Promise<void>(resolve => {release = resolve;});
+    Object.assign(TestBed.inject(MediaService), {APILoadMediaAssetByID: async () => ({})});
+    upload.mockImplementation(async (_, file) => {
+      if (file.name === '0.png') await first;
+      return file.name;
+    });
+    const saving = TestBed.inject(PostDraftService).save({...draft(), media}, ready);
+    try {
+      await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(19), {timeout:2500});
+      expect(api.put).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await saving;
+    }
+    expect(api.put).toHaveBeenCalledWith('/users/me/preferences/post-draft', expect.objectContaining({
+      media:media.map(({id,name,type}) => ({id,name,type,mediaID:name})),
+    }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels all active photo uploads before starting queued attachments or publishing', async () => {
     const {upload} = setup();
     TestBed.overrideProvider(MediaService, {useValue:{
       prepareUploadFile: async (file: File) => file, uploadCentralFile: upload,
@@ -45,13 +70,16 @@ describe('Account-scoped profile uploads', () => {
       expect(signal).toBe(controller.signal);
       return new Promise<string>((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), {once:true}));
     });
-    const files = ['one.png','two.png'].map(name => new File(['sample'], name, {type:'image/png'}));
+    const sample = new TextEncoder().encode('sample');
+    const files = Array.from({length:20}, (_, i) => i + '.png').map(name => Object.assign(
+      new File([sample], name, {type:'image/png'}), {arrayBuffer: async () => sample.buffer},
+    ));
     const publishing = TestBed.inject(PostService).publishFiles('sample-draft', 'hello', 'followers', files, {}, vi.fn(), controller.signal);
-    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
     const stopped = expect(publishing).rejects.toThrow('Cancelled');
     controller.abort(new Error('Cancelled'));
     await stopped;
-    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledTimes(3);
     expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/posts/prepare']);
   });
 

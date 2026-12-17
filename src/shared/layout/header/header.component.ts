@@ -56,7 +56,7 @@ export class SiteHeader {
     if (nsfw || spoilered) return undefined;
     return this.composer.files().find(item => item.file.type.startsWith('image/'))?.previewUrl;
   });
-  protected readonly uploadProfileRoute = computed(() => {
+  protected readonly accountProfileRoute = computed(() => {
     const username = this.profiles.myUser()?.username;
     return username ? ['/a/u', username] : ['/profile'];
   });

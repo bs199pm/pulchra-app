@@ -13,6 +13,7 @@ import { BehaviorSubject, EMPTY } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PostDraftService } from '@core/services/posts/post-draft.service';
+import {hasPostVideoAudio, VideoTooLarge} from '@core/services/posts/post-video';
 import { PostNotificationService } from '@core/services/posts/post-notification.service';
 import { PostService, type ProfilePost } from '@core/services/posts/post.service';
 import { RealtimeService } from '@core/services/realtime.service';
@@ -80,6 +81,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
           provide: PostService,
           useValue: {
             list: vi.fn().mockResolvedValue({ pinnedItems: [], items: [], cursor: null }),
+            countVisible: vi.fn().mockResolvedValue(0),
             profilePostsChanged: EMPTY,
             invalidateProfilePosts: vi.fn(),
             publishFiles: vi.fn(),
@@ -133,6 +135,379 @@ describe('ProfilePostsComponent mobile post actions', () => {
 
     fixture.componentInstance.posts.set([POST]);
     await fixture.whenStable();
+  });
+
+  it.runIf(typeof File.prototype.arrayBuffer === 'function')('shows and uploads 20 photos while the first is still pending', async () => {
+    const {userEvent} = await import('vitest/browser');
+    const composer = fixture.componentInstance;
+    const png = document.createElement('canvas').toDataURL();
+    const bytes = Uint8Array.from(atob(png.split(',')[1]), c => c.charCodeAt(0));
+    const files = Array.from({length:20}, (_, i) => new File([bytes], i+'.png', {type:'image/png'}));
+    const scopeId = 'scope_' + 'a'.repeat(52);
+    let published: string[] | undefined;
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210', hostToken:'b'.repeat(64)});
+    const originalFetch = window.fetch;
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, options?: RequestInit) => {
+      const route = String(url);
+      if (route.endsWith('/v1/posts/prepare')) return Response.json({scopeId,requestId:JSON.parse(String(options?.body)).requestId});
+      if (route.endsWith('/v1/posts/publish')) {
+        published = JSON.parse(String(options?.body)).attachments;
+        return Response.json({scopeId,operationId:'operation',sequence:'1',followersOnly:true});
+      }
+      if (route.endsWith('/v1/server/session')) return Response.json({authenticated:true,identityId:USER_ID,deviceId:'device',expiresAt:'1'});
+      return originalFetch(url, options);
+    });
+    let showFirst!: () => void, uploadFirst!: () => void;
+    const preview = new Promise<void>(resolve => {showFirst = resolve;});
+    const transfer = new Promise<void>(resolve => {uploadFirst = resolve;});
+    const id = (file: File) => 'blob_' + String.fromCharCode(97 + parseInt(file.name)).repeat(52);
+    Object.assign(TestBed.inject(MediaService), {
+      prepareUploadFile: async (file: File) => file,
+      APILoadMediaAssetByID: async () => ({url:png}),
+      uploadCentralFile: async (_scope: string, file: File, _request: string, report: (n:number) => void, remote:boolean) => {
+        if (file.name === '0.png') await (remote ? transfer : preview);
+        report(100);
+        return id(file);
+      },
+    });
+    Object.assign(TestBed.inject(ApiService), {put:vi.fn()});
+    const drafts = TestBed.runInInjectionContext(() => new PostDraftService());
+    const posts = TestBed.runInInjectionContext(() => new PostService());
+    vi.mocked(TestBed.inject(PostService).publishFiles).mockImplementation(posts.publishFiles.bind(posts));
+    const service = TestBed.inject(PostDraftService);
+    vi.mocked(service.save).mockImplementation(async (draft, ...args) => {
+      await drafts.save(draft, ...args);
+      vi.mocked(service.load).mockResolvedValue(draft);
+    });
+    composer.openComposer();
+    await fixture.whenStable();
+    try {
+      await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, files);
+      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure img')).toHaveLength(19));
+      expect(composer.canSubmit()).toBe(false);
+      showFirst();
+      await vi.waitFor(() => expect(composer.canSubmit()).toBe(true));
+      composer.setAudience('followers');
+      await userEvent.click(document.querySelector<HTMLButtonElement>('.post-composer__footer button[type=submit]')!);
+      await vi.waitFor(() => expect(document.querySelectorAll('.composer-file-progress[aria-label="Uploaded"]')).toHaveLength(19));
+      expect(TestBed.inject(PostNotificationService).uploadProgress()).toBe(95);
+      expect(published).toBeUndefined();
+      uploadFirst();
+      await vi.waitFor(() => expect(composer.composerOpen()).toBe(false));
+      expect(published).toEqual(files.map(id));
+    } finally {
+      showFirst();
+      uploadFirst();
+      window.dispatchEvent(new Event('pagehide'));
+    }
+  });
+
+  const videoPath = (import.meta as ImportMeta & {env?: Record<string, string>}).env?.['VITE_POST_VIDEO'];
+  it.runIf(videoPath)('edits a real oversized video through the draft pipeline', async () => {
+    const {page, userEvent} = await import('vitest/browser');
+    const api = TestBed.inject(ApiService);
+    Object.assign(api, {get: async () => null, put: vi.fn()});
+    const upload = vi.fn().mockResolvedValue('video-id');
+    Object.assign(TestBed.inject(MediaService), {
+      uploadCentralFile: upload, APILoadMediaAssetByID: async () => ({url:'/api/social-media/converted'}),
+    });
+    const service = TestBed.runInInjectionContext(() => new PostDraftService());
+    vi.mocked(TestBed.inject(PostDraftService).save).mockImplementation(service.save.bind(service));
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210', hostToken:'b'.repeat(64)});
+    const originalFetch = window.fetch;
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, options?: RequestInit) => {
+      if (!String(url).endsWith('/v1/posts/prepare')) return originalFetch(url, options);
+      return Response.json({requestId:JSON.parse(String(options?.body)).requestId, scopeId:'scope_' + 'a'.repeat(52)});
+    });
+    const composer = fixture.componentInstance;
+    composer.openComposer();
+    await fixture.whenStable();
+    await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, videoPath!);
+    await vi.waitFor(() => expect(document.querySelector('.composer-video')).toBeTruthy(), {timeout:85000});
+    expect(composer.composerFiles()[0].tooLarge).toBe(true);
+    expect(upload).not.toHaveBeenCalled();
+    await userEvent.click(document.querySelector<HTMLButtonElement>('.composer-video')!);
+    await vi.waitFor(() => expect(document.querySelector('.estimate ng-icon')).toBeTruthy());
+    const estimate = document.querySelector<HTMLElement>('.video-editor hlm-dialog-footer .estimate')!;
+    const sizeInMB = () => {
+      const [amount, unit] = estimate.textContent.trim().split(' ');
+      return Number(amount) * (unit === 'KB' ? 1 / 1024 : unit === 'GB' ? 1024 : 1);
+    };
+    expect(estimate.textContent.trim()).toMatch(/^\d+\.\d MB$/);
+    expect(estimate.getBoundingClientRect().right).toBeLessThan(estimate.nextElementSibling!.getBoundingClientRect().left);
+    await userEvent.hover(estimate.querySelector('[role="img"]')!);
+    await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent)
+      .toContain('over the 100 MB limit'), {timeout:2500});
+    const strip = document.querySelector<HTMLCanvasElement>('.filmstrip')!;
+    await vi.waitFor(() => expect(strip.getContext('2d')!.getImageData(2,2,1,1).data[3]).toBe(255), {timeout:5000});
+    const editor = document.querySelector<HTMLElement>('.video-editor')!;
+    const tools = editor.querySelectorAll<HTMLButtonElement>('.video-tools button');
+    const preview = editor.querySelector<HTMLVideoElement>('video')!;
+    const originalViewport = [window.innerWidth, window.innerHeight] as const;
+    const height = editor.offsetHeight;
+    try {
+      for (const [width, height] of [[390, 667], [1366, 768], [1440, 1080]]) {
+        await page.viewport(width, height);
+        await vi.waitFor(() => {
+          expect(window.innerHeight).toBe(height);
+          expect(editor.offsetHeight).toBeGreaterThanOrEqual(height - 36);
+          const area = preview.closest<HTMLElement>('.preview')!;
+          expect(getComputedStyle(area).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+          expect(getComputedStyle(preview).objectFit).toBe('contain');
+          const ratio = preview.videoWidth / preview.videoHeight;
+          const frameHeight = Math.min(preview.clientHeight, preview.clientWidth / ratio);
+          expect(frameHeight).toBeCloseTo(Math.min(area.clientHeight, area.clientWidth / ratio), -1);
+          if (ratio < 1 && height === 1080) expect(frameHeight).toBeGreaterThan(750);
+          expect(editor.scrollHeight).toBeLessThanOrEqual(editor.clientHeight + 1);
+          expect(editor.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+          expect(editor.querySelector('hlm-dialog-footer')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+        });
+      }
+    } finally {
+      await page.viewport(...originalViewport);
+      await vi.waitFor(() => {
+        expect([window.innerWidth, window.innerHeight]).toEqual(originalViewport);
+        expect(editor.offsetHeight).toBe(height);
+      });
+    }
+    expect([...tools].map(button => button.textContent.trim())).toEqual(['Trim', 'Resolution', 'Quality', 'Audio']);
+    const editedTools = () => [...tools].filter(tool => tool.querySelector('.edit-dot')).map(tool => tool.textContent.trim());
+    const reset = () => editor.querySelector<HTMLButtonElement>('.reset-tool');
+    expect(editedTools()).toEqual([]);
+    expect(reset()).toBeNull();
+    await userEvent.click(tools[3]);
+    expect(editor.offsetHeight).toBe(height);
+    const remove = editor.querySelector<HTMLElement>('#remove-video-audio')!;
+    expect(preview.muted).toBe(false);
+    const originalSize = parseFloat(estimate.textContent);
+    await userEvent.click(editor.querySelector('[brnSliderTrack]')!);
+    const reducedSize = parseFloat(estimate.textContent);
+    expect(reducedSize).toBeLessThan(originalSize);
+    await userEvent.click(remove);
+    expect(preview.muted).toBe(true);
+    expect(parseFloat(estimate.textContent)).toBeLessThan(reducedSize);
+    await userEvent.click(remove);
+    expect(preview.muted).toBe(false);
+    expect(parseFloat(estimate.textContent)).toBe(reducedSize);
+    await userEvent.click(remove);
+    expect(editedTools()).toEqual(['Audio']);
+    await userEvent.click(reset()!);
+    expect(preview.muted).toBe(false);
+    expect(parseFloat(estimate.textContent)).toBe(originalSize);
+    expect(editedTools()).toEqual([]);
+    await userEvent.click(remove);
+    await userEvent.click(tools[0]);
+    const handle = (side:string) => document.querySelector<HTMLElement>('.trim-' + side)!;
+    expect(document.querySelector('.trim .times')).toBeNull();
+    const tooltip = (side:string) => getComputedStyle(handle(side), '::before').content;
+    for (const side of ['start', 'end']) {
+      expect(tooltip(side)).toBe('none');
+      await userEvent.hover(handle(side));
+      expect(tooltip(side)).toBe(JSON.stringify(handle(side).getAttribute('aria-valuetext')));
+      await userEvent.hover(strip);
+      expect(tooltip(side)).toBe('none');
+    }
+    let dragTime = '';
+    handle('start').addEventListener('pointermove', event => {
+      if (event.buttons) dragTime = tooltip('start');
+    });
+    await userEvent.dragAndDrop(handle('start'), strip, {targetPosition:{x:strip.clientWidth * .25, y:20}});
+    expect(dragTime).toMatch(/\d+:\d\d\.\d/);
+    await userEvent.dragAndDrop(handle('end'), strip, {targetPosition:{x:strip.clientWidth * .35, y:20}});
+    await userEvent.hover(handle('end'));
+    expect(tooltip('end')).toBe(JSON.stringify(handle('end').getAttribute('aria-valuetext')));
+    const seconds = (side:string) => Number(handle(side).getAttribute('aria-valuenow'));
+    expect(seconds('start')).toBeGreaterThan(40);
+    expect(seconds('end')).toBeLessThan(90);
+    expect(editedTools()).toEqual(['Trim', 'Audio']);
+    expect(reset()).toBeNull();
+    await vi.waitFor(() => expect(estimate.querySelector('ng-icon')).toBeNull());
+    expect(sizeInMB()).toBeLessThan(100);
+    const marker = document.querySelector<HTMLElement>('.timeline .playhead')!;
+    expect(preview.controls).toBe(false);
+    await userEvent.click(preview);
+    await vi.waitFor(() => {
+      expect(preview.paused).toBe(false);
+      expect(preview.currentTime).toBeGreaterThan(seconds('start') + .2);
+      expect(preview.currentTime).toBeLessThan(seconds('end') - .1);
+      expect(parseFloat(marker.style.left)).toBeCloseTo(100 * preview.currentTime / preview.duration, 1);
+    }, {timeout:5000});
+    const initialPosition = parseFloat(marker.style.left);
+    await vi.waitFor(() => expect(parseFloat(marker.style.left)).toBeGreaterThan(initialPosition));
+    await userEvent.click(preview);
+    expect(preview.paused).toBe(true);
+    await vi.waitFor(() => expect(parseFloat(marker.style.left)).toBeCloseTo(100 * preview.currentTime / preview.duration, 2));
+    const expectedDuration = seconds('end') - seconds('start');
+    for (const index of [1, 2, 0, 1]) {
+      await userEvent.click(tools[index]);
+      expect(editor.offsetHeight).toBe(height);
+      expect(tools[index].getAttribute('aria-pressed')).toBe('true');
+      expect(strip.checkVisibility()).toBe(index === 0);
+      expect(!!editor.querySelector('hlm-slider[aria-label="Resolution"]')).toBe(index === 1);
+      expect(!!editor.querySelector('hlm-slider[aria-label="Quality"]')).toBe(index === 2);
+    }
+    const resolution = editor.querySelector<HTMLElement>('.setting')!;
+    const originalResolution = `${preview.videoWidth} × ${preview.videoHeight}`;
+    expect(resolution.textContent.trim()).toBe(originalResolution);
+    const previousSize = sizeInMB();
+    await userEvent.click(resolution.querySelector('[brnSliderTrack]')!);
+    const [width, heightPx] = resolution.textContent.trim().split(' × ').map(Number);
+    const longEdge = Math.max(width, heightPx);
+    expect(longEdge).toBeGreaterThan(854);
+    expect(longEdge).toBeLessThan(1280);
+    expect(Math.abs(Math.min(width, heightPx) - longEdge * 9 / 16)).toBeLessThanOrEqual(1);
+    expect(sizeInMB()).toBeLessThan(previousSize);
+    expect(editedTools()).toEqual(['Trim', 'Resolution', 'Audio']);
+    await userEvent.click(reset()!);
+    expect(resolution.textContent.trim()).toBe(originalResolution);
+    expect(editedTools()).toEqual(['Trim', 'Audio']);
+    await userEvent.click(resolution.querySelector('[brnSliderTrack]')!);
+    await userEvent.click(tools[2]);
+    await userEvent.click(tools[1]);
+    expect(editor.querySelector('.setting')!.textContent.trim()).toBe(`${width} × ${heightPx}`);
+    await userEvent.click(document.querySelector<HTMLButtonElement>('.video-editor hlm-dialog-footer button:last-child')!);
+    await vi.waitFor(() => expect(composer.canSubmit()).toBe(true), {timeout:15000});
+    expect(upload.mock.calls[0][1].size).toBeLessThan(100 * 1024 * 1024);
+    expect(await hasPostVideoAudio(upload.mock.calls[0][1])).toBe(false);
+    const output = document.createElement('video');
+    output.src = URL.createObjectURL(upload.mock.calls[0][1]);
+    try {
+      await vi.waitFor(() => expect(output.videoWidth).toBe(width));
+      expect(output.videoHeight).toBe(heightPx);
+      expect(Math.abs(output.duration - expectedDuration)).toBeLessThan(.2);
+    } finally { URL.revokeObjectURL(output.src); }
+    expect(document.querySelector('.composer-media [role=alert]')).toBeNull();
+    expect(composer.composerOpen()).toBe(true);
+    window.dispatchEvent(new Event('pagehide'));
+  }, 110000);
+
+  it('keeps only the oversized video editable above the open composer and blocks sharing', async () => {
+    const composer = fixture.componentInstance;
+    if (!URL.createObjectURL) {
+      vi.stubGlobal('URL', class extends URL {
+        static override createObjectURL() { return 'blob:video'; }
+        static override revokeObjectURL() {}
+      });
+    }
+    const photo = new File(['photo'], 'photo.png', {type:'image/png'});
+    const source = new File(['video'], 'long.mp4', {type:'video/mp4'});
+    vi.mocked(TestBed.inject(PostDraftService).save).mockImplementation(async (draft, ready, _, failed) => {
+      for (const item of draft.media) {
+        if (item.blob === source) failed?.(item.id, new VideoTooLarge());
+        else ready?.(item.id, {url:'/api/social-media/converted'} as never);
+      }
+    });
+    composer.addFiles([source, photo]);
+    await fixture.whenStable();
+    expect(document.querySelectorAll('.composer-media figure [role=alert]')).toHaveLength(1);
+    expect(document.querySelector('.composer-media figure [role=alert]')?.textContent).toContain('100 MB');
+    expect(composer.canSubmit()).toBe(false);
+    document.querySelector<HTMLButtonElement>('.composer-video')!.click();
+    await fixture.whenStable();
+    expect(document.querySelector('.video-editor video')).toBeTruthy();
+    const title = document.querySelector<HTMLElement>('.video-editor hlm-dialog-header h2')!;
+    expect(title.textContent).toBe(`Edit ${source.name}`);
+    expect(document.querySelector('.video-editor hlm-dialog-header p')).toBeNull();
+    if (title.clientWidth) {
+      const height = title.clientHeight;
+      title.textContent = 'Edit ' + 'long-filename-'.repeat(20) + '.mp4';
+      expect(title.clientHeight).toBe(height);
+      expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+      expect(title.getBoundingClientRect().right).toBeLessThan(
+        document.querySelector('.video-editor > button[hlmDialogClose]')!.getBoundingClientRect().left);
+      title.textContent = `Edit ${source.name}`;
+    }
+    expect(composer.composerOpen()).toBe(true);
+    const video = document.querySelector<HTMLVideoElement>('.video-editor video')!;
+    Object.defineProperties(video, {videoWidth:{value:1920}, videoHeight:{value:1080}, duration:{value:500}});
+    video.dispatchEvent(new Event('loadedmetadata'));
+    await fixture.whenStable();
+    const tools = document.querySelectorAll<HTMLButtonElement>('.video-tools button');
+    expect(tools[0].getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelectorAll('.trim [role=slider]')).toHaveLength(2);
+    const editor = video.closest<HTMLElement>('.video-editor')!;
+    const preview = editor.querySelector<HTMLElement>('.preview')!;
+    const layout = () => [editor.offsetHeight, preview.offsetHeight, tools[0].offsetTop];
+    const beforeError = layout();
+    video.dispatchEvent(new Event('error'));
+    await fixture.whenStable();
+    expect(preview.querySelector('[role=alert]')?.textContent).toBe('This video cannot be previewed on this device.');
+    expect(editor.querySelector(':scope > [role=alert]')).toBeNull();
+    expect(layout()).toEqual(beforeError);
+    const filmstripHeight = document.querySelector<HTMLElement>('.video-editor .filmstrip')!.offsetHeight;
+    tools[1].click();
+    await fixture.whenStable();
+    const resolution = document.querySelector('.video-editor .setting')!;
+    expect(resolution.clientHeight).toBe(filmstripHeight);
+    const thumb = resolution.querySelector<HTMLElement>('[role=slider]')!;
+    thumb.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowLeft', bubbles:true}));
+    await fixture.whenStable();
+    expect(resolution.textContent.trim()).toBe('1918 × 1078');
+    expect(preview.querySelector('[role=alert]')).toBeTruthy();
+    tools[2].click();
+    await fixture.whenStable();
+    const setting = document.querySelector('.video-editor .setting')!;
+    expect(setting.clientHeight).toBe(filmstripHeight);
+    const bitrate = setting.textContent.trim();
+    expect(tools[2].textContent.trim()).toBe('Quality');
+    expect(setting.querySelector('.reset-tool')?.getAttribute('aria-label')).toBe('Reset Quality');
+    expect(bitrate).toMatch(/^\d+\.\d{2} Mbps$/);
+    if (tools[2].offsetWidth) {
+      const {userEvent} = await import('vitest/browser');
+      const footer = document.querySelector('.video-editor hlm-dialog-footer')!;
+      const rowHeight = footer.getBoundingClientRect().top - setting.getBoundingClientRect().bottom;
+      expect(rowHeight).toBeLessThanOrEqual(4 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+      for (const tool of tools) {
+        expect(tool.scrollHeight).toBeLessThanOrEqual(tool.clientHeight);
+        expect(tool.scrollWidth).toBeLessThanOrEqual(tool.clientWidth);
+        await userEvent.hover(tool);
+        await vi.waitFor(() => expect(getComputedStyle(tool).backgroundColor).not.toBe('rgba(0, 0, 0, 0)'));
+        expect(tools[2].getAttribute('aria-pressed')).toBe('true');
+      }
+      await userEvent.hover(setting);
+      await vi.waitFor(() => {
+        const selected = getComputedStyle(tools[2]);
+        expect(selected.color).not.toBe(getComputedStyle(tools[0]).color);
+        expect(selected.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+        expect(selected.borderTopColor).toBe('rgba(0, 0, 0, 0)');
+      });
+    }
+    const estimate = document.querySelector('.video-editor hlm-dialog-footer .estimate')!;
+    expect(estimate.querySelector('ng-icon')).toBeTruthy();
+    const range = document.querySelector<HTMLElement>('.video-editor hlm-slider [role=slider]')!;
+    range.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+    await fixture.whenStable();
+    expect(parseFloat(setting.textContent)).toBeGreaterThan(parseFloat(bitrate));
+    expect(estimate.textContent.trim()).toMatch(/^1\.\d+ GB$/);
+    expect(estimate.querySelector('ng-icon')).toBeTruthy();
+    expect(tools[2].querySelector('.edit-dot')).toBeTruthy();
+    setting.querySelector<HTMLButtonElement>('.reset-tool')!.click();
+    await fixture.whenStable();
+    expect(setting.textContent.trim()).toBe(bitrate);
+    expect(tools[2].querySelector('.edit-dot')).toBeNull();
+    expect(tools[1].querySelector('.edit-dot')).toBeTruthy();
+    range.dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+    await fixture.whenStable();
+    expect(parseFloat(setting.textContent)).toBeLessThan(parseFloat(bitrate));
+    expect(estimate.querySelector('ng-icon')).toBeNull();
+    expect(estimate.textContent.trim()).toMatch(/^\d+\.\d MB$/);
+    tools[0].click();
+    await fixture.whenStable();
+    const endHandle = document.querySelector('.trim-end')!;
+    endHandle.dispatchEvent(new KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+    await fixture.whenStable();
+    expect(estimate.textContent.trim()).toMatch(/^\d+\.\d KB$/);
+    expect(estimate.querySelector('ng-icon')).toBeNull();
+    endHandle.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+    await fixture.whenStable();
+    expect(tools[0].querySelector('.edit-dot')).toBeNull();
+    expect(estimate.textContent.trim()).toMatch(/^\d+\.\d MB$/);
+    const edited = new File(['small'], 'long.mp4', {type:'video/mp4'});
+    composer.applyVideoEdit(composer.composerFiles()[0], edited);
+    await fixture.whenStable();
+    expect(composer.composerFiles().map(item => item.file)).toEqual([edited, photo]);
+    expect(composer.canSubmit()).toBe(true);
+    expect(document.querySelector('.composer-media [role=alert]')).toBeNull();
   });
 
   it('shows upload progress on Share post until publication finishes', async () => {
@@ -195,9 +570,20 @@ describe('ProfilePostsComponent mobile post actions', () => {
     save.click();
     await vi.waitFor(() => expect(component.composerOpen()).toBe(false));
     expect(TestBed.inject(PostDraftService).save).toHaveBeenCalledWith(
-      expect.objectContaining({description:'Finish this later', media:[]}), expect.any(Function), expect.any(Function));
-    fixture.nativeElement.querySelector('.post-tile--draft').click();
+      expect.objectContaining({description:'Finish this later', media:[]}),
+      expect.any(Function), expect.any(Function), expect.any(Function));
+    const tile = fixture.nativeElement.querySelector('.post-tile--draft') as HTMLButtonElement;
+    expect(tile.textContent.trim()).toBe('Draft');
+    const label = tile.querySelector<HTMLElement>('.post-tile__metrics')!;
+    if (tile.offsetWidth) {
+      const bounds = tile.getBoundingClientRect();
+      const rect = label.getBoundingClientRect();
+      expect(rect.right).toBeCloseTo(bounds.right - parseFloat(getComputedStyle(label).right), 0);
+      expect(rect.top).toBeCloseTo(bounds.top + parseFloat(getComputedStyle(label).top), 0);
+    }
+    tile.click();
     await fixture.whenStable();
+    expect(component.composerOpen()).toBe(true);
     expect(component.composerModel().description).toBe('Finish this later');
     expect(TestBed.inject(PostService).publishFiles).not.toHaveBeenCalled();
   });
@@ -217,6 +603,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     const publishing = owner.publish();
     await vi.waitFor(() => expect(owner.uploadLabel()).toBe('55% uploaded'));
     fixture.destroy();
+    vi.unstubAllGlobals();
     fixture = TestBed.createComponent(ProfilePostsComponent);
     fixture.componentRef.setInput('userID', USER_ID);
     fixture.componentRef.setInput('ownProfile', true);
@@ -251,6 +638,31 @@ describe('ProfilePostsComponent mobile post actions', () => {
     await component.savePostEdit();
     expect(component.editingPost()).toBeNull();
     expect(component.posts()[0]).toMatchObject({postID: POST_ID, description: '**Updated**', nsfw: true, spoilered: true});
+  });
+
+  it('keeps the themed cover skeleton visible through media processing until the image loads', async () => {
+    const cover = {mediaID: 'blob_' + 'a'.repeat(52), mimeType: 'image/png', url: '',
+      uploadStatus: 'processing'} as ProfilePost['media'][number];
+    const asset = signal<typeof cover | undefined>(undefined);
+    Object.assign(TestBed.inject(MediaService), {getMediaAssetByID: asset, APILoadMediaAssetByID: async () => asset()});
+    const root = fixture.nativeElement as HTMLElement;
+    root.style.setProperty('--profile-loading-fill', 'rgb(80, 20, 35)');
+    fixture.componentInstance.posts.set([{...POST, media: [cover, {...cover, mediaID: 'blob_' + 'b'.repeat(52)} as typeof cover]}]);
+    await fixture.whenStable();
+    const tile = root.querySelector<HTMLElement>('.post-tile')!;
+    const skeleton = tile.querySelector('app-skeleton')!;
+    expect(skeleton).toBeTruthy();
+    asset.set(cover);
+    await fixture.whenStable();
+    expect(tile.textContent).not.toContain('Media processing');
+    expect(tile.querySelector('app-skeleton')).toBe(skeleton);
+    expect(tile.querySelector('.post-tile__count')?.textContent.trim()).toBe('2');
+    if (tile.offsetWidth) expect(getComputedStyle(skeleton).backgroundColor).toBe('rgb(80, 20, 35)');
+    asset.set({...cover, uploadStatus: 'ready', url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'});
+    await fixture.whenStable();
+    if (!tile.offsetWidth) tile.querySelector('img')?.dispatchEvent(new Event('load'));
+    await vi.waitFor(() => expect(tile.querySelector('img.loaded')).toBeTruthy());
+    expect(tile.querySelector('app-skeleton')).toBeNull();
   });
 
   it('keeps existing tiles mounted while refreshing after a post change', async () => {
@@ -371,10 +783,30 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith([], expect.objectContaining({queryParams: {postID: null}}));
   });
 
-  it('opens a centered selected-post stage above the action drawer after a touch long press', async () => {
+  it('keeps the owner context menu off visitor and reorder tiles', async () => {
+    const component = fixture.componentInstance;
+    const rightClick = () => fixture.nativeElement.querySelector('.post-tile').dispatchEvent(
+      new MouseEvent('contextmenu', {button: 2, bubbles: true, cancelable: true}),
+    );
+    fixture.componentRef.setInput('ownProfile', false);
+    await fixture.whenStable();
+    expect(rightClick()).toBe(true);
+    expect(document.querySelector('[role="menu"][aria-label="Post actions"]')).toBeNull();
+    fixture.componentRef.setInput('ownProfile', true);
+    await fixture.whenStable();
+    await component.beginReordering();
+    await fixture.whenStable();
+    expect(component.reordering()).toBe(true);
+    expect(rightClick()).toBe(true);
+    expect(document.querySelector('[role="menu"][aria-label="Post actions"]')).toBeNull();
+  });
+
+  it('opens a centered selected-post stage above the action drawer after a touch long press', () => {
     vi.useFakeTimers();
     const component = fixture.componentInstance;
     const tile = fixture.nativeElement.querySelector('.post-tile') as HTMLButtonElement;
+    // Synthetic touch events do not register an active pointer in Chromium.
+    vi.spyOn(tile, 'setPointerCapture').mockImplementation(() => {});
 
     component.onPostPointerDown({
       pointerType: 'touch',
@@ -386,7 +818,9 @@ describe('ProfilePostsComponent mobile post actions', () => {
       currentTarget: tile,
     } as unknown as PointerEvent, POST);
     vi.advanceTimersByTime(component.longPressDuration);
-    await fixture.whenStable();
+    fixture.detectChanges();
+    tile.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+    expect(document.querySelector('[role="menu"][aria-label="Post actions"]')).toBeNull();
 
     expect(component.postActionsOpen()).toBe(true);
     expect(component.actionPost()).toBe(POST);
@@ -409,6 +843,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     vi.useFakeTimers();
     const component = fixture.componentInstance;
     const tile = fixture.nativeElement.querySelector('.post-tile') as HTMLButtonElement;
+    vi.spyOn(tile, 'setPointerCapture').mockImplementation(() => {});
     const pointerDown = {
       pointerType: 'touch',
       isPrimary: true,

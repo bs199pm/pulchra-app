@@ -1,4 +1,7 @@
+import {NgTemplateOutlet} from '@angular/common';
 import {PostComposerState, type ComposerFile} from '@core/services/posts/post-composer-state';
+import {VideoTooLarge} from '@core/services/posts/post-video';
+import {PostVideoEditor} from './post-video-editor';
 import {IMAGE_INPUT_ACCEPT, imageInputType} from '@core/utils/image-input';
 import {postContentWarning} from '@core/services/posts/post.service';
 import {LoginService} from '@core/services/login.service';
@@ -7,6 +10,8 @@ import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.d
 import {reportError} from '@core/services/report-error';
 import {CentralHostError} from '@pulchra/standard-library/browser';
 import { CdkDrag, CdkDragHandle, CdkDragPreview, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
+import { CdkContextMenuTrigger } from '@angular/cdk/menu';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import type { CdkDragDrop } from '@angular/cdk/drag-drop';
 import {
   Component,
@@ -18,7 +23,7 @@ import {
   effect,
   inject,
   input,
-  output,
+  resource,
   signal,
   untracked,
   viewChild,
@@ -30,6 +35,7 @@ import { firstValueFrom } from 'rxjs';
 import {
   lucideCheck,
   lucideClock,
+  lucideTriangleAlert,
   lucideUpload,
   lucidePencil,
   lucideFlag,
@@ -54,7 +60,7 @@ import {HlmSwitchImports} from '@spartan-ng/helm/switch';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { MessageComposer } from '../message-composer/message-composer.component';
 
-import { ApiError, ApiService } from '@core/services/api.service';
+import { ApiError, ApiService, type ProfilePostListing } from '@core/services/api.service';
 import { Skeleton } from '../skeleton/skeleton';
 import { ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES } from '@core/services/media.service';
 import { RealtimeService } from '@core/services/realtime.service';
@@ -95,7 +101,7 @@ export type ProfilePostSortOption =
   | 'most-reactions'
   | 'least-reactions';
 
-const PAGE_SIZE = 24;
+export const PROFILE_POST_PAGE_SIZE = 24;
 const MAX_POST_MEDIA = 20;
 const POST_QUERY_PARAM = 'postID';
 
@@ -107,8 +113,12 @@ const POST_QUERY_PARAM = 'postID';
     '(document:keydown.escape)': 'onEscapeKey($event)',
   },
   imports: [
+    NgTemplateOutlet,
+    PostVideoEditor,
     HlmSwitchImports,
     NativeFileDialogDirective,
+    CdkContextMenuTrigger,
+    HlmDropdownMenuImports,
     CdkDrag,
     CdkDragHandle,
     CdkDragPreview,
@@ -128,6 +138,7 @@ const POST_QUERY_PARAM = 'postID';
     provideIcons({
       lucideCheck,
       lucideClock,
+      lucideTriangleAlert,
       lucideUpload,
       lucidePencil,
       lucideFlag,
@@ -152,8 +163,8 @@ export class ProfilePostsComponent {
 
   readonly userID = input.required<string>();
   readonly ownProfile = input(false);
+  readonly profileBackdrop = input<TemplateRef<unknown> | null>(null);
   readonly canReorder = input(false);
-  readonly postCountChanged = output<number>();
 
   private readonly postsService = inject(PostService);
   private readonly api = inject(ApiService);
@@ -171,7 +182,7 @@ export class ProfilePostsComponent {
   private loadedPostsKey: string | null = null;
   private destroyed = false;
   private longPressTimeout: ReturnType<typeof setTimeout> | null = null;
-  private longPressPointerID: number | null = null;
+  protected longPressPointerID: number | null = null;
   private longPressStartX = 0;
   private longPressStartY = 0;
   private longPressTriggerElement?: HTMLElement;
@@ -198,6 +209,7 @@ export class ProfilePostsComponent {
   readonly cursor = signal<string | null>(null);
   readonly loading = signal(true);
   readonly loadingMore = signal(false);
+  private readonly refreshing = signal(false);
   private readonly continuation = viewChild<ElementRef<HTMLElement>>('continuation');
   readonly postsPrivate = signal(false);
   readonly globalPostsPermission = signal<'anyone' | 'followers' | 'nobody'>('anyone');
@@ -221,6 +233,8 @@ export class ProfilePostsComponent {
   readonly composerOpen = signal(false);
   readonly composer = inject(PostComposerState);
   readonly composerFiles = this.composer.files;
+  readonly editingVideo = signal<ComposerFile | null>(null);
+  readonly hasOversizedVideo = computed(() => this.composerFiles().some(item => item.tooLarge));
   readonly uploadFailed = this.composer.failed;
   readonly hasDraftTile = computed(() => this.ownProfile() && (this.composerFiles().length > 0 || !!this.composerModel().description.trim()));
   readonly pendingUpload = computed(() => this.ownProfile() && this.postNotifications.uploading());
@@ -314,6 +328,24 @@ export class ProfilePostsComponent {
   );
 
   private readonly login = inject(LoginService);
+  private readonly countRevision = signal(0);
+  private nextListing?: {cursor: string; sequence: number; session: string; listing: ProfilePostListing};
+  private readonly visibleCount = resource({
+    params: () => this.login.authenticated()
+      ? {userID: this.userID(), session: this.api.sessionToken(), revision: this.countRevision()}
+      : undefined,
+    loader: ({params, abortSignal}) => this.postsService.countVisible(params.userID, abortSignal, (cursor, listing) => {
+      if (this.loading() && this.sortOption() === 'curated') {
+        this.nextListing = {cursor, sequence: this.loadSequence, session: params.session, listing};
+      }
+    }),
+  });
+  readonly postCount = computed(() => {
+    if (this.postsPrivate()) return 0;
+    if (this.visibleCount.hasValue()) return this.visibleCount.value();
+    if (this.visibleCount.error() && !this.loading() && !this.loadFailed() && !this.cursor()) return this.posts().length;
+    return undefined;
+  });
   private draftNeedsSave = false;
 
 
@@ -327,7 +359,7 @@ export class ProfilePostsComponent {
     });
     effect(onCleanup => {
       const target = this.continuation()?.nativeElement;
-      if (!target || !this.cursor() || this.loading() || this.loadingMore() || this.loadFailed()
+      if (!target || !this.cursor() || this.loading() || this.refreshing() || this.loadingMore() || this.loadFailed()
         || this.reordering() || this.preparingReorder() || this.selectedPostID()
         || typeof IntersectionObserver === 'undefined') return;
       const observer = new IntersectionObserver(entries => {
@@ -363,13 +395,14 @@ export class ProfilePostsComponent {
 
     this.postsService.profilePostsChanged
       .pipe(takeUntilDestroyed())
-      .subscribe((userID) => {
+      .subscribe(({userID, published}) => {
         if (
           userID === this.userID()
           && !this.reordering()
           && !this.preparingReorder()
         ) {
-          void this.load(false, ++this.loadSequence, this.sort(), this.direction(), true);
+          this.countRevision.update(value => value + 1);
+          void this.load(false, ++this.loadSequence, this.sort(), this.direction(), true, 1000, published);
         }
       });
 
@@ -414,10 +447,11 @@ export class ProfilePostsComponent {
   }
 
   retryLoad(): void {
-    void this.load(false, ++this.loadSequence, this.sort(), this.direction(), true);
+    this.refresh();
   }
 
   refresh(): void {
+    this.countRevision.update(value => value + 1);
     void this.load(false, ++this.loadSequence, this.sort(), this.direction(), true);
   }
 
@@ -427,7 +461,19 @@ export class ProfilePostsComponent {
   }
 
   onComposerDialogStateChanged(state: BrnDialogState): void {
+    if (state === 'closed') this.editingVideo.set(null);
     this.composerOpen.set(state === 'open');
+  }
+
+  applyVideoEdit(item: ComposerFile, file: File): void {
+    this.editingVideo.set(null);
+    if (this.editingLocked() || !this.composerFiles().some(entry => entry.id === item.id)) return;
+    URL.revokeObjectURL(item.previewUrl);
+    // A new ID isolates this edit from callbacks for the previous draft revision.
+    this.composerFiles.update(items => items.map(entry => entry.id === item.id
+      ? {id: crypto.randomUUID(), file, previewUrl: '', processing: true} : entry));
+    this.composer.edited = true;
+    this.saveDraftInBackground();
   }
 
   openPost(postID: string): void {
@@ -631,7 +677,7 @@ export class ProfilePostsComponent {
   }
 
   async loadMore(): Promise<void> {
-    if (!this.cursor() || this.loadingMore()) return;
+    if (!this.cursor() || this.refreshing() || this.loadingMore()) return;
     await this.load(true, this.loadSequence, this.sort(), this.direction());
   }
 
@@ -733,7 +779,7 @@ export class ProfilePostsComponent {
   }
 
   async saveDraft(): Promise<void> {
-    if (this.editingLocked() || !this.hasDraftTile()) return;
+    if (this.editingLocked() || !this.hasDraftTile() || this.hasOversizedVideo()) return;
     const session = this.api.sessionToken();
     this.composer.saving.set(true);
     try {
@@ -865,7 +911,8 @@ export class ProfilePostsComponent {
       await this.postsService.remove(post.postID, post);
       this.postsService.invalidateProfilePosts(post.userID);
       this.posts.update((items) => items.filter((item) => item.postID !== post.postID));
-      this.postCountChanged.emit(this.posts().length);
+      if (this.visibleCount.hasValue()) this.visibleCount.set(Math.max(0, this.visibleCount.value() - 1));
+      else this.countRevision.update(value => value + 1);
       if (wasSelected) this.closePost();
     }, 'Post deleted.');
 
@@ -1218,31 +1265,38 @@ export class ProfilePostsComponent {
     direction: PostSortDirection,
     force = false,
     retryDelay = 1000,
+    published = false,
   ): Promise<void> {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     const userID = this.userID();
     const postsKey = JSON.stringify([userID, sort, direction]);
+    const ahead = this.nextListing;
+    this.nextListing = undefined;
     const keepVisible = force && this.loadedPostsKey === postsKey;
     append ? this.loadingMore.set(true) : this.loading.set(!keepVisible);
     if (!append) {
+      this.refreshing.set(true);
       this.loadFailed.set(false);
       this.postsPrivate.set(false);
       if (!keepVisible) this.cursor.set(null);
     }
     try {
-      const response = await this.postsService.list(userID, {
-        cursor: append ? this.cursor() : null,
-        limit: PAGE_SIZE,
-        sort,
-        direction,
-        force,
-      });
+      const response = published && keepVisible
+        ? await this.postsService.listAfterPublication(userID, this.posts(), sort, direction, PROFILE_POST_PAGE_SIZE)
+        : await this.postsService.list(userID, {
+          listing: append && ahead?.sequence === sequence && ahead.session === this.api.sessionToken() && ahead.cursor === this.cursor()
+            ? ahead.listing : undefined,
+          cursor: append ? this.cursor() : null,
+          limit: PROFILE_POST_PAGE_SIZE,
+          sort,
+          direction,
+          force,
+        });
       if (sequence !== this.loadSequence) return;
       this.loadedPostsKey = postsKey;
       const page = append ? response.items : [...response.pinnedItems, ...response.items];
       this.posts.update((current) => append ? this.merge(current, page) : page);
-      this.postCountChanged.emit(this.posts().length);
       this.cursor.set(response.cursor);
       if (!append && this.preparingReorder() && sort === 'curated') {
         this.activateReordering();
@@ -1256,7 +1310,7 @@ export class ProfilePostsComponent {
         if (retryDelay === 1000) reportError(error,'profile-posts.ts:1113');
         this.retryTimer = setTimeout(() => {
           if (sequence === this.loadSequence && !this.destroyed) {
-            void this.load(append, sequence, sort, direction, force, Math.min(retryDelay * 2, 15000));
+            void this.load(append, sequence, sort, direction, force, Math.min(retryDelay * 2, 15000), published);
           }
         }, retryDelay);
         return;
@@ -1268,7 +1322,6 @@ export class ProfilePostsComponent {
       if (!append && (!keepVisible || privatePosts)) {
         this.posts.set([]);
         this.loadedPostsKey = null;
-        this.postCountChanged.emit(0);
       }
       if (keepVisible && !privatePosts) {
         this.appNotifications.sendAppNotification({level: 'error', message: 'Posts could not be refreshed. Please try again.'});
@@ -1279,6 +1332,7 @@ export class ProfilePostsComponent {
       }
     } finally {
       if (sequence === this.loadSequence && this.retryTimer === undefined) {
+        this.refreshing.set(false);
         this.loading.set(false);
         this.loadingMore.set(false);
       }
@@ -1367,6 +1421,14 @@ export class ProfilePostsComponent {
         if (session !== this.api.sessionToken()) return;
         this.composerFiles.update(items => items.map(item => item.id === id && item.processing
           ? {...item, progressLabel} : item));
+      }, (id, error) => {
+        if (session !== this.api.sessionToken()) return;
+        this.composerFiles.update(items => items.map(item => {
+          if (item.id !== id) return item;
+          const tooLarge = error instanceof VideoTooLarge;
+          const previewUrl = tooLarge && !item.previewUrl ? URL.createObjectURL(item.file) : item.previewUrl;
+          return {...item, previewUrl, processing: false, failed: true, tooLarge};
+        }));
       });
     };
     const pending = this.composer.writes.then(save);
@@ -1375,7 +1437,7 @@ export class ProfilePostsComponent {
   }
 
   retryComposerMedia(): void {
-    this.composerFiles.update(items => items.map(item => item.failed
+    this.composerFiles.update(items => items.map(item => item.failed && !item.tooLarge
       ? {...item, failed: false, processing: true} : item));
     this.saveDraftInBackground();
   }
@@ -1385,12 +1447,14 @@ export class ProfilePostsComponent {
     if (!this.login.authenticated()) return;
     this.draftNeedsSave = false;
     const session = this.api.sessionToken();
+    const attempted = new Set(this.composerFiles().map(item => item.id));
     void this.persistDraft().catch(error => {reportError(error,'profile-posts.ts:1209');
       if (!this.destroyed && session === this.api.sessionToken()) {
         this.draftNeedsSave = true;
         if (!this.login.authenticated()) return;
-        this.composerFiles.update(items => items.map(item => item.processing
+        this.composerFiles.update(items => items.map(item => attempted.has(item.id) && item.processing
           ? {...item, processing: false, failed: true} : item));
+        if (error instanceof Error && error.cause instanceof VideoTooLarge) return;
         this.appNotifications.sendAppNotification({level: 'error', message: error instanceof Error ? error.message : 'Your draft could not be saved.'});
       }
     });

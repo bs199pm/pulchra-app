@@ -4,9 +4,13 @@ import {MarkdownRendererComponent} from '../markdown-renderer/markdown-renderer'
 import {reportError} from '@core/services/report-error';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
 import { DatePipe } from '@angular/common';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { interval, map } from 'rxjs';
 import {
+  afterNextRender,
   afterRenderEffect,
   Component,
+  type TemplateRef,
   DestroyRef,
   ElementRef,
   inject,
@@ -14,28 +18,21 @@ import {
   output,
   signal,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucidePencil,
-  lucideFlag,
   lucideEye,
-  lucideGlobe2,
-  lucideGripVertical,
   lucideMenu,
-  lucidePin,
   lucideShare2,
-  lucideTrash2,
-  lucideUsers,
   lucideX,
 } from '@ng-icons/lucide';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { HlmCarouselImports } from '@spartan-ng/helm/carousel';
+import { HlmCarousel, HlmCarouselImports } from '@spartan-ng/helm/carousel';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 
 import {
-  type PostAudience,
   PostService,
   type ProfilePost,
 } from '@core/services/posts/post.service';
@@ -43,7 +40,6 @@ import {MessageReaction} from '../message-reaction/message-reaction.component';
 import type { EmojiItem } from '../emoji-panel/emoji-panel';
 import { EmojiSelectorComponent } from '../emoji-selector/emoji-selector';
 import { MediaDisplayComponent } from '../media-display/media-display';
-import { ReportDialogService } from '../report-dialog/report-dialog.service';
 import { PostViewTrackerDirective } from '@core/directives/post-view-tracker.directive';
 import { Skeleton } from '../skeleton/skeleton';
 import { UserDisplayComponent } from '../user-display/user-display';
@@ -53,9 +49,18 @@ interface PostReaction {
   readonly count: number;
 }
 
-export interface PostAudienceChange {
-  readonly post: ProfilePost;
-  readonly audience: PostAudience;
+export function postAge(timestamp: number, now: number): string {
+  const minutes = Math.floor((now - timestamp * 1000) / 60_000);
+  if (minutes < 1) return 'just now';
+  const ago = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+  if (minutes < 60) return ago(minutes, 'min');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return ago(hours, 'hr');
+  const days = Math.floor(hours / 24);
+  if (days < 7) return ago(days, 'day');
+  if (days < 30) return ago(Math.floor(days / 7), 'wk');
+  if (days < 365) return ago(Math.min(11, Math.floor(days / 30)), 'mth');
+  return ago(Math.floor(days / 365), 'yr');
 }
 
 @Component({
@@ -78,16 +83,9 @@ export interface PostAudienceChange {
   ],
   providers: [
     provideIcons({
-      lucidePencil,
-      lucideFlag,
       lucideEye,
-      lucideGlobe2,
-      lucideGripVertical,
       lucideMenu,
-      lucidePin,
       lucideShare2,
-      lucideTrash2,
-      lucideUsers,
       lucideX,
     }),
   ],
@@ -95,6 +93,8 @@ export interface PostAudienceChange {
   styleUrl: './post-feed.css',
 })
 export class PostFeed {
+  readonly postAge = postAge;
+  readonly now = toSignal(interval(60_000).pipe(map(() => Date.now())), {initialValue: Date.now()});
   readonly revealedPosts = signal<ReadonlyMap<string, string>>(new Map());
   readonly postContentWarning = postContentWarning;
   warningHidden(post: ProfilePost): boolean { return !!postContentWarning(post) && this.revealedPosts().get(post.postID) !== postContentWarning(post); }
@@ -110,36 +110,41 @@ export class PostFeed {
   readonly loadingMore = input(false);
   readonly showCloseButton = input(false);
   readonly ownProfile = input(false);
-  readonly globalPostsPermission = input<'anyone' | 'followers' | 'nobody'>('anyone');
-  readonly mutatingPostID = input<string | null>(null);
-  readonly postUploadActive = input(false);
   readonly sharingAllowed = input(true);
+  readonly shareRequested = output<ProfilePost>();
+  readonly postActionsMenu = input.required<TemplateRef<{post: ProfilePost}>>();
+  readonly mutatingPostID = input<string | null>(null);
 
   readonly postsChange = output<readonly ProfilePost[]>();
   readonly loadMore = output<void>();
   readonly visiblePostChange = output<string>();
   readonly atTopChange = output<boolean>();
   readonly closeRequested = output<void>();
-  readonly togglePinRequested = output<ProfilePost>();
-  readonly editRequested = output<ProfilePost>();
-  readonly audienceChangeRequested = output<PostAudienceChange>();
-  readonly reorderRequested = output<void>();
-  readonly deleteRequested = output<ProfilePost>();
-  readonly shareRequested = output<ProfilePost>();
 
   private readonly feed = viewChild<ElementRef<HTMLElement>>('feed');
+  private readonly carousels = viewChildren(HlmCarousel);
   private readonly destroyRef = inject(DestroyRef);
   private readonly postsService = inject(PostService);
-  private readonly reportDialog = inject(ReportDialogService);
   private lastSelectedPostID: string | null | undefined;
   private lastVisiblePostID: string | undefined;
   private lastAtTop = true;
   private pendingScrollPostID: string | undefined;
+  private keyboardTarget: number | undefined;
   private snapSettleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly viewRequests = new Set<string>();
 
   constructor() {
     this.destroyRef.onDestroy(() => this.cancelSnapSettle());
+    afterNextRender(() => {
+      const feed = this.feed()?.nativeElement;
+      const dialog = feed?.closest<HTMLElement>('[role="dialog"]');
+      if (!feed || !dialog) return;
+      // Capture before the previously focused carousel handles the key.
+      const navigate = (event: KeyboardEvent) => this.navigateByArrow(event, feed);
+      dialog.addEventListener('keydown', navigate, true);
+      if (!dialog.contains(document.activeElement)) feed.focus({preventScroll: true});
+      this.destroyRef.onDestroy(() => dialog.removeEventListener('keydown', navigate, true));
+    });
 
     afterRenderEffect({
       mixedReadWrite: () => {
@@ -166,6 +171,29 @@ export class PostFeed {
         post.scrollIntoView({ behavior: 'auto', block: 'start' });
       },
     });
+  }
+
+  private navigateByArrow(event: KeyboardEvent, feed: HTMLElement): void {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) ||
+        !feed.clientHeight || !(event.target instanceof HTMLElement) ||
+        event.target.closest('input, textarea, select, [contenteditable], [role="slider"], [role="menu"], app-video-controls')) return;
+
+    const index = this.keyboardTarget ?? Math.round(feed.scrollTop / feed.clientHeight);
+    const carousel = this.carousels()[index];
+    if (!carousel) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'ArrowLeft') carousel.scrollPrev();
+    else if (event.key === 'ArrowRight') carousel.scrollNext();
+    else {
+      const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+      if (!this.carousels()[next]) return;
+      this.keyboardTarget = next;
+      this.scheduleSnapSettle(feed);
+      feed.focus({preventScroll: true});
+      feed.scrollTo({top: next * feed.clientHeight, behavior: 'smooth'});
+    }
   }
 
   onFeedScroll(event: Event): void {
@@ -221,6 +249,7 @@ export class PostFeed {
   }
 
   private settleOnNearestPost(feed: HTMLElement): void {
+    this.keyboardTarget = undefined;
     if (feed.clientHeight <= 0 || typeof feed.scrollTo !== 'function') return;
 
     const maximumScrollTop = Math.max(0, feed.scrollHeight - feed.clientHeight);
@@ -231,15 +260,6 @@ export class PostFeed {
     if (Math.abs(feed.scrollTop - nearestPostTop) <= 1) return;
 
     feed.scrollTo({ top: nearestPostTop, behavior: 'auto' });
-  }
-
-  requestAudienceChange(post: ProfilePost, audience: PostAudience): void {
-    this.audienceChangeRequested.emit({ post, audience });
-  }
-
-  requestReorder(): void {
-    this.closeRequested.emit();
-    this.reorderRequested.emit();
   }
 
   reactionsFor(post: ProfilePost): readonly PostReaction[] {
@@ -256,16 +276,6 @@ export class PostFeed {
 
   async toggleReaction(post: ProfilePost, emoji: string): Promise<void> {
     await this.setReaction(post, emoji, !post.viewerReactions.includes(emoji));
-  }
-
-  report(post: ProfilePost): void {
-    const mediaID = post.media[0]?.mediaID;
-    if (!mediaID || this.ownProfile()) return;
-    this.reportDialog.open({
-      contentType: 'image',
-      contentID: mediaID,
-      subjectLabel: 'this post',
-    });
   }
 
   mediaLabel(post: ProfilePost, index: number): string {

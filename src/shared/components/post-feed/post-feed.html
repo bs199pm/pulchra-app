@@ -1,5 +1,6 @@
 <div
   #feed
+  tabindex="-1"
   class="post-feed"
   (scroll)="onFeedScroll($event)"
   (scrollend)="onFeedScrollEnd($event)"
@@ -33,6 +34,7 @@
                 [customVideoControls]="true"
                 [playbackActive]="mediaIndex === mediaCarousel.currentSlide()"
                 [mediaID]="media.mediaID"
+                [postPoster]="post.posters?.[mediaIndex]"
                 [alt]="mediaLabel(post, mediaIndex)"
                 [loadImmediately]="mediaIndex === 0
                   && (post.postID === selectedPostID() || (!selectedPostID() && postIndex === 0))"
@@ -57,6 +59,74 @@
           }
         </div>
 
+        @if (post.media.length > 1) {
+          <div class="post-media-dots" role="status">
+            <span class="sr-only">Media {{ mediaCarousel.currentSlide() + 1 }} of {{ post.media.length }}</span>
+            @for (media of post.media; track media.mediaID) {
+              @let offset = $index - mediaCarousel.currentSlide();
+              @if (offset >= -4 && offset <= 4) {
+                <span class="post-media-dot" aria-hidden="true"
+                  [class.is-active]="offset === 0"
+                  [class.is-outer]="offset === -4 || offset === 4"></span>
+              }
+            }
+          </div>
+        }
+
+        <div class="post-media-actions">
+          @if (showCloseButton()) {
+            <button
+              hlmBtn
+              class="post-media-actions__close"
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close posts"
+              (click)="closeRequested.emit()"
+            >
+              <ng-icon name="lucideX" />
+            </button>
+          }
+        </div>
+        <div class="post-stats" [class.post-stats--video]="post.media[mediaCarousel.currentSlide()]?.mimeType?.startsWith('video/')">
+          <div class="post-stat">
+            <emoji-selector
+              [reaction]="true"
+              [emojiSize]="23"
+              (emojiSelected)="addReaction(post, $event)"
+            />
+            <span [attr.aria-label]="post.reactionCount + (post.reactionCount === 1 ? ' reaction' : ' reactions')">{{ post.reactionCount }}</span>
+          </div>
+          <button type="button" class="post-stat post-stat-button"
+            [disabled]="!post.sharingEnabled || !sharingAllowed()"
+            aria-label="Share post"
+            (click)="shareRequested.emit(post)">
+            <ng-icon name="lucideShare2" aria-hidden="true" />
+            <span>{{ post.shareCount }}</span>
+          </button>
+          @if (post.viewCount !== null) {
+            <div class="post-stat">
+              <ng-icon name="lucideEye" aria-hidden="true" />
+              <span [attr.aria-label]="post.viewCount + (post.viewCount === 1 ? ' view' : ' views')">{{ post.viewCount }}</span>
+            </div>
+          }
+          <button
+            class="post-stat-button"
+            type="button"
+            aria-label="Post actions"
+            [disabled]="ownProfile() && !!mutatingPostID()"
+            [hlmDropdownMenuTrigger]="postActionsMenu()"
+            [hlmDropdownMenuTriggerData]="{post}"
+            side="left"
+            align="end"
+          >
+            <ng-icon name="lucideMenu" />
+          </button>
+        </div>
+      </hlm-carousel>
+
+      <div class="post-card__body">
+        @if (!warningHidden(post) && post.description) { <markdown-renderer [markdown]="post.description" [enlargeEmojiOnly]="true" /> }
         <user-display
           class="post-media-user"
           [userID]="post.userID"
@@ -68,166 +138,25 @@
           [profilePictureSize]="32"
           displayNameSize="text-sm"
         />
-
-        <div class="post-media-actions">
-          @if (post.media.length > 1) {
-            <hlm-carousel-slide-display
-              label="Media"
-              slideClass="rounded-full bg-background/80 px-2 py-1 text-xs text-foreground shadow-sm"
-            />
-          }
-
-          <button
-            hlmBtn
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Post actions"
-            [disabled]="ownProfile() && !!mutatingPostID()"
-            [hlmDropdownMenuTrigger]="postActionsMenu"
-            align="end"
-          >
-            <ng-icon name="lucideMenu" />
-          </button>
-
-          <ng-template #postActionsMenu>
-            <div hlmDropdownMenu aria-label="Post actions">
-              @if (post.sharingEnabled && sharingAllowed()) {
-                <button hlmDropdownMenuItem type="button" (click)="shareRequested.emit(post)">
-                  <ng-icon name="lucideShare2" />
-                  Share
-                </button>
-              }
-              @if (ownProfile()) {
-                <button hlmDropdownMenuItem type="button" [disabled]="!!mutatingPostID()" (click)="editRequested.emit(post)">
-                  <ng-icon name="lucidePencil" /> Edit post
-                </button>
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  [disabled]="!!mutatingPostID()"
-                  (click)="togglePinRequested.emit(post)"
-                >
-                  <ng-icon name="lucidePin" />
-                  {{ post.pinned ? 'Unpin' : 'Pin' }}
-                </button>
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  [disabled]="!!mutatingPostID() || globalPostsPermission() !== 'anyone'"
-                  [attr.title]="globalPostsPermission() === 'anyone'
-                    ? null
-                    : 'Limited by your account-level posts setting'"
-                  (click)="requestAudienceChange(
-                    post,
-                    post.audience === 'anyone' ? 'followers' : 'anyone'
-                  )"
-                >
-                  <ng-icon
-                    [name]="globalPostsPermission() === 'anyone' && post.audience === 'anyone'
-                      ? 'lucideGlobe2'
-                      : 'lucideUsers'"
-                  />
-                  {{ globalPostsPermission() === 'anyone' && post.audience === 'anyone'
-                    ? 'Anyone'
-                    : 'Followers' }}
-                </button>
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  class="post-actions-menu__reorder"
-                  [disabled]="postUploadActive()"
-                  (click)="requestReorder()"
-                >
-                  <ng-icon name="lucideGripVertical" />
-                  Reorder posts
-                </button>
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  variant="destructive"
-                  [disabled]="!!mutatingPostID()"
-                  (click)="deleteRequested.emit(post)"
-                >
-                  <ng-icon name="lucideTrash2" />
-                  Delete
-                </button>
-              } @else {
-                <button hlmDropdownMenuItem type="button" (click)="report(post)">
-                  <ng-icon name="lucideFlag" />
-                  Report
-                </button>
-              }
-            </div>
-          </ng-template>
-
-          @if (showCloseButton()) {
-            <button
-              hlmBtn
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close posts"
-              (click)="closeRequested.emit()"
-            >
-              <ng-icon name="lucideX" />
-            </button>
-          }
-        </div>
-      </hlm-carousel>
-
-      <div class="post-card__body">
-        @if (!warningHidden(post) && post.description) { <markdown-renderer [markdown]="post.description" [enlargeEmojiOnly]="true" /> }
         <div class="post-card__metadata">
-          <time>{{ (post.postedAt || post.createdAt) * 1000 | date: 'mediumDate' }}</time>
-          @if (post.viewCount !== null) {
-            <span
-              class="post-card__view-count"
-              [attr.aria-label]="post.viewCount + (post.viewCount === 1 ? ' view' : ' views')"
-              [attr.title]="post.viewCount + (post.viewCount === 1 ? ' view' : ' views')"
-            >
-              <ng-icon name="lucideEye" aria-hidden="true" />
-              {{ post.viewCount }}
-            </span>
-          }
-          <span
-            class="post-card__share-count"
-            [attr.aria-label]="post.shareCount + (post.shareCount === 1 ? ' share' : ' shares')"
-            [attr.title]="post.shareCount + (post.shareCount === 1 ? ' share' : ' shares')"
-          >
-            <ng-icon name="lucideShare2" aria-hidden="true" />
-            {{ post.shareCount }}
-          </span>
-          @if (post.audience === 'followers') {
-            <span
-              class="post-card__audience"
-              role="img"
-              aria-label="Followers-only post"
-              title="Followers only"
-            >
-              <ng-icon name="lucideUsers" aria-hidden="true" />
-            </span>
-          }
+          @let published = post.postedAt || post.createdAt;
+          <time [attr.title]="published * 1000 | date: 'medium'">{{ postAge(published, now()) }}</time>
         </div>
-        <div class="reaction-row" aria-label="Post reactions">
-          @for (reaction of reactionsFor(post); track reaction.emoji) {
-            <button hlmBtn type="button" variant="outline" size="xs"
-              messageReaction [emoji]="reaction.emoji" [count]="reaction.count"
-              [selected]="post.viewerReactions.includes(reaction.emoji)"
-              [label]="reaction.emoji + ': ' + reaction.count + ' reactions'"
-              [feedback]="reactionFeedback().postID === post.postID && reactionFeedback().emoji === reaction.emoji
-                ? reactionFeedback().revision : 0"
-              animate.leave="reaction-leave"
-              (click)="toggleReaction(post, reaction.emoji)"
-            ></button>
-          }
-          <emoji-selector
-            class="reaction-add-button"
-            [reaction]="true"
-            [emojiSize]="18"
-            (emojiSelected)="addReaction(post, $event)"
-          />
-        </div>
+        @if (post.reactionCount > 0) {
+          <div class="reaction-row" aria-label="Post reactions">
+            @for (reaction of reactionsFor(post); track reaction.emoji) {
+              <button hlmBtn type="button" variant="outline" size="xs"
+                messageReaction [emoji]="reaction.emoji" [count]="reaction.count"
+                [selected]="post.viewerReactions.includes(reaction.emoji)"
+                [label]="reaction.emoji + ': ' + reaction.count + ' reactions'"
+                [feedback]="reactionFeedback().postID === post.postID && reactionFeedback().emoji === reaction.emoji
+                  ? reactionFeedback().revision : 0"
+                animate.leave="reaction-leave"
+                (click)="toggleReaction(post, reaction.emoji)"
+              ></button>
+            }
+          </div>
+        }
       </div>
     </article>
   }

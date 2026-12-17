@@ -1,4 +1,5 @@
 import {PostNotificationService} from '@core/services/posts/post-notification.service';
+import {PostComposerState} from '@core/services/posts/post-composer-state';
 import {DesktopUpdates} from '@core/services/desktop-updates';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
@@ -36,6 +37,7 @@ beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
 ]}});TestBed.configureTestingModule({providers: [
   {provide: PostNotificationService, useValue: {uploading: signal(false), uploadProgress: signal(0)}},
+  {provide: PostComposerState, useValue: {model: signal({}), files: signal([])}},
   {provide: ChannelService, useValue: {dmChannels: () => []}},
   {provide: NotificationCountService, useValue: {unreadDirectRequests: signal(0), unread: signal(0), refresh: vi.fn()}},
   {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
@@ -306,6 +308,9 @@ describe('SiteHeader shared user presentation', () => {
     expect(root.querySelector('.avatar-initials')?.textContent?.trim()).toBe('NN');
     expect(root.querySelector<HTMLElement>('.pfp')?.style.backgroundColor).toBe('rgb(83, 122, 39)');
     expect(root.querySelector('.current-account')?.getAttribute('aria-label')).toBe('Open account menu');
+    root.querySelector<HTMLButtonElement>('.current-account')!.click();
+    await fixture.whenStable();
+    expect(document.querySelector('.account-sheet nav a')?.getAttribute('href')).toBe('/a/u/alice');
   });
 
   it('opens the account sheet and closes it when navigating to messages', async () => {

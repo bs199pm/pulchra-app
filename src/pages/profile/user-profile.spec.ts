@@ -217,6 +217,7 @@ describe('UserProfileComponent', () => {
           useValue: {
             invalidateProfilePosts: vi.fn(),
             profilePostsChanged: EMPTY,
+            countVisible: vi.fn().mockResolvedValue(0),
             list: vi.fn().mockResolvedValue({
               pinnedItems: [],
               items: [],
@@ -257,6 +258,44 @@ describe('UserProfileComponent', () => {
 
   afterEach(() => {
     fixture.destroy();
+  });
+
+  it('keeps one post grid from loading through the first visible tiles', async () => {
+    let showProfile!: () => void, showPosts!: () => void;
+    const profile = new Promise<void>(resolve => {showProfile = resolve;});
+    const posts = new Promise<void>(resolve => {showPosts = resolve;});
+    getUserProfile.mockReturnValue(profile);
+    getUserByID.mockReturnValue({userID:USER_ID, username:'ada', displayName:'Ada'});
+    const list = vi.mocked(TestBed.inject(PostService).list);
+    vi.mocked(TestBed.inject(PostService).countVisible).mockResolvedValue(9);
+    list.mockImplementation(async (_userID, request) => {
+      await posts;
+      if (request?.cursor) return {pinnedItems:[], items:[], cursor:null};
+      return {pinnedItems:[], items:[{postID:'first', media:[], pinned:false}], cursor:'first-page'} as never;
+    });
+    const root: HTMLElement = fixture.nativeElement;
+    try {
+      await vi.waitFor(() => expect(root.querySelector('profile-skeleton')).toBeTruthy());
+      const earlyGrid = root.querySelector('profile-skeleton .posts');
+      showProfile();
+      await vi.waitFor(() => expect(root.querySelector('.post-grid--loading')).toBeTruthy());
+      const grid = root.querySelector('.post-grid')!;
+      await vi.waitFor(() => expect(root.querySelector('.profile-tabs-list .tab-count')?.textContent).toBe('9'));
+      const placeholder = grid.querySelector('app-skeleton')!;
+      const width = placeholder.getBoundingClientRect().width;
+      const radius = getComputedStyle(placeholder).borderRadius;
+      showPosts();
+      await vi.waitFor(() => expect(root.querySelector('.post-tile')).toBeTruthy());
+      const tile = root.querySelector('.post-tile')!;
+      expect(root.querySelector('.profile-tabs-list .tab-count')?.textContent).toBe('9');
+      expect.soft(earlyGrid).toBeNull();
+      expect.soft(root.querySelector('.post-grid')).toBe(grid);
+      expect.soft(radius).toBe(getComputedStyle(tile).borderRadius);
+      expect(tile.getBoundingClientRect().width).toBeCloseTo(width, 0);
+    } finally {
+      showProfile();
+      showPosts();
+    }
   });
 
   it('opens a profile link from the header with a left-hand spinner and no duplicate submissions', async () => {
@@ -961,6 +1000,49 @@ describe('UserProfileComponent', () => {
     expect(dialog.querySelector('[aria-label="Back to profile"]')).toBeTruthy();
     expect(dialog.querySelector('[aria-label="Close people list"]')).toBeTruthy();
     expect(dialog.querySelectorAll('[data-slot="tabs-trigger"]')).toHaveLength(2);
+  });
+
+  it.runIf(typeof ResizeObserver !== 'undefined')('uses the profile theme while the wallpaper, posts and covers are loading', async () => {
+    const user = {userID:USER_ID, username:'ada', displayName:'Ada', profileTheme:{
+      accentColor:'#ee3355', secondaryAccentColor:'#44cc88', pageBackgroundMediaID:BACKGROUND_MEDIA_ID,
+      pageBackgroundColor:'#123456', pageBackgroundPosition:'center center', pageBackgroundSize:'cover',
+      pageBackgroundOverlay:'none', contentBackground:'linear-gradient(#111111, #222222)',
+    }} as User;
+    currentUser.set(user);
+    getUserByID.mockReturnValue(user);
+    let resolveName!: (id:string) => void, showPosts!: () => void;
+    vi.mocked(TestBed.inject(UserService).resolveProfileUsername).mockReturnValue(new Promise(resolve => {resolveName = resolve;}));
+    const posts = new Promise<void>(resolve => {showPosts = resolve;});
+    vi.mocked(TestBed.inject(PostService).list).mockImplementation(async () => {
+      await posts;
+      return {pinnedItems:[], items:[{postID:'first', media:[{mediaID:BACKGROUND_MEDIA_ID}]}], cursor:null} as never;
+    });
+    const root: HTMLElement = fixture.nativeElement;
+    const style = (selector:string) => getComputedStyle(root.querySelector(selector)!);
+    try {
+      await vi.waitFor(() => expect(root.querySelector('profile-skeleton .avatar')).toBeTruthy());
+      expect.soft(fixture.componentInstance.profileTheme().accentColor).toBe('#ee3355');
+      const header = style('profile-skeleton .avatar').backgroundColor;
+      resolveName(USER_ID);
+      await vi.waitFor(() => expect(root.querySelector('.post-grid-skeleton')).toBeTruthy());
+      expect.soft(root.querySelector<HTMLElement>('.profile-page-background')?.style.backgroundColor).toBe('rgb(18, 52, 86)');
+      expect.soft(style('.post-grid-skeleton').backgroundColor).toBe(header);
+      expect.soft(style('.post-grid-skeleton').getPropertyValue('--skeleton-background')).toContain('#ee3355');
+      showPosts();
+      await vi.waitFor(() => expect(root.querySelector('.post-tile .loading-skeleton')).toBeTruthy());
+      expect(style('.post-tile .loading-skeleton').backgroundColor).toBe(header);
+      expect(style('.post-tile media-display').backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    } finally {
+      resolveName(USER_ID);
+      showPosts();
+    }
+  });
+
+  it('does not use the signed-in account theme for another profile', async () => {
+    currentUser.set({userID:FOLLOWER_ID, username:'bob', profileTheme:{accentColor:'#ee3355'}} as User);
+    await fixture.whenStable();
+    expect(fixture.componentInstance.profileTheme().accentColor).toBe('var(--foreground)');
+    expect(fixture.nativeElement.querySelector('.profile-page--themed')).toBeNull();
   });
 
   it('uses a plain semantic theme when the profile has no saved theme', async () => {

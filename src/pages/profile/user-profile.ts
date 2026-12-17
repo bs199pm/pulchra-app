@@ -1,6 +1,6 @@
 import {reportError} from '@core/services/report-error';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import {
   Component,
@@ -87,6 +87,7 @@ import {ProfileSkeleton} from './profile-skeleton';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
   ProfilePostsComponent,
+  PROFILE_POST_PAGE_SIZE,
   type ProfilePostSortOption,
 } from '@shared/components/profile-posts/profile-posts';
 
@@ -155,6 +156,7 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
     HlmTooltipImports,
     NotificationSeenDirective,
     DecimalPipe,
+    NgTemplateOutlet,
     NgIcon,
     RouterLink,
     UserDisplayComponent,
@@ -305,7 +307,7 @@ export class UserProfileComponent {
   });
   readonly selectedProfileMessageID = signal<string | undefined>(undefined);
   readonly markProfileChatReadPending = signal(false);
-  readonly postCount = signal(0);
+  readonly postCount = computed(() => this.profilePosts()?.postCount());
   readonly postUploadActive = computed(
     () => this.profilePosts()?.postUploadActive() ?? false,
   );
@@ -747,9 +749,18 @@ export class UserProfileComponent {
     this.profilePrivate.set(status.interactionBlocked);
     if (status.interactionBlocked) {
       this.userService.removeUser(userID);
+    } else {
+      untracked(() => this.preloadProfilePosts(userID));
     }
   });
 
+  private preloadProfilePosts(userID: string): void {
+    // Start only after access checks and cache invalidation. The grid joins
+    // the same request and owns the error and retry UI.
+    if (this.profileLoading() && this.activeProfileTab() === 'posts') {
+      void this.postsService.list(userID, {limit: PROFILE_POST_PAGE_SIZE, sort: 'curated', direction: 'asc'}).catch(() => {});
+    }
+  }
   private loadedProfileAccessKey: string | null = null;
 
   private readonly loadProfileAccess = effect(() => {
@@ -783,6 +794,7 @@ export class UserProfileComponent {
             return;
           }
         }
+        if (ownProfile) this.preloadProfilePosts(userID);
         await this.userService.getUserProfile(userID);
         if (sequence === this.profileLoadSequence && session === this.apiService.sessionToken()) {
           this.loadedProfileAccessKey = accessKey;
@@ -929,9 +941,17 @@ export class UserProfileComponent {
     }
   });
 
-  readonly profileTheme = computed(() =>
-    this.profilePrivate() ? DEFAULT_PROFILE_THEME : this.user()?.profileTheme ?? DEFAULT_PROFILE_THEME
-  );
+  readonly profileTheme = computed(() => {
+    if (this.profilePrivate()) return DEFAULT_PROFILE_THEME;
+    const theme = this.user()?.profileTheme;
+    if (theme) return theme;
+    // A cached own theme is available before the username lookup completes.
+    const own = this.userService.myUser();
+    return own?.profileTheme && own.username === this.userID().toLowerCase()
+      && (!this.validUserID() || this.isOwnProfile()) ? own.profileTheme : DEFAULT_PROFILE_THEME;
+  });
+
+  readonly hasProfileTheme = computed(() => this.profileTheme() !== DEFAULT_PROFILE_THEME);
 
   readonly profileBackgroundImage = profileWallpaper(() => this.profileTheme().pageBackgroundMediaID);
 

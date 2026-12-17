@@ -17,6 +17,7 @@ export interface ComposerFile {
   progressLabel?: string;
   uploadPercent?: number;
   failed?: boolean;
+  tooLarge?: boolean;
 }
 
 @Injectable({providedIn: 'root'})

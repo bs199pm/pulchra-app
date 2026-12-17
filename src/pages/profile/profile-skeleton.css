@@ -11,8 +11,6 @@ header { display:flex; align-items:flex-start; gap:1.5rem; padding:clamp(1rem,2v
 .actions app-skeleton { width:2rem; height:2rem; }
 .tabs { display:grid; grid-template-columns:1fr 1fr; place-items:center; min-height:3.25rem; border-bottom:1px solid var(--border); flex-shrink:0; }
 .tabs app-skeleton { width:4rem; height:1rem; }
-.posts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; flex-shrink:0; overflow:hidden; }
-.posts app-skeleton { aspect-ratio:3/4; border-radius:0; }
 .chat { display:flex; flex:1; min-height:0; flex-direction:column; gap:1.5rem; padding:1rem .5rem .5rem; overflow:hidden; }
 .message { display:flex; gap:.75rem; }
 .message-avatar { width:2.25rem; flex-shrink:0; }
@@ -21,7 +19,7 @@ header { display:flex; align-items:flex-start; gap:1.5rem; padding:clamp(1rem,2v
 .message-line { width:65%; height:.875rem; }
 .message:nth-child(2) .message-line { width:45%; }
 .composer { min-height:3rem; margin-top:auto; flex-shrink:0; }
-@media(max-width:48rem) { .skeleton-panel { border-inline:0; } .posts { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:48rem) { .skeleton-panel { border-inline:0; } }
 @media(max-width:36rem) {
   header { flex-wrap:wrap; gap:.875rem; padding:1rem; }
   .avatar { width:4rem; }

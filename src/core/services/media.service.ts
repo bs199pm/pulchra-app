@@ -164,12 +164,17 @@ interface MediaAssetBatchResponse {
   providedIn: 'root'
 })
 export class MediaService implements OnDestroy {
+  // The host image decoder has one non-blocking slot. Queue only that
+  // conversion step, keeping staging and network transfers concurrent.
+  private imageFinish = Promise.resolve();
+
   /** Stage and seal on the host; retrying the same request resumes that upload. */
   async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number) => void, remote = true, signal?: AbortSignal): Promise<string> {
     const session = this.apiService.sessionToken(), host = centralHost();
     const current = () => { signal?.throwIfAborted(); if (session !== this.apiService.sessionToken()) throw Error('The upload account session changed.'); };
     current();
-    if (file.size < 1 || file.size > MAX_MEDIA_FILE_SIZE_BYTES) throw Error('File exceeds the permitted size.');
+    this.toMediaFileSizeBytes(file.size, file.type);
+    if (!file.size) throw Error('The selected file is empty.');
     if (needsImagePreparation(file)) { file = await this.prepareUploadFile(file); current(); }
     const stage = await host.file.stage({requestId, scopeId, filename: file.name, mimeType: file.type || 'application/octet-stream', plaintextBytes: file.size}, {signal});
     current();
@@ -184,7 +189,14 @@ export class MediaService implements OnDestroy {
       current();
       if (!remote) onProgress?.(Math.floor(100 * (index + 1) / stage.totalPieces));
     }
-    const asset = await host.file.finishStage(requestId, {signal}); current();
+    const finish = () => {
+      current();
+      return host.file.finishStage(requestId, {signal});
+    };
+    const image = file.type.startsWith('image/');
+    const pending = image ? this.imageFinish.then(finish) : finish();
+    if (image) this.imageFinish = pending.then(() => {}, () => {});
+    const asset = await pending; current();
     if (remote) {
       if (stage.finished) {
         const saved = await host.file.status(asset.fileId, {signal});
@@ -713,11 +725,10 @@ export class MediaService implements OnDestroy {
       for(let index=0;index<count;index++){
         const piece=index===0?first:await host.file.contentPiece(mediaID,index,options);current();
         if(piece.fileId!==mediaID||piece.index!==index||piece.totalPieces!==count||piece.plaintextBytes!==size||piece.filename!==first.filename||piece.mimeType!==first.mimeType)throw Error('Invalid central media piece.');
-        const decoded=Uint8Array.from(atob(piece.contentBase64),char=>char.charCodeAt(0));
-        try{
-          if(decoded.length!==Math.min(1024*1024,size-index*1024*1024))throw Error('Incomplete central media piece.');
-          bytes.set(decoded,index*1024*1024);
-        }finally{decoded.fill(0);}
+        const decoded=atob(piece.contentBase64);
+        const offset=index*1024*1024;
+        if(decoded.length!==Math.min(1024*1024,size-offset))throw Error('Incomplete central media piece.');
+        for(let i=0;i<decoded.length;i++)bytes[offset+i]=decoded.charCodeAt(i);
       }
       current();
       const url=URL.createObjectURL(new Blob([bytes],{type:mimeType}));

@@ -102,9 +102,11 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   @Input() alt = 'Media attachment';
   @Input() fallbackLabel = 'Media unavailable';
   readonly loadImmediately = input(false, { transform: booleanAttribute });
+  readonly showProcessingMessage = input(true);
   readonly customVideoControls = input(false);
   readonly playbackActive = input(true);
   readonly previewUrl = input('');
+  readonly postPoster = input<string>();
   readonly previewMimeType = input('');
   @Input({ transform: booleanAttribute }) enableFullSizeOverlay = false;
   @Input({ transform: booleanAttribute }) showVideoControls = true;

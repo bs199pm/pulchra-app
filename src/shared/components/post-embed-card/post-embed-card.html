@@ -66,6 +66,7 @@
           >
             <media-display
               [mediaID]="media.mediaID"
+              [postPoster]="sharedPost.posters?.[index]"
               [galleryMediaIDs]="mediaIDs()"
               [loadImmediately]="index === 0"
               [alt]="sharedPost.description || 'Shared post media'"

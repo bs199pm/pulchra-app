@@ -817,14 +817,6 @@ describe('App shell', () => {
     setInput(root, '#register-passphrase', 'Correct horse battery staple 1!');
     setInput(root, '#register-repeat-passphrase', 'Correct horse battery staple 1!');
     await fixture.whenStable();
-    findButton(root, 'Continue').click();
-    await fixture.whenStable();
-    const mfa = root.querySelector<HTMLElement>('#enable-mfa');
-    if (mfa === null) throw new Error('Missing MFA enrollment option');
-    mfa.click();
-    await fixture.whenStable();
-    findButton(root, 'Continue').click();
-    await fixture.whenStable();
     findButton(root, 'Create Account').click();
     await fixture.whenStable();
 
@@ -832,7 +824,7 @@ describe('App shell', () => {
       {
         username: 'alice',
         passphrase: 'Correct horse battery staple 1!',
-        enableMfa: true,
+        enableMfa: false,
       },
     ]);
   });
