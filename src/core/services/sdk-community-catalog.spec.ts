@@ -9,18 +9,40 @@ const pending={scopeId:scope,brandingState:'available',hasAvatar:false,hasBanner
 describe('central community catalog pending counts',()=>{
  const branding={details:{name:'Community',description:'',avatarFileId:null,bannerFileId:null},brandingRevision:'0',canManage:false};
  let appearance:ReturnType<typeof vi.fn>,selection:ReturnType<typeof vi.fn>;
- let summary:ReturnType<typeof vi.fn>,sync:ReturnType<typeof vi.fn>;
+ let summary:ReturnType<typeof vi.fn>,sync:ReturnType<typeof vi.fn>,get:ReturnType<typeof vi.fn>;
  beforeEach(()=>{
    appearance=vi.fn().mockResolvedValue(branding);
    selection=vi.fn().mockResolvedValue({scopeId:scope});
+   get=vi.fn().mockResolvedValue(metadata);
    summary=vi.fn().mockResolvedValue(pending);sync=vi.fn().mockResolvedValue({hasMore:false});
    const host={account:{status:async()=>({kind:'ready'}),session:async()=>({phase:'authenticated'})},
-     community:{list:async()=>({communities:[metadata]}),selection,appearance,summary},
+     community:{list:async()=>({communities:[metadata]}),selection,appearance,summary,get},
      channel:{list:async()=>{throw new Error('Channel catalog unavailable');}},
      server:{session:async()=>({identityId:'owner',deviceId:'device'})},message:{sync}};
    TestBed.configureTestingModule({providers:[...provideSdkPrototypeClient(),{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
  });
  afterEach(()=>TestBed.resetTestingModule());
+ it('opens the hub after a kick even when the saved selection and cached card remain',async()=>{
+   const client=TestBed.inject(PROTOTYPE_CLIENT);
+   selection.mockRejectedValue({status:403});
+   summary.mockRejectedValue({status:403});
+   appearance.mockRejectedValue({status:403});
+   get.mockRejectedValue({status:403});
+   expect(await client.profileState()).toMatchObject({state:'ready',network_id:null});
+   expect(await client.listCommunities()).toEqual([]);
+   expect(get).toHaveBeenCalledWith(scope);
+ });
+ it('keeps accessible communities after selection denial and surfaces unrelated failures',async()=>{
+   const client=TestBed.inject(PROTOTYPE_CLIENT);
+   selection.mockRejectedValue({status:403});
+   expect(await client.listCommunities()).toMatchObject([{community_id:scope,active:false}]);
+   summary.mockRejectedValue({status:403});
+   appearance.mockRejectedValue({status:403});
+   await expect(client.listCommunities()).rejects.toMatchObject({status:403});
+   selection.mockRejectedValue({status:503});
+   await expect(client.listCommunities()).rejects.toMatchObject({status:503});
+   await expect(client.profileState()).rejects.toMatchObject({status:503});
+ });
  it('opens an authenticated account with zero communities without needing a server identity',async()=>{
    const remote=vi.fn().mockRejectedValue(new Error('No server identity'));
    const host={account:{status:async()=>({kind:'ready'}),session:async()=>({phase:'authenticated'})},

@@ -26,6 +26,10 @@ const subscribe=(name,receive)=>{
 contextBridge.exposeInMainWorld('pulchraDesktop',{
   platform:process.platform,
   manageInstallation:()=>ipcRenderer.invoke('desktop:manage-installation'),
+  errorReporting:{
+    state:()=>ipcRenderer.invoke('desktop:error-reporting'),
+    set:enabled=>ipcRenderer.invoke('desktop:error-reporting',enabled),
+  },
   server:ipcRenderer.sendSync('desktop:server'),
   currentServer:()=>ipcRenderer.sendSync('desktop:server'),
   currentHost:()=>({endpoint:ipcRenderer.sendSync('desktop:host-origin'),token:ipcRenderer.sendSync('desktop:host-token')}),
@@ -57,6 +61,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
   },
   updates:{
     state:()=>ipcRenderer.invoke('desktop:update-state'),
+    check:()=>ipcRenderer.invoke('desktop:update-check'),
     onChange:receive=>subscribe('desktop:update-state',receive),
     download:()=>ipcRenderer.invoke('desktop:update-download'),
     restart:()=>ipcRenderer.invoke('desktop:update-restart'),

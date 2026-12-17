@@ -391,7 +391,8 @@ export class ApiService {
           if(response.cursor===undefined)throw new ApiError('Invalid notification cursor.',502,'invalid_response',route,null);
           for (const item of response.items) {
             if ('scopeId' in item && typeof item.scopeId === 'string') {
-              items.push({...item, community:{id:item.scopeId}});
+              const name='communityName' in item && typeof item.communityName==='string' ? item.communityName : undefined;
+              items.push({...item, community:{id:item.scopeId,name}});
             } else items.push(item);
           }
           cursor=response.cursor;

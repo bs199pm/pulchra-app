@@ -53,6 +53,20 @@ describe('notification scrolling', () => {
   });
   afterEach(() => {TestBed.resetTestingModule(); vi.unstubAllGlobals();});
 
+  it('explains kicks and bans without needing access to the former community', async()=>{
+    get.mockResolvedValue({items:[
+      {...row('1'),kind:'community_removed',actorId:'moderator',community:{id:'old',name:'Garden Club'}},
+      {...row('2'),kind:'community_banned',actorId:'moderator',community:{id:'unknown'}},
+    ],cursor:null});
+    const fixture=TestBed.createComponent(NotificationsComponent);
+    await vi.waitFor(()=>expect(fixture.componentInstance.rows()).toHaveLength(2));
+    await fixture.whenStable();
+    const links=[...fixture.nativeElement.querySelectorAll('a.notification')] as HTMLAnchorElement[];
+    expect(links.map(link=>link.getAttribute('href'))).toEqual(['/community-hub','/community-hub']);
+    expect(links[0].textContent).toContain('You were kicked from Garden Club.');
+    expect(links[1].textContent).toContain('You were banned from a community.');
+  });
+
   it('does not poll and refreshes rendered notifications on changes and resync', async()=>{
     get.mockResolvedValue(page('first',null));
     vi.useFakeTimers();

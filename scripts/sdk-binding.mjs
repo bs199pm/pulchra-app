@@ -9,7 +9,8 @@ const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.
 const expectedVersion=lock.packages['node_modules/@pulchra/standard-library'].version;
 const expectedContract=['0.2.280','0.2.281'].includes(expectedVersion)
   ? 'f12f661a357f310839e25c30b7ce927da65dd78ae20aa515ce47fa2f798b5564'
-  : '00e124a393ed7f4c888d87e17452cd994647124419552afa0342a01964c7f847';
+  : ['0.2.282','0.2.283'].includes(expectedVersion) ? '00e124a393ed7f4c888d87e17452cd994647124419552afa0342a01964c7f847'
+  : 'd47ad37fe4be77a253d0404ee774e41714e8774fe3112fd72840570dac75de63';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
 const expectedSource = expectedVersion === '0.2.280'

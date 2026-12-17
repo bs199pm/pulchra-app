@@ -23,11 +23,11 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
   schedule = (callback, ms) => setInterval(callback, ms), cancel = clearInterval}) {
   compareVersions(currentVersion, currentVersion);
   let latest = null, pending, timer, stopped = false, revision = 0, checking = false;
-  let installOnClose=false;
+  let installOnClose=false,checkResult=null;
   let phase='idle',progress=0,error=null,downloaded=null,operation=null;
   const lifetime = new AbortController();
   const state = () => ({currentVersion, latestVersion: latest?.version ?? null, publishedAt: latest?.publishedAt ?? null,
-    available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, revision,phase,progress,error,installOnClose});
+    available: latest !== null && compareVersions(latest.version, currentVersion) > 0, checking, checkResult, revision,phase,progress,error,installOnClose});
   const emit = () => {revision++; onChange(state());};
   async function accept(value, persist) {
     if (stopped || value === null) return;
@@ -56,7 +56,8 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
         const timeout = delay(timeoutMs, null, {signal}).then(() => {throw new Error('Update check timed out.');});
         const value = await Promise.race([Promise.resolve().then(() => loadLatest({signal})), timeout]);
         await accept(value, true);
-      } catch(error) {if(!stopped)onError('update_check',error);}
+        checkResult = value === null ? 'failed' : 'success';
+      } catch(error) {checkResult = 'failed'; if(!stopped)onError('update_check',error);}
       finally {request.abort(); checking = false; pending = null; if (!stopped) emit();}
       return state();
     })();

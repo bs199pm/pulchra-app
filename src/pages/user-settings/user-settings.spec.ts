@@ -206,7 +206,14 @@ describe('profile settings loading', () => {
 
   it('opens desktop setup from the installation tab without saving the profile', async () => {
     const open = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal('pulchraDesktop', {manageInstallation: open});
+    const state = {currentVersion:'1.2.3',latestVersion:null,phase:'idle',available:false,revision:1,checking:false,checkResult:null,error:null};
+    const check = vi.fn()
+      .mockResolvedValueOnce({...state,revision:2,checkResult:'success'})
+      .mockResolvedValueOnce({...state,revision:3,checkResult:'failed'})
+      .mockResolvedValueOnce({...state,revision:4,checkResult:'success',available:true,phase:'available',latestVersion:'1.2.4'});
+    const set=vi.fn(async (enabled:boolean)=>enabled);
+    vi.stubGlobal('pulchraDesktop', {manageInstallation: open,updates:{state:async()=>state,check,onChange:()=>()=>{}},
+      errorReporting:{state:async()=>({enabled:false,available:true}),set}});
     try {
       const test = setup(true);
       await test.fixture.whenStable();
@@ -216,6 +223,24 @@ describe('profile settings loading', () => {
       tab!.click();
       await vi.waitFor(() => expect(test.component.activeTab()).toBe('installation'));
       await test.fixture.whenStable();
+      const updates=root.querySelector<HTMLElement>('#desktop-updates')!;
+      expect(updates.textContent).toContain('Current version 1.2.3');
+      const button=updates.querySelector<HTMLButtonElement>('#check-updates')!;
+      for (const message of ['You’re up to date.', 'Couldn’t check for updates.', 'Version 1.2.4 is available.']) {
+        button.click();
+        await vi.waitFor(()=>expect(updates.textContent).toContain(message));
+      }
+      expect(check).toHaveBeenCalledTimes(3);
+      const toggle=root.querySelector<HTMLElement>('#share-error-reports')!;
+      expect(test.component.reportErrors()).toBe(false);
+      expect(set).not.toHaveBeenCalled();
+      for (const enabled of [true,false]) {
+        toggle.click();
+        await vi.waitFor(()=>expect(test.component.reportErrors()).toBe(enabled));
+        expect(set).toHaveBeenLastCalledWith(enabled);
+        await test.fixture.whenStable();
+      }
+      expect(open).not.toHaveBeenCalled();
       root.querySelector<HTMLButtonElement>('#manage-installation')!.click();
       expect(open).toHaveBeenCalledOnce();
       expect(root.querySelector('[aria-label="Save changes"]')).toBeNull();

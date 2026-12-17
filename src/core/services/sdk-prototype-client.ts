@@ -35,6 +35,14 @@ import {
 
 export const COMMUNITY_CATALOG_HOST=new InjectionToken<typeof centralHost>('COMMUNITY_CATALOG_HOST',{providedIn:'root',factory:()=>centralHost});
 
+// A saved selection can outlive membership. Keep explicit selection and sync strict.
+async function savedSelection(host:Pick<ReturnType<typeof centralHost>,'community'>){
+  return host.community.selection().catch(error=>{
+    if(error?.status===403)return {scopeId:null};
+    throw error;
+  });
+}
+
 export const MAX_PROTOTYPE_REQUEST_BYTES = 16 * 1024;
 export const MAX_PROTOTYPE_RESPONSE_BYTES = 64 * 1024;
 export const MAX_COMMUNITY_IMAGE_RESPONSE_BYTES = 12 * 1024 * 1024;
@@ -92,7 +100,7 @@ export class SdkPrototypeClient implements PrototypeClient {
     const base:PrototypeProfileState={state:session===null?'missing':session.phase==='authenticated'?'ready':'locked',
       disposable:false,community_name:null,network_id:null,identity_id:null,device_id:null,default_channel_id:null};
     if(base.state!=='ready')return base;
-    const scopeId=selectedScope ?? (await host.community.selection()).scopeId;
+    const scopeId=selectedScope ?? (await savedSelection(host)).scopeId;
     if(transition!==accountTransition||revision!==this.selectionRevision)throw new PrototypeBoundaryError('unavailable');
     if(scopeId===null)return base;
     if(!scopeId)throw new PrototypeBoundaryError('unavailable');
@@ -117,12 +125,22 @@ export class SdkPrototypeClient implements PrototypeClient {
     if(this.catalogLoad?.stamp===stamp)return this.catalogLoad.promise;
     const promise:Promise<CommunitySummary[]>=(async()=>{
       const host=this.catalogHost();
-      const [catalog,selection]=await Promise.all([host.community.list(),selectedScope ? {scopeId:selectedScope} : host.community.selection()]);
+      const [catalog,selection]=await Promise.all([host.community.list(),selectedScope ? {scopeId:selectedScope} : savedSelection(host)]);
       if(selection.scopeId===undefined)throw new PrototypeBoundaryError('unavailable');
       const rows:CommunitySummary[]=[];
       for(const community of catalog.communities){
         if(community.kind!=='community'&&community.kind!=='unknown')continue;
-        rows.push(await this.centralCommunity(community,selection.scopeId));
+        const card=await this.centralCommunity(community,selection.scopeId).catch(async error=>{
+          if(error?.status!==403||community.scopeId===selection.scopeId)throw error;
+          // Cached rows can survive a kick. Confirm scope denial before omitting one.
+          const accessible=await host.community.get(community.scopeId).catch(detailError=>{
+            if(detailError?.status===403)return null;
+            throw detailError;
+          });
+          if(accessible)throw error;
+          return null;
+        });
+        if(card)rows.push(card);
         if(rows.length>32)throw new PrototypeBoundaryError('unavailable');
       }
       if(stamp!==catalogStamp())throw new PrototypeBoundaryError('unavailable');
@@ -326,7 +344,7 @@ export class SdkPrototypeClient implements PrototypeClient {
   private readonly realtimeHost=inject(REALTIME_HOST);
   async communityRealtimeSnapshot(selectedScope?: string): Promise<CommunityRealtimeProfile[]> {
     const transition=accountTransition,selection=this.selectionRevision,host=this.realtimeHost();
-    const scopeId=selectedScope ?? (await host.community.selection()).scopeId;
+    const scopeId=selectedScope ?? (await savedSelection(host)).scopeId;
     if(!scopeId)return [];
     const rows:CommunityRealtimeProfile[]=[],seen=new Set<string>();let after='',revision:string|undefined;
     for(let pageIndex=0;pageIndex<256;pageIndex++){

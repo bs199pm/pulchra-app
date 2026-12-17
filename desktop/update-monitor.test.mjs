@@ -38,6 +38,28 @@ test('startup and periodic check offer an update; offline and older feeds cannot
   monitor.stop();assert.equal(cancelled,true);
 });
 
+test('manual checks distinguish current, offline and available without starting a download',async()=>{
+  let next=update('1.0.0');
+  const monitor=createUpdateMonitor({currentVersion:'1.0.0',validate:validateUpdate,loadLatest:async()=>{
+    if(next instanceof Error)throw next;
+    return next;
+  }});
+  assert.equal(monitor.state().checkResult,null);
+  const pending=monitor.check();
+  assert.equal(monitor.state().checking,true);
+  assert.equal(monitor.check(),pending);
+  assert.equal((await pending).checkResult,'success');
+  next=new Error('Offline');
+  assert.equal((await monitor.check()).checkResult,'failed');
+  next=update('1.0.1');
+  const result=await monitor.check();
+  assert.equal(result.checkResult,'success');
+  assert.equal(result.phase,'available');
+  assert.equal(result.currentVersion,'1.0.0');
+  assert.equal(result.latestVersion,'1.0.1');
+  monitor.stop();
+});
+
 test('remembered update survives unavailable feed; installed version clears it',async()=>{
   for(const currentVersion of ['0.1.9','0.1.10']) {
     const monitor=createUpdateMonitor({currentVersion,validate:validateUpdate,readRemembered:async()=>update('0.1.10'),

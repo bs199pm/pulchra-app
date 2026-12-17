@@ -118,7 +118,7 @@ export function createRequestTrace(log){
 
 // One owner per application launch. Opening truncates the previous session;
 // bridge reconnects and renderer reloads reuse this same writer.
-export function createDebugLog(filename) {
+export function createDebugLog(filename,reporter=()=>null) {
   mkdirSync(path.dirname(filename),{recursive:true});
   closeSync(openSync(filename,'w',0o600));
   const stream=createWriteStream(filename,{fd:openSync(filename,'a',0o600),highWaterMark:65536});
@@ -157,8 +157,14 @@ export function createDebugLog(filename) {
     stream.write(`${new Date().toISOString()} [${clean(label).slice(0,32)}] ${clean(message)}\n`);
   };
   function close(){return closing??=(async()=>{closed=true;if(stream.destroyed)return;await new Promise(resolve=>{stream.once('error',resolve);stream.end(resolve);});})();}
-  log.event=(name,details={})=>log(`${name} ${JSON.stringify(details)}`,{label:'FRONTEND'});
-  log.error=(operation,error,details={})=>log(`error ${JSON.stringify({operation,...details,error:debugError(error)})}`,{label:'ERROR'});
+  log.event=(name,details={})=>{
+    if(name==='renderer_error'||name==='renderer_stopped')reporter()?.event(name,details);
+    log(`${name} ${JSON.stringify(details)}`,{label:'FRONTEND'});
+  };
+  log.error=(operation,error,details={})=>{
+    reporter()?.error(operation,error);
+    log(`error ${JSON.stringify({operation,...details,error:debugError(error)})}`,{label:'ERROR'});
+  };
   // Fatal exceptions may terminate before an asynchronous write callback runs.
   // Crash and error-overflow paths synchronously preserve failure evidence.
   log.fatal=(operation,error)=>{try{appendFileSync(filename,`${new Date().toISOString()} [FATAL] ${clean(JSON.stringify({operation,error:debugError(error)}))}\n`,{mode:0o600});}catch(writeError){console.error('Unable to persist fatal diagnostic',writeError);}};

@@ -19,6 +19,7 @@ import {authenticateUpdate} from './update-release.mjs';
 import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
 import {createUpdateMonitor} from './update-monitor.mjs';
+import {errorReports} from './error-reports.mjs';
 import {loadLatestRelease} from './update-release.mjs';
 import {installMacFullscreen} from './mac-fullscreen.mjs';
 import {downloadInstaller,launchInstaller} from './update-installer.mjs';
@@ -56,7 +57,8 @@ function acceptLinks(args) {
 }
 if(!app.requestSingleInstanceLock({dataRoot})) app.quit();
 else {
-  const log=createDebugLog(path.join(app.getPath('userData'),'debug.log'));
+  let reports;
+  const log=createDebugLog(path.join(app.getPath('userData'),'debug.log'),()=>reports);
   process.on('uncaughtExceptionMonitor',error=>log.fatal('desktop_uncaught_exception',error));
   process.on('unhandledRejection',error=>log.error('desktop_unhandled_rejection',error));
   log.event('application_start',{version:app.getVersion()});
@@ -106,9 +108,12 @@ else {
       config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
       onStarted:pid=>log.event('host_started',{pid})};
     const selectionRoot=managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData');
-    return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json'))};
+    const reporting={directory:activeRoot,server:selection.active,certificate:route?.certificate,
+      version:app.getVersion(),hostVersion:hostCompatibility.hostReleaseVersion};
+    return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json')),reporting};
   }
-  let {hostOptions,selectedChannels}=await prepareHost(list);
+  let {hostOptions,selectedChannels,reporting}=await prepareHost(list);
+  reports=errorReports(reporting);
   let hostConnection=await ensureHost(hostOptions);
   if(process.platform!=='win32' && process.argv.includes('--apply-setup') && hostConnection.reused){
     await stopHost(hostConnection.pid);
@@ -124,9 +129,15 @@ else {
     ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
       devTools:!app.isPackaged,contextIsolation:true,nodeIntegration:false,sandbox:true}});
-  let stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
+  const supervise=()=>superviseHost(hostOptions,{onError:error=>log.error('host_restart',error),
+    onRestart:()=>reports.error('host_restart')});
+  let stopSupervision=supervise();
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
+  window.webContents.session.webRequest.onCompleted({urls:['http://*/*']},details=>{
+    if(details.webContentsId===window.webContents.id && details.url.startsWith(hostOrigin+'/v1/'))
+      reports.hostResponse(details.url,details.statusCode);
+  });
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
   let installerLaunched=false;
   updates=createUpdateMonitor({currentVersion:app.getVersion(),validate:authenticateUpdate,
@@ -155,7 +166,7 @@ else {
       } catch(error){
         try {await ensureHost(hostOptions);}
         finally {
-          stopSupervision=superviseHost(hostOptions,{onError:caught=>log.error('host_restart',caught)});
+          stopSupervision=supervise();
           if(process.platform!=='win32')await window.loadURL(origin);
         }
         throw error;
@@ -181,6 +192,7 @@ else {
     if(!['desktop:state','desktop:update-state'].includes(name))log.event('desktop_action',{action:name});
     try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
   });
+  invoke('desktop:error-reporting',enabled=>enabled===undefined ? reports.state() : reports.set(enabled));
   invoke('desktop:manage-installation',async()=>{
     if(!app.isPackaged)throw Error('Installation management is available in an installed desktop build.');
     if(process.platform==='win32'){
@@ -198,7 +210,7 @@ else {
       await stopHost(current.pid);
     },recover:async()=>{
       hostConnection=await ensureHost(hostOptions);
-      stopSupervision=superviseHost(hostOptions,{onError:error=>log.error('host_restart',error)});
+      stopSupervision=supervise();
       await window.loadURL(origin);
     },finish:()=>{installerLaunched=true;app.quit();}});
   });
@@ -253,8 +265,10 @@ else {
           hostConnection=nextConnection;
           hostOrigin=nextConnection.endpoint;
           selectedChannels=next.selectedChannels;
+          reports.stop();
+          reports=errorReports(next.reporting);
         }
-        stopSupervision=superviseHost(hostOptions,{onError:e=>log.error('host_restart',e)});
+        stopSupervision=supervise();
       }
       clearPresentation();
       // A different loopback port needs a new document CSP. Ordinary switches reuse the port.
@@ -288,6 +302,7 @@ else {
   invoke('desktop:maximize',()=>window.isMaximized()?window.unmaximize():window.maximize());
   invoke('desktop:close',()=>window.close());
   invoke('desktop:update-state',()=>updates.state());
+  invoke('desktop:update-check',()=>updates.check());
   invoke('desktop:update-download',()=>updates.download());
   invoke('desktop:update-on-close',enabled=>updates.setInstallOnClose(enabled));
   invoke('desktop:update-restart',()=>updates.restart());
@@ -372,7 +387,7 @@ else {
     if(quitting)return;event.preventDefault();
     if(handleUpdateOnClose())return;
     quitting=true;
-    stopSupervision();updates?.stop();tray?.destroy();notifications?.dispose();
+    reports.stop();stopSupervision();updates?.stop();tray?.destroy();notifications?.dispose();
     log.event('application_stop');void log.close().finally(()=>app.quit());
   });
 

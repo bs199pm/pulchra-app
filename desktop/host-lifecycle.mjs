@@ -12,9 +12,11 @@ export function ensureHost(options) {
  if(!pending.has(key))pending.set(key,ensure(options).finally(()=>pending.delete(key)));
  return pending.get(key);
 }
-export function superviseHost(options,{onError=()=>{},intervalMs=5000}={}) {
+export function superviseHost(options,{onError=()=>{},onRestart=()=>{},intervalMs=5000}={}) {
  let stopped=false;
- const timer=setInterval(()=>{if(!stopped)void ensureHost(options).catch(onError);},intervalMs);timer.unref();
+ const timer=setInterval(()=>{if(!stopped)void ensureHost(options).then(connection=>{
+   if(!stopped&&!connection.reused)onRestart();
+ }).catch(error=>{if(!stopped)onError(error);});},intervalMs);timer.unref();
  return ()=>{stopped=true;clearInterval(timer);};
 }
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');

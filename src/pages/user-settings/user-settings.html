@@ -107,6 +107,46 @@
   <div class="settings-shell">
     @if (activeTab() === 'installation') {
       <section class="settings-panel">
+        @let release = updates.state();
+        <div class="theme-section-heading" id="desktop-updates">
+          <div>
+            <h2>Desktop updates</h2>
+            @if (release) { <p hlmFieldDescription>Current version {{ release.currentVersion }}</p> }
+            <div role="status" class="text-sm">
+              @if (release?.checking) { Checking for updates… }
+              @else if (updates.checkError() || release?.checkResult === 'failed') { Couldn’t check for updates. Please try again. }
+              @else if (release?.available) {
+                Version {{ release?.latestVersion }} {{ release?.phase === 'downloaded' ? 'is ready to install.' : 'is available.' }}
+              } @else if (release?.checkResult === 'success') { You’re up to date. }
+              @else if (!updates.canCheck) { Manual update checks are unavailable. }
+            </div>
+            @if (updates.error()) { <p role="alert">{{ updates.error() }}</p> }
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button hlmBtn variant="outline" type="button" id="check-updates"
+              [disabled]="!updates.canCheck || release?.checking || updates.busy()" (click)="updates.check()">
+              {{ release?.checking ? 'Checking…' : 'Check for updates' }}
+            </button>
+            @if (updates.available()) {
+              <button hlmBtn type="button" [disabled]="updates.busy() || release?.checking" (click)="updates.activate()">{{ updates.label() }}</button>
+            }
+          </div>
+        </div>
+        <hlm-separator />
+        <div hlmField orientation="horizontal" class="permission-group">
+          <div>
+            <label hlmFieldLabel for="share-error-reports">Share error reports</label>
+            <p hlmFieldDescription id="error-report-details">
+              Help diagnose problems by sending the app and host versions, operating system, affected feature and error type
+              to your selected server. Reports exclude messages, account identifiers and raw logs.
+            </p>
+            <p hlmFieldDescription>Off by default. This setting applies to this server on this device. The server can see your IP address when you connect.</p>
+            @if (reportingError()) { <p role="alert">{{ reportingError() }}</p> }
+          </div>
+          <hlm-switch inputId="share-error-reports" [checked]="reportErrors()"
+            [disabled]="!reportingAvailable() || reportingBusy()" (checkedChange)="setErrorReporting($event)" />
+        </div>
+        <hlm-separator />
         <div class="theme-section-heading">
           <div><h2>Manage installation</h2><p hlmFieldDescription>Change browser access and shortcuts, or uninstall Pulchra Desktop.</p></div>
           <button hlmBtn id="manage-installation" type="button" (click)="openInstallation()">Open desktop setup</button>

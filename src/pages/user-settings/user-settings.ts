@@ -1,3 +1,4 @@
+import {DesktopUpdates} from '@core/services/desktop-updates';
 import {NotificationPreviewSetting} from './notification-preview-setting';
 import {IMAGE_INPUT_ACCEPT, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
@@ -298,6 +299,21 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     });
   });
 
+  readonly updates = inject(DesktopUpdates);
+  private readonly reporting = globalThis.window?.pulchraDesktop?.errorReporting;
+  readonly reportErrors = signal(false);
+  readonly reportingAvailable = signal(false);
+  readonly reportingBusy = signal(false);
+  readonly reportingError = signal('');
+
+  async setErrorReporting(enabled: boolean): Promise<void> {
+    if (!this.reporting || !this.reportingAvailable() || this.reportingBusy()) return;
+    this.reportingBusy.set(true);
+    this.reportingError.set('');
+    try { this.reportErrors.set(await this.reporting.set(enabled)); }
+    catch { this.reportingError.set('Couldn’t save your error reporting preference. Please try again.'); }
+    finally { this.reportingBusy.set(false); }
+  }
   readonly installationAvailable = !!globalThis.window?.pulchraDesktop?.manageInstallation;
   readonly installationError = signal('');
   async openInstallation(): Promise<void> {
@@ -539,6 +555,21 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   readonly acceptedImageTypes = IMAGE_INPUT_ACCEPT;
 
   constructor() {
+    effect(onCleanup => {
+      if (this.activeTab() !== 'installation' || !this.reporting) return;
+      let current = true;
+      onCleanup(() => { current = false; });
+      this.reportingAvailable.set(false);
+      this.reportingError.set('');
+      void this.reporting.state().then(state => {
+        if (!current) return;
+        this.reportErrors.set(state.enabled);
+        this.reportingAvailable.set(state.available);
+        if (!state.available) this.reportingError.set('Select a server to share error reports.');
+      }).catch(() => {
+        if (current) this.reportingError.set('Couldn’t load your error reporting preference.');
+      });
+    });
     effect(onCleanup => {
       const template = this.searchTemplate();
       if (!template) return;
