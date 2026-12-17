@@ -43,6 +43,72 @@ video {
   transition: opacity 120ms ease-out;
 }
 
+.post-video-toggle {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.post-video-toggle ng-icon {
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  /* The SVG inherits these dimensions. Padding adds the circle around it. */
+  width: 2rem;
+  height: 2rem;
+  box-sizing: content-box;
+  padding: 1rem;
+  font-size: 2rem;
+  color: var(--media-play-foreground);
+  background: var(--media-play-hover-background);
+  border-radius: 50%;
+}
+
+.post-video-toggle ng-icon:not(.paused) {
+  animation: post-playback-feedback 600ms ease-out both;
+}
+
+@keyframes post-playback-feedback {
+  from { opacity: 0; transform: scale(.8); }
+  20%, 55% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-video-toggle ng-icon:not(.paused) {
+    animation: post-playback-still 500ms step-end both !important;
+  }
+  @keyframes post-playback-still {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+}
+
+.post-video-toggle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.post-video-toggle:focus-visible .paused {
+  outline: 2px solid var(--media-play-foreground);
+}
+
+.post-video-toggle:focus-visible:not(:has(.paused))::after {
+  content: '';
+  position: absolute;
+  top: 1.25rem;
+  left: 1rem;
+  width: .55rem;
+  height: .8rem;
+  border-inline: 3px solid var(--media-play-foreground);
+  filter: drop-shadow(0 1px 2px var(--pm-color-81ef715e34));
+}
+
 .local-preview {
   z-index: 2;
   opacity: 1;

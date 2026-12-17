@@ -63,6 +63,10 @@
       @if (renderContent()) {
         <video
           #video
+          [loop]="customVideoControls()"
+          [attr.playsinline]="customVideoControls() ? '' : null"
+          [muted]="videoMuted()"
+          (volumechange)="videoMuted.set(video.muted)"
           [class.loaded]="contentLoaded()"
           [class.has-poster]="!!asset.thumbnailUrl"
           [attr.src]="shouldLoadSource() ? asset.url : null"
@@ -74,7 +78,26 @@
           (loadeddata)="postPoster() && markContentLoaded(asset.url)"
           (error)="markContentLoadFailed(asset.url)"></video>
         @if (customVideoControls() && showVideoControls && !canOpenFullSize()) {
-          <app-video-controls [video]="video" [active]="playbackActive()" />
+          <app-video-controls #controls [video]="video" [postMode]="true"
+            [active]="playbackActive() && shouldLoadSource()" />
+          <button type="button" class="post-video-toggle"
+            [attr.aria-label]="controls.playback().playing ? 'Pause video' : 'Play video'"
+            [tabIndex]="playbackActive() ? 0 : -1"
+            (click)="controls.toggle()">
+            @switch (controls.feedback()) {
+              @case ('play') {
+                <ng-icon name="lucidePlay" aria-hidden="true" (animationend)="controls.feedback.set(null)" />
+              }
+              @case ('pause') {
+                <ng-icon name="lucidePause" aria-hidden="true" (animationend)="controls.feedback.set(null)" />
+              }
+              @default {
+                @if (controls.active() && contentLoaded() && !controls.playback().playing) {
+                  <ng-icon class="paused" name="lucidePlay" aria-hidden="true" />
+                }
+              }
+            }
+          </button>
         }
       }
     } @else {

@@ -10,11 +10,15 @@ import {
   afterNextRender,
   afterRenderEffect,
   Component,
+  computed,
+  contentChildren,
+  Directive,
   type TemplateRef,
   DestroyRef,
   ElementRef,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   viewChild,
@@ -25,6 +29,8 @@ import {
   lucideEye,
   lucideMenu,
   lucideShare2,
+  lucideVolume2,
+  lucideVolumeX,
   lucideX,
 } from '@ng-icons/lucide';
 import {AppNotificationService} from '@core/services/app-notification.service';
@@ -64,10 +70,61 @@ export function postAge(timestamp: number, now: number): string {
 }
 
 @Component({
+  selector: 'post-caption',
+  imports: [MarkdownRendererComponent],
+  template: `
+    <div class="preview" [class.collapsed]="!expanded()">
+      <markdown-renderer #content [markdown]="text()" [enlargeEmojiOnly]="true" />
+    </div>
+    @if (overflows()) {
+      <button type="button" [attr.aria-expanded]="expanded()"
+        [attr.aria-label]="expanded() ? 'Collapse caption' : 'Expand caption'"
+        (click)="expanded.set(!expanded())">{{ expanded() ? 'Show less' : '…' }}</button>
+    }
+  `,
+  styles: `
+    :host { display: block; position: relative; min-width: 0; }
+    .collapsed { max-height: 2lh; overflow: clip; padding-inline-end: 1.75rem; }
+    markdown-renderer { white-space: pre-wrap; overflow-wrap: anywhere; }
+    button { cursor: pointer; font-weight: 600; text-shadow: inherit; }
+    button[aria-expanded=false] {
+      position: absolute; inset-inline-end: 0; bottom: 0;
+      width: 1.75rem; height: 1lh;
+    }
+  `,
+})
+export class PostCaption {
+  readonly text = input.required<string>();
+  readonly expanded = linkedSignal({source: this.text, computation: () => false});
+  readonly overflows = signal(false);
+  private readonly content = viewChild.required('content', {read: ElementRef<HTMLElement>});
+
+  constructor() {
+    afterRenderEffect(onCleanup => {
+      const element = this.content().nativeElement;
+      const observer = new ResizeObserver(([entry]) => {
+        const line = parseFloat(getComputedStyle(element.parentElement!).lineHeight);
+        this.overflows.set(entry.contentRect.height > 2 * line + 0.5);
+      });
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+}
+
+@Directive({selector: 'hlm-carousel[postMedia]', exportAs: 'postMedia'})
+export class PostMedia {
+  private readonly carousel = inject(HlmCarousel);
+  private readonly slides = contentChildren(MediaDisplayComponent, {descendants: true});
+  readonly current = computed(() => this.slides()[this.carousel.currentSlide()]);
+}
+
+@Component({
   selector: 'post-feed',
   imports: [
+    PostMedia,
     SpoilerCoverComponent,
-    MarkdownRendererComponent,
+    PostCaption,
     NotificationSeenDirective,
     DatePipe,
     MessageReaction,
@@ -86,6 +143,8 @@ export function postAge(timestamp: number, now: number): string {
       lucideEye,
       lucideMenu,
       lucideShare2,
+      lucideVolume2,
+      lucideVolumeX,
       lucideX,
     }),
   ],
@@ -126,7 +185,7 @@ export class PostFeed {
   private readonly destroyRef = inject(DestroyRef);
   private readonly postsService = inject(PostService);
   private lastSelectedPostID: string | null | undefined;
-  private lastVisiblePostID: string | undefined;
+  readonly visiblePostID = signal<string | undefined>(undefined);
   private lastAtTop = true;
   private pendingScrollPostID: string | undefined;
   private keyboardTarget: number | undefined;
@@ -153,7 +212,7 @@ export class PostFeed {
         const feed = this.feed()?.nativeElement;
         if (postID !== this.lastSelectedPostID) {
           this.lastSelectedPostID = postID;
-          this.pendingScrollPostID = postID && postID !== this.lastVisiblePostID
+          this.pendingScrollPostID = postID && postID !== this.visiblePostID()
             ? postID
             : undefined;
         }
@@ -167,7 +226,7 @@ export class PostFeed {
         if (!post) return;
 
         this.pendingScrollPostID = undefined;
-        this.lastVisiblePostID = pendingPostID;
+        this.visiblePostID.set(pendingPostID);
         post.scrollIntoView({ behavior: 'auto', block: 'start' });
       },
     });
@@ -228,9 +287,9 @@ export class PostFeed {
       Math.min(posts.length - 1, Math.round(feed.scrollTop / feed.clientHeight)),
     );
     const postID = posts[visibleIndex]?.postID;
-    if (!postID || postID === this.lastVisiblePostID) return;
+    if (!postID || postID === this.visiblePostID()) return;
 
-    this.lastVisiblePostID = postID;
+    this.visiblePostID.set(postID);
     this.visiblePostChange.emit(postID);
   }
 

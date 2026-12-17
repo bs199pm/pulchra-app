@@ -37,3 +37,24 @@
 .video-seek::-moz-range-progress { height: 3px; background: var(--media-play-foreground); }
 .video-seek::-moz-range-thumb { width: 10px; height: 10px; border: 0; border-radius: 50%; background: var(--media-play-foreground); }
 .video-play-error { position: absolute; bottom: 100%; left: 1rem; font-size: 0.8125rem; }
+
+:host(.post-mode) { inset: 0 0 auto; }
+:host(.post-mode) .video-controls { padding: 0; background: none; }
+/* Keep the whole strip interactive below the thin top track. */
+:host(.post-mode) .video-seek {
+  --unplayed: color-mix(in srgb, var(--media-play-foreground) 30%, var(--pm-color-81ef715e34));
+  --video-track: linear-gradient(to right, var(--media-play-foreground) var(--progress), var(--unplayed) var(--progress));
+  box-sizing: border-box;
+  height: var(--post-seek-height);
+  padding: 0 0 calc(var(--post-seek-height) - 3px);
+}
+:host(.post-mode) .video-seek:focus-visible {
+  outline: none;
+  box-shadow: none;
+  padding-bottom: calc(var(--post-seek-height) - 5px);
+}
+:host(.post-mode) .video-seek:focus-visible::-webkit-slider-runnable-track { height: 5px; }
+:host(.post-mode) .video-seek:focus-visible::-moz-range-track { height: 5px; }
+:host(.post-mode) .video-seek::-webkit-slider-thumb { width: 0; height: 0; margin: 0; }
+:host(.post-mode) .video-seek::-moz-range-thumb { width: 0; height: 0; }
+:host(.post-mode) .video-play-error { top: 100%; bottom: auto; }

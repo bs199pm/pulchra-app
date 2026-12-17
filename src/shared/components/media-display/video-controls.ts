@@ -4,6 +4,7 @@ import {lucidePause, lucidePlay} from '@ng-icons/lucide';
 
 @Component({
   selector: 'app-video-controls',
+  host: {'[class.post-mode]': 'postMode()'},
   imports: [NgIcon],
   providers: [provideIcons({lucidePause, lucidePlay})],
   templateUrl: './video-controls.html',
@@ -13,6 +14,8 @@ import {lucidePause, lucidePlay} from '@ng-icons/lucide';
 export class VideoControls {
   readonly video = input.required<HTMLVideoElement>();
   readonly active = input(true);
+  readonly postMode = input(false);
+  readonly feedback = signal<'play' | 'pause' | null>(null);
   readonly playback = signal({playing:false, time:0, duration:0, buffered:'none', error:false});
 
   constructor() {
@@ -27,7 +30,25 @@ export class VideoControls {
         video.pause();
       });
     });
-    effect(() => { if (!this.active()) this.video().pause(); });
+    effect(() => {
+      const video = this.video();
+      if (!this.active()) {
+        this.feedback.set(null);
+        video.pause();
+      }
+      else if (this.postMode()) void this.startPost(video);
+    });
+  }
+
+  private async startPost(video: HTMLVideoElement): Promise<void> {
+    try { await video.play(); }
+    catch (error) {
+      // Browsers may require muted autoplay until the first user gesture.
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError')
+        || !this.active() || video.muted) return;
+      video.muted = true;
+      try { await video.play(); } catch { /* The surface still supports manual play. */ }
+    }
   }
 
   private sync(video: HTMLVideoElement): void {
@@ -47,9 +68,19 @@ export class VideoControls {
 
   async toggle(): Promise<void> {
     const video=this.video();
-    if (!video.paused) { video.pause(); return; }
-    try { await video.play(); }
-    catch { this.sync(video); this.playback.update(state=>({...state,error:true})); }
+    if (!video.paused) {
+      video.pause();
+      if (this.postMode()) this.feedback.set('pause');
+      return;
+    }
+    try {
+      await video.play();
+      if (this.postMode() && this.active() && !video.paused) this.feedback.set('play');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      this.sync(video);
+      this.playback.update(state=>({...state,error:true}));
+    }
   }
 
   seek(event: Event): void {

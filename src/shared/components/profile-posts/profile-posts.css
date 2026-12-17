@@ -285,6 +285,11 @@
   padding: 0 !important;
 }
 
+.post-viewer-dialog:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .post-viewer-backdrop {
   position: absolute;
   inset: 0;

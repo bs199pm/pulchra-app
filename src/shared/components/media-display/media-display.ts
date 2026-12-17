@@ -16,6 +16,8 @@ import {
   signal
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import {NgIcon, provideIcons} from '@ng-icons/core';
+import {lucidePause, lucidePlay} from '@ng-icons/lucide';
 
 import { ApiError } from '@core/services/api.service';
 import { MediaAsset, MediaService } from '@core/services/media.service';
@@ -59,7 +61,8 @@ export function isIOSBrowser(
   templateUrl: './media-display.html',
   styleUrl: './media-display.css',
   host: {'[attr.data-media-id]': 'mediaIDSignal()'},
-  imports: [HlmButtonImports, Skeleton, NgTemplateOutlet, VideoControls]
+  imports: [HlmButtonImports, Skeleton, NgTemplateOutlet, VideoControls, NgIcon],
+  providers: [provideIcons({lucidePause, lucidePlay})],
 })
 export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -104,6 +107,7 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   readonly loadImmediately = input(false, { transform: booleanAttribute });
   readonly showProcessingMessage = input(true);
   readonly customVideoControls = input(false);
+  readonly videoMuted = signal(false);
   readonly playbackActive = input(true);
   readonly previewUrl = input('');
   readonly postPoster = input<string>();

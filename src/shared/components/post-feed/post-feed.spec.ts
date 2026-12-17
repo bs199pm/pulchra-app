@@ -1,5 +1,30 @@
-import {describe, expect, it} from 'vitest';
-import {postAge} from './post-feed';
+import {TestBed} from '@angular/core/testing';
+import {describe, expect, it, vi} from 'vitest';
+import {postAge, PostCaption} from './post-feed';
+
+it.runIf(typeof ResizeObserver !== 'undefined')('expands only overflowing captions and resets after an edit', async () => {
+  const fixture = TestBed.createComponent(PostCaption);
+  const root: HTMLElement = fixture.nativeElement;
+  root.style.width = '240px';
+  const toggle = () => root.querySelector('button');
+  fixture.componentRef.setInput('text', 'A short caption');
+  await fixture.whenStable();
+  expect(toggle()).toBeNull();
+
+  fixture.componentRef.setInput('text', 'A longer caption that wraps naturally. '.repeat(5));
+  await vi.waitFor(() => expect(toggle()?.textContent?.trim()).toBe('…'));
+  const preview = root.querySelector<HTMLElement>('.preview')!;
+  const height = preview.clientHeight;
+  expect(height).toBeCloseTo(2 * parseFloat(getComputedStyle(preview).lineHeight), 0);
+  toggle()!.click();
+  await fixture.whenStable();
+  expect(preview.clientHeight).toBeGreaterThan(height);
+  fixture.componentRef.setInput('text', 'One\nTwo\nThree');
+  await fixture.whenStable();
+  expect(preview.clientHeight).toBe(height);
+  fixture.componentRef.setInput('text', 'One\nTwo');
+  await vi.waitFor(() => expect(toggle()).toBeNull());
+});
 
 describe('post age', () => {
   const day = 86400;

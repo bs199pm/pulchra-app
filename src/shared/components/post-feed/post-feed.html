@@ -16,6 +16,8 @@
     >
       <hlm-carousel
         #mediaCarousel
+        postMedia
+        #slides="postMedia"
         class="post-media-carousel"
         tabindex="0"
         [attr.aria-label]="'Media for post from ' + ((post.postedAt || post.createdAt) * 1000 | date: 'mediumDate')"
@@ -32,9 +34,11 @@
             >
               <media-display
                 [customVideoControls]="true"
-                [playbackActive]="mediaIndex === mediaCarousel.currentSlide()"
+                [playbackActive]="mediaIndex === mediaCarousel.currentSlide()
+                  && post.postID === (visiblePostID() ?? selectedPostID() ?? posts()[0]?.postID)"
                 [mediaID]="media.mediaID"
                 [postPoster]="post.posters?.[mediaIndex]"
+                [showProcessingMessage]="false"
                 [alt]="mediaLabel(post, mediaIndex)"
                 [loadImmediately]="mediaIndex === 0
                   && (post.postID === selectedPostID() || (!selectedPostID() && postIndex === 0))"
@@ -60,15 +64,15 @@
         </div>
 
         @if (post.media.length > 1) {
-          <div class="post-media-dots" role="status">
+          <div class="post-media-dots" role="status"
+            [style.--current]="mediaCarousel.currentSlide()" [style.--last]="post.media.length - 1">
             <span class="sr-only">Media {{ mediaCarousel.currentSlide() + 1 }} of {{ post.media.length }}</span>
             @for (media of post.media; track media.mediaID) {
               @let offset = $index - mediaCarousel.currentSlide();
-              @if (offset >= -4 && offset <= 4) {
-                <span class="post-media-dot" aria-hidden="true"
-                  [class.is-active]="offset === 0"
-                  [class.is-outer]="offset === -4 || offset === 4"></span>
-              }
+              <span class="post-media-dot" aria-hidden="true"
+                [class.is-active]="offset === 0"
+                [class.is-outer]="offset === -4 || offset === 4"
+                [class.is-hidden]="offset < -4 || offset > 4"></span>
             }
           </div>
         }
@@ -88,7 +92,15 @@
             </button>
           }
         </div>
-        <div class="post-stats" [class.post-stats--video]="post.media[mediaCarousel.currentSlide()]?.mimeType?.startsWith('video/')">
+        @let isVideo = post.media[mediaCarousel.currentSlide()]?.mimeType?.startsWith('video/');
+        <div class="post-stats">
+          @if (isVideo && slides.current(); as video) {
+            <button type="button" class="post-stat-button"
+              [attr.aria-label]="video.videoMuted() ? 'Unmute video' : 'Mute video'"
+              (click)="video.videoMuted.set(!video.videoMuted())">
+              <ng-icon [name]="video.videoMuted() ? 'lucideVolumeX' : 'lucideVolume2'" aria-hidden="true" />
+            </button>
+          }
           <div class="post-stat">
             <emoji-selector
               [reaction]="true"
@@ -126,7 +138,6 @@
       </hlm-carousel>
 
       <div class="post-card__body">
-        @if (!warningHidden(post) && post.description) { <markdown-renderer [markdown]="post.description" [enlargeEmojiOnly]="true" /> }
         <user-display
           class="post-media-user"
           [userID]="post.userID"
@@ -138,6 +149,9 @@
           [profilePictureSize]="32"
           displayNameSize="text-sm"
         />
+        @if (!warningHidden(post) && post.description) {
+          <post-caption [text]="post.description" />
+        }
         <div class="post-card__metadata">
           @let published = post.postedAt || post.createdAt;
           <time [attr.title]="published * 1000 | date: 'medium'">{{ postAge(published, now()) }}</time>
