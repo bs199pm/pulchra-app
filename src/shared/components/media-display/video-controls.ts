@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, effect, input, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, effect, ElementRef, input, signal, viewChild} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucidePause, lucidePlay} from '@ng-icons/lucide';
 
@@ -17,6 +17,8 @@ export class VideoControls {
   readonly postMode = input(false);
   readonly feedback = signal<'play' | 'pause' | null>(null);
   readonly playback = signal({playing:false, time:0, duration:0, buffered:'none', error:false});
+  private readonly seekBar = viewChild.required<ElementRef<HTMLInputElement>>('seekBar');
+  private readonly animateProgress = computed(() => this.postMode() && this.active() && this.playback().playing);
 
   constructor() {
     effect(onCleanup => {
@@ -37,6 +39,22 @@ export class VideoControls {
         video.pause();
       }
       else if (this.postMode()) void this.startPost(video);
+    });
+    effect(onCleanup => {
+      if (!this.animateProgress()) return;
+      const video = this.video();
+      const bar = this.seekBar().nativeElement;
+      // Only paint the track between media events. Keep buffering and accessible
+      // time labels on the normal event cadence.
+      const paint = () => {
+        const {currentTime, duration} = video;
+        if (Number.isFinite(duration) && duration > 0) {
+          bar.style.setProperty('--progress', `${currentTime / duration * 100}%`);
+        }
+        frame = requestAnimationFrame(paint);
+      };
+      let frame = requestAnimationFrame(paint);
+      onCleanup(() => cancelAnimationFrame(frame));
     });
   }
 

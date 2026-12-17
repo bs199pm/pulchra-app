@@ -152,10 +152,6 @@
         @if (!warningHidden(post) && post.description) {
           <post-caption [text]="post.description" />
         }
-        <div class="post-card__metadata">
-          @let published = post.postedAt || post.createdAt;
-          <time [attr.title]="published * 1000 | date: 'medium'">{{ postAge(published, now()) }}</time>
-        </div>
         @if (post.reactionCount > 0) {
           <div class="reaction-row" aria-label="Post reactions">
             @for (reaction of reactionsFor(post); track reaction.emoji) {
@@ -171,6 +167,10 @@
             }
           </div>
         }
+        <div class="post-card__metadata">
+          @let published = post.postedAt || post.createdAt;
+          <time [attr.title]="published * 1000 | date: 'medium'">{{ postAge(published, now()) }}</time>
+        </div>
       </div>
     </article>
   }

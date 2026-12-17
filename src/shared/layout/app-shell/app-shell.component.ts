@@ -201,7 +201,7 @@ export class AppShell implements OnInit {
   // Invite inspection creates a temporary setup profile; retain the routed hub
   // rather than replacing it with LoginPage and losing its pending input state.
   protected readonly accountRouteReady = computed(() => this.authenticatedAccountUsername() !== null &&
-    (/^\/(?:profile|server-configuration|community-hub|community-notices|community-invite|create-community|join)(?:[/?#]|$)/u.test(this.routeUrl()) || /^\/a\/u\//u.test(this.routeUrl())
+    (/^\/(?:profile|notifications|server-configuration|community-hub|community-notices|community-invite|create-community|join)(?:[/?#]|$)/u.test(this.routeUrl()) || /^\/a\/u\//u.test(this.routeUrl())
       || /^\/a\/dm(?:[/?#]|$)/u.test(this.routeUrl())));
   private focusLockRequest: Promise<void> | null = null;
   private focusUnlockRequest: Promise<void> | null = null;
