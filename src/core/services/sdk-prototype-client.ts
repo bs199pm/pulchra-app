@@ -98,7 +98,12 @@ export class SdkPrototypeClient implements PrototypeClient {
     if(!scopeId)throw new PrototypeBoundaryError('unavailable');
     const [name,remote]=await Promise.all([
       selectedCard?.community_id===scopeId&&selectedCard.admission_state==='active'
-        ? selectedCard.community_name : this.readAppearance(scopeId).then(value=>value.details.name),
+        ? selectedCard.community_name : this.readAppearance(scopeId).then(value=>value.details.name,async error=>{
+          if(error?.status!==403)throw error;
+          const card=(await this.listCommunities(selectedScope)).find(row=>row.community_id===scopeId&&row.admission_state==='active');
+          if(!card)throw error;
+          return card.community_name;
+        }),
       host.server.session(),
     ]);
     if(transition!==accountTransition||revision!==this.selectionRevision)throw new PrototypeBoundaryError('unavailable');
@@ -156,7 +161,15 @@ export class SdkPrototypeClient implements PrototypeClient {
       !safeUnsigned(summary.memberCount)||(summary.unreadState==='pending'?summary.unreadCount!==null:!safeUnsigned(summary.unreadCount)||summary.unreadCount!>100))){
       throw new PrototypeBoundaryError('unavailable');
     }
-    const appearance=await this.readAppearance(scope);
+    // Older hosts reject appearance after a kick rotates the community key.
+    // Require a fresh authorized summary before using the catalog's metadata.
+    const appearance=await this.readAppearance(scope).catch(error=>{
+      if(error?.status!==403||summary?.scopeId!==scope)throw error;
+      return null;
+    });
+    if(!appearance)return {community_id:scope,network_id:scope,community_name:metadata.name,description:metadata.description,
+      created_at_unix_ms:metadata.createdAtUnixMs,visibility:metadata.visibility,has_avatar:false,has_banner:false,
+      member_count:summary?.memberCount??null,unread_count:summary?.unreadCount??null,admission_state:'active',active:scope===selected};
     return {community_id:scope,network_id:scope,community_name:appearance.details.name,description:appearance.details.description,
       created_at_unix_ms:metadata.createdAtUnixMs,visibility:metadata.visibility,has_avatar:appearance.details.avatarFileId!==null,has_banner:appearance.details.bannerFileId!==null,
       branding_revision:appearance.brandingRevision,can_edit_branding:appearance.canManage,theme_color:appearance.details.themeColor,member_count:summary?.memberCount??null,unread_count:summary?.unreadCount??null,

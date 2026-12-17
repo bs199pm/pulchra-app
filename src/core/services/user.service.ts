@@ -763,7 +763,21 @@ export class UserService implements OnDestroy {
 
     try {
       const host = centralHost();
-      const own = await host.account.profile();
+      // Presence stays private until the authenticated profile has loaded.
+      // A busy host during unlock must not leave it unknown for the whole session.
+      const readProfile = async () => {
+        for (const delay of [500, 1500, 4000]) {
+          try { return await host.account.profile(); }
+          catch (error) {
+            if ((error as {status?: number})?.status !== 503) throw error;
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (generation !== this.cacheGeneration) return null;
+          }
+        }
+        return host.account.profile();
+      };
+      const own = await readProfile();
+      if (!own) return null;
       if(generation!==this.cacheGeneration)return null;
       if(own.phase==='not_enrolled'){this.myUser.set(null);return null;}
       if(own.identityId==null||own.registeredAtUnixMs==null||!['absent','present'].includes(own.avatarState))throw new Error('Own profile presentation is pending verified metadata.');
@@ -779,7 +793,9 @@ export class UserService implements OnDestroy {
           reportError(error, 'Publishing initial account profile');
         }
         if (generation !== this.cacheGeneration) return null;
-        snapshot = await host.account.profile();
+        const published = await readProfile();
+        if (!published) return null;
+        snapshot = published;
         if (generation !== this.cacheGeneration) return null;
         if (snapshot.identityId !== own.identityId || snapshot.phase !== 'published') {
           throw new Error('Your public profile has not finished publishing.');

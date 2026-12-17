@@ -7,13 +7,14 @@ import {LoginService} from './login.service';
 import {UserService} from './user.service';
 import {RealtimeService, type RealtimeEvent} from './realtime.service';
 import {toUUID} from '../utils/uuid.utils';
+import {centralHost} from '@core/runtime/central-host.mjs';
 
 describe('Profile refresh ordering', () => {
   const id = 'b'.repeat(64);
   const profile = (displayName: string) => ({profile: {userID: id, username: 'person', displayName,
     creationTimestamp: 1700000000, profilePicture: {backgroundColor: '#64748b'}}});
 
-  function setup() {
+  function setup(authenticated = false) {
     const events = new Subject<RealtimeEvent>();
     const authStateChanges = new Subject<boolean>();
     const sessionActive = signal(true);
@@ -24,13 +25,32 @@ describe('Profile refresh ordering', () => {
       : new Promise<ReturnType<typeof profile>>(resolve => requests.push(resolve)));
     TestBed.configureTestingModule({providers: [
       {provide: ApiService, useValue: {get, post: vi.fn(() => new Promise(resolve => batches.push(resolve))), sessionChanged: new Subject<void>()}},
-      {provide: LoginService, useValue: {authenticated: signal(false), authStateChanges, sessionActive}},
+      {provide: LoginService, useValue: {authenticated: signal(authenticated), authStateChanges, sessionActive}},
       {provide: RealtimeService, useValue: {onEvent: (type: string) => events.pipe(filter(event => event.type === type))}},
     ]});
     const service = TestBed.inject(UserService);
     get.mockClear();
     return {service, get, requests, batches, events, authStateChanges, sessionActive};
   }
+
+  it('recovers the profile used for presence after the host is busy at unlock', async () => {
+    vi.stubGlobal('pulchraDesktop', {hostOrigin: 'http://127.0.0.1:43210', hostToken: 'a'.repeat(64)});
+    const read = vi.spyOn(centralHost().account, 'profile')
+      .mockRejectedValueOnce({status: 503})
+      .mockResolvedValue({phase: 'published', identityId: 'pid_' + 'a'.repeat(52),
+        registeredAtUnixMs: 1700000000000, username: 'owner', avatarState: 'absent',
+        profile: {identityId: 'pid_' + 'a'.repeat(52), keyBindingVerified: true, username: 'owner', displayName: 'Owner'}
+      } as Awaited<ReturnType<ReturnType<typeof centralHost>['account']['profile']>>);
+    try {
+      const {service} = setup(true);
+      expect((await service.loadMyUser())?.username).toBe('owner');
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+      centralHost().disconnect();
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('retains cached identities behind the focus shield and clears them on session loss', async () => {
     const {service, get, requests, authStateChanges, sessionActive} = setup();

@@ -182,37 +182,28 @@
           <button channelLeadingAction hlmSidebarTrigger type="button" srOnlyText="Toggle channel sidebar"></button>
         </channel-display>
         }
+      } @else if (boards.channelLoadState() !== 'ready') {
+        <app-skeleton-layout layout="conversation" label="Loading message boards">
+          <button skeletonLeadingAction hlmSidebarTrigger type="button" srOnlyText="Toggle channel sidebar"></button>
+        </app-skeleton-layout>
+        @if (boards.channelLoadState() === 'unavailable' && !boards.channelRecoveryAttempts()) {
+          <button hlmBtn type="button" variant="outline" class="absolute top-2 right-2" (click)="boards.refreshChannels()">Retry loading channels</button>
+        }
       } @else {
-        @if (boards.channelLoadState() !== 'loading') {
-          <button hlmSidebarTrigger type="button" class="home-empty-sidebar-trigger" srOnlyText="Toggle channel sidebar"></button>
-        }
-        @switch (boards.channelLoadState()) {
-          @case ('loading') {
-            <app-skeleton-layout layout="conversation" label="Loading message boards">
-              <button skeletonLeadingAction hlmSidebarTrigger type="button" srOnlyText="Toggle channel sidebar"></button>
-            </app-skeleton-layout>
-          }
-          @case ('unavailable') {
-            <div hlmEmpty class="home-empty-state">
-              <p role="status">Waiting for the channel list…</p>
-            </div>
-          }
-          @default {
-            <div hlmEmpty class="home-empty-state" role="status">
-              <div hlmEmptyHeader>
-                @if (boards.communityChannels().length > 0) {
-                <h2 hlmEmptyTitle>Select a message board</h2>
-                <p hlmEmptyDescription>Choose a channel from the sidebar.</p>
-                } @else {
-                <h2 hlmEmptyTitle>No message boards available</h2>
-                <p hlmEmptyDescription>
-                  Create a message board to give your community a place to talk.
-                </p>
-                }
-              </div>
-            </div>
-          }
-        }
+        <button hlmSidebarTrigger type="button" class="home-empty-sidebar-trigger" srOnlyText="Toggle channel sidebar"></button>
+        <div hlmEmpty class="home-empty-state" role="status">
+          <div hlmEmptyHeader>
+            @if (boards.communityChannels().length > 0) {
+              <h2 hlmEmptyTitle>Select a message board</h2>
+              <p hlmEmptyDescription>Choose a channel from the sidebar.</p>
+            } @else {
+              <h2 hlmEmptyTitle>No message boards available</h2>
+              <p hlmEmptyDescription>
+                Create a message board to give your community a place to talk.
+              </p>
+            }
+          </div>
+        </div>
       }
     </section>
   </section>

@@ -438,7 +438,7 @@ describe('MessageBoards', () => {
     expect(presentation.feedQueries).toEqual([]);
   });
 
-  it('drops prior channel rows and shows unavailable when a refresh fails', async () => {
+  it('shows the conversation skeleton when a channel refresh fails', async () => {
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('announcements');
@@ -449,7 +449,10 @@ describe('MessageBoards', () => {
 
     expect(fixture.componentInstance.boards.boardChannels()).toEqual([]);
     expect(fixture.componentInstance.boards.channelLoadState()).toBe('unavailable');
-    expect(fixture.nativeElement.textContent).toContain('Waiting for the channel list');
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('app-skeleton-layout[layout="conversation"]')).not.toBeNull();
+    expect(root.textContent).not.toContain('Waiting for the channel list');
+    expect(root.querySelector('.home-empty-sidebar-trigger')).toBeNull();
   });
 
   it.each(['committed', 'rejected'] as const)('keeps Send focused through refreshes and submits through the native client: %s', async outcome => {

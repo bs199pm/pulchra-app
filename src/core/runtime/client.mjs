@@ -124,7 +124,7 @@ export async function updateCommunityPresence({generation,channelID,presence}) {
     options.signal.throwIfAborted();
     const receipt=await host.signals.publish({scopeId:identityId,kind:'presence',active:presence!=='offline',...(presence==='offline'?{}:{presence})},options);
     options.signal.throwIfAborted();
-    presenceAudience={identityId,presence,until:presence==='offline'?Infinity:Number(receipt.expiresAt)*1000};
+    presenceAudience={identityId,presence,until:presence==='offline'?Infinity:Number(receipt.expiresAt)*1000-8000};
   }
   const scopeId=presence==='offline'?null:channelID;
   if(viewingLease && viewingLease.scopeId!==scopeId){
@@ -136,7 +136,15 @@ export async function updateCommunityPresence({generation,channelID,presence}) {
     }
   }
   if(scopeId && (!viewingLease || Date.now()>=viewingLease.renewAt)){
-    const receipt=await host.signals.publish({scopeId,kind:'viewing',active:true},options);
+    let receipt;
+    try {receipt=await host.signals.publish({scopeId,kind:'viewing',active:true},options);}
+    catch(error){
+      options.signal.throwIfAborted();
+      // A pending channel key must not postpone the account's next renewal.
+      if(error?.status!==403 && error?.status!==503)throw error;
+      console.warn('Channel viewing unavailable',error.status);
+      return Math.min(presenceAudience.until,Date.now()+10000);
+    }
     options.signal.throwIfAborted();
     const expiresAt=Number(receipt.expiresAt)*1000;
     viewingLease={scopeId,expiresAt,renewAt:expiresAt-8000};

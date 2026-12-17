@@ -69,6 +69,17 @@ describe('central community catalog pending counts',()=>{
    const [card]=await TestBed.inject(PROTOTYPE_CLIENT).listCommunities();
    expect(card).toMatchObject({network_id:scope,community_name:'Community',admission_state:'active',active:true,member_count:null,unread_count:null});
  });
+ it('keeps the selected community usable after a kick when only appearance is rejected',async()=>{
+   const client=TestBed.inject(PROTOTYPE_CLIENT);
+   appearance.mockRejectedValue({status:403});
+   const [profile,rows]=await Promise.all([client.profileState(),client.listCommunities()]);
+   expect(profile).toMatchObject({network_id:scope,community_name:'Community'});
+   expect(rows[0]).toMatchObject({active:true,admission_state:'active',member_count:2});
+   expect(rows[0].can_edit_branding).toBeFalsy();
+   summary.mockRejectedValue({status:403});
+   await expect(client.listCommunities()).rejects.toMatchObject({status:403});
+   await expect(client.profileState()).rejects.toMatchObject({status:403});
+ });
  it('uses the real count when history catches up',async()=>{
    const client=TestBed.inject(PROTOTYPE_CLIENT);expect((await client.listCommunities())[0].unread_count).toBeNull();
    summary.mockResolvedValue({...pending,unreadState:'available',unreadCount:4});
