@@ -137,10 +137,8 @@
           <div>
             <label hlmFieldLabel for="share-error-reports">Share error reports</label>
             <p hlmFieldDescription id="error-report-details">
-              Help diagnose problems by sending the app and host versions, operating system, affected feature and error type
-              to your selected server. Reports exclude messages, account identifiers and raw logs.
+              Share anonymous error reports to help improve Pulchra. Includes version, OS, and error details.
             </p>
-            <p hlmFieldDescription>Off by default. This setting applies to this server on this device. The server can see your IP address when you connect.</p>
             @if (reportingError()) { <p role="alert">{{ reportingError() }}</p> }
           </div>
           <hlm-switch inputId="share-error-reports" [checked]="reportErrors()"

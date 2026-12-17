@@ -8,6 +8,7 @@ import {AccountPresenceService} from '@core/services/account-presence.service';
 import {BlockService} from '@core/services/block.service';
 import {provideFixtureAuthenticationClient} from '@core/services/authentication-client';
 import { TestBed } from '@angular/core/testing';
+import {RouterTestingHarness} from '@angular/router/testing';
 import {Component, inject, signal} from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
@@ -731,6 +732,30 @@ describe('CommunityHub', () => {
     expect(root.querySelector('.community-load-state')).toBeNull();
     expect(root.textContent).not.toContain('Checking this computer');
     expect(TestBed.inject(PrototypeCoordinator).error()).toBeNull();
+  });
+
+  it('returns from community creation without cancelling a remote setup or losing the selected community', async () => {
+    fake.profile={...fake.profile,state:'ready',community_name:'Friends',network_id:'network_public-test'};
+    fake.communities=[{community_id:'community_friends',community_name:'Friends',description:'',created_at_unix_ms:Date.UTC(2026,8,1),
+      has_avatar:false,has_banner:false,active:true,member_count:1,admission_state:'active',unread_count:0}];
+    vi.spyOn(fake,'beginAddCommunity').mockResolvedValue(fake.profile);
+    const cancel=vi.spyOn(fake,'cancelSetup').mockRejectedValue({code:'integration_missing'});
+    const create=vi.spyOn(fake,'createLocalCommunity');
+    const harness=await RouterTestingHarness.create('/community-hub');
+    await harness.fixture.whenStable();
+    findButton(harness.routeNativeElement!, 'Create community').click();
+    await harness.fixture.whenStable();
+    const coordinator=TestBed.inject(PrototypeCoordinator);
+    coordinator.setupModel.update(model=>({...model,displayName:'Unfinished',description:'Draft',visibility:'public'}));
+    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[aria-label="Back to Community Hub"]')!.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/community-hub');
+    expect(coordinator.error()).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(coordinator.setupModel()).toMatchObject({displayName:'',description:'',visibility:'private'});
+    expect(coordinator.activeCommunity()?.community_id).toBe('community_friends');
+    expect(harness.routeNativeElement!.textContent).toContain('Friends');
   });
 
   it('opens community creation from the signed-in hub', async () => {

@@ -33,7 +33,13 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,onStarted=()=>
  const match=/^(127\.0\.0\.1|\[::1\]):([0-9]+)$/.exec(cfg.bind);
  if(!match||Number(match[2])<1||Number(match[2])>65535)throw Error('A fixed literal-loopback host port is required for reuse.');
  const endpoint='http://'+cfg.bind;
- const probe=async token=>{const client=connectCentralHost({endpoint,token});try{await client.account.status({signal:AbortSignal.timeout(2000)});}finally{client.disconnect();}};
+ // Authenticate the loopback connection without opening the account vault.
+ // server.status reads the host's in-memory configuration, even when offline.
+ const probe=async token=>{
+  const client=connectCentralHost({endpoint,token});
+  try{await client.server.status({signal:AbortSignal.timeout(2000)});}
+  finally{client.disconnect();}
+ };
  let saved,reusableToken;
  try{saved=JSON.parse(await readFile(stateFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw Error('Invalid protected host bootstrap record.');}
  if(saved){

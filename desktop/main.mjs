@@ -394,8 +394,8 @@ else {
   }).catch(async error=>{
     log.error('startup_failed',error);await log.close();console.error('Desktop startup failed:',error);
     if(!backgroundHost)dialog.showErrorBox('Pulchra could not start',
-      error?.cause?.cause?.code==='ECONNREFUSED'
-        ? `Pulchra could not start or reach its host at ${hostOrigin}. Check the host installation and try opening Pulchra Desktop again.`
+      ['transport','unavailable'].includes(error.code) || error?.cause?.cause?.code==='ECONNREFUSED'
+        ? 'Pulchra couldn’t connect to its local service. Please reopen Pulchra.'
         : `Desktop startup failed: ${error.message}\n\nDetails: ${path.join(app.getPath('userData'),'debug.log')}`);
     app.exit(1);
   });
