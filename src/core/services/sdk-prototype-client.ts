@@ -532,13 +532,13 @@ export class SdkPrototypeClient implements PrototypeClient {
   async listJoinRequests(loadCatalog: () => Promise<readonly CommunitySummary[]> = () => this.listCommunities()): Promise<CommunityJoinRequest[]> {
     const epoch=accountTransition;
     const items=(await this.outgoingInvitations()).filter(item=>!['rejected','withdrawn'].includes(item.observedStatus));
-    // Key possession alone is not a usable community. Reuse the catalog's
-    // verified metadata/summary checks before retiring its pending card.
+    // Completed invitations survive a kick. Only keep a ready invitation
+    // visible while its current membership is still being set up.
     const communities=items.some(item=>item.observedStatus==='admitted'&&item.keyStatus==='ready')
       ?await loadCatalog():[];
     if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');
-    return items.filter(item=>!(item.observedStatus==='admitted'&&item.keyStatus==='ready'
-      &&communities.some(row=>row.community_id===item.scopeId&&row.admission_state==='active')))
+    return items.filter(item=>item.observedStatus!=='admitted'||item.keyStatus!=='ready'
+      ||communities.some(row=>row.community_id===item.scopeId&&row.admission_state!=='active'))
       .map(item=>({request_id:item.requestId,state:this.pendingInvitationState(item)}));
   }
 

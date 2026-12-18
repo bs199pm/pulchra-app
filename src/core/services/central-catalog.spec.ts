@@ -10,7 +10,9 @@ describe('central community catalog adapter',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:unknown)=>{
    const route=new URL(String(url)).pathname;
    const data=route==='/v1/community-selection'?{scopeId:scope}:route==='/v1/communities'?{communities:[{scopeId:scope,kind:'community',name:'Existing card',description:'Existing description',createdAtUnixMs:1234,visibility:'private',ownerIdentity:'pid_'+'a'.repeat(52),status:'accepted',revision:'1',keyEpoch:'1'}]}:
-    route===`/v1/communities/${scope}/summary`?{scopeId:scope,memberCount:2,brandingState:'available',hasAvatar:false,hasBanner:false,brandingRevision:'0',unreadState:'available',unreadCount}:null;
+    route===`/v1/communities/${scope}/summary`?{scopeId:scope,memberCount:2,brandingState:'available',hasAvatar:false,hasBanner:false,brandingRevision:'0',unreadState:'available',unreadCount}:
+    route===`/v1/communities/${scope}/appearance`?{scopeId:scope,revision:'1',brandingRevision:'0',canManage:false,
+      details:{name:'Existing card',description:'Existing description',themeColor:'#112233',avatarFileId:null,bannerFileId:null}}:null;
    if(!data)throw Error('Unexpected route '+route);
    return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
   }));
@@ -43,7 +45,7 @@ describe('central community catalog adapter',()=>{
   Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
   vi.stubGlobal('fetch',vi.fn(async(url:unknown,init?:RequestInit)=>{
    expect(new URL(String(url)).pathname).toBe('/v1/invites/outgoing');
-   expect(JSON.parse(String(init?.body))).toEqual({limit:1});
+   expect(JSON.parse(String(init?.body))).toEqual({limit:8});
    return new Response(JSON.stringify({items:pending?[{requestId:'a'.repeat(32),scopeId:scope,observedStatus:'pending_approval'}]:[],next:null}),{headers:{'Content-Type':'application/json'}});
   }));
   TestBed.configureTestingModule({providers:provideSdkPrototypeClient()});

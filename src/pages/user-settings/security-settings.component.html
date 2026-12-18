@@ -108,7 +108,7 @@
   <section class="security-row" aria-labelledby="security-delete-label">
     <div class="security-copy">
       <h3 id="security-delete-label">Delete account</h3>
-      <p hlmFieldDescription>Remove this account and all its local data from this device.</p>
+      <p hlmFieldDescription>Permanently delete your account from the server and remove its data from this device.</p>
     </div>
     <button hlmBtn variant="destructive" type="button" [disabled]="busy()" (click)="edit('delete-account')">Delete account</button>
   </section>
@@ -118,8 +118,8 @@
   (stateChanged)="$event === 'closed' && closeVerification()" autoFocus="#verification-password">
   <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!busy()">
     <hlm-dialog-header>
-      <h2 hlmDialogTitle>{{ verifying() === 'delete-account' ? 'Remove account from this device?' : 'Verify your identity' }}</h2>
-      <p hlmDialogDescription>{{ verifying() === 'delete-account' ? 'This permanently deletes your local data and sign-in credentials. Your account on the server stays active. Make sure you can sign in elsewhere before continuing.' : verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
+      <h2 hlmDialogTitle>{{ verifying() === 'delete-account' ? 'Permanently delete your account?' : 'Verify your identity' }}</h2>
+      <p hlmDialogDescription>{{ verifying() === 'delete-account' ? 'You will leave all communities and lose access on every device. Communities you own pass to the highest-ranked human member, with ties going to the longest-standing member. Communities with no eligible successor will close. These changes cannot be undone.' : verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
     </hlm-dialog-header>
     <form class="grid gap-4" (submit)="verify($event)">
       <fieldset class="grid gap-4" [disabled]="busy()">
@@ -144,7 +144,7 @@
       <hlm-dialog-footer>
         <button hlmBtn variant="outline" type="button" (click)="closeVerification()" [disabled]="busy()">Cancel</button>
         @if (verifying() === 'delete-account') {
-          <button hlmBtn variant="destructive" type="submit" [disabled]="!canVerify()">{{ busy() ? 'Removing…' : 'Remove from this device' }}</button>
+          <button hlmBtn variant="destructive" type="submit" [disabled]="!canVerify()">{{ busy() ? 'Deleting…' : 'Delete account' }}</button>
         } @else {
           <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : verifying() === 'focus-lock' ? 'Verify and save' : 'Verify and continue' }}</button>
         }

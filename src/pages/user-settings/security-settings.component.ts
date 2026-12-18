@@ -80,7 +80,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     this.busy.set(true); this.verificationError.set('');
     try {
       if (action === 'delete-account') {
-        await this.security.deleteLocalAccount(password, this.status()?.mfa_enabled ? code : null);
+        await this.security.deleteAccount(password, this.status()?.mfa_enabled ? code : null);
         this.fields.set(emptyFields());
         this.verifying.set(null);
         window.location.assign('/login');
@@ -101,9 +101,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     } catch (error) {
       const rejected=error instanceof Error && 'code' in error && error.code==='rejected';
       if (action === 'delete-account' && !rejected) {
-        this.verificationError.set(error instanceof Error && 'code' in error && error.code === 'update_required'
-          ? 'Update Pulchra to remove this account from your device.'
-          : 'Pulchra could not confirm removal. Check whether the account is still on this device.');
+        this.verificationError.set('Pulchra could not confirm account deletion. Some community changes may already have taken effect. Check your connection and try again.');
         return;
       }
       this.verificationError.set(action==='focus-lock' && !rejected ? 'The lock setting could not be saved. Please try again.'

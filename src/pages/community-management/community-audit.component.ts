@@ -28,6 +28,7 @@ import {CommunityManagementContext} from './community-management-context';
 import {AuditCategory, AuditFilter, AuditPage, AuditRow, AuditSort, CommunityAuditClient} from '@core/services/community-audit-client';
 
 const AUDIT_SUBJECTS: Record<string, {label: string; icon: string}> = {
+  member: {label: 'Member', icon: 'lucideUserMinus'},
   bot: {label: 'Bot', icon: 'lucideShield'},
   channel: {label: 'Message board', icon: 'lucideHash'},
   category: {label: 'Channel group', icon: 'lucideFolder'},
@@ -38,6 +39,7 @@ const AUDIT_SUBJECTS: Record<string, {label: string; icon: string}> = {
   policy: {label: 'Policy', icon: 'lucideSettings'},
 };
 const AUDIT_ACTIONS: Record<string, {label: string; icon: string; tone: string}> = {
+  leave: {label: 'Left community', icon: 'lucideUserMinus', tone: 'removed'},
   install: {label: 'Approved', icon: 'lucideUserPlus', tone: 'created'},
   install_member: {label: 'Approved', icon: 'lucideUserPlus', tone: 'created'},
   revoke: {label: 'Revoked', icon: 'lucideUserMinus', tone: 'removed'},

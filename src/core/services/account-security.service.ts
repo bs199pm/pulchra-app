@@ -1,3 +1,4 @@
+import {deleteAccount} from './delete-account';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {Injectable, inject, signal} from '@angular/core';
 import {reportError} from './report-error';
@@ -65,16 +66,10 @@ export class AccountSecurityService {
     return this.call('account.security_update', {authorization, change}, true);
   }
   async confirm(code: string): Promise<void> { await this.call('account.security_confirm', {code}); }
-  async deleteLocalAccount(passphrase: string, code: string | null): Promise<void> {
+  async deleteAccount(passphrase: string, code: string | null): Promise<void> {
     const username = this.account;
     if (!username) throw new AuthenticationBoundaryError();
-    const account = this.hostAccount();
-    const remove = 'removeLocal' in account && account.removeLocal;
-    if (typeof remove !== 'function') throw Object.assign(new Error('Update required'), {code: 'update_required'});
-    const value = await this.observeAccount(() => remove({username, passphrase, code}));
-    if (!value || typeof value !== 'object' || !('status' in value) || value.status !== 'local_account_removed') {
-      throw new AuthenticationBoundaryError();
-    }
+    await this.observeAccount(() => deleteAccount(centralHost(), {username, passphrase, code}));
   }
   async cancel(): Promise<void> { await this.call('account.security_cancel', {}); }
 

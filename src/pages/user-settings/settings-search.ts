@@ -33,7 +33,7 @@ export const SETTINGS_SEARCH: readonly SettingResult[] = [
   {tab:'security', label:'Password', selector:'[aria-labelledby="security-password-label"]', keywords:'change sign in'},
   {tab:'security', label:'Multi-factor authentication', selector:'[aria-labelledby="security-mfa-label"]', keywords:'mfa 2fa authenticator code'},
   {tab:'security', label:'Lock when app loses focus', selector:'label[for="lock-on-blur"]', keywords:'switch away focus unlock pin windows hello'},
-  {tab:'security', label:'Delete account', selector:'[aria-labelledby="security-delete-label"]', keywords:'remove local device data erase'},
+  {tab:'security', label:'Delete account', selector:'[aria-labelledby="security-delete-label"]', keywords:'remove server community local device data erase'},
   {tab:'content-warnings', label:'Disable all NSFW warnings', selector:'label[for="settings-nsfw-disable-all"]', keywords:'sensitive content'},
   {tab:'content-warnings', label:'Channel exceptions', selector:'#warning-exceptions-heading', keywords:'nsfw content warnings'},
 ];

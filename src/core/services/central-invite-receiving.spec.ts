@@ -32,7 +32,7 @@ describe('central invitation receiving adapter',()=>{
   const item={requestId,scopeId:scope,observedStatus:'admitted',keyStatus:'pending_client_grant',preview:details};
   host.invite.outgoing.mockResolvedValue({items:[item],next:null});
   host.invite.refresh.mockImplementation(async()=>{host.invite.outgoing.mockResolvedValue({items:[{...item,keyStatus:'ready'}],next:null});return {scopeId:scope,status:'admitted',keyStatus:'ready'};});
-  const catalog=vi.spyOn(client,'listCommunities').mockResolvedValue([]);
+  const catalog=vi.spyOn(client,'listCommunities').mockResolvedValue([{community_id:scope,network_id:scope,community_name:'Encrypted community',description:'Waiting for keys',created_at_unix_ms:null,has_avatar:false,has_banner:false,member_count:null,unread_count:null,admission_state:'syncing',active:false}]);
   expect((await client.pollAutomaticSetup()).phase).toBe('waiting_for_approval');
   expect(host.invite.refresh).toHaveBeenCalledExactlyOnceWith(requestId);
   catalog.mockRejectedValueOnce(Error('metadata unavailable'));
@@ -41,6 +41,16 @@ describe('central invitation receiving adapter',()=>{
   expect(await client.listJoinRequests()).toEqual([]);
   expect((await client.pollAutomaticSetup()).phase).toBe('unavailable');
   expect(host.invite.refresh).toHaveBeenCalledTimes(1);
+ });
+ it('does not revive a completed invitation after a kick or hide a new request for the same community',async()=>{
+  const {host,client}=setup();
+  const completed={requestId:'a'.repeat(32),scopeId:scope,observedStatus:'admitted',keyStatus:'ready',preview:details};
+  const catalog=async()=>[];
+  host.invite.outgoing.mockResolvedValue({items:[completed],next:null});
+  expect(await client.listJoinRequests(catalog)).toEqual([]);
+  const fresh={...completed,requestId:'b'.repeat(32),observedStatus:'pending_approval',keyStatus:'pending_client_grant'};
+  host.invite.outgoing.mockResolvedValue({items:[completed,fresh],next:null});
+  expect((await client.listJoinRequests(catalog)).map(row=>row.request_id)).toEqual([fresh.requestId]);
  });
  it('does not turn a failed decision read into rejection or admission',async()=>{
   const {host,client}=setup(),item={requestId:'a'.repeat(32),scopeId:scope,observedStatus:'pending_approval',preview:details};

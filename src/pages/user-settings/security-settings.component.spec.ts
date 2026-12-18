@@ -3,21 +3,22 @@ import {AccountSecurityService} from '@core/services/account-security.service';
 import {LOCAL_HOST_ACCOUNT, OBSERVE_ACCOUNT_TRANSITION, PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
 import {SecuritySettingsComponent} from './security-settings.component';
 
-it('requires explicit confirmation and MFA before removing only the signed-in local account', async () => {
+it('requires explicit confirmation and MFA before deleting the signed-in server account', async () => {
   const calls: unknown[] = [];
   const account = {
     security: async () => ({mfa_enabled:true, windows_hello:false, pin:false, lock_on_blur:true}),
-    removeLocal: async (input: unknown) => {
-      calls.push(input);
-      throw Object.assign(new Error('Rejected'), {code:'rejected'});
-    },
   };
   TestBed.configureTestingModule({providers: [
     {provide:LOCAL_HOST_ACCOUNT, useValue:() => account},
     {provide:OBSERVE_ACCOUNT_TRANSITION, useValue:(operation: () => Promise<unknown>) => operation()},
     {provide:PULCHRA_AUTHENTICATION_CLIENT, useValue:{windowsHelloAvailability:async () => ({kind:'unavailable'})}},
   ]});
-  TestBed.inject(AccountSecurityService).setAccount('test_local');
+  const service = TestBed.inject(AccountSecurityService);
+  service.setAccount('test_local');
+  vi.spyOn(service, 'deleteAccount').mockImplementation(async (password, code) => {
+    calls.push({password, code});
+    throw Object.assign(new Error('Rejected'), {code:'rejected'});
+  });
   const fixture = TestBed.createComponent(SecuritySettingsComponent);
   fixture.detectChanges();
   await fixture.whenStable();
@@ -38,7 +39,7 @@ it('requires explicit confirmation and MFA before removing only the signed-in lo
   expect(calls).toEqual([]);
   component.fields.update(fields => ({...fields, code:'123456'}));
   await component.verify(new Event('submit'));
-  expect(calls).toEqual([{username:'test_local', passphrase:'password', code:'123456'}]);
+  expect(calls).toEqual([{password:'password', code:'123456'}]);
   expect(component.verificationError()).toContain('Check your password');
   expect(component.fields().password).toBe('');
   expect(component.fields().code).toBe('');
