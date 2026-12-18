@@ -19,7 +19,8 @@ export function firstLaunch(paths, argv) {
         return false;
     if (!paths.mac)
         return paths.source !== paths.target;
-    return path.basename(paths.source) === 'Pulchra Setup.app' || paths.source.includes('/AppTranslocation/');
+    // The DMG names the installer explicitly. macOS may translocate either bundle.
+    return path.basename(paths.source) === 'Pulchra Setup.app';
 }
 export async function packageManaged(paths) {
     return !paths.mac && paths.source === paths.target && await exists('/usr/lib/pulchra-desktop/version') && await exists(path.join(path.dirname(paths.target), 'seed-version'));

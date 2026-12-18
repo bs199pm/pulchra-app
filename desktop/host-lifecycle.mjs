@@ -2,11 +2,20 @@ import {spawn} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {readFile,writeFile,rename,mkdir,realpath} from 'node:fs/promises';
 import path from 'node:path';
+import {homedir} from 'node:os';
 import {connectCentralHost} from '@pulchra/standard-library/central';
 
 // Electron's single-instance lock owns cross-process serialization. Never expose
 // this module or safeStorage to untrusted renderer frames.
 const pending=new Map();
+// Gatekeeper may give the installed bundle a new mount on each launch.
+export function sameMacHost(previous,current) {
+ const suffix='/Pulchra Desktop.app/Contents/Resources/host/pulchra-host-v2';
+ const translocated=file=>typeof file==='string' && file.endsWith(suffix)
+   && /\/AppTranslocation\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\/d$/i.test(file.slice(0,-suffix.length));
+ const installed=file=>file==='/Applications'+suffix || file===homedir()+'/Applications'+suffix;
+ return translocated(previous) ? translocated(current)||installed(current) : installed(previous)&&translocated(current);
+}
 export function ensureHost(options) {
  const key=path.resolve(options.stateFile);
  if(!pending.has(key))pending.set(key,ensure(options).finally(()=>pending.delete(key)));
@@ -43,7 +52,8 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,onStarted=()=>
  let saved,reusableToken;
  try{saved=JSON.parse(await readFile(stateFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw Error('Invalid protected host bootstrap record.');}
  if(saved){
-  if(saved.version!==1||saved.binary!==binaryIdentity||!/^[0-9a-f]{64}$/.test(saved.sha256??'')||saved.config!==config||saved.configHash!==configHash||saved.endpoint!==endpoint||!Number.isSafeInteger(saved.pid)||saved.pid<1)throw Error('Host bootstrap identity/configuration mismatch.');
+  const sameBinary=saved.binary===binaryIdentity || (process.platform==='darwin' && sameMacHost(saved.binary,binaryIdentity));
+  if(saved.version!==1||!sameBinary||!/^[0-9a-f]{64}$/.test(saved.sha256??'')||saved.config!==config||saved.configHash!==configHash||saved.endpoint!==endpoint||!Number.isSafeInteger(saved.pid)||saved.pid<1)throw Error('Host bootstrap identity/configuration mismatch.');
   if(saved.sha256!==sha256){
    if(alive(saved.pid))throw Error('A process still has the previous host PID. Restart the computer to finish the desktop update.');
    // The installed executable was verified above. A new process gets a fresh
