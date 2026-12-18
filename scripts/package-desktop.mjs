@@ -2,7 +2,8 @@ import {execFileSync} from 'node:child_process';
 import {cp,mkdir,readFile,writeFile,rm,realpath,lstat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Arch,build,Platform} from 'electron-builder';
+import {Arch,Platform} from 'electron-builder';
+import {buildDesktop} from './nsis-build.mjs';
 import {build as bundle} from 'esbuild';
 import {generatedPath,removeGenerated,verifyDesktopMedia,verifyDesktopUi,versionPattern} from './release-files.mjs';
 import {stageHostFiles} from '@pulchra/standard-library/host-files';
@@ -39,7 +40,7 @@ await bundle({entryPoints:[path.join(root,'desktop/link-preview.mjs')],outfile:p
 await writeFile(path.join(stage,'package.json'),JSON.stringify({name:'pulchra-desktop',version,private:true,
   description:'Pulchra Desktop',author:'Pulchra Project',type:'module',main:'desktop/entry.mjs'},null,2));
 let installerAppDirectory;
-await build({effectiveOptionComputed:async()=>{
+await buildDesktop({effectiveOptionComputed:async()=>{
   await prepareInstallerScript(path.join(root,'.package-work','installer'),installerAppDirectory,version);
   return false;
 },targets:platform.createTarget(process.argv.includes('--dir')?'dir':'nsis',arch),projectDir:stage,publish:'never',
