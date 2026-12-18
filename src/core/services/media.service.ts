@@ -2,6 +2,7 @@ import {ACCEPTED_IMAGE_MIME_TYPES, needsImagePreparation, prepareImageInput} fro
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {CentralHostError} from '@pulchra/standard-library/central';
+import {encodePostVideo, VideoTooLarge} from './posts/post-video';
 import {reportError} from './report-error';
 import {ProtocolMediaTransferService, protocolMediaUrl} from './protocol-media-transfer.service';
 import {
@@ -39,7 +40,9 @@ export const VOICE_MESSAGE_MIME_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4']
 const DISPLAYABLE_MEDIA_MIME_TYPES = [...ACCEPTED_MEDIA_MIME_TYPES, ...VOICE_MESSAGE_MIME_TYPES] as const;
 
 export const MAX_MEDIA_FILE_SIZE_BYTES = 100 * 1024 * 1024;
-export const MAX_VIDEO_SOURCE_SIZE_BYTES = 500 * 1024 * 1024;
+// The native fallback buffers its entire input. WebCodecs reads the source in slices.
+const MAX_NATIVE_VIDEO_BYTES = 500 * 1024 * 1024;
+
 export const MEDIA_UPLOAD_EVENT_TIMEOUT_MILLISECONDS = 15 * 60 * 1000;
 const MEDIA_NOT_FOUND_CACHE_MILLISECONDS = 30 * 1000;
 const MEDIA_ASSET_BATCH_WINDOW_MILLISECONDS = 10;
@@ -173,6 +176,10 @@ export class MediaService implements OnDestroy {
     const session = this.apiService.sessionToken(), host = centralHost();
     const current = () => { signal?.throwIfAborted(); if (session !== this.apiService.sessionToken()) throw Error('The upload account session changed.'); };
     current();
+    if (file.type.startsWith('video/') && file.size > MAX_NATIVE_VIDEO_BYTES) {
+      file = await this.prepareVideoUpload(file, undefined, signal);
+      current();
+    }
     this.toMediaFileSizeBytes(file.size, file.type);
     if (!file.size) throw Error('The selected file is empty.');
     if (needsImagePreparation(file)) { file = await this.prepareUploadFile(file); current(); }
@@ -242,7 +249,19 @@ export class MediaService implements OnDestroy {
   private readonly transfer = inject(ProtocolMediaTransferService);
   private preparedImages = new WeakMap<File, Promise<File>>();
 
+  async prepareVideoUpload(file: File, progress?: (percent: number) => void, signal?: AbortSignal): Promise<File> {
+    try {
+      return await encodePostVideo(file, MAX_MEDIA_FILE_SIZE_BYTES, undefined, progress, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error instanceof VideoTooLarge) throw error;
+      if (file.size <= MAX_NATIVE_VIDEO_BYTES) return file;
+      throw new Error('Could not compress this video on this device. Try exporting it as an H.264 MP4.', {cause: error});
+    }
+  }
+
   prepareUploadFile(file: File): Promise<File> {
+    if (file.type.startsWith('video/') && file.size > MAX_NATIVE_VIDEO_BYTES) return this.prepareVideoUpload(file);
     if (!needsImagePreparation(file)) return Promise.resolve(file);
     const existing = this.preparedImages.get(file);
     if (existing) return existing;
@@ -1324,10 +1343,10 @@ export class MediaService implements OnDestroy {
       throw new Error('Media file size must be a non-negative integer.');
     }
     const video = mimeType.startsWith('video/');
-    const maximum = video ? MAX_VIDEO_SOURCE_SIZE_BYTES : MAX_MEDIA_FILE_SIZE_BYTES;
+    const maximum = video ? MAX_NATIVE_VIDEO_BYTES : MAX_MEDIA_FILE_SIZE_BYTES;
     if (value > maximum) {
       throw new Error(video
-        ? 'Videos must be 500 MB or smaller before compression.'
+        ? 'Video must be compressed before native staging.'
         : 'Media files must be 100 MB or smaller.');
     }
     return value;

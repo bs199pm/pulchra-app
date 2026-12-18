@@ -5,8 +5,8 @@ import {postRequestId} from './post-request-id';
 import {forEachPostMedia} from './post-media-batch';
 import { inject, Injectable } from '@angular/core';
 import { ApiService } from '../api.service';
-import { MAX_MEDIA_FILE_SIZE_BYTES, MAX_VIDEO_SOURCE_SIZE_BYTES, MediaService, type MediaAsset } from '../media.service';
-import {encodePostVideo, VideoTooLarge} from './post-video';
+import { MAX_MEDIA_FILE_SIZE_BYTES, MediaService, type MediaAsset } from '../media.service';
+import {VideoTooLarge} from './post-video';
 
 import type { PostAudience } from './post.service';
 
@@ -156,19 +156,16 @@ export class PostDraftService {
       const original = new File([item.blob], item.name, {type: item.type});
       mediaProgress?.(item.id, 'Preparing media…');
       let file = needsImagePreparation(original) ? await this.media.prepareUploadFile(original) : original;
-      if (original.type.startsWith('video/') && original.size <= MAX_VIDEO_SOURCE_SIZE_BYTES &&
+      if (original.type.startsWith('video/') &&
           (original.size > MAX_MEDIA_FILE_SIZE_BYTES || original.type === 'video/quicktime')) {
         try {
-          file = await encodePostVideo(original, MAX_MEDIA_FILE_SIZE_BYTES, undefined,
+          file = await this.media.prepareVideoUpload(original,
             percent => mediaProgress?.(item.id, `Compressing video · ${percent}%`));
         } catch (error) {
-          if (error instanceof VideoTooLarge) {
-            this.oversized.add(item.blob);
-            throw error;
-          }
-          // The native host can still normalize codecs unavailable to WebCodecs.
-          this.requireSession(session);
+          if (error instanceof VideoTooLarge) this.oversized.add(item.blob);
+          throw error;
         }
+        this.requireSession(session);
       }
       const bytes = file === original ? item.blob : file;
       const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));

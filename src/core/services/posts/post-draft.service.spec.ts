@@ -34,6 +34,24 @@ describe('Account-scoped profile uploads', () => {
       media: [{id: 'photo', name: 'photo.png', type: 'image/png', blob: Object.assign(new Blob(['photo'], {type: 'image/png'}),{arrayBuffer:async()=>new TextEncoder().encode('photo').buffer})}]};
   }
 
+  it('compresses a large MOV before hashing or staging the draft', async () => {
+    const {upload} = setup();
+    const name = 'IMG_2127.MOV', type = 'video/quicktime';
+    const blob = new Blob(['original'], {type});
+    const compressed = Object.assign(new File(['encoded'], 'IMG_2127.mp4', {type:'video/mp4'}), {
+      arrayBuffer: async () => new TextEncoder().encode('encoded').buffer,
+    });
+    vi.stubGlobal('File', class extends File {
+      override get size() { return 512 * 1024 * 1024; }
+    });
+    const encode = vi.fn().mockResolvedValue(compressed);
+    Object.assign(TestBed.inject(MediaService), {prepareVideoUpload: encode});
+    upload.mockResolvedValue('saved');
+    await TestBed.inject(PostDraftService).save({...draft(), media:[{id:'video', name, type, blob}]});
+    expect(encode).toHaveBeenCalledWith(expect.objectContaining({name, size:512*1024*1024}), expect.any(Function));
+    expect(upload.mock.calls[0][1]).toBe(compressed);
+  });
+
   it('prepares 20 photos concurrently and saves them in selection order', async () => {
     const {api, upload} = setup();
     const media = Array.from({length:20}, (_, i) => ({...draft().media[0], id:String(i), name:i+'.png'}));
