@@ -55,7 +55,8 @@ export class CreateCommunity implements OnInit {
 
   protected async backToHub(): Promise<void> {
     if (this.initializing() || this.prototype.busy() || this.ui.retainingCreationForm()) return;
-    await this.prototype.cancelSetup();
+    // Nothing is submitted until Create. Back only discards the local draft.
+    this.prototype.resetCommunityCreationDraft();
     await this.router.navigateByUrl('/community-hub');
   }
 

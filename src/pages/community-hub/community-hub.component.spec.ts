@@ -747,9 +747,11 @@ describe('CommunityHub', () => {
     await harness.fixture.whenStable();
     const coordinator=TestBed.inject(PrototypeCoordinator);
     coordinator.setupModel.update(model=>({...model,displayName:'Unfinished',description:'Draft',visibility:'public'}));
-    harness.routeNativeElement!.querySelector<HTMLButtonElement>('[aria-label="Back to Community Hub"]')!.click();
+    const back=harness.routeNativeElement!.querySelector<HTMLButtonElement>('[aria-label="Back to Community Hub"]')!;
+    await vi.waitFor(()=>expect(back.disabled).toBe(false));
+    back.click();
+    await vi.waitFor(()=>expect(TestBed.inject(Router).url).toBe('/community-hub'));
     await harness.fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe('/community-hub');
     expect(coordinator.error()).toBeNull();
     expect(cancel).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();

@@ -133,6 +133,10 @@
   background-repeat: no-repeat;
 }
 
+.profile-page > .profile-page-background {
+  top: var(--site-header-height, 2.5rem);
+}
+
 .profile-page-overlay {
   -webkit-backdrop-filter: saturate(0.9);
   backdrop-filter: saturate(0.9);

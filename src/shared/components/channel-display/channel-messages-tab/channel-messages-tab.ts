@@ -32,7 +32,7 @@ import type {
   UserMessageReplyActionClickEvent,
   UserMessageReplyClickEvent,
 } from '../../user-message/user-message-format-base';
-import { UsersTypingComponent } from '../../users-typing/users-typing';
+import { UsersTyping } from '../../users-typing/users-typing.component';
 import type { ChannelMessageDisplayItem } from '../channel-display.models';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -54,7 +54,7 @@ export type DirectMessageAcceptanceAction = 'accept' | 'ignore';
     MediaDisplayComponent,
     SendMessageComponent,
     UserMessageComponent,
-    UsersTypingComponent,
+    UsersTyping,
     HlmAlertImports,
     HlmButtonImports,
     HlmEmptyImports,

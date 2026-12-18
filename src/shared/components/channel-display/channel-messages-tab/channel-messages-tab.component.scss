@@ -34,13 +34,6 @@
   padding: 0 0.5rem 0.5rem;
 }
 
-.channel-typing-row {
-  // Reserve the avatar height and its top padding even while nobody is typing.
-  block-size: calc(22px + .25rem);
-  margin-inline: 1rem;
-  overflow: clip;
-}
-
 .channel-empty-state {
   display: flex;
   flex: 1 1 auto;

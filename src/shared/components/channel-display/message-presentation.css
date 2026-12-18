@@ -6,6 +6,13 @@
   overflow: hidden;
 }
 
+.channel-typing-row {
+  /* Reserve the avatar height and its top padding even while nobody is typing. */
+  block-size: calc(22px + .25rem);
+  margin-inline: 1rem;
+  overflow: clip;
+}
+
 .channel-message-content {
   display: flex;
   min-height: 100%;

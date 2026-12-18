@@ -6,13 +6,58 @@ import {UserService} from '@core/services/user.service';
 import {PresenceService} from '@core/services/presence.service';
 import {BlockService} from '@core/services/block.service';
 import {UsersTyping} from './users-typing.component';
+import {NO_ERRORS_SCHEMA} from '@angular/core';
+import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
+import {ChannelMessagesTabComponent} from '../channel-display/channel-messages-tab/channel-messages-tab';
+import {SendMessageComponent} from '../send-message/send-message';
+import {UserDisplayComponent} from '../user-display/user-display';
+import {MediaDisplayComponent} from '../media-display/media-display';
 
 describe('typing indicator presentation', () => {
+  it('shows the DM peer above the composer and hides their avatar when typing stops', async () => {
+    const peer = {userID: 'a'.repeat(64), username: 'alice', displayName: 'Alice', typingIndicator: 'venting',
+      profilePicture: {imageMediaID: 'alice-avatar'}};
+    const retain = vi.fn();
+    TestBed.configureTestingModule({providers: [
+      provideRouter([]),
+      {provide: CommunityProfileService, useValue: {retain}},
+      {provide: UserService, useValue: {getUserByID: () => peer, myUser: () => undefined}},
+      {provide: PresenceService, useValue: {}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    ]});
+    TestBed.overrideComponent(ChannelMessagesTabComponent, {
+      remove: {imports: [SendMessageComponent, NotificationSeenDirective]},
+      add: {schemas: [NO_ERRORS_SCHEMA]},
+    });
+    TestBed.overrideComponent(UserDisplayComponent, {
+      remove: {imports: [MediaDisplayComponent]},
+      add: {schemas: [NO_ERRORS_SCHEMA]},
+    });
+    const fixture = TestBed.createComponent(ChannelMessagesTabComponent);
+    fixture.componentRef.setInput('channel', {kind: 'dm'});
+    fixture.componentRef.setInput('typingUserIDs', [peer.userID]);
+    await fixture.whenStable();
+    const area = (fixture.nativeElement as HTMLElement).querySelector('.send-message-area')!;
+    const picture = area.querySelector('.typing-avatar pm-user-display media-display');
+    expect(picture).toHaveProperty('mediaID', peer.profilePicture.imageMediaID);
+    expect(picture).toHaveProperty('avatarOwner', peer.userID);
+    expect(picture).toHaveProperty('loadImmediately', true);
+    expect(area.querySelector('[role="status"]')?.textContent).toContain('Alice is venting…');
+    expect(retain).not.toHaveBeenCalled();
+    fixture.componentRef.setInput('typingUserIDs', []);
+    await fixture.whenStable();
+    expect(area.querySelector('.typing-avatar')).toBeNull();
+    expect(area.querySelector('.channel-typing-row + send-message')).not.toBeNull();
+    fixture.componentRef.setInput('anonymousTypingCount', 2);
+    await fixture.whenStable();
+    expect(area.textContent).toContain('2 anonymous users are typing');
+    expect(area.querySelector('.typing-avatar')).toBeNull();
+  });
   it('shows up to three overlapping avatars and names, then the several-people label', async () => {
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
       {provide: CommunityProfileService, useValue: {retain: () => vi.fn(), accountID: () => undefined}},
-      {provide: UserService, useValue: {}},
+      {provide: UserService, useValue: {myUser: () => undefined}},
       {provide: PresenceService, useValue: {}},
       {provide: BlockService, useValue: {}},
     ]});

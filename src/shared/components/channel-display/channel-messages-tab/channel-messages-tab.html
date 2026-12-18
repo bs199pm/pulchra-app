@@ -185,13 +185,11 @@
         </div>
       </div>
     } @else {
-      @if (typingUserIDs.length > 0 || anonymousTypingCount > 0) {
-        <users-typing
-          [userIDs]="typingUserIDs"
-          [anonymousCount]="anonymousTypingCount"
-          style="margin-left: 10px;"
-        ></users-typing>
-      }
+      <div class="channel-typing-row">
+        @if (typingUserIDs.length > 0 || anonymousTypingCount > 0) {
+          <users-typing [userIDs]="typingUserIDs" [anonymousCount]="anonymousTypingCount" />
+        }
+      </div>
       <send-message
         [channelID]="channelID"
         [messageDraft]="messageDraft"

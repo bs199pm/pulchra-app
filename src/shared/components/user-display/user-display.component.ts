@@ -20,7 +20,14 @@ export interface UserDisplayPreview extends UserDisplaySnapshot {
   imports: [AccountUserDisplay],
   templateUrl: './user-display.component.html',
   styles: `:host { display: block; min-width: 0; }
-    :host(.inline-user-mention-avatar) { display: inline-flex; width: 14px; height: 14px; margin-inline-end: .25rem; vertical-align: middle; }`,
+    :host(.inline-user-mention-avatar) {
+      display: inline-flex;
+      width: 14px;
+      height: 14px;
+      margin-inline-end: .25rem;
+      /* Center the 14px picture on the font's capital letters. */
+      vertical-align: calc(.5cap - 7px);
+    }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UserDisplay {
