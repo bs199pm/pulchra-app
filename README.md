@@ -8,9 +8,9 @@ The app for Pulchra, an experimental communication platform. It provides Windows
 
 | Platform | Architecture | Download |
 | :--- | :--- | :--- |
-| ![](docs/downloads/windows.png) **Windows** | Intel / AMD x64 | [Windows installer (.exe)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.57/Pulchra-Desktop-0.1.57-Windows-x64-Setup.exe) |
-| ![](docs/downloads/macos.png) **macOS** | Apple silicon | [Mac disk image (.dmg)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.57/Pulchra-Desktop-0.1.57-macOS-arm64.dmg) |
-| ![](docs/downloads/linux.png) **Linux** | Intel / AMD x64 | [AppImage](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.57/Pulchra-Desktop-0.1.57-Linux-x64.AppImage) · [Ubuntu, Debian or Mint (.deb)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.57/Pulchra-Desktop-0.1.57-Linux-x64.deb) |
+| ![](docs/downloads/windows.png) **Windows** | Intel / AMD x64 | [Windows installer (.exe)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.58/Pulchra-Desktop-0.1.58-Windows-x64-Setup.exe) |
+| ![](docs/downloads/macos.png) **macOS** | Apple silicon | [Mac disk image (.dmg)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.58/Pulchra-Desktop-0.1.58-macOS-arm64.dmg) |
+| ![](docs/downloads/linux.png) **Linux** | Intel / AMD x64 | [AppImage](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.58/Pulchra-Desktop-0.1.58-Linux-x64.AppImage) · [Ubuntu, Debian or Mint (.deb)](https://github.com/bs199pm/pulchra-app/releases/download/v0.1.58/Pulchra-Desktop-0.1.58-Linux-x64.deb) |
 
 [Latest release notes and checksums](https://github.com/bs199pm/pulchra-app/releases/latest)
 
