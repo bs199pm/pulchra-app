@@ -246,7 +246,7 @@ export class CommunityAdminClient {
       if(operation.cursor&&(!cursor||cursor[1]!==catalog.policy_revision))return {kind:'error',code:'conflict'};
       const canRemove=(BigInt(catalog.delegable_permissions)&(1n<<31n))!==0n;
       const [page,ownership,session]=await Promise.all([
-        this.host().community.members({scopeId:communityId,after:cursor?.[2]??'',includeRemoved:canRemove,details:true}),this.host().community.ownership(communityId),this.host().server.session()
+        this.host().community.members({scopeId:communityId,after:cursor?.[2]??'',includeRemoved:canRemove && filter.state !== 'active',details:true}),this.host().community.ownership(communityId),this.host().server.session()
       ]);
       if(epoch!==accountTransition||page.scopeId!==communityId||page.communityRevision!==catalog.policy_revision||ownership.revision!==catalog.policy_revision)return {kind:'error',code:'conflict'};
       const selected=filter.role_id?catalog.rows.find(row=>row.id===filter.role_id):null;

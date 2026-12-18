@@ -1,7 +1,48 @@
 import {TestBed} from '@angular/core/testing';
 import {AccountSecurityService} from '@core/services/account-security.service';
-import {PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
+import {LOCAL_HOST_ACCOUNT, OBSERVE_ACCOUNT_TRANSITION, PULCHRA_AUTHENTICATION_CLIENT} from '@core/services/authentication-client';
 import {SecuritySettingsComponent} from './security-settings.component';
+
+it('requires explicit confirmation and MFA before removing only the signed-in local account', async () => {
+  const calls: unknown[] = [];
+  const account = {
+    security: async () => ({mfa_enabled:true, windows_hello:false, pin:false, lock_on_blur:true}),
+    removeLocal: async (input: unknown) => {
+      calls.push(input);
+      throw Object.assign(new Error('Rejected'), {code:'rejected'});
+    },
+  };
+  TestBed.configureTestingModule({providers: [
+    {provide:LOCAL_HOST_ACCOUNT, useValue:() => account},
+    {provide:OBSERVE_ACCOUNT_TRANSITION, useValue:(operation: () => Promise<unknown>) => operation()},
+    {provide:PULCHRA_AUTHENTICATION_CLIENT, useValue:{windowsHelloAvailability:async () => ({kind:'unavailable'})}},
+  ]});
+  TestBed.inject(AccountSecurityService).setAccount('test_local');
+  const fixture = TestBed.createComponent(SecuritySettingsComponent);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  const component = fixture.componentInstance;
+  await expect.poll(() => component.busy()).toBe(false);
+  fixture.detectChanges();
+  fixture.nativeElement.querySelector('[aria-labelledby="security-delete-label"] button').click();
+  await fixture.whenStable();
+  expect(document.querySelector('#security-delete-confirmation')).toBeTruthy();
+  component.fields.update(fields => ({...fields, password:'password'}));
+  component.closeVerification();
+  expect(component.fields().password).toBe('');
+  component.edit('delete-account');
+  component.fields.update(fields => ({...fields, password:'password', code:'123456'}));
+  await component.verify(new Event('submit'));
+  component.fields.update(fields => ({...fields, deletion:'DELETE', code:''}));
+  await component.verify(new Event('submit'));
+  expect(calls).toEqual([]);
+  component.fields.update(fields => ({...fields, code:'123456'}));
+  await component.verify(new Event('submit'));
+  expect(calls).toEqual([{username:'test_local', passphrase:'password', code:'123456'}]);
+  expect(component.verificationError()).toContain('Check your password');
+  expect(component.fields().password).toBe('');
+  expect(component.fields().code).toBe('');
+});
 
 it('shows focus unlock only after the lock switch is verified and saved', async () => {
   const saved = {mfa_enabled:false, windows_hello:false, pin:true, lock_on_blur:false};

@@ -22,6 +22,8 @@ describe('Community rules dialog',()=>{
     expect(dialog().querySelector('community-card')?.textContent).toContain('Test Community');
     expect(dialog().querySelector('strong')?.textContent).toBe('be kind');
     expect(dialog().querySelector('time')?.getAttribute('datetime')).toBe('2026-09-30T16:00:00.000Z');
+    expect(dialog().querySelector('time')?.textContent).toBe(
+      new Date(Number(published.published_at_ms)).toLocaleDateString('en-US', {dateStyle: 'medium'}));
     expect(dialog().querySelector('[hlmDialogClose]')).toBeNull();
     dialog().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));
     document.querySelector('.cdk-overlay-backdrop')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));

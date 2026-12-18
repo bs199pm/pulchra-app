@@ -34,7 +34,7 @@ import {CommunityManagementContext} from './community-management-context';
         <div class="rules-header">
           <h3>Rules text</h3>
           @if (publishedAt(); as timestamp) {
-            <span class="hint rules-updated">Last updated {{timestamp | date:'medium'}}</span>
+            <span class="hint rules-updated">Last updated {{timestamp | date:'mediumDate'}}</span>
           }
         </div>
         <message-composer class="fill-height" ariaLabel="Community rules Markdown" [value]="markdown()" [embedded]="true" [canAddAttachments]="false"

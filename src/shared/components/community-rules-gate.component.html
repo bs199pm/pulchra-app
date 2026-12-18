@@ -14,7 +14,7 @@
     <hlm-dialog-header>
       <h2 hlmDialogTitle class="community-rules-heading" tabindex="-1">Rules and Terms</h2>
       <p hlmDialogDescription>
-        @if (published(); as date) {Published <time [attr.datetime]="date.toISOString()">{{date | date:'medium'}}</time>}
+        @if (published(); as date) {Published <time [attr.datetime]="date.toISOString()">{{date | date:'mediumDate'}}</time>}
         @else {Publish date unavailable}
         @if (required()) {<span class="acceptance-notice">Please read and accept the current rules before using this community.</span>}
       </p>

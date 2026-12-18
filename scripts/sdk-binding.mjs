@@ -7,15 +7,18 @@ const metadata=JSON.parse(await readFile(new URL('../SDK_COMPATIBILITY.json',ent
 const source=await readFile(new URL('central.mjs',entry));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const expectedVersion=lock.packages['node_modules/@pulchra/standard-library'].version;
+const legacy = /^0\.2\.28[0-6]$/.test(expectedVersion);
 const expectedContract=['0.2.280','0.2.281'].includes(expectedVersion)
   ? 'f12f661a357f310839e25c30b7ce927da65dd78ae20aa515ce47fa2f798b5564'
   : ['0.2.282','0.2.283'].includes(expectedVersion) ? '00e124a393ed7f4c888d87e17452cd994647124419552afa0342a01964c7f847'
-  : 'd47ad37fe4be77a253d0404ee774e41714e8774fe3112fd72840570dac75de63';
+  : legacy ? 'd47ad37fe4be77a253d0404ee774e41714e8774fe3112fd72840570dac75de63'
+  : '0cdbee3b47d1207c11b186d46500791bde1715f5f772665efcab4f4d1662a711';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
 const expectedSource = expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
-  : '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3';
+  : legacy ? '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3'
+  : 'd24785a26eb2d0927ec2b6ae2e0c46353fd13e1d354ec10ca9ac2f125e10a8c6';
 if(createHash('sha256').update(source).digest('hex')!==expectedSource)throw Error(`SDK ${metadata.version} central.mjs checksum mismatch.`);
 if(typeof connectCentralHost!=='function')throw Error(`SDK ${metadata.version} is missing the connectCentralHost browser export.`);
 console.log(`Installed central SDK ${metadata.version} and pinned local contract verified.`);

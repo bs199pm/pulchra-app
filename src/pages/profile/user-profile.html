@@ -447,6 +447,7 @@
       <div hlmTabsContent="posts" class="profile-tab-panel posts-tab-panel">
         @if (validUserID(); as profileUserID) {
           <profile-posts
+            [profileTheme]="hasProfileTheme() ? profileTheme() : null"
             [profileBackdrop]="profileBackdrop"
             [userID]="profileUserID"
             [ownProfile]="isOwnProfile()"

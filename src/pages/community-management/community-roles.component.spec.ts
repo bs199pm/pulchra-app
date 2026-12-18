@@ -11,7 +11,7 @@ import axe from 'axe-core';
 import {CommunityRolesComponent} from './community-roles.component';
 import {CommunityManagementContext} from './community-management-context';
 import {COMMUNITY_MANAGEMENT_ROUTES} from './community-management.routes';
-import {CommunityAdminClient} from '@core/services/community-admin-client';
+import {ADMIN_HOST, CommunityAdminClient} from '@core/services/community-admin-client';
 import {managementUserDisplayProviders} from './management-controls.testing';
 import {CommunityMember, CommunityMemberOperation, CommunityMemberPage, CommunityMemberResult, CommunityRole, CommunityRoleCatalog, CommunityRoleOperation, CommunityRoleResult} from '@core/interfaces/community-admin-api';
 
@@ -52,6 +52,49 @@ describe('Community roles editor', () => {
   function input(root: HTMLElement, selector: string, value: string) {
     const field = root.querySelector<HTMLInputElement>(selector)!; field.value = value; field.dispatchEvent(new Event('input', {bubbles: true}));
   }
+
+  it('shows the managed bot name and active count on direct Roles navigation after a removal', async () => {
+    const bot = 'pid_' + 'a'.repeat(52);
+    const active = {identityId: bot, state: 'active', managedBotRole: true, profile: {displayName: 'Morsbot'}};
+    const removed = {identityId: 'pid_' + 'b'.repeat(51) + 'a', state: 'removed'};
+    const host = {
+      message: {sync: async () => ({hasMore: false})},
+      roles: {list: async () => ({scopeId: 'alpha', revision: '7', roles: {
+        ['bot:' + bot]: {name: bot, members: [bot], position: 2, revision: '1', permissions: '1',
+          appearance: {color: null, iconImage: null, description: '', mentionable: false, displaySeparately: false}},
+      }})},
+      channel: {capabilities: async () => ({scopeId: 'alpha', communityRevision: '7',
+        permissions: 2 ** 31 + 2 ** 19, highestRolePosition: 4294967295})},
+      community: {
+        ownership: async () => ({revision: '7', owner: 'owner'}),
+        members: async ({includeRemoved}: {includeRemoved: boolean}) => ({
+          scopeId: 'alpha', communityRevision: '7', hasMore: false,
+          items: includeRemoved ? [active, removed] : [active], totalMatches: includeRemoved ? 2 : 1,
+        }),
+      },
+      server: {session: async () => ({identityId: 'owner'})},
+    };
+    TestBed.overrideProvider(ADMIN_HOST, {useValue: () => host});
+    TestBed.overrideProvider(CommunityAdminClient, {useFactory: () => new CommunityAdminClient()});
+    const f = await mount();
+    await vi.waitFor(() => expect(f.componentInstance['busy']()).toBe(false));
+    await f.whenStable();
+    expect(f.componentInstance['error']()).toBeNull();
+    expect(f.nativeElement.querySelector('.role-title')?.textContent?.trim()).toBe('Morsbot');
+    expect(f.nativeElement.querySelector('[data-role-users]')?.textContent?.trim()).toBe('1');
+    const directory = await TestBed.inject(CommunityAdminClient).members('alpha',
+      {kind: 'list_members', filter: {search: '', role_id: null, state: null}, cursor: null, limit: 50});
+    expect(directory).toMatchObject({kind: 'members', total_matches: 2});
+  });
+
+  it('keeps internal bot identities out of Roles when the directory is unavailable', async () => {
+    const id = 'pid_' + 'a'.repeat(52);
+    client.roles.mockResolvedValue({...catalog(), rows: [{...role('b', 2, id, 'bot'), id: 'bot:' + id}]});
+    client.members.mockResolvedValue({kind: 'error', code: 'unavailable'});
+    const f = await mount();
+    expect(f.nativeElement.querySelector('.role-title')?.textContent?.trim()).toBe('Managed bot');
+    expect(f.nativeElement.textContent).not.toContain(id);
+  });
 
   it('opens the named installation role with exactly its granted permissions and its own member',async()=>{
     const bot={...member('bot-identity',[]),display_name:'Morsbot',managedBotRole:true};

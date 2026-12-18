@@ -31,7 +31,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
   readonly success = signal('');
   readonly windowsDesktop = window.pulchraDesktop?.platform === 'win32';
   readonly helloAvailable = signal(false);
-  readonly action = signal<SecurityAction | null>(null);
+  readonly action = signal<Exclude<SecurityAction, 'delete-account'> | null>(null);
   readonly verifying = signal<SecurityAction | null>(null);
   readonly verificationError = signal('');
   private readonly authorization = signal<string | null>(null);
@@ -47,10 +47,10 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     const fields = this.fields();
     return !this.busy() && this.authorization() !== null &&
       (this.action() !== 'password' || this.passwordValid()) &&
-      (this.action() !== 'delete-account' || fields.deletion === 'DELETE') &&
       (this.action() !== 'focus' || !fields.usePin || /^\d{4,12}$/.test(fields.pin));
   });
   readonly canVerify = computed(() => !this.busy() && !!this.fields().password &&
+    (this.verifying() !== 'delete-account' || this.fields().deletion === 'DELETE') &&
     (!this.status()?.mfa_enabled || /^\d{6}$/.test(this.fields().code)));
   async ngOnInit(): Promise<void> { await this.load(); }
   async load(): Promise<void> {
@@ -79,6 +79,13 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     this.fields.update(fields => ({...fields, password:'', code:''}));
     this.busy.set(true); this.verificationError.set('');
     try {
+      if (action === 'delete-account') {
+        await this.security.deleteLocalAccount(password, this.status()?.mfa_enabled ? code : null);
+        this.fields.set(emptyFields());
+        this.verifying.set(null);
+        window.location.assign('/login');
+        return;
+      }
       if(action==='focus-lock'){
         const status=await this.security.setLockOnBlur(this.requestedFocusLock(),password,this.status()?.mfa_enabled ? code : null);
         if(this.destroyed)return;
@@ -93,6 +100,12 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
       this.action.set(action); this.verifying.set(null);
     } catch (error) {
       const rejected=error instanceof Error && 'code' in error && error.code==='rejected';
+      if (action === 'delete-account' && !rejected) {
+        this.verificationError.set(error instanceof Error && 'code' in error && error.code === 'update_required'
+          ? 'Update Pulchra to remove this account from your device.'
+          : 'Pulchra could not confirm removal. Check whether the account is still on this device.');
+        return;
+      }
       this.verificationError.set(action==='focus-lock' && !rejected ? 'The lock setting could not be saved. Please try again.'
         : this.status()?.mfa_enabled ? 'Verification failed. Check your password and authentication code, then try again.'
         : 'Verification failed. Check your current password and try again.');
@@ -119,15 +132,6 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     if (!this.canSave() || !authorization) return;
     this.authorization.set(null);
     const fields = this.fields();
-    if (this.action() === 'delete-account') {
-      this.busy.set(true); this.error.set('');
-      try {
-        await this.security.deleteLocalAccount(authorization);
-        window.location.assign('/login');
-      } catch { this.error.set('Local account removal could not finish. Restart Pulchra to complete removal.'); }
-      finally { this.busy.set(false); }
-      return;
-    }
     let change: SecurityChange;
     switch (this.action()) {
       case 'password': change = {kind: 'password', new_passphrase: fields.newPassword}; break;

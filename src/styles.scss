@@ -14,9 +14,28 @@
 @source './core';
 @source '../libs/ui';
 
-.settings-page, .settings-sidebar-theme, .profile-page {
+.settings-page, .settings-sidebar-theme, .profile-page, .profile-post-viewer--themed {
   --profile-button-text: var(--profile-control-text, contrast-color(var(--profile-accent)));
   --profile-field-text: var(--profile-control-text, var(--foreground));
+}
+
+/* The viewer is portalled outside the profile. Keep its media captions white. */
+.profile-page--themed .chat-tab-panel,
+.profile-post-viewer--themed .reaction-row {
+  --primary: var(--profile-accent);
+  --primary-foreground: var(--profile-button-text);
+  --foreground: var(--profile-accent);
+  --muted-foreground: var(--profile-secondary-accent);
+  --ring: var(--profile-secondary-accent);
+  --muted: color-mix(in oklch, var(--profile-secondary-accent) 16%, transparent);
+  --accent: color-mix(in oklch, var(--profile-accent) 22%, transparent);
+  --accent-foreground: var(--profile-field-text);
+  color: var(--foreground);
+}
+
+.profile-post-viewer--themed .reaction-row {
+  --background: color-mix(in oklch, var(--profile-secondary-accent) 12%, transparent);
+  color: var(--profile-control-text, var(--profile-secondary-accent));
 }
 :is(.settings-shell, .profile-page) :is(input, textarea, select, [contenteditable='true'], [data-slot='select-trigger']) {
   color: var(--profile-field-text);
@@ -29,7 +48,8 @@
   color: var(--profile-field-text);
 }
 .settings-page > hlm-sidebar-wrapper,
-.profile-page > * {
+.profile-page > *,
+.profile-post-viewer--themed .reaction-row {
   --border: color-mix(in oklch, var(--profile-secondary-accent) 24%, transparent);
   --input: color-mix(in oklch, var(--profile-secondary-accent) 48%, transparent);
 }

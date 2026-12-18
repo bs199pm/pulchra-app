@@ -593,6 +593,10 @@
     </div>
     <p hlmDialogDescription class="sr-only">View post media and reactions.</p>
     <post-feed
+      [class.profile-post-viewer--themed]="!!profileTheme()"
+      [style.--profile-accent]="profileTheme()?.accentColor"
+      [style.--profile-secondary-accent]="profileTheme()?.secondaryAccentColor"
+      [style.--profile-control-text]="profileTheme()?.controlTextColor"
       [posts]="posts()"
       [selectedPostID]="selectedPostID()"
       [hasMore]="cursor() !== null"

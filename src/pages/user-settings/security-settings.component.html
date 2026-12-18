@@ -40,16 +40,10 @@
   </section>
 } @else if (action(); as editing) {
   <section class="security-editor">
-    <h3>{{ editing === 'delete-account' ? 'Delete account' : editing === 'password' ? 'Change password' : editing === 'focus' ? 'Configure focus unlock' : status()!.mfa_enabled ? 'Disable MFA' : 'Enable MFA' }}</h3>
+    <h3>{{ editing === 'password' ? 'Change password' : editing === 'focus' ? 'Configure focus unlock' : status()!.mfa_enabled ? 'Disable MFA' : 'Enable MFA' }}</h3>
     <form (submit)="save($event)">
       <fieldset [disabled]="busy()">
-        @if (editing === 'delete-account') {
-          <p>This permanently removes this account's profile, preferences, messages, media, local community copies, and sign-in credentials from this device.</p>
-          <p>A signed departure notice and public delivery addresses are kept for up to 7 days to tell your communities you have left. The background host retries while running and removes the notice after delivery or expiry.</p>
-          <p>Other accounts on this device and content retained by other devices are unchanged. This cannot be undone on this device.</p>
-          <label for="security-delete-confirmation">Confirm deletion</label>
-          <input hlmInput id="security-delete-confirmation" autocomplete="off" placeholder="Type DELETE to confirm" [formField]="form.deletion" />
-        } @else if (editing === 'password') {
+        @if (editing === 'password') {
           <label for="security-new-password">New password</label>
           <input hlmInput id="security-new-password" type="password" autocomplete="new-password" placeholder="Enter your new password" aria-describedby="password-requirements" [formField]="form.newPassword" />
           <app-password-requirements id="password-requirements" [password]="fields().newPassword" [confirmation]="fields().repeatPassword" />
@@ -69,7 +63,7 @@
         } @else if (status()!.mfa_enabled) { <p>After disabling MFA, sign-in will require only your password.</p> }
       </fieldset>
       <div class="actions">
-        <button hlmBtn type="submit" [variant]="editing === 'delete-account' ? 'destructive' : 'default'" [disabled]="!canSave()">{{ busy() ? (editing === 'delete-account' ? 'Removing account…' : 'Saving…') : editing === 'delete-account' ? 'Delete account' : editing === 'mfa' && !status()!.mfa_enabled ? 'Continue to authenticator setup' : 'Save security changes' }}</button>
+        <button hlmBtn type="submit" [disabled]="!canSave()">{{ busy() ? 'Saving…' : editing === 'mfa' && !status()!.mfa_enabled ? 'Continue to authenticator setup' : 'Save security changes' }}</button>
         <button hlmBtn variant="outline" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
       </div>
     </form>
@@ -124,8 +118,8 @@
   (stateChanged)="$event === 'closed' && closeVerification()" autoFocus="#verification-password">
   <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!busy()">
     <hlm-dialog-header>
-      <h2 hlmDialogTitle>Verify your identity</h2>
-      <p hlmDialogDescription>{{ verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
+      <h2 hlmDialogTitle>{{ verifying() === 'delete-account' ? 'Remove account from this device?' : 'Verify your identity' }}</h2>
+      <p hlmDialogDescription>{{ verifying() === 'delete-account' ? 'This permanently deletes your local data and sign-in credentials. Your account on the server stays active. Make sure you can sign in elsewhere before continuing.' : verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
     </hlm-dialog-header>
     <form class="grid gap-4" (submit)="verify($event)">
       <fieldset class="grid gap-4" [disabled]="busy()">
@@ -139,11 +133,21 @@
           <input hlmInput id="verification-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter your 6-digit authenticator code" [formField]="form.code" />
         </div>
       }
+      @if (verifying() === 'delete-account') {
+        <div hlmField>
+          <label hlmFieldLabel for="security-delete-confirmation">Type DELETE to confirm</label>
+          <input hlmInput id="security-delete-confirmation" autocomplete="off" [formField]="form.deletion" />
+        </div>
+      }
       </fieldset>
       @if (verificationError()) { <p class="error" role="alert">{{ verificationError() }}</p> }
       <hlm-dialog-footer>
         <button hlmBtn variant="outline" type="button" (click)="closeVerification()" [disabled]="busy()">Cancel</button>
-        <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : verifying() === 'focus-lock' ? 'Verify and save' : 'Verify and continue' }}</button>
+        @if (verifying() === 'delete-account') {
+          <button hlmBtn variant="destructive" type="submit" [disabled]="!canVerify()">{{ busy() ? 'Removing…' : 'Remove from this device' }}</button>
+        } @else {
+          <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : verifying() === 'focus-lock' ? 'Verify and save' : 'Verify and continue' }}</button>
+        }
       </hlm-dialog-footer>
     </form>
   </hlm-dialog-content>

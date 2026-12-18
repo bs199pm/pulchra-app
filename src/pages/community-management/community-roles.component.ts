@@ -277,7 +277,13 @@ export class CommunityRolesComponent {
         const preserveDraft = this.hasUnsavedChanges();
         const previous = this.catalog();
         const changed = previous?.policy_revision !== result.policy_revision || previous?.governance_revision !== result.governance_revision;
-        const catalog={...result,rows:result.rows.map(row=>row.kind==='bot'?{...row,name:members?.find(member=>member.id===row.id.slice(4))?.display_name??row.name}:row)};
+        const catalog = {...result, rows: result.rows.map(row => {
+          if (row.kind !== 'bot') return row;
+          const id = row.id.slice(4);
+          const displayName = members?.find(member => member.id === id)?.display_name;
+          const name = displayName && displayName !== id ? displayName : row.name;
+          return {...row, name: name && name !== id ? name : 'Managed bot'};
+        })};
         this.roleMembers.set(botId?members?.filter(member=>member.id===botId)??null:members); this.catalog.set(catalog); this.stale.set(preserveDraft && (this.stale() || changed));
         if (this.editorPage && !preserveDraft) {
           this.selected.set(catalog.rows.find(role => role.id === this.roleId) ?? null);

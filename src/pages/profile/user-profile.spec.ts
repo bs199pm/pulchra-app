@@ -1098,6 +1098,7 @@ describe('UserProfileComponent', () => {
       'A persisted profile description.',
     );
     expect(fixture.componentInstance.profileTheme().accentColor).toBe('#123456');
+    expect(fixture.componentInstance.profilePosts()?.profileTheme()).toEqual(fixture.componentInstance.profileTheme());
     expect(fixture.nativeElement.querySelector('.profile-content-backdrop').style.getPropertyValue('--content-blur')).toBe('13px');
     expect(
       fixture.nativeElement

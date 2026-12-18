@@ -996,6 +996,24 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(component.posts()).toEqual([pinned, second]);
   });
 
+  it('carries the profile colors into the post viewer and clears them for an unthemed profile', async () => {
+    fixture.componentRef.setInput('profileTheme', {
+      accentColor: '#ee3355', secondaryAccentColor: '#ff8877', controlTextColor: '#ffffdd',
+    });
+    fixture.componentInstance.posts.set([]);
+    fixture.componentInstance.selectedPostID.set(POST_ID);
+    await vi.waitFor(() => expect(document.querySelector('.post-viewer-dialog post-feed')).toBeTruthy());
+    const viewer = document.querySelector<HTMLElement>('.post-viewer-dialog post-feed')!;
+    expect(viewer.classList.contains('profile-post-viewer--themed')).toBe(true);
+    expect(viewer.style.getPropertyValue('--profile-accent')).toBe('#ee3355');
+    expect(viewer.style.getPropertyValue('--profile-secondary-accent')).toBe('#ff8877');
+    expect(viewer.style.getPropertyValue('--profile-control-text')).toBe('#ffffdd');
+    fixture.componentRef.setInput('profileTheme', null);
+    await fixture.whenStable();
+    expect(viewer.classList.contains('profile-post-viewer--themed')).toBe(false);
+    expect(viewer.style.getPropertyValue('--profile-accent')).toBe('');
+  });
+
   it('closes the post viewer before desktop menu reordering begins', async () => {
     const component = fixture.componentInstance;
     component.selectedPostID.set(POST_ID);

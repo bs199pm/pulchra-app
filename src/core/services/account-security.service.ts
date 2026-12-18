@@ -65,9 +65,16 @@ export class AccountSecurityService {
     return this.call('account.security_update', {authorization, change}, true);
   }
   async confirm(code: string): Promise<void> { await this.call('account.security_confirm', {code}); }
-  async deleteLocalAccount(authorization: string): Promise<void> {
-    const value = await this.invoke<{kind:string}>('account.delete', {authorization});
-    if (!value || Object.keys(value).length !== 1 || value.kind !== 'deleted') throw new AuthenticationBoundaryError();
+  async deleteLocalAccount(passphrase: string, code: string | null): Promise<void> {
+    const username = this.account;
+    if (!username) throw new AuthenticationBoundaryError();
+    const account = this.hostAccount();
+    const remove = 'removeLocal' in account && account.removeLocal;
+    if (typeof remove !== 'function') throw Object.assign(new Error('Update required'), {code: 'update_required'});
+    const value = await this.observeAccount(() => remove({username, passphrase, code}));
+    if (!value || typeof value !== 'object' || !('status' in value) || value.status !== 'local_account_removed') {
+      throw new AuthenticationBoundaryError();
+    }
   }
   async cancel(): Promise<void> { await this.call('account.security_cancel', {}); }
 

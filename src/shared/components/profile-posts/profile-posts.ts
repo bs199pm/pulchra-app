@@ -1,4 +1,5 @@
 import {NgTemplateOutlet} from '@angular/common';
+import type {UserProfileTheme} from '@core/services/user.service';
 import {PostComposerState, type ComposerFile} from '@core/services/posts/post-composer-state';
 import {VideoTooLarge} from '@core/services/posts/post-video';
 import {PostVideoEditor} from './post-video-editor';
@@ -164,6 +165,7 @@ export class ProfilePostsComponent {
   readonly userID = input.required<string>();
   readonly ownProfile = input(false);
   readonly profileBackdrop = input<TemplateRef<unknown> | null>(null);
+  readonly profileTheme = input<UserProfileTheme | null>(null);
   readonly canReorder = input(false);
 
   private readonly postsService = inject(PostService);
