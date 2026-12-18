@@ -36,6 +36,7 @@ export async function installPayload(paths) {
     const parent = path.dirname(paths.target);
     await mkdir(parent, { recursive: true });
     const tmp = await mkdtemp(path.join(parent, '.pulchra-install-'));
+    let backup;
     try {
         const next = path.join(tmp, path.basename(paths.target));
         if (paths.mac) {
@@ -44,8 +45,10 @@ export async function installPayload(paths) {
             await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', next]);
             if (await exists(paths.target)) {
                 await validateBundle(paths.target);
-                await exec(path.join(next, 'Contents/Resources/swap-bundles'), [paths.target, next]);
-                return;
+                // Keep the old app until the verified copy is in place. Never run staged helpers.
+                const previous = path.join(tmp, 'Previous.app');
+                await rename(paths.target, previous);
+                backup = previous;
             }
         }
         else {
@@ -53,9 +56,19 @@ export async function installPayload(paths) {
             await chmod(next, 0o755);
         }
         await rename(next, paths.target);
+        backup = undefined;
     }
     finally {
-        // Electron's fs treats app.asar as a directory. Remove the exchanged bundle natively.
+        if (backup) {
+            try {
+                await rename(backup, paths.target);
+            }
+            catch {
+                // Leave the staging directory intact for manual recovery.
+                throw Error('Could not restore Pulchra Desktop. Your previous app is saved at ' + backup);
+            }
+        }
+        // Electron's fs treats app.asar as a directory. Remove the old bundle natively.
         if (paths.mac)
             await exec('/bin/rm', ['-rf', tmp]);
         else

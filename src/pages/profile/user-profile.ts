@@ -390,6 +390,7 @@ export class UserProfileComponent {
   readonly navigationWarningState = signal<BrnDialogState>('closed');
   readonly profilePrivate = signal(false);
   readonly profileLoading = signal(true);
+  readonly profileNotFound = signal(false);
   readonly profileUnavailable = signal(false);
   private readonly profileRetry = signal(0);
 
@@ -537,10 +538,11 @@ export class UserProfileComponent {
     this.resolvedProfile.set(undefined);
     this.resolvingProfile.set(true);
     this.routeResolutionFailed.set(false);
+    this.profileNotFound.set(false);
     void untracked(() => this.userService.resolveProfileUsername(route)).then(id => {
       if (!active) return;
       this.resolvedProfile.set(id ? {route, id} : undefined);
-      this.routeResolutionFailed.set(!id);
+      this.profileNotFound.set(!id);
     }).catch(error => {
       if (active) {reportError(error, 'profile-username'); this.routeResolutionFailed.set(true);}
     }).finally(() => {if (active) this.resolvingProfile.set(false);});
@@ -568,6 +570,10 @@ export class UserProfileComponent {
 
   private readonly updateDocumentTitle = effect(() => {
     const user = this.user();
+    if (this.profileNotFound()) {
+      this.appTitle.setPageTitle('User not found');
+      return;
+    }
     this.appTitle.setPageTitle(
       user?.displayName?.trim()
       || (user?.username ? `@${user.username}` : 'Profile'),
@@ -806,7 +812,9 @@ export class UserProfileComponent {
           this.loadedProfileAccessKey = null;
           const denied = !ownProfile && error instanceof ApiError && error.status === 403;
           this.profilePrivate.set(denied);
-          this.profileUnavailable.set(!denied);
+          const missing = error instanceof ApiError && error.status === 404;
+          this.profileNotFound.set(missing);
+          this.profileUnavailable.set(!denied && !missing);
         }
       } finally {
         if (sequence === this.profileLoadSequence && session === this.apiService.sessionToken()) {

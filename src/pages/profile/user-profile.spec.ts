@@ -537,6 +537,32 @@ describe('UserProfileComponent', () => {
     expect(TestBed.inject(Title).getTitle()).toBe('Ada Lovelace - Pulchra');
   });
 
+  it('shows a missing user without retrying and clears the page on navigation', async () => {
+    vi.mocked(TestBed.inject(UserService).resolveProfileUsername)
+      .mockImplementation(async name => name === 'nouser' ? undefined : USER_ID);
+    queryParams.next(convertToParamMap({tab: 'posts'}));
+    routeParams.next(convertToParamMap({userID: 'nouser'}));
+    const page: HTMLElement = fixture.nativeElement;
+    await vi.waitFor(() => expect(page.querySelector('h1')?.textContent, page.innerHTML.slice(0, 1200)).toBe('User not found'));
+    expect(page.textContent).toContain('@nouser');
+    expect(page.textContent).not.toContain('Try again');
+    expect(page.querySelector('a[href="/community-hub"]')).toBeTruthy();
+    expect(TestBed.inject(Title).getTitle()).toBe('User not found - Pulchra');
+
+    routeParams.next(convertToParamMap({userID: 'ada'}));
+    await vi.waitFor(() => expect(page.querySelector('.profile-header')).toBeTruthy());
+    expect(page.textContent).not.toContain('User not found');
+  });
+
+  it('shows user not found when the profile disappears during loading', async () => {
+    await fixture.whenStable();
+    getUserProfile.mockRejectedValueOnce(new ApiError('Missing', 404, 'not_found', '', null));
+    currentUser.set({userID: FOLLOWER_ID} as User);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('User not found');
+    expect(fixture.nativeElement.querySelector('[aria-label="Retry profile"]')).toBeNull();
+  });
+
   it('shows connection failures as unavailable and lets the user retry', async () => {
     await fixture.whenStable();
     getUserProfile.mockRejectedValueOnce(new ApiError('Unavailable', 503, 'unavailable', '', null));
