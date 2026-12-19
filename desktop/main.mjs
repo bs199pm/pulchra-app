@@ -140,8 +140,10 @@ else {
   let stopSupervision=supervise();
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
+  // The session can finish requests after Electron destroys the window.
+  const rendererId=window.webContents.id;
   window.webContents.session.webRequest.onCompleted({urls:['http://*/*']},details=>{
-    if(details.webContentsId===window.webContents.id && details.url.startsWith(hostOrigin+'/v1/'))
+    if(!quitting && details.webContentsId===rendererId && details.url.startsWith(hostOrigin+'/v1/'))
       reports.hostResponse(details.url,details.statusCode);
   });
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
