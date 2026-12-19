@@ -8,7 +8,8 @@
   [attr.aria-busy]="isLoading()"
 >
   @if (postPoster() && !contentLoaded() && !isUnavailable()) {
-    <img class="thumbnail loaded" [src]="postPoster()" alt="" aria-hidden="true" />
+    <img #poster class="thumbnail loaded" [src]="postPoster()" alt="" aria-hidden="true"
+      (load)="landscapeChange.emit(poster.naturalWidth > poster.naturalHeight)" />
   } @else if (isLoading()) {
     <div class="loading-skeleton-state" role="status" aria-label="Loading media">
       <app-skeleton class="loading-skeleton" />
@@ -48,12 +49,12 @@
 
       @if (renderContent()) {
         <img
-          class="full-resolution"
+          #image class="full-resolution"
           [class.loaded]="contentLoaded()"
           [attr.src]="shouldLoadSource() ? contentUrl() : null"
           [alt]="alt"
           [attr.aria-hidden]="isSpoilerConcealed() ? 'true' : null"
-          (load)="markContentLoaded(contentUrl())"
+          (load)="markContentLoaded(contentUrl()); landscapeChange.emit(image.naturalWidth > image.naturalHeight)"
           (error)="markContentLoadFailed(contentUrl())">
       }
     } @else if (asset.mimeType.startsWith('audio/')) {
@@ -74,7 +75,7 @@
           [controls]="showVideoControls && !canOpenFullSize() && !customVideoControls()"
           [attr.aria-hidden]="isSpoilerConcealed() ? 'true' : null"
           [attr.preload]="postPoster() && playbackActive() ? 'auto' : 'metadata'"
-          (loadedmetadata)="!postPoster() && markContentLoaded(asset.url)"
+          (loadedmetadata)="!postPoster() && markContentLoaded(asset.url); landscapeChange.emit(video.videoWidth > video.videoHeight)"
           (loadeddata)="postPoster() && markContentLoaded(asset.url)"
           (error)="markContentLoadFailed(asset.url)"></video>
         @if (customVideoControls() && showVideoControls && !canOpenFullSize()) {

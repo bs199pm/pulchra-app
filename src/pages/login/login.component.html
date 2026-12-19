@@ -284,9 +284,10 @@
       </section>
     }
 
-    @if (!communitySetupReady() && (authenticationStatus() === null || authenticationStatus()?.kind === 'ready') && !mfaRequired()) {
+    @let status = authenticationStatus();
+    @if (!communitySetupReady() && !mfaRequired() && (status === null || status.kind === 'ready' || status.kind === 'enrollment_required')) {
       <p class="account-version" aria-label="Application version"
-        [style.visibility]="authenticationStatus()?.kind === 'ready' ? null : 'hidden'">
+        [style.visibility]="status === null ? 'hidden' : null">
         Version {{ appVersion() ?? 'unavailable' }}
       </p>
     }

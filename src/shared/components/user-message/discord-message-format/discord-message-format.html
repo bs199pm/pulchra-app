@@ -71,7 +71,8 @@
     <div messageRow [grouped]="shouldCollapse" [timestampMs]="messageTimestampMs()"
         [authorKind]="message()?.isBlocked ? 'blocked' : message()?.isAnonymous ? 'anonymous' : 'user'"
         [own]="isOwnMessage()" [avatar]="avatar" [author]="author">
-            @if (message()?.isBlocked || message()?.message || message()?.deliveryStatus === 'failed' || isEditing()) {
+            @let automaticCaption = sharedPostID() && message()?.message === 'Shared a post';
+            @if (message()?.isBlocked || (message()?.message && !automaticCaption) || message()?.deliveryStatus === 'failed' || isEditing()) {
             <div class="message-text-row">
                 @if (message()?.isBlocked) {
                     <p class="blocked-message text-sm text-muted-foreground">Message blocked</p>

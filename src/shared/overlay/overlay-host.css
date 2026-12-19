@@ -9,6 +9,7 @@
 
 .overlay-backdrop {
   inset: 0;
+  pointer-events: auto;
   clip-path: inset(var(--desktop-titlebar-height, 0px) 0 0);
   background: var(--overlay-backdrop-background);
   backdrop-filter: var(--overlay-backdrop-filter);

@@ -1,4 +1,5 @@
 import {reportError} from '@core/services/report-error';
+import {readSharedPostMessage} from '@core/services/shared-profile-post';
 import {
   afterRenderEffect,
   Component,
@@ -432,8 +433,9 @@ export class ChannelListComponent {
   }
 
   private messagePreviewText(message: MessagePreview): string {
+    const shared = readSharedPostMessage(message.message);
     const messageText = markdownToPlainText(
-      message.message,
+      shared?.text ?? message.message,
       userID => this.userService.getUserByID(userID as UserID)?.displayName,
       channelID => this.accessibleBoardChannelName(channelID),
       roleID => this.roleCatalog.getRole(roleID)?.displayName
@@ -452,7 +454,7 @@ export class ChannelListComponent {
     if (attachmentCount > 1) {
       return `Sent ${attachmentCount} attachments`;
     }
-    if (message.sharedPostID) {
+    if (shared || message.sharedPostID) {
       return 'Shared a post';
     }
     if (message.forwardedMessage) {

@@ -9,14 +9,10 @@
 
     <div class="mobile-forward-body">
       @if (shareContent()?.kind === 'post') {
-        <forward-destination-picker [destinations]="postDestinations()"
+        <forward-destination-picker [grid]="true" [destinations]="postDestinations()"
           [loading]="communities.loading() || forwarding.loading()" [disabled]="sendPending()"
+          [loadError]="communities.error() || forwarding.loadError()" (retry)="refreshDestinations()"
           placeholder="Search channels, communities or people" [(selection)]="selectedChannelID" />
-        @if (communities.error() || forwarding.loadError()) {
-          <div hlmAlert variant="destructive"><p hlmAlertDescription>{{ communities.error() || forwarding.loadError() }}</p>
-            <button hlmBtn variant="ghost" [disabled]="communities.loading() || forwarding.loading()" (click)="refreshDestinations()">Retry</button>
-          </div>
-        }
       } @else {
       <div hlmField class="mobile-forward-search">
         <label hlmFieldLabel class="sr-only" for="mobile-forward-channel-search">

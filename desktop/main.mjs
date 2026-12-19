@@ -1,7 +1,7 @@
 import {resolveLinkPreview} from './link-preview.mjs';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
-import {serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
+import {mirrorOrigins,checkRoute,checkRoutes,syncMirrors,syncMonitor,serverHistory,serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
 import {randomUUID} from 'node:crypto';
 import {uiOrigin} from './origin.mjs';
 import {installDesktopPermissions} from './permissions.mjs';
@@ -103,8 +103,9 @@ else {
         server_transport_url:selection.active,server_ca_certificate:route.certificate ?? settings.server_ca_certificate}),{mode:0o600});
       await rename(hostConfig+'.tmp',hostConfig);
     }
+    if(managed && selection.active)await syncMirrors(dataRoot,selection,selection.active);
     const hostOptions={
-      binary,sha256,
+      binary,sha256,monitorRoot:managed ? dataRoot : undefined,
       config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
       onStarted:pid=>log.event('host_started',{pid})};
     const selectionRoot=managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData');
@@ -113,6 +114,11 @@ else {
     return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json')),reporting};
   }
   let {hostOptions,selectedChannels,reporting}=await prepareHost(list);
+  const updateMonitor = async()=>{
+    try { await syncMonitor(dataRoot,list); }
+    catch(error){log.error('server_monitor',error);}
+  };
+  if(managed)await updateMonitor();
   reports=errorReports(reporting);
   let hostConnection=await ensureHost(hostOptions);
   if(process.platform!=='win32' && process.argv.includes('--apply-setup') && hostConnection.reused){
@@ -217,33 +223,66 @@ else {
   ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
   ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});
   let switching=false;
-  const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? ''}));
+  const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? '',mirrors:list.mirrors?.[url] ?? []}));
   invoke('desktop:server-list',()=>managed ? entries() : []);
-  const checkStatus=async url=>checkServer(dataRoot,list,url,net.fetch);
+  invoke('desktop:server-history',()=>managed ? serverHistory(dataRoot,list) : {});
+  const checkStatus=async url=>{
+    const snapshot=list;
+    const host=url===snapshot.active ? {config:hostOptions.config,pid:hostConnection.pid} : null;
+    const status=await checkRoutes(dataRoot,snapshot,url,net.fetch,host);
+    if(snapshot===list && snapshot.mirrors?.[url]?.length && await syncMirrors(dataRoot,snapshot,url))await updateMonitor();
+    return status;
+  };
+  invoke('desktop:route-status',(primary,url)=>{
+    if(!managed)throw Error('Unknown server.');
+    return checkRoute(dataRoot,list,primary,url,net.fetch);
+  });
   invoke('desktop:server-status',url=>{
     if(!managed || !list.servers.includes(url))throw Error('Unknown server.');
     return checkStatus(url);
   });
-  invoke('desktop:server-change',async(action,input,nickname)=>{
+  // Retry outstanding mirror verification and report total outages while the
+  // native host independently reconnects its authenticated change stream.
+  let checkingRoutes=false;
+  setInterval(async()=>{
+    if(!managed || checkingRoutes || switching || !list.active || !list.mirrors?.[list.active]?.length)return;
+    const snapshot=list;
+    checkingRoutes=true;
+    try {
+      const result=await checkStatus(snapshot.active).catch(()=>({status:'Disconnected'}));
+      if(list===snapshot && !window.isDestroyed()){
+        window.webContents.send('desktop:server-disconnected',result.status==='Disconnected');
+        window.webContents.send('desktop:active-route',{url:snapshot.active,result});
+      }
+    }finally{checkingRoutes=false;}
+  },15000).unref();
+  invoke('desktop:server-change',async(action,input,nickname,mirrors)=>{
     if(!managed || switching)throw Error('Server configuration is busy.');
     const selected=serverOrigin(input.trim());
     switching=true;
     try{
-      let updated={...list,nicknames:{...list.nicknames}};
+      let updated={...list,nicknames:{...list.nicknames},mirrors:{...list.mirrors}};
       if(action==='save'){
         if(typeof nickname!=='string' || !nickname.trim() || nickname.trim().length>80)throw Error('Invalid nickname.');
+        if(mirrors!==undefined)updated.mirrors[selected]=mirrorOrigins(selected,mirrors);
         updated.nicknames[selected]=nickname.trim();
         updated.servers=[...new Set([...list.servers,selected])];
       }else if(action==='delete' && list.servers.includes(selected)){
         updated.servers=list.servers.filter(url=>url!==selected);
         delete updated.nicknames[selected];
+        delete updated.mirrors[selected];
         if(selected===list.active)updated.active=null;
       }else if(action==='use' && list.servers.includes(selected)){
-        if(await checkStatus(selected)!=='Reachable')throw Error('Server unavailable.');
+        if((await checkStatus(selected)).status!=='Reachable')throw Error('Server unavailable.');
         updated.active=selected;
       }else throw Error('Unknown server action.');
+      if(action!=='use' && (list.mirrors?.[selected]?.length || updated.mirrors[selected]?.length)){
+        await syncMirrors(dataRoot,updated,selected);
+      }
       if(updated.active===list.active){
         list=await storeServers(dataRoot,updated);
+        await updateMonitor();
+        if(selected===list.active && !list.mirrors[selected]?.length)window.webContents.send('desktop:server-disconnected',false);
         return entries();
       }
       const previousEndpoint=hostOrigin;
@@ -255,6 +294,7 @@ else {
         await stopHost(current.pid);
         nextConnection=await ensureHost(next.hostOptions);
         list=await storeServers(dataRoot,updated);
+        await updateMonitor();
       }catch(error){
         if(nextConnection)await stopHost(nextConnection.pid);
         hostConnection=await ensureHost(hostOptions);

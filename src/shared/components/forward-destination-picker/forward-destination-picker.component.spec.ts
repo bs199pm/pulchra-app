@@ -1,10 +1,128 @@
 import {TestBed} from '@angular/core/testing';
 import {signal} from '@angular/core';
+import {provideRouter} from '@angular/router';
+import {UserService} from '@core/services/user.service';
+import {PresenceService} from '@core/services/presence.service';
+import {AccountPresenceService} from '@core/services/account-presence.service';
+import {BlockService} from '@core/services/block.service';
 import {MessageBoardService} from '@core/services/message-board.service';
+import {ApiService} from '@core/services/api.service';
+import {COMMUNITY_CATALOG_HOST} from '@core/services/sdk-prototype-client';
+import {missingStandardLibraryIntegration} from '@core/services/standard-library-bridge';
 import axe from 'axe-core';
 import {ForwardDestinationPickerComponent} from './forward-destination-picker.component';
 
 describe('forward destination search', () => {
+  it('renders the styled user name under the avatar without a direct message caption', async () => {
+    const user = {userID:'pid_'+'a'.repeat(52), displayName:'Rubie', username:'rubie', displayNameStyle:{
+      effect:'gradient', type:'horizontal', colorStop1:'#123456', colorStop2:'#abcdef', animationSpeed:8, letterSpacing:0,
+    }};
+    TestBed.configureTestingModule({providers:[provideRouter([]),
+      {provide:UserService,useValue:{myUser:()=>null,getUserByID:()=>user}},
+      {provide:PresenceService,useValue:{statusForUser:()=> 'online'}},
+      {provide:AccountPresenceService,useValue:{}},
+      {provide:BlockService,useValue:{isInteractionBlocked:()=>false}},
+    ]});
+    const fixture = TestBed.createComponent(ForwardDestinationPickerComponent);
+    fixture.componentRef.setInput('grid', true);
+    fixture.componentRef.setInput('destinations', [{id:'dm',userID:user.userID,name:user.displayName,subtitle:'Direct message'}]);
+    await fixture.whenStable();
+    const tile = fixture.nativeElement.querySelector('.destination-tile');
+    expect(tile.querySelector('.pfp')).not.toBeNull();
+    const name = tile.querySelector('.display-name--styled .display-name-fill');
+    expect(name.textContent).toBe('Rubie');
+    expect(tile.textContent).not.toContain('Direct message');
+    name.click();
+    expect(fixture.componentInstance.selection()).toBe('dm');
+    fixture.destroy();
+  });
+
+  it('opens and selects post destinations without triggering the unavailable feature banner', async () => {
+    const file = {
+      download: vi.fn(async () => ({availableLocally:true})),
+      content: vi.fn(async () => ({mimeType:'image/webp',contentBase64:'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'})),
+    };
+    TestBed.configureTestingModule({providers:[
+      {provide:ApiService, useValue:{sessionToken:()=> 'session'}},
+      {provide:COMMUNITY_CATALOG_HOST, useValue:()=>({file})},
+    ]});
+    const fixture = TestBed.createComponent(ForwardDestinationPickerComponent);
+    const community = {communityID:'scope_art', communityChannel:true, subtitle:'Art', communityAvatarUrl:'data:image/webp;base64,AAAA'};
+    fixture.componentRef.setInput('grid', true);
+    fixture.componentRef.setInput('destinations', [
+      {...community, id:'community_scope_art/scope_general', name:'General'},
+      {...community, id:'community_scope_art/scope_gallery', name:'Gallery', iconFileID:'still'},
+    ]);
+    await fixture.whenStable();
+    expect(missingStandardLibraryIntegration()).toBeNull();
+    const options = document.querySelectorAll<HTMLButtonElement>('.destination-tile');
+    expect(options).toHaveLength(2);
+    expect(options[1].querySelector('.tile-community span')?.textContent).toBe('Art');
+    expect(options[1].querySelector('.tile-community community-avatar img')?.getAttribute('src')).toBe(community.communityAvatarUrl);
+    expect(options[1].querySelector('destination-channel-icon + span')?.textContent).toBe('Gallery');
+    expect(options[0].querySelector('destination-channel-icon ng-icon')).not.toBeNull();
+    expect(options[1].querySelector('destination-channel-icon img')).not.toBeNull();
+    expect(file.download.mock.calls).toEqual([['still']]);
+    options[1].click();
+    await fixture.whenStable();
+    expect(options[1].getAttribute('aria-pressed')).toBe('true');
+    expect(fixture.componentInstance.selection()).toBe('community_scope_art/scope_gallery');
+    expect(missingStandardLibraryIntegration()).toBeNull();
+    fixture.destroy();
+  });
+  it('fills the initial grid with skeletons but leaves unused search slots blank', async () => {
+    const fixture = TestBed.createComponent(ForwardDestinationPickerComponent);
+    fixture.componentRef.setInput('grid', true);
+    fixture.componentRef.setInput('loading', true);
+    const root: HTMLElement = fixture.nativeElement;
+    const skeletons = () => root.querySelectorAll('.destination-skeleton[aria-hidden="true"]');
+    await fixture.whenStable();
+    expect(skeletons()).toHaveLength(9);
+    expect(skeletons()[0].querySelectorAll('app-skeleton[data-shape="circle"]')).toHaveLength(1);
+    expect(skeletons()[0].querySelectorAll('app-skeleton[data-shape="text"]')).toHaveLength(2);
+    fixture.componentRef.setInput('destinations', [{id:'1', name:'Chat', subtitle:'Group DM'}]);
+    await fixture.whenStable();
+    expect(skeletons()).toHaveLength(8);
+    fixture.componentInstance.changeQuery('Chat');
+    await fixture.whenStable();
+    expect(root.querySelectorAll('.destination-tile')).toHaveLength(1);
+    expect(skeletons()).toHaveLength(0);
+    fixture.componentInstance.changeQuery('missing');
+    await fixture.whenStable();
+    expect(skeletons()).toHaveLength(0);
+    fixture.componentRef.setInput('loading', false);
+    fixture.componentInstance.clear();
+    await fixture.whenStable();
+    expect(skeletons()).toHaveLength(0);
+    fixture.destroy();
+  });
+  it('shows nine tiles and searches beyond them as the user types', async () => {
+    const fixture = TestBed.createComponent(ForwardDestinationPickerComponent);
+    fixture.componentRef.setInput('grid', true);
+    fixture.componentRef.setInput('destinations', Array.from({length: 15}, (_, i) =>
+      ({id:String(i), name:`Chat ${i}`, subtitle:'Group DM'})));
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const search = root.querySelector('input')!;
+    expect(root.querySelectorAll('.destination-tile')).toHaveLength(9);
+    search.value = 'Chat 14';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    const tiles = root.querySelectorAll<HTMLButtonElement>('.destination-tile');
+    expect(tiles).toHaveLength(1);
+    tiles[0].click();
+    expect(fixture.componentInstance.selection()).toBe('14');
+    search.value = 'nothing';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.selection()).toBe('');
+    expect(root.textContent).toContain('No matching destinations');
+    root.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click();
+    await fixture.whenStable();
+    expect(root.querySelectorAll('.destination-tile')).toHaveLength(9);
+    fixture.destroy();
+  });
+
   it('retains the channel icon, name, and NSFW badge after selection', async () => {
     const destination = {id: 'channel', name: 'Another channel', subtitle: 'Channel', communityChannel: true};
     TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {

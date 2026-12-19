@@ -10,16 +10,13 @@ import {
   inject,
   input,
   signal,
-  viewChild,
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {merge} from 'rxjs';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronLeft, lucideChevronRight, lucideEye, lucideImages } from '@ng-icons/lucide';
-import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { HlmCarousel, HlmCarouselImports } from '@spartan-ng/helm/carousel';
-import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
+import { lucidePlay } from '@ng-icons/lucide';
+import { Skeleton } from '../skeleton/skeleton';
 
 import { PostService, type ProfilePost } from '@core/services/posts/post.service';
 import {ApiError, ApiService} from '@core/services/api.service';
@@ -34,15 +31,13 @@ import { UserDisplayComponent } from '../user-display/user-display';
   templateUrl: './post-embed-card.html',
   styleUrl: './post-embed-card.css',
   imports: [
-    HlmButtonImports,
-    HlmCarouselImports,
-    HlmSkeletonImports,
+    Skeleton,
     MediaDisplayComponent,
     NgIcon,
     PostViewTrackerDirective,
     UserDisplayComponent,
   ],
-  providers: [provideIcons({ lucideChevronLeft, lucideChevronRight, lucideEye, lucideImages })],
+  providers: [provideIcons({ lucidePlay })],
 })
 export class PostEmbedCardComponent {
   readonly postContentWarning = postContentWarning;
@@ -55,7 +50,6 @@ export class PostEmbedCardComponent {
   private readonly realtime = inject(RealtimeService);
   private readonly router = inject(Router);
   private readonly users = inject(UserService);
-  private readonly mediaCarousel = viewChild(HlmCarousel);
   private loadSequence = 0;
   private viewRequestPending = false;
   private reloadRequested = false;
@@ -64,10 +58,8 @@ export class PostEmbedCardComponent {
   readonly post = signal<ProfilePost | null>(null);
   readonly loading = signal(true);
   readonly unavailable = signal(false);
-  readonly mediaIDs = computed(() => this.post()?.media.map((media) => media.mediaID) ?? []);
-  readonly currentMediaNumber = computed(() =>
-    (this.mediaCarousel()?.currentSlide() ?? 0) + 1
-  );
+  readonly previewMedia = computed(() => this.post()?.media.slice(0, 6) ?? []);
+  readonly landscapeMediaID = signal<string | null>(null);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => { ++this.loadSequence; });

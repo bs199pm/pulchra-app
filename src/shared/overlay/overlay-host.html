@@ -1,15 +1,17 @@
 @for (entry of overlays.entries(); track entry.id; let index = $index) {
   @if (isVisible(entry)) {
+    <ng-template [pmOverlayLayer]="entry">
+    <!-- Keep the backdrop inside the panel's CDK layer through click dispatch.
+         Otherwise the dialog underneath also receives an outside click. -->
     @if (hasBackdrop(entry)) {
       <div
         class="overlay-backdrop"
         [ngClass]="backdropClasses(entry)"
         [ngStyle]="backdropStyle(entry, index)"
-        (pointerdown)="closeFromBackdrop(entry)">
+        (click)="closeFromBackdrop(entry)">
       </div>
     }
 
-    <ng-template [pmOverlayLayer]="entry">
     <div
       class="overlay-panel"
       [pmPopoverGeometry]="entry.kind === 'popover' || entry.kind === 'tooltip'"

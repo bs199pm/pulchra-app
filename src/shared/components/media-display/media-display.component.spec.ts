@@ -346,7 +346,9 @@ describe('message attachment viewer', () => {
     video.dispatchEvent(new Event('emptied'));
     await host.whenStable();
     expect(seek.style.getPropertyValue('--buffered')).toBe('none');
-    document.body.querySelector('.overlay-backdrop')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+    const backdrop = document.body.querySelector<HTMLElement>('.overlay-backdrop')!;
+    expect(backdrop.parentElement).toBe(seek.closest('.overlay-panel')?.parentElement);
+    backdrop.click();
     await host.whenStable();
     expect(overlays.entries()).toHaveLength(0);
     fixture.destroy(); host.destroy();

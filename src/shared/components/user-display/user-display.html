@@ -10,11 +10,13 @@
 >
   @if (showProfilePicture) {
     <ng-template #picture>
+      @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
       <div
         class="pfp"
         [class.pfp--blocked]="concealIdentity"
+        [class.pfp--unknown]="unknown && !concealIdentity"
         [style.clip-path]="showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked ? profilePictureClipPath() : null"
-        [style.background-color]="concealIdentity
+        [style.background-color]="concealIdentity || unknown
           ? null
           : (profilePicturePreviewUrl() || displayUser?.profilePicture?.imageMediaID ? 'transparent'
             : (displayUser?.profilePicture?.backgroundColor ?? defaultProfilePictureBackgroundColor()))"
@@ -25,6 +27,8 @@
             [size]="profilePictureSize * 0.6"
             [fill]="1"
           >close</google-icon>
+        } @else if (unknown) {
+          <ng-icon name="lucideUserQuestionMark" [size]="profilePictureSize * 0.6 + 'px'" aria-hidden="true" />
         } @else if (profilePicturePreviewUrl(); as preview) {
           <img class="profile-picture-preview" [src]="preview" [alt]="(displayUser?.displayName ?? 'Unknown user') + ' profile picture'" />
         } @else if (displayUser?.profilePicture?.imageMediaID; as imageMediaID) {

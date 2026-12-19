@@ -65,7 +65,7 @@ export async function trustedRoute(root,list,url) {
 function httpsResponse(url,options) {
   return new Promise((resolve,reject)=>{
     httpsGet(url,{...options,agent:false},response=>{
-      resolve({ok:response.statusCode===200,body:response});
+      resolve({ok:response.statusCode===200,body:response,headers:response.headers});
       if(response.statusCode!==200)response.destroy();
     }).on('error',reject);
   });
@@ -103,12 +103,20 @@ function anonymousGet(fetcher,url,signal) {
   return fetcher(url,{credentials:'omit',redirect:'error',cache:'no-store',signal});
 }
 
+function releaseVersion(response) {
+  const header = 'pulchra-server-version';
+  const value = response.headers?.get?.(header) ?? response.headers?.[header];
+  return typeof value === 'string' && /^\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(value) ? value : undefined;
+}
+
 async function probe(url,fetcher,route) {
   try {
     const signal=AbortSignal.timeout(5000);
     const endpoint=url+'/v1/capabilities';
-    const response=route?.certificate ?
-      await httpsResponse(endpoint,{ca:await readFile(route.certificate),signal}) :
+    const ca=route?.certificate ? await readFile(route.certificate) : null;
+    const started=performance.now();
+    const response=ca ?
+      await httpsResponse(endpoint,{ca,signal}) :
       await anonymousGet(fetcher,endpoint,signal);
     if(!response.ok){await response.body?.cancel?.();return {status:'Unavailable'};}
     let caps;
@@ -116,13 +124,27 @@ async function probe(url,fetcher,route) {
     catch{return {status:'Incompatible'};}
     if(!compatible(caps,caps?.origin))return {status:'Incompatible'};
     const origin=serverOrigin(caps.origin);
-    return {origin,status:origin===(route?.origin ?? url)?'Reachable':'Incompatible'};
+    return {origin,latencyMs:Math.round(performance.now()-started),serverVersion:releaseVersion(response),
+      status:origin===(route?.origin ?? url)?'Reachable':'Incompatible'};
   }catch(error){return {status:error.name==='TimeoutError'?'Timed out':'Unreachable'};}
 }
 
 export async function checkServer(root,list,url,fetcher) {
+  return (await measureServer(root,list,url,fetcher)).status;
+}
+
+async function measureServer(root,list,url,fetcher) {
   const cached=await trustedRoute(root,list,url);
-  const {status,origin:reported}=await probe(url,fetcher,cached);
+  const result=await probe(url,fetcher,cached);
+  const status=await verifyRoute(root,list,url,fetcher,cached,result);
+  if(status!=='Reachable')return {status};
+  const check={status,latencyMs:result.latencyMs};
+  if(result.serverVersion)check.serverVersion=result.serverVersion;
+  return check;
+}
+
+async function verifyRoute(root,list,url,fetcher,cached,result) {
+  const {status,origin:reported}=result;
   if(status==='Reachable' || !url.startsWith('https://'))return status;
   const directory=serverDirectory(root,list,url);
   try{
@@ -145,8 +167,11 @@ export async function checkServer(root,list,url,fetcher) {
     const ca=new X509Certificate(Buffer.from(await readBody(proof,16384),'base64'));
     if(!ca.ca)return status;
     const pem=ca.toString();
+    const started=performance.now();
     const verified=await httpsResponse(url+'/v1/capabilities',{ca:pem,signal});
     if(!compatible(JSON.parse(await readBody(verified,65536)),origin))return 'Incompatible';
+    result.latencyMs=Math.round(performance.now()-started);
+    result.serverVersion=releaseVersion(verified);
     const caHash=hash(pem);
     await persist(directory,caHash+'.pem',pem);
     await persist(directory,'verified-route.json',JSON.stringify({origin,caHash}));
@@ -161,4 +186,124 @@ function compatible(capabilities,origin) {
 
 export async function serverStatus(origin, fetcher,route=null) {
   return (await probe(origin,fetcher,route)).status;
+}
+
+export function mirrorOrigins(primary, values) {
+  if (!Array.isArray(values)) throw Error('Expected a mirror list.');
+  const mirrors = values.map(value => serverOrigin(value.trim()));
+  if (mirrors.length && (![primary,...mirrors].every(url => url.startsWith('https://')) ||
+      new Set([primary,...mirrors]).size !== mirrors.length + 1)) {
+    throw Error('Mirrors require distinct HTTPS addresses.');
+  }
+  return mirrors;
+}
+
+// Keep the host configuration hash stable so editing an active entry never
+// replaces its process. Only publish routes bound to the same HTTPS origin.
+async function verifiedRoutes(root,list,primary) {
+  const binding = await trustedRoute(root,list,primary);
+  const origin = binding?.origin ?? primary;
+  const mirrors = [];
+  for (const url of list.mirrors?.[primary] ?? []) {
+    if (url === origin) mirrors.push({url});
+    else {
+      const route = await trustedRoute(root,list,url);
+      if (route?.origin === origin) mirrors.push({url,certificate:route.certificate});
+    }
+  }
+  return {origin,binding,mirrors};
+}
+
+export async function syncMirrors(root,list,primary) {
+  const {origin,binding,mirrors} = await verifiedRoutes(root,list,primary);
+  const directory = serverDirectory(root,list,primary);
+  const name = binding ? 'route-host.mirrors.json' : 'host.mirrors.json';
+  const previous = await readOptional(path.join(directory,name));
+  if (!previous && !mirrors.length) return;
+  const content = JSON.stringify({origin,primary,mirrors});
+  if (JSON.stringify(previous) === content) return false;
+  await persist(directory,name,content);
+  return true;
+}
+
+// Keep monitoring independent of the selected account and its credential vault.
+export async function syncMonitor(root,list) {
+  const targets = {};
+  for (const primary of list.servers) {
+    const {origin,binding,mirrors} = await verifiedRoutes(root,list,primary);
+    const routes = [{url:primary,certificate:binding?.certificate},...mirrors];
+    for (const route of mirrors) route.id = hash(route.url);
+    targets[hash(primary)] = {origin,routes};
+  }
+  await persist(root,'monitor.json',JSON.stringify(targets));
+}
+
+export function dailyHistory(samples, today = new Date()) {
+  const start = new Date(today);
+  start.setHours(0,0,0,0);
+  start.setDate(start.getDate()-59);
+  const days = {};
+  for (const [at,outcome] of samples) {
+    const date = new Date(at*1000);
+    if (!(date >= start && date <= today)) continue;
+    const key = date.toDateString();
+    const state = outcome === 'primary' ? 'Operational' : outcome === 'failed' ? 'Unreachable' : 'Connection issues';
+    days[key] = !days[key] || days[key] === state ? state : 'Connection issues';
+  }
+  return days;
+}
+
+export async function serverHistory(root,list) {
+  const history = await readOptional(path.join(root,'server-history.json'));
+  const days = {};
+  for (const url of list.servers) {
+    const server = hash(url);
+    const samples = history?.[server];
+    if (!samples?.length) continue;
+    const routes = {};
+    if (list.mirrors?.[url]?.length) {
+      // Every check tries the primary first, including samples from older hosts.
+      routes[url] = dailyHistory(samples.map(([at,outcome])=>[at,outcome==='primary'?'primary':'failed']));
+      for (const mirror of list.mirrors[url]) {
+        routes[mirror] = dailyHistory(history[server+':'+hash(mirror)] ?? []);
+      }
+    }
+    days[url] = {overall:dailyHistory(samples),routes};
+  }
+  return days;
+}
+
+export async function checkRoute(root,list,primary,url,fetcher) {
+  if (!list.servers.includes(primary) || (url !== primary && !list.mirrors?.[primary]?.includes(url))) {
+    throw Error('Unknown server route.');
+  }
+  const result = await measureServer(root,list,url,fetcher);
+  if (url === primary || result.status !== 'Reachable') return result;
+  const origin = (await trustedRoute(root,list,primary))?.origin ?? primary;
+  return url === origin || (await trustedRoute(root,list,url))?.origin === origin
+    ? {...result,mirror:list.mirrors[primary].indexOf(url)+1} : {status:'Incompatible'};
+}
+
+export async function checkRoutes(root,list,primary,fetcher,host) {
+  const mirrors = list.mirrors?.[primary] ?? [];
+  // A live session stays on its mirror even after an earlier route recovers.
+  if (host && mirrors.length) {
+    const marker = host.config.replace(/\.json$/,'.mirrors.active');
+    const [pid,url] = (await readFile(marker,'utf8').catch(()=>'')).split('\n');
+    if (pid === String(host.pid) && mirrors.includes(url)) {
+      const active = await checkRoute(root,list,primary,url,fetcher);
+      if (active.status === 'Reachable') return active;
+    }
+  }
+  let result = await measureServer(root,list,primary,fetcher);
+  if (!mirrors.length) return result;
+  const origin = (await trustedRoute(root,list,primary))?.origin ?? primary;
+  for (const [index,url] of mirrors.entries()) {
+    const known = url === origin || (await trustedRoute(root,list,url))?.origin === origin;
+    if (known && result.status === 'Reachable') continue;
+    const mirror = await measureServer(root,list,url,fetcher);
+    if (result.status === 'Reachable' || mirror.status !== 'Reachable') continue;
+    if (url === origin || (await trustedRoute(root,list,url))?.origin === origin) result = {...mirror,mirror:index+1};
+  }
+  return result.status === 'Reachable' ? result : {status:'Disconnected'};
 }

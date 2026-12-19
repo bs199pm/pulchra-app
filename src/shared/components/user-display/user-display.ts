@@ -19,6 +19,7 @@ import {MiniProfileMembership} from './mini-profile-membership';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBot } from '@ng-icons/lucide';
+import { lucideUserQuestionMark } from './user-question-mark';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
   DEFAULT_PROFILE_PICTURE_BACKGROUND_COLOR,
@@ -69,7 +70,7 @@ export interface UserDisplaySnapshot {
     MediaDisplayComponent,
     RouterLink
   ],
-  providers: [provideIcons({ lucideBot })],
+  providers: [provideIcons({ lucideBot, lucideUserQuestionMark })],
 })
 export class UserDisplayComponent {
   readonly previewChannel = input<string>();
@@ -210,7 +211,7 @@ export class UserDisplayComponent {
   readonly initials = computed(() => {
     const name = this.user()?.displayName?.trim() || this.user()?.username?.trim() || '';
     return name.split(/\s+/).filter(Boolean).slice(0, 2)
-      .map(word => word[0]?.toUpperCase()).join('') || '?';
+      .map(word => word[0]?.toUpperCase()).join('');
   });
 
   private readonly accountPresence=inject(AccountPresenceService);

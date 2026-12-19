@@ -3,7 +3,14 @@
     (stateChanged)="communitySheetStateChanged($event)">
     <button #communityTrigger hlmBtn hlmSheetTrigger type="button" class="home-link" variant="ghost" size="sm"
       aria-label="Open communities" hlmTooltip="Your communities" position="bottom">
-      <img class="site-logo" src="/logo-colorized.png" alt="Pulchra" />
+      @if (serverDisconnected()) {
+        <span role="status" class="inline-flex text-destructive" hlmTooltip="Server disconnected. Reconnecting…">
+          <ng-icon name="lucideCloudOff" aria-hidden="true" />
+          <span class="visually-hidden">Server disconnected. Reconnecting…</span>
+        </span>
+      } @else {
+        <img class="site-logo" src="/logo-colorized.png" alt="Pulchra" />
+      }
     </button>
     <hlm-sheet-content *hlmSheetPortal class="app-theme navigation-sheet community-sheet" [showCloseButton]="false">
       <div hlmSheetHeader class="community-sheet-heading">

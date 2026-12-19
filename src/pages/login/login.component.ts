@@ -90,7 +90,7 @@ export class LoginPage {
   protected checkPickerServers(state: string): void {
     if (state === 'open') {
       for (const entry of this.serverEntries()) {
-        void this.statuses.check(entry.url, this.statuses.values()[entry.url] !== 'Reachable');
+        void this.statuses.check(entry.url, !!entry.mirrors?.length || this.statuses.values()[entry.url]?.status !== 'Reachable');
       }
     }
   }
@@ -104,7 +104,7 @@ export class LoginPage {
     try {
       const entries = await window.pulchraDesktop!.serverList!();
       this.serverEntries.set(entries);
-      if (this.server) void this.statuses.check(this.server);
+      if (this.server) void this.statuses.check(this.server, true);
       if (!entries.some(entry => entry.url === this.failedServer())) {
         if (this.failedServer()) this.selectedServer.set(this.server ?? null);
         this.failedServer.set(null);
@@ -133,6 +133,7 @@ export class LoginPage {
       this.switchingServer.set(true);
       await switchDesktopServer(target);
       this.activeServer.set(target);
+      void this.statuses.check(target,true);
       this.passphrase.set('');
       this.confirmedPassphrase.set('');
       this.mfaCode.set('');
@@ -143,7 +144,7 @@ export class LoginPage {
         this.authenticationStatus.set({kind:'ready'});
       }
     } catch {
-      this.statuses.set(target, 'Unavailable');
+      this.statuses.set(target, {status:'Unavailable'});
       this.failedServer.set(target);
       this.selectedServer.set(null);
     } finally {
@@ -223,7 +224,7 @@ export class LoginPage {
     let retriedServer: string | undefined;
     effect(onCleanup => {
       const url = this.selectedServer();
-      const status = url && this.statuses.values()[url];
+      const status = url && this.statuses.values()[url]?.status;
       if (!url || !status || status === 'Reachable' || status === 'Incompatible' || retriedServer === url) return;
       const timer = window.setTimeout(() => {
         retriedServer = url;

@@ -12,6 +12,7 @@ export interface AppNotification {
   important?: boolean;
   inApp?: {
     duration?: number;
+    action?: {label: string; onClick: () => void};
     position?: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right';
     custom?: {
       component: Type<unknown>;

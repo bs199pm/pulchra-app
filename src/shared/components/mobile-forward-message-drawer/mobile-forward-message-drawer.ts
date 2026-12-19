@@ -1,4 +1,5 @@
 import {reportError} from '@core/services/report-error';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import { Component, ViewChild, computed, inject, input, output, signal } from '@angular/core';
 
 import { Channel, ChannelService } from '@core/services/channel.service';
@@ -47,6 +48,7 @@ import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
 export class MobileForwardMessageDrawerComponent {
   private readonly channelService = inject(ChannelService);
   private readonly sharing = inject(ContentSharingService);
+  private readonly notifications = inject(AppNotificationService);
   readonly communities = inject(PostShareDestinations);
   readonly forwarding = inject(MessageForwardingService);
   readonly postDestinations = computed(() => [...this.communities.destinations(), ...this.forwarding.directDestinations()]);
@@ -202,13 +204,13 @@ export class MobileForwardMessageDrawerComponent {
       this.shareCompleted.emit(content);
       this.drawerRef?.close();
     } catch (error) {reportError(error,'mobile-forward-message-drawer.ts:194');
-      this.errorMessage.set(
-        error instanceof Error
-          ? error.message
-          : content.kind === 'post'
-            ? 'The post could not be shared.'
-            : 'The message could not be forwarded.'
-      );
+      const fallback = content.kind === 'post' ? 'The post could not be shared.' : 'The message could not be forwarded.';
+      const message = error instanceof Error && error.message || fallback;
+      if (content.kind === 'post') {
+        this.notifications.sendAppNotification({level: 'error', message, inApp: {duration: 5000}});
+      } else {
+        this.errorMessage.set(message);
+      }
     } finally {
       this.sendPending.set(false);
     }

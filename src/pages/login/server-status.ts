@@ -1,27 +1,40 @@
-import {ChangeDetectionStrategy, Component, Injectable, inject, input, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, DestroyRef, Injectable, computed, inject, input, signal} from '@angular/core';
+import type {ServerCheck} from '@core/interfaces/desktop';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideCheck, lucideEllipsis, lucideX} from '@ng-icons/lucide';
+import {lucideSignalHigh, lucideSignalMedium, lucideSignalLow, lucideEllipsis, lucideX} from '@ng-icons/lucide';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 
 @Injectable()
 export class ServerStatuses {
-  readonly values = signal<Partial<Record<string, string>>>({});
+  readonly values = signal<Partial<Record<string, ServerCheck>>>({});
   private readonly pending = new Map<string, Promise<void>>();
+
+  constructor() {
+    const unsubscribe = window.pulchraDesktop?.onActiveRoute?.(({url, result}) => {
+      if (this.values()[url] && !this.pending.has(url)) this.set(url, result);
+    });
+    if (unsubscribe) inject(DestroyRef).onDestroy(unsubscribe);
+  }
 
   check(url: string, refresh = false): Promise<void> {
     const pending = this.pending.get(url);
     if (pending) return pending;
     if (!refresh && this.values()[url]) return Promise.resolve();
+    const started = performance.now();
     const request = window.pulchraDesktop!.serverStatus!(url)
-      .catch(() => 'Unavailable')
-      .then(status => {
-        if (this.pending.get(url) === request) this.set(url, status);
+      .catch(() => ({status: 'Unavailable'}))
+      .then(result => {
+        if (this.pending.get(url) !== request) return;
+        // A live UI reload can still be connected to an older desktop shell.
+        this.set(url, typeof result === 'string'
+          ? {status: result, latencyMs: Math.round(performance.now() - started)}
+          : result);
       });
     this.pending.set(url, request);
     return request;
   }
 
-  set(url: string, status: string): void {
+  set(url: string, status: ServerCheck): void {
     this.pending.delete(url);
     this.values.update(values => ({...values, [url]: status}));
   }
@@ -30,22 +43,28 @@ export class ServerStatuses {
 @Component({
   selector: 'server-status-icon',
   imports: [NgIcon, HlmTooltipImports],
-  providers: [provideIcons({lucideCheck, lucideX, lucideEllipsis})],
+  providers: [provideIcons({lucideSignalHigh, lucideSignalMedium, lucideSignalLow, lucideX, lucideEllipsis})],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {class: 'inline-flex shrink-0 items-center'},
   template: `
-    <span class="inline-flex" role="img" [attr.aria-label]="status() || 'Checking'" [hlmTooltip]="status() || 'Checking'">
-      @if (status() === 'Reachable') {
-        <ng-icon name="lucideCheck" style="color: var(--color-green-500)" aria-hidden="true" />
-      } @else if (status()) {
-        <ng-icon name="lucideX" style="color: var(--destructive)" aria-hidden="true" />
-      } @else {
-        <ng-icon name="lucideEllipsis" style="color: var(--muted-foreground)" aria-hidden="true" />
-      }
+    <span class="inline-flex" role="img" [attr.aria-label]="indicator().label" [hlmTooltip]="indicator().label">
+      <ng-icon [name]="indicator().icon" [style.color]="indicator().color" aria-hidden="true" />
     </span>`,
 })
 export class ServerStatusIcon {
-  readonly status = input<string>();
+  readonly status = input<ServerCheck>();
+  readonly indicator = computed(() => {
+    const result = this.status();
+    if (!result) return {icon: 'lucideEllipsis', color: 'var(--muted-foreground)', label: 'Checking'};
+    if (result.status !== 'Reachable') return {icon: 'lucideX', color: 'var(--destructive)', label: result.status};
+    const ms = result.latencyMs;
+    if (ms == null) return {icon: 'lucideEllipsis', color: 'var(--muted-foreground)', label: 'Latency unavailable'};
+    const route = result.mirror ? `Mirror ${result.mirror}` : 'Primary';
+    const label = `${route} · ${ms || '<1'} ms`;
+    if (ms < 150) return {icon: 'lucideSignalHigh', color: 'var(--color-green-500)', label};
+    if (ms < 400) return {icon: 'lucideSignalMedium', color: 'var(--color-yellow-500)', label};
+    return {icon: 'lucideSignalLow', color: 'var(--destructive)', label};
+  });
 }
 
 // The account sheet creates this view on open, so each visit reads the active
@@ -71,7 +90,7 @@ export class CurrentServerSummary {
   async ngOnInit(): Promise<void> {
     if (!this.url) return;
     if (this.desktop?.serverStatus) void this.statuses.check(this.url);
-    else this.statuses.set(this.url, 'Unavailable');
+    else this.statuses.set(this.url, {status: 'Unavailable'});
 
     const entries = await this.desktop?.serverList?.().catch(() => []);
     this.nickname.set(entries?.find(entry => entry.url === this.url)?.nickname || 'Saved server');

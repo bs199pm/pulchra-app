@@ -397,7 +397,7 @@ export class OverlayHostComponent {
     }
 
     const opacity = Math.round(Math.max(0, Math.min(config.opacity ?? 0.7, 1)) * 100);
-    return `color-mix(in srgb, var(--background) ${opacity}%, transparent)`;
+    return `rgb(0 0 0 / ${opacity}%)`;
   }
 
   private backdropFilter(config: DialogBackdropConfig): string {

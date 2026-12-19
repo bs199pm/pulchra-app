@@ -50,7 +50,7 @@
         </div>
       } @else if (message().pendingBotCard) {
         <div hlmSkeleton class="h-12 w-64 max-w-full" role="status" aria-label="Loading bot card"></div>
-      } @else if (message().message.trim() && !(message().ephemeral && message().embed)) {
+      } @else if (message().message.trim() && !(sharedPost() && message().message === 'Shared a post') && !(message().ephemeral && message().embed)) {
         @if (communityInvite(); as uri) {
           <community-invite-card [inviteUri]="uri" />
         } @else {

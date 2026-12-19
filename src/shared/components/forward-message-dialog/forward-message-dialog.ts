@@ -1,4 +1,5 @@
 import {reportError} from '@core/services/report-error';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideX } from '@ng-icons/lucide';
@@ -16,7 +17,6 @@ import {ForwardDestinationPickerComponent} from '../forward-destination-picker/f
 import { OVERLAY_DATA, OVERLAY_REF, OverlayRef } from '../../overlay';
 import { GoogleIconComponent } from '../google-icon/google-icon';
 import { UserDisplayComponent } from '../user-display/user-display';
-import { MediaDisplayComponent } from '../media-display/media-display';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -39,7 +39,6 @@ export interface ForwardMessageDialogData {
     ForwardDestinationPickerComponent,
     GoogleIconComponent,
     UserDisplayComponent,
-    MediaDisplayComponent,
     HlmAlertImports,
     HlmButtonImports,
     HlmFieldImports,
@@ -55,7 +54,6 @@ export class ForwardMessageDialogComponent {
 
   readonly content = this.data.content;
   readonly message = this.content.kind === 'message' ? this.content.message : undefined;
-  readonly post = this.content.kind === 'post' ? this.content.post : undefined;
   readonly title = this.content.kind === 'post' ? 'Share post' : 'Forward message';
   readonly forwarding = inject(MessageForwardingService);
   readonly communities = inject(PostShareDestinations);
@@ -70,7 +68,7 @@ export class ForwardMessageDialogComponent {
 
   readonly optionalMessage = signal('');
   readonly sendPending = signal(false);
-  readonly errorMessage = signal<string | undefined>(undefined);
+  private readonly notifications = inject(AppNotificationService);
 
   readonly selectedChannel = computed(() => {
     const channelID = this.selectedChannelID();
@@ -78,8 +76,7 @@ export class ForwardMessageDialogComponent {
   });
 
   readonly previewUserID = computed(() =>
-    this.post?.userID
-      ?? this.message?.forwardedMessage?.originalUserID
+    this.message?.forwardedMessage?.originalUserID
       ?? this.message?.userID
   );
 
@@ -88,12 +85,9 @@ export class ForwardMessageDialogComponent {
   );
 
   readonly previewText = computed(() =>
-    this.post?.description
-      ?? this.message?.forwardedMessage?.message
+    this.message?.forwardedMessage?.message
       ?? this.message?.message
   );
-
-  readonly previewMediaID = computed(() => this.post?.media[0]?.mediaID);
 
   readonly showsPrivateChannelWarning = computed(() => {
     const destinationChannel = this.selectedChannel();
@@ -129,7 +123,6 @@ export class ForwardMessageDialogComponent {
     }
 
     this.sendPending.set(true);
-    this.errorMessage.set(undefined);
 
     try {
       const optionalMessage = this.optionalMessage();
@@ -140,13 +133,10 @@ export class ForwardMessageDialogComponent {
 
       this.overlayRef.close(forwardedMessage);
     } catch (error) {reportError(error,'forward-message-dialog.ts:182');
-      this.errorMessage.set(
-        error instanceof Error
-          ? error.message
-          : this.content.kind === 'post'
-            ? 'The post could not be shared.'
-            : 'The message could not be forwarded.'
-      );
+      const fallback = this.content.kind === 'post' ? 'The post could not be shared.' : 'The message could not be forwarded.';
+      this.notifications.sendAppNotification({
+        level: 'error', message: error instanceof Error && error.message || fallback, inApp: {duration: 5000},
+      });
     } finally {
       this.sendPending.set(false);
     }

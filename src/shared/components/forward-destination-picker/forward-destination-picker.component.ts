@@ -1,4 +1,5 @@
-import {ChangeDetectionStrategy, Component, computed, input, model, signal, viewChild, ElementRef} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, effect, inject, input, model, output, signal, untracked, viewChild, ElementRef} from '@angular/core';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideSearch, lucideCheck, lucideX, lucideUsersRound, lucideHash, lucideChevronDown} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
@@ -7,6 +8,8 @@ import {ChannelName} from '../channel-name/channel-name.component';
 import {UserDisplayComponent} from '../user-display/user-display';
 import {CdkOverlayOrigin, CdkConnectedOverlay} from '@angular/cdk/overlay';
 import {DestinationChannelIcon} from './destination-channel-icon';
+import {CommunityAvatar} from '../community-avatar/community-avatar.component';
+import {Skeleton} from '@shared/components/skeleton/skeleton';
 
 export interface ForwardDestination {
   id: string;
@@ -15,13 +18,15 @@ export interface ForwardDestination {
   keywords?: string;
   communityChannel?: boolean;
   communityID?: string;
+  communityAvatarUrl?: string | null;
+  iconFileID?: string | null;
   userID?: string;
 }
 
 let nextPickerID = 0;
 @Component({
   selector: 'forward-destination-picker',
-  imports: [NgIcon, HlmButtonImports, HlmInputImports, ChannelName, UserDisplayComponent, CdkOverlayOrigin, CdkConnectedOverlay, DestinationChannelIcon],
+  imports: [NgIcon, HlmButtonImports, HlmInputImports, ChannelName, UserDisplayComponent, CdkOverlayOrigin, CdkConnectedOverlay, DestinationChannelIcon, CommunityAvatar, Skeleton],
   providers: [provideIcons({lucideSearch, lucideCheck, lucideX, lucideUsersRound, lucideHash, lucideChevronDown})],
   templateUrl: './forward-destination-picker.component.html',
   styleUrl: './forward-destination-picker.component.scss',
@@ -29,8 +34,25 @@ let nextPickerID = 0;
 })
 export class ForwardDestinationPickerComponent {
   readonly destinations = input<readonly ForwardDestination[]>([]);
+  readonly grid = input(false);
   readonly disabled = input(false);
   readonly loading = input(false);
+  readonly loadError = input<string | undefined>();
+  readonly retry = output<void>();
+  private readonly notifications = inject(AppNotificationService);
+
+  constructor() {
+    effect(cleanup => {
+      const message = this.loadError();
+      if (!message || this.loading()) return;
+      // Sonner reads and updates its own signal. Dismissing a toast must not recreate it.
+      const id = untracked(() => this.notifications.sendAppNotification({
+        level: 'error', message,
+        inApp: {duration: 5000, action: {label: 'Retry', onClick: () => this.retry.emit()}},
+      }));
+      cleanup(() => this.notifications.dismissAppNotification(id));
+    });
+  }
   readonly placeholder = input('Search names or usernames');
   readonly selection = model('');
   readonly query = signal('');
@@ -61,12 +83,20 @@ export class ForwardDestinationPickerComponent {
     return this.destinations().filter(item => terms.every(term =>
       `${item.name} ${item.keywords ?? ''}`.toLocaleLowerCase().includes(term)));
   });
-  readonly results = computed(() => this.matches().slice(0, 12));
+  private readonly gridSize = 9;
+  readonly results = computed(() => this.matches().slice(0, this.grid() ? this.gridSize : 12));
+  readonly skeletons = computed(() => this.loading() && !this.query().trim()
+    ? Array.from({length: this.gridSize - this.results().length}) : []);
   readonly activeID = computed(() => this.resultsOpen() && this.results()[this.activeIndex()]
     ? `${this.listID}-${this.activeIndex()}` : null);
 
   changeQuery(value: string): void {
-    this.query.set(value); this.activeIndex.set(-1); this.expanded.set(true);
+    this.query.set(value);
+    if (this.grid()) {
+      if (!this.results().some(item => item.id === this.selection())) this.selection.set('');
+      return;
+    }
+    this.activeIndex.set(-1); this.expanded.set(true);
   }
   choose(destination: ForwardDestination): void {
     if (this.disabled()) return;

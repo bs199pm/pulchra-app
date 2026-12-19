@@ -129,6 +129,7 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   @Output() readonly messageJump = new EventEmitter<UUIDv7>();
   @Output() readonly mediaDelete = new EventEmitter<UUIDv4>();
   @Output() readonly mediaReport = new EventEmitter<UUIDv4>();
+  @Output() readonly landscapeChange = new EventEmitter<boolean>();
 
   readonly mediaAsset = computed(() => {
     const mediaID = this.mediaIDSignal();

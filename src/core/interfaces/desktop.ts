@@ -1,4 +1,7 @@
-export interface ServerEntry {url:string; nickname:string;}
+type DailyHistory = Record<string, 'Operational' | 'Connection issues' | 'Unreachable'>;
+export type ServerHistory = Record<string, {overall:DailyHistory;routes:Record<string,DailyHistory>}>;
+export interface ServerCheck {status:string; latencyMs?:number; mirror?:number; serverVersion?:string;}
+export interface ServerEntry {url:string; nickname:string; mirrors?:string[];}
 export interface ScreenShareSources {
   requestId: string;
   sources: {id: string; name: string; kind: 'screen' | 'window'; thumbnail: string | null}[];
@@ -27,7 +30,7 @@ export interface DesktopWindow {
 }
 declare global {
   interface Window {
-    pulchraDesktop?:{readonly platform?:string;manageInstallation?():Promise<void>;currentServer?():string|null;currentHost?():{endpoint:string;token:string};server?:string|null;savedServers?:string[]|null;serverList?():Promise<ServerEntry[]>;serverStatus?(url:string):Promise<string>;serverChange?(action:string,url:string,nickname?:string):Promise<ServerEntry[]|undefined>;linkPreview?(url:string):Promise<{url:string;title:string;description:string;image?:string}|null>;hostOrigin?:string;hostToken?:string;parentWindowHandle?:number|null;setUnread?(value:boolean):void;sandboxOrigin:string;window:DesktopWindow;onOpenLink(receive:(uri:string)=>void):()=>void;
+    pulchraDesktop?:{readonly platform?:string;manageInstallation?():Promise<void>;currentServer?():string|null;currentHost?():{endpoint:string;token:string};server?:string|null;savedServers?:string[]|null;serverList?():Promise<ServerEntry[]>;serverHistory?():Promise<ServerHistory>;onActiveRoute?(receive:(update:{url:string;result:ServerCheck})=>void):()=>void;onServerDisconnected?(receive:(disconnected:boolean)=>void):()=>void;routeStatus?(primary:string,url:string):Promise<ServerCheck>;serverStatus?(url:string):Promise<ServerCheck | string>;serverChange?(action:string,url:string,nickname?:string,mirrors?:string[]):Promise<ServerEntry[]|undefined>;linkPreview?(url:string):Promise<{url:string;title:string;description:string;image?:string}|null>;hostOrigin?:string;hostToken?:string;parentWindowHandle?:number|null;setUnread?(value:boolean):void;sandboxOrigin:string;window:DesktopWindow;onOpenLink(receive:(uri:string)=>void):()=>void;
       notifications?:{reset():void;show(value:unknown):void;close(id:string):void;onRequest(receive:(method:string,request:{id:string;scope?:string;duration?:number})=>Promise<unknown>):()=>void};
       errorReporting?:{state():Promise<{enabled:boolean;available:boolean}>;set(enabled:boolean):Promise<boolean>};
       channelSelection?:{read(key:string):string|null;save(key:string,channelID:string):boolean};

@@ -49,7 +49,7 @@ describe('SiteHeader shared user presentation', () => {
     const origin = '/a/c/garden?channel=general#latest';
     const active = 'https://local.example';
     const serverList = vi.fn().mockResolvedValue([{url: 'https://other.example', nickname: 'Other'}, {url: active, nickname: 'Pulchra Local'}]);
-    const serverStatus = vi.fn().mockResolvedValue('Reachable');
+    const serverStatus = vi.fn().mockResolvedValue({status:'Reachable', latencyMs:85});
     vi.stubGlobal('pulchraDesktop', {currentServer: () => active, serverList, serverStatus, savedServers: []});
     try {
       TestBed.configureTestingModule({providers: [
@@ -74,10 +74,10 @@ describe('SiteHeader shared user presentation', () => {
       expect(divider?.tagName).toBe('HR');
       expect(divider?.nextElementSibling).toBe(document.querySelector('.account-sheet-footer > .switch-account:last-child'));
       await vi.waitFor(() => expect(link?.textContent).toContain('Pulchra Local'));
-      expect(link?.querySelector('[aria-label="Reachable"]')).toBeTruthy();
+      expect(link?.querySelector('[aria-label="Primary \u00b7 85 ms"]')).toBeTruthy();
       expect(serverStatus.mock.calls).toEqual([[active]]);
       expect(link?.querySelector('button, a')).toBeNull();
-      link!.querySelector<HTMLElement>('[aria-label="Reachable"]')!.click();
+      link!.querySelector<HTMLElement>('[aria-label="Primary \u00b7 85 ms"]')!.click();
       await vi.waitFor(() => expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Server configuration'));
       expect(serverList).toHaveBeenCalledTimes(2);
       harness.routeNativeElement!.querySelector<HTMLButtonElement>('main > button')!.click();

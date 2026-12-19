@@ -2,6 +2,7 @@ import {computed, inject, Injectable, signal} from '@angular/core';
 import {accountTransition} from '../standard-library-bridge';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {ApiService} from '../api.service';
+import {PrototypeCoordinator} from '../orchestration/prototype-coordinator';
 import {reportError} from '../report-error';
 import type {ForwardDestination} from '../../../shared/components/forward-destination-picker/forward-destination-picker.component';
 
@@ -10,7 +11,13 @@ type Destination = ForwardDestination & {communityID:string;scopeId:string};
 export class PostShareDestinations {
   private readonly api=inject(ApiService);
   private readonly catalog=signal<{session:string|null;rows:Destination[]}>({session:null,rows:[]});
-  readonly destinations=computed(()=>this.catalog().session===this.api.sessionToken()?this.catalog().rows:[]);
+  private readonly prototype=inject(PrototypeCoordinator);
+  readonly destinations=computed(()=>{
+    const {session,rows}=this.catalog();
+    if(session!==this.api.sessionToken() || !rows.length)return [];
+    const avatars=new Map(this.prototype.communities().map(c=>[c.community_id,c.avatar_url]));
+    return rows.map(row=>({...row,communityAvatarUrl:avatars.get(row.communityID) ?? null}));
+  });
   readonly loading=signal(false);
   readonly error=signal('');
   private generation=0;
@@ -29,7 +36,9 @@ export class PostShareDestinations {
             if(channel.keyStatus!=='available'||!('name' in channel))continue;
             const capabilities=await host.channel.capabilities(channel.scopeId);
             if((capabilities.permissions&3)!==3)continue;
-            rows.push({id:`community_${community.scopeId}/${channel.scopeId}`,scopeId:channel.scopeId,communityID:community.scopeId,name:channel.name,subtitle:community.name??'',keywords:community.name??'',communityChannel:true});
+            rows.push({id:`community_${community.scopeId}/${channel.scopeId}`,scopeId:channel.scopeId,communityID:community.scopeId,
+              iconFileID:channel.iconStillFileId ?? channel.iconFileId ?? null,
+              name:channel.name,subtitle:community.name??'',keywords:community.name??'',communityChannel:true});
           }
           if(!result.hasMore)break;
           if(result.next<=after||page===2500)throw Error('Channel catalog exceeded its bounded continuation.');

@@ -49,7 +49,7 @@ export class ContentSharingService {
     await centralHost().post.share({scopeId,requestId:this.pending.get(key)!});
     if(session!==this.api.sessionToken())throw Error('The account session changed.');
     const result=await this.messages.createMessageInApi(destination,{
-      sharedPostID:content.post.postID,sharedPostOwnerID:content.post.userID,message:request.message??'Shared a post',
+      sharedPostID:content.post.postID,sharedPostOwnerID:content.post.userID,message:request.message??'',
     });
     if(session!==this.api.sessionToken())throw Error('The account session changed.');
     this.pending.delete(key);return result;

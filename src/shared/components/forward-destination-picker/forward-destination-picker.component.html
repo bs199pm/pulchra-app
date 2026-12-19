@@ -1,3 +1,53 @@
+@if (grid()) {
+  <div class="destination-search">
+    <ng-icon name="lucideSearch" aria-hidden="true" />
+    <input #search hlmInput type="text" autocomplete="off" aria-label="Search destinations"
+      [placeholder]="placeholder()" [disabled]="disabled()" [value]="query()" (input)="changeQuery(search.value)" />
+    @if (query()) {
+      <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Clear search"
+        [disabled]="disabled()" (click)="clear()"><ng-icon name="lucideX" /></button>
+    }
+  </div>
+  <div class="destination-grid" role="group" aria-label="Share destinations" [attr.aria-busy]="loading()">
+    @for (destination of results(); track destination.id) {
+      <button type="button" class="destination-tile" [disabled]="disabled()"
+        [class.group-tile]="!destination.communityID && !destination.userID"
+        [attr.aria-pressed]="selection() === destination.id"
+        [title]="destination.userID ? destination.name : destination.name + ' · ' + destination.subtitle"
+        (click)="selection.set(selection() === destination.id ? '' : destination.id)">
+        @if (destination.communityID) {
+          <small class="tile-community">
+            <community-avatar [communityName]="destination.subtitle" [avatarUrl]="destination.communityAvatarUrl ?? null" />
+            <span>{{ destination.subtitle }}</span>
+          </small>
+          <destination-channel-icon [fileID]="destination.iconFileID" />
+          <span>{{ destination.name }}</span>
+        } @else if (destination.userID; as userID) {
+          <user-display class="stacked" [userID]="userID" [profilePictureSize]="28"
+            [contentGap]="0.25" displayNameSize="" [animateDisplayName]="true"
+            [showUsername]="false" [showActivityStatus]="false" [clickable]="false" />
+        } @else {
+          <ng-icon name="lucideUsersRound" size="24px" aria-hidden="true" />
+          <span>{{ destination.name }}</span>
+          <small>{{ destination.subtitle }}</small>
+        }
+      </button>
+    }
+    @for (slot of skeletons(); track $index) {
+      <div class="destination-skeleton" aria-hidden="true">
+        <span class="tile-community">
+          <app-skeleton class="size-4 shrink-0" />
+          <app-skeleton shape="text" class="h-2 w-12" />
+        </span>
+        <app-skeleton shape="circle" class="size-7" />
+        <app-skeleton shape="text" class="h-3 w-3/5" />
+      </div>
+    }
+    @if (!results().length && !loading() && !loadError()) {
+      <p class="destination-hint" role="status">No matching destinations.</p>
+    }
+  </div>
+} @else {
 <label [for]="listID + '-trigger'">Send to</label>
 <button #trigger hlmBtn type="button" variant="outline" class="destination-trigger" [id]="listID + '-trigger'"
   cdkOverlayOrigin #origin="cdkOverlayOrigin" aria-haspopup="dialog" [attr.aria-expanded]="resultsOpen()"
@@ -5,7 +55,7 @@
   (keydown.arrowdown)="$event.preventDefault(); open()">
   @if (selected(); as destination) {
     @if (destination.communityID) {
-      <destination-channel-icon [communityID]="destination.communityID" [channelID]="destination.id" />
+      <destination-channel-icon [fileID]="destination.iconFileID" />
       <span class="destination-name">{{ destination.name }}</span>
     } @else if (destination.communityChannel) {
       <channel-name [channelID]="destination.id" [compact]="true" [showDescription]="false" />
@@ -36,7 +86,7 @@
       [id]="listID + '-' + index" [attr.aria-selected]="selection() === destination.id"
       [class.keyboard-active]="activeIndex() === index" [disabled]="disabled()" (mousedown)="$event.preventDefault()" (click)="choose(destination)">
       @if (destination.communityID) {
-        <destination-channel-icon [communityID]="destination.communityID" [channelID]="destination.id" />
+        <destination-channel-icon [fileID]="destination.iconFileID" />
         <span class="destination-name">{{ destination.name }}</span>
       } @else if (destination.communityChannel) {
         <channel-name [channelID]="destination.id" [compact]="true" [showDescription]="false" />
@@ -53,3 +103,4 @@
 @if (resultsOpen() && !results().length) { <p class="destination-hint" role="status">{{ loading() ? 'Loading destinations...' : 'No matching destinations. Try another name.' }}</p> }
 </div>
 </ng-template>
+}

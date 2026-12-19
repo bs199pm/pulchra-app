@@ -272,7 +272,9 @@ describe('LoginPage', () => {
     expect(status).toHaveBeenCalledOnce();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('h1')?.textContent).toContain(kind === 'ready' ? 'Sign in' : 'Create your account');
-    if (kind === 'ready') expect(root.querySelector<HTMLElement>('.account-version')?.style.visibility).toBe('');
+    const version = root.querySelector<HTMLElement>('.account-version');
+    expect(version?.style.visibility).toBe('');
+    expect(version?.textContent).toContain('Version 9.8.7');
   });
 
   it('keeps the sign-in form visible while checking authentication', async () => {

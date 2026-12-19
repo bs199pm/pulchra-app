@@ -1,19 +1,19 @@
 import {ServerStatuses, ServerStatusIcon} from './server-status';
-import {Location} from '@angular/common';
+import {Location, NgTemplateOutlet} from '@angular/common';
 import {Router} from '@angular/router';
-﻿import {ChangeDetectionStrategy, Component, inject, OnInit, output, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, output, signal, WritableSignal} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideArrowLeft, lucideCheck, lucideEye, lucideEyeOff, lucideLoaderCircle, lucidePencil, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
+import {lucideArrowLeft, lucideCheck, lucideChevronRight, lucideEye, lucideEyeOff, lucideInfo, lucideLoaderCircle, lucidePencil, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmInputImports} from '@spartan-ng/helm/input';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
-import type {ServerEntry} from '@core/interfaces/desktop';
+import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/desktop';
 
 @Component({
   selector: 'server-settings-page',
-  imports: [ServerStatusIcon, NgIcon, HlmButtonImports, HlmDialogImports, HlmInputImports, HlmTooltipImports],
-  providers: [provideIcons({lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideLoaderCircle,lucidePencil,lucidePlus,lucideRefreshCw,lucideTrash2})],
+  imports: [ServerStatusIcon, NgIcon, NgTemplateOutlet, HlmButtonImports, HlmDialogImports, HlmInputImports, HlmTooltipImports],
+  providers: [provideIcons({lucideChevronRight,lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideInfo,lucideLoaderCircle,lucidePencil,lucidePlus,lucideRefreshCw,lucideTrash2})],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main>
@@ -34,20 +34,45 @@ import type {ServerEntry} from '@core/interfaces/desktop';
         </div>
       </header>
       <hlm-dialog [state]="editorOpen() ? 'open' : 'closed'" [disableClose]="busy()"
-        (stateChanged)="editorOpen.set($event === 'open')" [autoFocus]="editing() ? '#server-nickname' : '#server-address'">
-        <hlm-dialog-content *hlmDialogPortal class="sm:max-w-md" [showCloseButton]="!busy()">
+        (stateChanged)="editorOpen.set($event === 'open')" autoFocus="#server-nickname">
+        <hlm-dialog-content *hlmDialogPortal class="sm:max-w-md max-h-[90dvh] overflow-y-auto" [showCloseButton]="!busy()">
           <hlm-dialog-header><h2 hlmDialogTitle>{{ editing() ? 'Edit server' : 'Add server' }}</h2></hlm-dialog-header>
-          <form (submit)="$event.preventDefault(); change('save', address(), nickname())">
+          <form (input)="saveError.set('')" (submit)="$event.preventDefault(); change('save', address(), nickname())">
+            <label>Nickname<input hlmInput id="server-nickname" #nameInput required maxlength="80" placeholder="My server" [value]="nickname()" (input)="nickname.set(nameInput.value)" /></label>
             <div>
-              <label for="server-address">Server URL</label>
+              <label for="server-address">Primary server URL</label>
               <div class="address-field">
+                @if (editing()) {
+                  <server-status-icon [status]="routeChecks()[address()]" />
+                }
                 <input hlmInput id="server-address" #urlInput [type]="showAddress() ? 'url' : 'password'" required autocomplete="off" spellcheck="false"
                   placeholder="https://server.example.org" [readOnly]="!!editing()" [value]="address()" (input)="address.set(urlInput.value)" />
                 <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="showAddress() ? 'Hide server URL' : 'Show server URL'"
                   (click)="showAddress.set(!showAddress())"><ng-icon [name]="showAddress() ? 'lucideEyeOff' : 'lucideEye'" /></button>
               </div>
             </div>
-            <label>Nickname<input hlmInput id="server-nickname" #nameInput required maxlength="80" placeholder="My server" [value]="nickname()" (input)="nickname.set(nameInput.value)" /></label>
+            @for (mirror of mirrors(); track mirror; let i = $index) {
+              <div>
+                <label [for]="'server-mirror-' + i">Mirror URL {{ i + 1 }}</label>
+                <div class="mirror-row">
+                  <div class="address-field">
+                    @if (editing()?.mirrors?.includes(mirror.url)) {
+                      <server-status-icon [status]="routeChecks()[mirror.url]" />
+                    }
+                    <input hlmInput [id]="'server-mirror-' + i" #mirrorInput [type]="mirror.visible ? 'url' : 'password'"
+                      autocomplete="off" spellcheck="false" placeholder="https://mirror.example.org" [value]="mirror.url"
+                      (input)="mirror.url = mirrorInput.value" required />
+                    <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="(mirror.visible ? 'Hide' : 'Show') + ' mirror URL ' + (i+1)"
+                      (click)="mirror.visible = !mirror.visible"><ng-icon [name]="mirror.visible ? 'lucideEyeOff' : 'lucideEye'" /></button>
+                  </div>
+                  <button hlmBtn type="button" variant="destructive" size="icon-sm" [attr.aria-label]="'Remove mirror ' + (i+1)"
+                    (click)="removeMirror(i)"><ng-icon name="lucideTrash2" /></button>
+                </div>
+              </div>
+            }
+            <button hlmBtn type="button" variant="outline" size="sm" (click)="addMirror()" [disabled]="busy()">
+              <ng-icon name="lucidePlus" />Add mirror
+            </button>
             @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
             <hlm-dialog-footer>
               <button hlmBtn type="button" variant="outline" (click)="editorOpen.set(false)" [disabled]="busy()">Cancel</button>
@@ -59,11 +84,29 @@ import type {ServerEntry} from '@core/interfaces/desktop';
       @if (error()) { <p role="alert">{{ error() }}</p> }
       <section>
         @for (entry of entries(); track entry.url) {
+          @let connections = expanded()[entry.url];
+          @let records = history()[entry.url];
           <article>
-            <div><div class="flex items-center gap-1.5"><server-status-icon [status]="statuses.values()[entry.url]" /><strong>{{ entry.nickname || 'Saved server' }}</strong>
-              <button hlmBtn type="button" variant="ghost" size="icon-xs" [attr.aria-label]="revealed() === entry.url ? 'Hide server URL' : 'Show server URL'"
-                (click)="revealed.set(revealed() === entry.url ? null : entry.url)"><ng-icon [name]="revealed() === entry.url ? 'lucideEyeOff' : 'lucideEye'" /></button></div>
-              @if (revealed() === entry.url) { <small>{{ entry.url }}</small> }
+            <div class="flex flex-wrap items-center gap-1.5">
+              @let check = statuses.values()[entry.url];
+              @let version = !check ? 'Checking version…' : check.serverVersion ? 'Version ' + check.serverVersion : 'Version unavailable';
+              <server-status-icon [status]="check" />
+              <strong>{{ entry.nickname || 'Saved server' }}</strong>
+              <ng-template #serverDetails>
+                <strong>Pulchra Server</strong>
+                <div>{{ version }}</div>
+              </ng-template>
+              <span class="server-info inline-flex items-center text-sm text-muted-foreground hover:text-foreground"
+                tabindex="0" role="img" [attr.aria-label]="'Pulchra Server, ' + version" [hlmTooltip]="serverDetails">
+                <ng-icon name="lucideInfo" aria-hidden="true" />
+              </span>
+              @if (entry.mirrors?.length) {
+                <button type="button" class="connection-toggle" [attr.aria-expanded]="!!connections"
+                  (click)="toggleConnections(entry)">
+                  {{ (entry.mirrors?.length ?? 0) + 1 }} connections
+                  <ng-icon name="lucideChevronRight" aria-hidden="true" />
+                </button>
+              }
             </div>
             <div class="actions">
               <button hlmBtn type="button" variant="ghost" size="icon" aria-label="Edit" hlmTooltip="Edit"
@@ -71,6 +114,21 @@ import type {ServerEntry} from '@core/interfaces/desktop';
               <button hlmBtn type="button" variant="destructive" size="icon" aria-label="Delete" hlmTooltip="Delete"
                 (click)="removing.set(entry.url)" [disabled]="busy()"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
             </div>
+            @if (connections) {
+              <div class="connections">
+                @for (connection of connections; track connection.url; let i = $index) {
+                  <div class="connection">
+                    <div class="flex items-center gap-1.5">
+                      <server-status-icon [status]="connection.status()" />
+                      <span>{{ i === 0 ? 'Primary' : 'Mirror ' + i }}</span>
+                    </div>
+                    <ng-container *ngTemplateOutlet="bars; context: {$implicit: records?.routes?.[connection.url]}" />
+                  </div>
+                }
+              </div>
+            } @else {
+              <ng-container *ngTemplateOutlet="bars; context: {$implicit: records?.overall}" />
+            }
             @if (removing() === entry.url) {
               <p>Remove this server from this device's list?</p>
               <div class="actions"><button hlmBtn variant="ghost" (click)="removing.set(null)">Cancel</button><button hlmBtn variant="destructive" (click)="change('delete',entry.url)" [disabled]="busy()">Remove server</button></div>
@@ -78,34 +136,109 @@ import type {ServerEntry} from '@core/interfaces/desktop';
           </article>
         } @empty { <p>No saved servers.</p> }
       </section>
+      <ng-template #bars let-days>
+        <div class="history-bars" role="group" aria-label="Connection history for the last 60 days">
+          @for (date of dates(); track date.key) {
+            @let status = days?.[date.key] ?? 'No data';
+            <ng-template #details>
+              <strong>{{ date.label }}</strong>
+              <div>{{ status }}</div>
+            </ng-template>
+            <span [hlmTooltip]="details" [attr.data-status]="status" role="img"
+              [attr.aria-label]="date.label + ', ' + status"></span>
+          }
+        </div>
+      </ng-template>
     </main>`,
   styles: `
     :host {display:block;overflow:auto;flex:1;min-height:0}
     main {max-width:48rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
     h1 {font-size:1.75rem;font-weight:650;margin:1rem 0}
     section {border-top:1px solid var(--border);padding:1.25rem 0}
-    form {display:grid;gap:1rem}
-    label,small {display:block} input {width:100%;margin-top:.35rem}
+    form {display:grid;gap:1rem;min-width:min(20rem, calc(100vw - 5rem))}
+    .mirror-row {display:flex;gap:.35rem;align-items:end}
+    .mirror-row .address-field {flex:1;min-width:0}
+    label {display:block} input {width:100%;margin-top:.35rem}
     .address-field {position:relative} .address-field input {padding-right:2.5rem}
+    .address-field server-status-icon {position:absolute;left:.65rem;bottom:1rem;transform:translateY(50%)}
+    .address-field server-status-icon + input {padding-left:2.1rem}
     .address-field button {position:absolute;right:.2rem;bottom:.125rem}
-    small,p {color:var(--muted-foreground)} strong,small {overflow-wrap:anywhere}
+    p {color:var(--muted-foreground)} strong {overflow-wrap:anywhere}
     header,article,.actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
     article {justify-content:space-between;padding:.85rem 0;border-bottom:1px solid var(--border)}
+    .connection-toggle {display:inline-flex;align-items:center;gap:.2rem;padding:.2rem .35rem;font-size:.85rem;color:var(--muted-foreground);cursor:pointer;border-radius:.35rem}
+    .connection-toggle:hover,.connection-toggle:focus-visible {color:var(--foreground)}
+    .connection-toggle[aria-expanded=true] ng-icon {transform:rotate(90deg)}
+    .connections {flex-basis:100%;min-width:0;margin-left:.45rem;border-left:1px solid var(--border);padding:.25rem 0 .25rem 1.1rem}
+    .connection {display:grid;gap:.45rem;font-size:.9rem}
+    .connection + .connection {margin-top:1.1rem}
+    .history-bars {flex-basis:100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:clamp(2px,.3vw,3px);height:clamp(.75rem,2.5vw,1.125rem)}
+    .history-bars span {background:var(--color-gray-600);border-radius:1px}
+    .history-bars span:hover {outline:1px solid var(--foreground);outline-offset:1px}
+    .history-bars [data-status="Operational"] {background:var(--success)}
+    .history-bars [data-status="Connection issues"] {background:var(--warning)}
+    .history-bars [data-status="Unreachable"] {background:var(--destructive)}
     article p {flex-basis:100%} [role=alert] {color:var(--destructive)}
   `
 })
 export class ServerSettingsPage implements OnInit {
+  private readonly dateFormat = new Intl.DateTimeFormat('en-US', {month:'short',day:'numeric',year:'numeric'});
+  readonly history = signal<ServerHistory>({});
+  readonly dates = signal(this.historyDates());
+  private historyDates(today = new Date()) {
+    return Array.from({length:60}, (_,index) => {
+      const date = new Date(today);
+      date.setDate(today.getDate() + index - 59);
+      const prefix = index === 59 ? 'Today · ' : index === 58 ? 'Yesterday · ' : '';
+      return {key:date.toDateString(), label:prefix + this.dateFormat.format(date)};
+    });
+  }
+  private async loadHistory() {
+    const today = new Date();
+    if (this.dates().at(-1)?.key !== today.toDateString()) this.dates.set(this.historyDates(today));
+    const history = await this.desktop.serverHistory?.().catch(() => null);
+    if (history) this.history.set(history);
+  }
+  constructor() {
+    const timer = setInterval(() => void this.loadHistory(), 30000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
   readonly back=output<void>();
   private readonly desktop=window.pulchraDesktop!;
   readonly address=signal('');
+  readonly mirrors=signal<{url:string;visible:boolean}[]>([]);
+  addMirror(){
+    this.mirrors.update(rows=>[...rows,{url:'',visible:false}]);
+    requestAnimationFrame(()=>document.getElementById('server-mirror-'+(this.mirrors().length-1))?.focus());
+  }
+  removeMirror(index:number){
+    this.saveError.set('');
+    this.mirrors.update(rows=>rows.filter((_,i)=>i!==index));
+  }
   readonly nickname=signal('');
   readonly showAddress=signal(false);
-  readonly revealed=signal<string|null>(null);
   readonly entries=signal<ServerEntry[]>([]);
+  readonly expanded=signal<Partial<Record<string,{url:string;status:WritableSignal<ServerCheck|undefined>}[]>>>({});
+  toggleConnections(entry:ServerEntry){
+    if(this.expanded()[entry.url]){
+      this.expanded.update(rows=>({...rows,[entry.url]:undefined}));
+      return;
+    }
+    const connections=[entry.url,...(entry.mirrors ?? [])].map(url=>({url,status:signal<ServerCheck|undefined>(undefined)}));
+    this.expanded.update(rows=>({...rows,[entry.url]:connections}));
+    void this.refreshConnections(entry);
+  }
+  private async refreshConnections(entry:ServerEntry){
+    await Promise.all((this.expanded()[entry.url] ?? []).map(async connection=>{
+      connection.status.set(await this.readAddress(entry,connection.url));
+    }));
+  }
   readonly editorOpen=signal(false);
   readonly editing=signal<ServerEntry|null>(null);
   readonly removing=signal<string|null>(null);
   readonly statuses=inject(ServerStatuses);
+  readonly routeChecks=signal<Partial<Record<string,ServerCheck>>>({});
+  private checkGeneration=0;
   readonly busy=signal(false);
   readonly refreshState=signal<'idle'|'initial'|'refreshing'|'done'>('idle');
   readonly refreshLabel=()=>this.refreshState()==='refreshing' ? 'Refreshing status' :
@@ -114,13 +247,38 @@ export class ServerSettingsPage implements OnInit {
   readonly saveError=signal('');
   edit(entry:ServerEntry|null){
     this.editing.set(entry);
+    const generation=++this.checkGeneration;
+    this.routeChecks.set({});
+    if(entry){
+      for(const url of [entry.url,...(entry.mirrors ?? [])]){
+        void this.checkAddress(entry,url,generation);
+      }
+    }
     this.address.set(entry?.url ?? '');
+    this.mirrors.set((entry?.mirrors ?? []).map(url=>({url,visible:false})));
     this.nickname.set(entry?.nickname ?? '');
     this.showAddress.set(false);
-    this.revealed.set(null);
     this.removing.set(null);
     this.saveError.set('');
     this.editorOpen.set(true);
+  }
+  private async checkAddress(entry:ServerEntry,url:string,generation:number){
+    const result=await this.readAddress(entry,url);
+    if(generation===this.checkGeneration){
+      this.routeChecks.update(values=>({...values,[url]:result}));
+    }
+  }
+  private async readAddress(entry:ServerEntry,url:string){
+    let result:ServerCheck;
+    if(this.desktop.routeStatus){
+      result=await this.desktop.routeStatus(entry.url,url).catch(()=>({status:'Unavailable'}));
+    }else if(!entry.mirrors?.length){
+      await this.statuses.check(url,true);
+      result=this.statuses.values()[url] ?? {status:'Unavailable'};
+    }else{
+      result={status:'Restart the desktop app to check individual routes'};
+    }
+    return result;
   }
   async ngOnInit(){
     try { this.entries.set(await this.desktop.serverList!()); await this.refresh(false); }
@@ -131,6 +289,8 @@ export class ServerSettingsPage implements OnInit {
     this.refreshState.set(force ? 'refreshing' : 'initial');
     try {
       const checks=this.entries().map(entry=>this.statuses.check(entry.url, force));
+      for(const entry of this.entries())if(this.expanded()[entry.url])checks.push(this.refreshConnections(entry));
+      checks.push(this.loadHistory());
       if(force)checks.push(new Promise(resolve=>setTimeout(resolve, 300)));
       await Promise.all(checks);
       if(force){
@@ -143,11 +303,24 @@ export class ServerSettingsPage implements OnInit {
     if(this.busy())return;
     this.busy.set(true);this.error.set('');
     try {
-      const entries=await this.desktop.serverChange!(action,url,nickname);
+      const mirrors=action==='save' ? this.mirrors().map(row=>row.url.trim()) : undefined;
+      if(mirrors?.length){
+        const origins=[url,...mirrors].map(value=>new URL(value).origin);
+        if(new Set(origins).size!==origins.length){
+          this.saveError.set('Use a different URL for each server address.');
+          return;
+        }
+      }
+      const entries=await this.desktop.serverChange!(action,url,nickname,mirrors);
       if(entries){
-        this.entries.set(entries);this.removing.set(null);this.revealed.set(null);
+        this.entries.set(entries);this.removing.set(null);
+        const updated=entries.find(entry=>entry.url===url);
+        if(this.expanded()[url]){
+          this.expanded.update(rows=>({...rows,[url]:undefined}));
+          if(updated?.mirrors?.length)this.toggleConnections(updated);
+        }
         if(action==='save')this.editorOpen.set(false);
-        if(action==='save')await this.statuses.check(new URL(url).origin, true);
+        if(action==='save')await Promise.all([this.statuses.check(new URL(url).origin, true),this.loadHistory()]);
       }
     } catch {
       if(action==='save')this.saveError.set('Could not save the server. Enter an HTTPS origin without a path.');

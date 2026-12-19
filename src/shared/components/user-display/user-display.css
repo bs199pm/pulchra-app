@@ -5,6 +5,13 @@
     min-width: 0;
 }
 
+:host(.stacked) {
+    width: 100%;
+    --user-display-text-align: center;
+}
+:host(.stacked) .user-display-container { flex-direction: column; }
+:host(.stacked) .identifier-container { max-width: 100%; }
+
 .profile-picture-container {
     display: block;
     flex: 0 0 auto;
@@ -55,7 +62,8 @@
     flex: 0 0 auto;
 }
 
-.pfp--blocked {
+.pfp--blocked,
+.pfp--unknown {
     align-items: center;
     background: var(--muted);
     color: var(--muted-foreground);

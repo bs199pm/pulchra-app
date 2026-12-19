@@ -12,8 +12,9 @@ import {PresenceService} from '@core/services/presence.service';
 import {BlockService} from '@core/services/block.service';
 import {ApiError} from '@core/services/api.service';
 import {MediaService, type MediaAsset} from '@core/services/media.service';
-import {toUUIDv4} from '@core/utils/uuid.utils';
+import {embedProfileId, toUUIDv4} from '@core/utils/uuid.utils';
 import {OverlayService} from '../../overlay';
+import {EmbedMemberAvatar} from '../bot-embed/member-avatar.component';
 
 const ONLINE_USER: BoardUser = {
   userID: `profile05_${'b'.repeat(64)}`,
@@ -28,6 +29,38 @@ describe('UserDisplay', () => {
     {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide: CommunityProfileService, useValue: {isBot: () => false, retain: () => () => {}, accountID: () => 'c'.repeat(64)}},
   ]}));
+  it('uses the unknown avatar in chat and welcome cards until the member resolves', async () => {
+    const member = 'ab'.repeat(32);
+    const profile = signal<UserDisplaySnapshot | undefined>(undefined);
+    TestBed.configureTestingModule({providers: [provideRouter([]),
+      {provide: MessageBoardService, useValue: {userByID: () => null, currentUser: () => null}},
+      {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => profile()}},
+      {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    ]});
+    const chat = TestBed.createComponent(UserDisplay);
+    chat.componentRef.setInput('userID', embedProfileId(member));
+    chat.componentRef.setInput('profilePictureSize', 40);
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const welcome = TestBed.createComponent(EmbedMemberAvatar);
+    vi.unstubAllGlobals();
+    welcome.componentRef.setInput('memberID', member);
+    welcome.componentInstance.size.set(70);
+    await welcome.whenStable();
+    const roots: ParentNode[] = [chat.nativeElement, welcome.nativeElement.shadowRoot];
+    for (const root of roots) {
+      const avatar = root.querySelector<HTMLElement>('.pfp')!;
+      expect(avatar.classList.contains('pfp--unknown')).toBe(true);
+      expect(avatar.style.backgroundColor).toBe('');
+      expect(avatar.querySelector('ng-icon[name="lucideUserQuestionMark"] svg')).not.toBeNull();
+      expect(avatar.textContent?.trim()).toBe('');
+    }
+    profile.set({displayName: 'Test User', profilePicture: {backgroundColor: '#123456'}});
+    await chat.whenStable();
+    for (const root of roots) {
+      expect(root.querySelector('.avatar-initials')?.textContent?.trim()).toBe('TU');
+    }
+  });
   it('animates only when opted in and synchronizes after enabling or recreating the name', async () => {
     TestBed.configureTestingModule({providers: [provideRouter([]),
       {provide: MessageBoardService, useValue: {userByID: () => ONLINE_USER, currentUser: () => null}},
@@ -154,7 +187,7 @@ describe('UserDisplay', () => {
       expect(root.querySelector('.media-fallback')).not.toBeNull();
     });
     const fallback = root.querySelector<HTMLElement>('.media-fallback .avatar-fallback');
-    expect(load).toHaveBeenCalledWith(mediaID);
+    expect(load).toHaveBeenCalledWith(mediaID, {avatarOwner: 'c'.repeat(64), force: false});
     expect(fallback?.textContent?.trim()).toBe('TU');
     expect(fallback?.style.backgroundColor).toBe('rgb(18, 52, 86)');
     expect(root.querySelector('.status-indicator')?.getAttribute('data-status')).toBe('offline');
