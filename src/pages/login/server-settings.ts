@@ -93,7 +93,7 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
               <server-status-icon [status]="check" />
               <strong>{{ entry.nickname || 'Saved server' }}</strong>
               <ng-template #serverDetails>
-                <strong>Pulchra Server</strong>
+                <strong class="server-version-title">Pulchra Server</strong>
                 <div>{{ version }}</div>
               </ng-template>
               <span class="server-info inline-flex items-center text-sm text-muted-foreground hover:text-foreground"

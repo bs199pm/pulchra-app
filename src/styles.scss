@@ -97,6 +97,11 @@ html .cdk-global-overlay-wrapper > .cdk-overlay-pane {
   max-height: calc(100dvh - var(--desktop-titlebar-height, 0px));
 }
 
+/* The noninteractive version tooltip must never steal hover from the info icon. */
+.cdk-overlay-pane:has(.server-version-title) {
+  pointer-events: none !important;
+}
+
 html:has(window-controls) [data-slot='sheet-content'] {
   max-height: calc(100dvh - var(--desktop-titlebar-height, 0px));
 }
