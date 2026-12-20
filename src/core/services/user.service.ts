@@ -5,7 +5,7 @@ import {PresenceVisibilityService} from './presence-visibility.service';
 import { DateTime } from 'luxon';
 import { Subscription } from 'rxjs';
 
-import { ApiService, centralProfileAppearance, ConversationReadSupersededError } from './api.service';
+import { ApiService, centralProfileAppearance, ConversationReadSupersededError, profileRegistrationSeconds } from './api.service';
 import { LoginService } from './login.service';
 import { RealtimeEvent, RealtimeService } from './realtime.service';
 import { Brand } from '../types/brand.types';
@@ -476,7 +476,7 @@ export class UserService implements OnDestroy {
         // Appearance is part of the verified public profile; validate it with the retained presentation parsers.
         const profile=this.toPublicUserProfilePatch({userID:value.identityId,username:value.username,
           displayName:value.displayName,description:value.bio,
-          creationTimestamp:this.getUserByID(normalizedUserID)?.creationTimestamp ?? null,
+          creationTimestamp:profileRegistrationSeconds(value) ?? this.getUserByID(normalizedUserID)?.creationTimestamp ?? null,
           profilePicture:{},...centralProfileAppearance(value.appearance)});
         this.cacheUserProfile(profile,true);
         return fields?Object.fromEntries(fields.filter(field=>profile[field]!==undefined).map(field=>[field,profile[field]])):profile;

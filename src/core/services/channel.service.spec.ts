@@ -21,6 +21,29 @@ function fixture() {
 }
 
 describe('Independent conversation list reconciliation', () => {
+  it('uses verified unread counts on background DM refreshes before opening the inbox', async () => {
+    const {service, get, events} = fixture();
+    const channelID = 'scope_' + 'a'.repeat(52);
+    const state = {channelID, userID:channel.ownerUserID, lastReadSequence:14, localThrough:14, unreadCount:0, updatedAt:null};
+    let latest = 14;
+    get.mockImplementation(async path => ({
+      items: path === '/channels' ? [{...channel, channelID, latestMessageSequence:latest}]
+        : [{...state, localThrough:latest, unreadCount:latest - 14}],
+      cursor:null
+    }));
+    events.next({type:'direct.channel.changed', channelID, occurredAt:1, payload:{}});
+    await vi.waitFor(() => expect(service.channelReadStates()).toHaveLength(1));
+    expect(service.dmChannels()).toHaveLength(1);
+    expect(service.unreadCountForChannel(channelID)).toBe(0);
+    latest = 15;
+    await service.refreshDirectChannels();
+    expect(service.unreadCountForChannel(channelID)).toBe(1);
+    events.next({type:'channel.read', channelID, occurredAt:2, payload:{readState:{...state, lastReadSequence:15, localThrough:15}}});
+    await service.refreshDirectChannels();
+    expect(service.unreadCountForChannel(channelID)).toBe(0);
+    service.ngOnDestroy();
+  });
+
   it('restores the authenticated direct peer without loading a member list and removes it with newer metadata', async () => {
     const {service, get, events} = fixture();
     const direct = {...channel, dmType:'direct' as const, directPeerUserID:'b'.repeat(64)};

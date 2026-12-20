@@ -1,7 +1,6 @@
 import {loadGif} from '../src/core/runtime/gif-media.mjs';
 import {resolveLinkPreview} from './link-preview.mjs';
 import {confirmServer,inspectTrust,resetTrust,trustFiles,trustedFingerprint,warnIfChanged} from './server-trust.mjs';
-import {clipboard} from 'electron';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
 import {mirrorOrigins,validateNewMirrors,checkRoute,checkRoutes,syncMirrors,syncMonitor,serverHistory,serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
@@ -151,7 +150,13 @@ else {
   let stopSupervision=()=>{};
   let switching=false;
   const warned=new Set();
-  const showTrust=options=>window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options);
+  let trustReady=false,desktopReview,browserReview;
+  const showTrust=prompt=>new Promise(resolve=>{
+    if(!trustReady || !window?.isVisible() || window.isMinimized() || desktopReview)return resolve('cancel');
+    const id=randomUUID();
+    desktopReview={id,resolve};
+    window.webContents.send('desktop:trust',{name:list.nicknames?.[list.active],...prompt,id});
+  });
   const filesFor=async url=>{
     const canonical=(await trustedRoute(dataRoot,list,url))?.origin ?? url;
     return trustFiles(path.join(serverDirectory(dataRoot,list,canonical),'host.json'),canonical);
@@ -165,20 +170,32 @@ else {
     if(snapshot===list && snapshot.mirrors?.[url]?.length && await syncMirrors(dataRoot,snapshot,url))await updateMonitor();
     return status;
   };
-  const changeServer=async(action,input,nickname,mirrors,fromBrowser=false)=>{
+  const changeServer=async(action,input,nickname,mirrors,browserRequest)=>{
     if(!managed || switching)throw Error('Server configuration is busy.');
     const selected=serverOrigin(input.trim());
     switching=true;
+    const present=(connection)=>prompt=>{
+      const details={...prompt,name:list.nicknames?.[selected]};
+      return browserRequest ? browserRequest.show(details,connection.pid) : showTrust(details);
+    };
     try{
       let updated={...list,nicknames:{...list.nicknames},mirrors:{...list.mirrors}};
       let reset;
       if(action==='identity' && list.servers.includes(selected)){
         const files=await filesFor(selected);
-        if(files && files.pin===activeTrust?.pin && !await trustedFingerprint(files)){
-          await confirmServer(files,hostConnection,showTrust,warned);
+        if(!files){
+          if(!browserRequest?.startup)await present(hostConnection)({kind:'identity',address:selected});
           return entries();
         }
-        const pin=await inspectTrust(files,showTrust,value=>clipboard.writeText(value));
+        if(files.pin===activeTrust?.pin && !await trustedFingerprint(files)){
+          await confirmServer(files,hostConnection,present(hostConnection),warned);
+          return entries();
+        }
+        if(browserRequest?.startup){
+          if(files.pin===activeTrust?.pin)await warnIfChanged(files,hostConnection,present(hostConnection),warned);
+          return entries();
+        }
+        const pin=await inspectTrust(files,present(hostConnection));
         if(!pin)return entries();
         if(files.pin!==activeTrust?.pin){
           await resetTrust(files,pin);
@@ -222,7 +239,7 @@ else {
         await stopHost(current.pid);
         nextConnection=await ensureHost(next.hostOptions);
         if(reset)await resetTrust(reset.files,reset.pin);
-        if(nextTrust && !await confirmServer(nextTrust,nextConnection,showTrust,warned))
+        if(nextTrust && !await confirmServer(nextTrust,nextConnection,present(nextConnection),warned))
           throw Error('Server trust cancelled.');
         list=await storeServers(dataRoot,updated);
         await updateMonitor();
@@ -246,7 +263,7 @@ else {
       }
       if(window)clearPresentation();
       // A different loopback port needs a new document CSP. Ordinary switches reuse the port.
-      if(window && (fromBrowser || action!=='use' || previousEndpoint!==hostOrigin))await window.loadURL(origin+'/login');
+      if(window && (browserRequest || action!=='use' || previousEndpoint!==hostOrigin))await window.loadURL(origin+'/login');
       return entries();
     }finally{switching=false;}
   };
@@ -258,17 +275,42 @@ else {
     const request=await readFile(base+'.request','utf8').catch(()=>null);
     if(!request)return;
     await unlink(base+'.request');
+    const publish=async value=>{
+      await writeFile(base+'.tmp',JSON.stringify(value),{mode:0o600});
+      await rename(base+'.tmp',base+'.result');
+    };
     let result={ok:false};
     try{
       const {pid,input}=JSON.parse(request);
-      if(pid!==hostConnection.pid || input.ticket!==id || !managed)throw Error('Stale server request.');
-      await changeServer(input.action,input.url,input.nickname,input.mirrors,true);
+      if(input.ticket!==id || !managed)throw Error('Stale server request.');
+      // Browser replies arrive through the authenticated Host's identity
+      // command. While switching, only the replacement Host can answer.
+      if(input.action==='identity' && input.route?.startsWith('trust-reply/')){
+        const [,challenge,choice]=input.route.split('/');
+        if(browserReview && challenge===browserReview.id && pid===browserReview.pid && input.url===browserReview.url)
+          browserReview.resolve(choice);
+        return;
+      }
+      if(pid!==hostConnection.pid)throw Error('Stale server request.');
+      await changeServer(input.action,input.url,input.nickname,input.mirrors,{
+        startup:input.action==='identity' && input.route==='startup',
+        async show(prompt,pid){
+          const challenge=randomUUID();
+          let finish;
+          const answer=new Promise(resolve=>{finish=resolve;});
+          browserReview={id:challenge,pid,url:input.url,resolve:finish};
+          const timer=setTimeout(()=>finish('cancel'),120000);
+          try{
+            await publish({prompt:{...prompt,id:challenge}});
+            return await answer;
+          }finally{clearTimeout(timer);browserReview=undefined;}
+        }
+      });
       result={ok:true};
     }catch(error){
       result.error=error.message?.match(/Mirror [0-9]+ failed server identity verification[.]/)?.[0];
     }
-    await writeFile(base+'.tmp',JSON.stringify(result),{mode:0o600});
-    await rename(base+'.tmp',base+'.result');
+    await publish(result);
   };
   handleServerRequest=id=>processRequest(id).catch(error=>log.error('browser_server_request',error));
   if(requestId)await handleServerRequest(requestId);
@@ -365,9 +407,41 @@ else {
   });
   ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
   ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});
+  const clearReview=()=>{
+    trustReady=false;
+    desktopReview?.resolve('cancel');
+    desktopReview=undefined;
+  };
+  window.webContents.on('did-start-navigation',({isMainFrame,isSameDocument})=>{
+    if(isMainFrame && !isSameDocument)clearReview();
+  });
+  window.webContents.on('render-process-gone',clearReview);
+  window.on('closed',clearReview);
+  ipcMain.on('desktop:trust-reply',(event,id,choice)=>{
+    if(!trusted(event) || !desktopReview || desktopReview.id!==id)return;
+    desktopReview.resolve(window.isVisible() && !window.isMinimized() ? choice : 'cancel');
+    desktopReview=undefined;
+  });
+  let startupChecked=false;
+  const checkStartup=async()=>{
+    if(startupChecked || !trustReady || !window.isVisible() || window.isMinimized() || switching || !activeTrust)return;
+    startupChecked=true;
+    switching=true;
+    try{
+      if(!await trustedFingerprint(activeTrust))await confirmServer(activeTrust,hostConnection,showTrust,warned);
+    }catch(error){log.error('first_server_verification',error);}
+    finally{switching=false;}
+  };
+  ipcMain.on('desktop:trust-ready',event=>{
+    if(!trusted(event))return;
+    trustReady=true;
+    void checkStartup();
+  });
+  window.on('show',checkStartup);
+  window.on('restore',checkStartup);
   // Host can detect a change during any operation, even after login.
   setInterval(()=>{
-    if(activeTrust && !switching && !window.isDestroyed())
+    if(activeTrust && trustReady && !switching && !desktopReview && !window.isDestroyed() && window.isVisible() && !window.isMinimized())
       void warnIfChanged(activeTrust,hostConnection,showTrust,warned).catch(error=>log.error('server_identity',error));
   },3000).unref();
   invoke('desktop:server-list',()=>managed ? entries() : []);
@@ -503,10 +577,6 @@ else {
   installScreenSharing(window, origin, {desktopCapturer, ipcMain, log, BrowserWindow, screen});
   installDesktopFocus(window);
   window.once('ready-to-show',()=>{window.show();window.maximize();});
-  if(activeTrust && !await trustedFingerprint(activeTrust)){
-    try { await confirmServer(activeTrust,hostConnection,showTrust,warned); }
-    catch(error){log.error('first_server_verification',error);}
-  }
   await window.loadURL(origin);
   app.on('before-quit',event=>{
     if(quitting)return;event.preventDefault();

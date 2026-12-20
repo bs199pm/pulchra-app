@@ -34,6 +34,15 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
   currentServer:()=>ipcRenderer.sendSync('desktop:server'),
   currentHost:()=>({endpoint:ipcRenderer.sendSync('desktop:host-origin'),token:ipcRenderer.sendSync('desktop:host-token')}),
   savedServers:ipcRenderer.sendSync('desktop:saved-servers'),
+  onServerTrust:receive=>{
+    const stop=subscribe('desktop:trust',async prompt=>{
+      let choice='cancel';
+      try { choice=await receive(prompt); }
+      finally { ipcRenderer.send('desktop:trust-reply',prompt.id,choice); }
+    });
+    ipcRenderer.send('desktop:trust-ready');
+    return stop;
+  },
   serverList:()=>ipcRenderer.invoke('desktop:server-list'),
   serverHistory:()=>ipcRenderer.invoke('desktop:server-history'),
   onServerDisconnected:receive=>subscribe('desktop:server-disconnected',receive),

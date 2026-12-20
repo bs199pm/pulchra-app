@@ -73,6 +73,7 @@ import { LoginService } from '@core/services/login.service';
 import { ApiError, ApiService } from '@core/services/api.service';
 import {ContributionService, type ContributionSummary, type ContributionBreakdown, type ContributionCategory} from '@core/services/contribution.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
+import type { EpochSecond } from '@core/types/datetime.types';
 import { profileWallpaper } from '@core/utils/profile-wallpaper';
 import { BlockService } from '@core/services/block.service';
 import { ChannelService } from '@core/services/channel.service';
@@ -82,6 +83,7 @@ import { PostService } from '@core/services/posts/post.service';
 import { toUUID, toUUIDv7 } from '@core/utils/uuid.utils';
 import { ChannelDisplayComponent } from '@shared/components/channel-display/channel-display';
 import { UserDisplayComponent } from '@shared/components/user-display/user-display';
+import { lucideUserQuestionMark } from '@shared/components/user-display/user-question-mark';
 import { Skeleton } from '@shared/components/skeleton/skeleton';
 import {ProfileSkeleton} from './profile-skeleton';
 import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
@@ -196,6 +198,7 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
       lucideTrendingUp,
       lucideUserCheck,
       lucideUserPlus,
+      lucideUserQuestionMark,
       lucideX,
     }),
   ],
@@ -825,10 +828,15 @@ export class UserProfileComponent {
   });
 
   readonly joinDate = computed(() => {
-    const creationTimestamp = this.user()?.creationTimestamp;
-
+    const user = this.user();
+    if (!user) return undefined;
+    let creationTimestamp = user.creationTimestamp;
+    // Older Hosts only supplied account registration in the community roster.
     if (creationTimestamp == null) {
-      return undefined;
+      const member = this.communityPresentation.communityRealtime().find(row =>
+        !row.departed && (row.account_profile_id ?? row.identity_id) === user.userID && row.registered_at_ms != null);
+      if (!member?.registered_at_ms) return undefined;
+      creationTimestamp = Math.floor(member.registered_at_ms / 1000) as EpochSecond;
     }
 
     return {

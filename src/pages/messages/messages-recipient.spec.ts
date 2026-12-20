@@ -70,7 +70,6 @@ it('shows sidebar skeletons only while loading an inbox without cached conversat
     {provide: ChannelService, useValue: {
       dmChannels: channels, selectedChannel: () => undefined, hasUnreadChannels: () => false,
       clearSelectedChannel: vi.fn(), refreshDirectChannels: () => refresh,
-      loadChannelReadStatesFromApi: async () => {},
     }},
   ]});
   TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent]}, add: {imports: [EmptyChannelList]}});

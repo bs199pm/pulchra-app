@@ -9,7 +9,6 @@ async function read(file) {
 }
 
 const valid = value => typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
-const display = value => value.toUpperCase().match(/.{4}/g).join(' ');
 
 // The public pin belongs to the canonical deployment, including when the
 // selected desktop entry uses a different transport URL.
@@ -39,11 +38,7 @@ export async function warnIfChanged(files, connection, show, warned) {
   const key=[value.pid,value.route,value.fingerprint].join(' ');
   if(warned.has(key))return;
   warned.add(key);
-  await show({type:'warning',title:'Server identity changed',message:'Pulchra blocked this connection.',
-    detail:[value.route,'This address presented a different server identity. No account credentials were sent to it.',
-      'Trusted fingerprint',display(value.expected),'Presented fingerprint',display(value.fingerprint),
-      'Check with the server operator through another channel. Only reset trust in Server settings after verifying the change.'].join('\n\n'),
-    buttons:['Close'],defaultId:0,cancelId:0});
+  await show({kind:'changed',address:value.route,previous:value.expected,fingerprint:value.fingerprint});
 }
 
 export async function confirmServer(files, connection, show, warned) {
@@ -59,11 +54,8 @@ export async function confirmServer(files, connection, show, warned) {
       const candidate=await review(files,connection);
       if(!candidate || candidate.route!==files.origin || candidate.expected!==null)
         throw Error('Primary identity unavailable.');
-      const answer=await show({type:'question',title:'First connection',message:'Trust this server?',
-        detail:[files.origin,'SHA-256 fingerprint',display(candidate.fingerprint),
-          'Compare this fingerprint with the server operator through another channel. Trusting it allows Pulchra to sign in through this server and matching mirrors.'].join('\n\n'),
-        buttons:['Cancel','Trust server'],defaultId:0,cancelId:0,noLink:true});
-      if(answer.response!==1)return false;
+      const answer=await show({kind:'first',address:files.origin,fingerprint:candidate.fingerprint});
+      if(answer!=='trust')return false;
       // Never overwrite an existing pin. A second proof closes the interval
       // between displaying the fingerprint and the user's approval.
       await mkdir(path.dirname(files.pin),{recursive:true});
@@ -77,21 +69,12 @@ export async function confirmServer(files, connection, show, warned) {
   }
 }
 
-export async function inspectTrust(files,show,copy) {
-  const pin=await trustedFingerprint(files);
-  if(!pin) {
-    await show({type:'info',message:'No trusted fingerprint yet',detail:'Select this server to verify its primary address before signing in.'});
-    return;
-  }
-  const detail=[files.origin,'Trusted SHA-256 fingerprint',display(pin)].join('\n\n');
-  const choice=await show({type:'info',title:'Server identity',message:'Server identity',detail,
-    buttons:['Close','Copy fingerprint','Reset trust…'],defaultId:0,cancelId:0,noLink:true});
-  if(choice.response===1)copy(pin);
-  if(choice.response!==2)return;
-  const confirm=await show({type:'warning',title:'Reset server trust',message:'Forget this trusted fingerprint?',
-    detail:detail+'\n\nThis disconnects the server if active. Your account stays on this device. The next connection requires a fresh decision. Verify the replacement fingerprint independently before trusting it.',
-    buttons:['Cancel','Reset trust'],defaultId:0,cancelId:0,noLink:true});
-  if(confirm.response===1)return pin;
+export async function inspectTrust(files,show) {
+  const fingerprint=await trustedFingerprint(files);
+  const details={address:files.origin,fingerprint};
+  const choice=await show({kind:'identity',...details});
+  if(!fingerprint || choice!=='review-reset')return;
+  if(await show({kind:'reset',...details})==='reset')return fingerprint;
 }
 
 export async function resetTrust(files, expected) {

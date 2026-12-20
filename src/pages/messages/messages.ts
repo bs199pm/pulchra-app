@@ -234,8 +234,7 @@ export class MessagesComponent implements OnDestroy {
     this.inboxLoading.set(true);
     this.inboxError.set(false);
     try {
-      await Promise.all([this.userService.loadMyUser(),
-        this.channelService.refreshDirectChannels(), this.channelService.loadChannelReadStatesFromApi({kind: 'dm'})]);
+      await Promise.all([this.userService.loadMyUser(), this.channelService.refreshDirectChannels()]);
     } catch (caughtError) {reportError(caughtError,'messages.ts:190');
       if (!this.disposed && session === this.api.sessionToken()) this.inboxError.set(true);
     } finally {

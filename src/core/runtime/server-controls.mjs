@@ -16,13 +16,14 @@ export async function prepareServerControls(host, bootstrap) {
     return catalog.entries;
   };
 
-  async function serverChange(action, url, nickname, mirrors) {
+  let present;
+  async function serverChange(action, url, nickname, mirrors, route = '') {
     const ticket = crypto.randomUUID().replaceAll('-','');
     // Switching replaces the process serving this page. Never replay the
     // mutation if its HTTP response was interrupted by that replacement.
-    try { await request(action,{url,nickname:nickname??'',mirrors:mirrors??[],ticket}); }
-    catch(error) { if (error.status) throw error; }
-    const deadline = Date.now()+120000;
+    try { await request(action,{url,nickname:nickname??'',mirrors:mirrors??[],ticket,route}); }
+    catch(error) { if (error.status || error.code==='invalid_request') throw error; }
+    let deadline = Date.now()+120000;
     let restarted = false, reconnect = false;
     while(Date.now()<deadline) {
       await new Promise(resolve=>setTimeout(resolve,350));
@@ -35,6 +36,14 @@ export async function prepareServerControls(host, bootstrap) {
         continue;
       }
       if (result === 'pending') continue;
+      if (result.prompt) {
+        const prompt=result.prompt;
+        const choice=await present?.(prompt) ?? 'cancel';
+        await request('identity',{url,ticket:crypto.randomUUID().replaceAll('-',''),
+          route:'trust-reply/'+prompt.id+'/'+choice});
+        deadline=Date.now()+120000;
+        continue;
+      }
       if (restarted || (result.ok && action === 'use')) {
         location.replace('/login');
         return;
@@ -48,6 +57,12 @@ export async function prepareServerControls(host, bootstrap) {
   browser = {
     get savedServers(){return catalog.entries.map(entry=>entry.url);},
     currentServer:()=>catalog.active,
+    onServerTrust(receive){
+      present=receive;
+      if(catalog.active)void serverChange('identity',catalog.active,undefined,undefined,'startup')
+        .catch(()=>{}); // Offline at startup. The identity button can retry.
+      return ()=>{present=undefined;};
+    },
     serverList,
     serverChange,
     serverStatus:url=>request('check',{url}),

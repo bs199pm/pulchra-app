@@ -21,6 +21,11 @@ describe('central public user presentation',()=>{
    ]});service=TestBed.inject(UserService);
  });
  afterEach(()=>TestBed.resetTestingModule());
+ it('stores another account’s registration time in seconds on a direct profile read',async()=>{
+   get.mockResolvedValue({...profile(),registeredAtUnixMs:1700000000123});
+   await service.getUserProfile(id());
+   expect(service.getUserByID(toUUID(id()))?.creationTimestamp).toBe(1700000000);
+ });
  it('uses verified names without inventing a join date or image',async()=>{
    const value=await service.getUserProfile(id());expect(value.displayName).toBe('Person');expect(value.creationTimestamp).toBeNull();
    expect(value.profilePicture?.imageMediaID).toBeUndefined();expect(service.getUserByID(toUUID(id()))?.description).toBe('Verified bio');

@@ -169,11 +169,10 @@
   overflow: auto;
 }
 
-.missing-user svg {
-  width: min(12.5rem, 65%);
+.missing-user > ng-icon {
+  display: block;
   margin: 0 auto 1.25rem;
-  color: color-mix(in srgb, var(--app-primary) 55%, var(--foreground));
-  background: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--app-primary) 18%, transparent), transparent);
+  color: var(--app-primary);
 }
 
 .missing-user h1 {
@@ -380,6 +379,26 @@
   left: calc(75% + 3rem);
   min-height: 2rem;
   transform: translateY(-50%);
+}
+
+.profile-page [hlmBtn][variant='ghost']:is(:hover, [aria-expanded='true']) {
+  background-color: color-mix(in srgb, var(--pm-color-018fa96a44) 10%, transparent);
+  @supports (color: contrast-color(black)) {
+    background-color: color-mix(in srgb, contrast-color(var(--profile-background)) 10%, transparent);
+  }
+}
+
+/* The menu is rendered in the CDK overlay, outside the profile page. */
+.post-sort-menu--themed {
+  --popover: color-mix(in oklch, var(--profile-accent) 6%, var(--profile-background));
+  --popover-foreground: var(--profile-control-text, var(--profile-secondary-accent));
+  --foreground: var(--profile-accent);
+  --accent: color-mix(in oklch, var(--profile-accent) 22%, transparent);
+  --accent-foreground: var(--profile-control-text, var(--profile-accent));
+}
+
+.post-sort-menu--themed [hlmDropdownMenuRadio][data-checked] {
+  color: var(--accent-foreground);
 }
 
 .profile-chat-tab-icon {

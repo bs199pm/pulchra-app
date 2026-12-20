@@ -557,10 +557,11 @@ export class ChannelService implements OnDestroy {
       if(pending!==undefined&&nativeState.localThrough!==undefined&&pending>=nativeState.localThrough)return 0;
       return nativeState.unreadCount??0;
     }
-    const latestSequence = this.getChannelByID(normalizedChannelID)?.latestMessageSequence ?? 0;
-    const lastReadSequence = this.channelReadStatesSignal().find(
-      readState => readState.channelID === normalizedChannelID
-    )?.lastReadSequence ?? 0;
+    const channel = this.getChannelByID(normalizedChannelID);
+    // Host sequences include non-message events. Wait for the verified DM count.
+    if (channel?.kind === 'dm' && normalizedChannelID.startsWith('scope_')) return 0;
+    const latestSequence = channel?.latestMessageSequence ?? 0;
+    const lastReadSequence = nativeState?.lastReadSequence ?? 0;
     const pendingReadSequence = this.pendingChannelReadSequencesSignal().get(
       normalizedChannelID
     ) ?? 0;
@@ -742,6 +743,9 @@ export class ChannelService implements OnDestroy {
             occurredAt: Math.floor(Date.now() / 1000), payload: {channelID: channel.channelID}});
         }
         for (const channel of channels) this.channelMembersLoadedAt.delete(channel.channelID);
+        if (channels.length && !this.directRefreshNeeded) {
+          await this.loadChannelReadStatesFromApi({kind: 'dm'});
+        }
       }
     })();
     this.directRefreshPromise = pending;
@@ -916,7 +920,7 @@ export class ChannelService implements OnDestroy {
       cursor = response.cursor ?? undefined;
     } while (cursor);
 
-    this.channelReadStatesSignal.set(readStates);
+    for (const state of readStates) this.upsertChannelReadState(state);
     this.sentMessageReadSequencesSignal.update(readSequences => {
       const nextReadSequences = new Map(readSequences);
       readStates.forEach(readState => {
@@ -2148,6 +2152,10 @@ export class ChannelService implements OnDestroy {
       const existingState = readStates.find(
         candidate => candidate.channelID === readState.channelID
       );
+      // A background list can finish after a newer read acknowledgement.
+      if (existingState?.localThrough !== undefined && readState.localThrough !== undefined
+        && (readState.lastReadSequence < existingState.lastReadSequence
+          || readState.localThrough < existingState.localThrough)) return readStates;
       if (
         existingState
         && existingState.lastReadSequence >= readState.lastReadSequence

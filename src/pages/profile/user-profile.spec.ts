@@ -380,6 +380,26 @@ describe('UserProfileComponent', () => {
     );
   });
 
+  it('shows another user’s registration month even when only the mini profile has the date', async () => {
+    currentUser.set({userID: FOLLOWER_ID, username: 'bob'} as User);
+    getUserByID.mockReturnValue({userID: USER_ID, username: 'ada', creationTimestamp: null});
+    const member: CommunityRealtimeProfile = {
+      identity_id: 'c'.repeat(64), account_profile_id: USER_ID, username: 'ada',
+      presence: 'offline', departed: false, typing_channel_ids: [], joined_at_ms: 1760000000000,
+    };
+    communityRealtime.set([member]);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.profile-joined')).toBeNull();
+    userCreationTimestampToDisplay.mockReturnValue('November 2023');
+    communityRealtime.set([{...member, registered_at_ms: 1700000000123}]);
+    await fixture.whenStable();
+    expect(userCreationTimestampToDisplay).toHaveBeenCalledWith(1700000000, {month: 'long', year: 'numeric'});
+    expect(fixture.nativeElement.querySelector('.profile-joined').textContent).toContain('Joined November 2023');
+    communityRealtime.set([{...member, registered_at_ms: 1700000000123, departed: true}]);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.profile-joined')).toBeNull();
+  });
+
   it('renders all profile statistics with ghost hover styling instead of link underlines', async () => {
     await fixture.whenStable();
     const buttons = fixture.nativeElement.querySelectorAll('.profile-stats button') as NodeListOf<HTMLButtonElement>;
@@ -545,6 +565,7 @@ describe('UserProfileComponent', () => {
     const page: HTMLElement = fixture.nativeElement;
     await vi.waitFor(() => expect(page.querySelector('h1')?.textContent, page.innerHTML.slice(0, 1200)).toBe('User not found'));
     expect(page.textContent).toContain('@nouser');
+    expect(page.querySelector('.missing-user > ng-icon[name="lucideUserQuestionMark"] svg')).toBeTruthy();
     expect(page.textContent).not.toContain('Try again');
     expect(page.querySelector('a[href="/community-hub"]')).toBeTruthy();
     expect(TestBed.inject(Title).getTitle()).toBe('User not found - Pulchra');
@@ -1088,6 +1109,26 @@ describe('UserProfileComponent', () => {
       pageBackgroundOverlay: 'none',
       contentBackground: 'none',
     });
+  });
+
+  it('applies the viewed profile theme to the posts sort overlay', async () => {
+    getUserByID.mockReturnValue({
+      userID: USER_ID, username: 'ada',
+      profileTheme: {
+        ...fixture.componentInstance.profileTheme(),
+        pageBackgroundColor: '#120000', accentColor: '#ff2222',
+        secondaryAccentColor: '#ffaa99', controlTextColor: '#ffeeee',
+      },
+    } as User);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('.post-sort-trigger').click();
+    await fixture.whenStable();
+    const menu = document.querySelector<HTMLElement>('.cdk-overlay-container [aria-label="Sort posts"]')!;
+    expect(menu.classList.contains('post-sort-menu--themed')).toBe(true);
+    expect(menu.style.getPropertyValue('--profile-background')).toBe('#120000');
+    expect(menu.style.getPropertyValue('--profile-accent')).toBe('#ff2222');
+    expect(menu.style.getPropertyValue('--profile-secondary-accent')).toBe('#ffaa99');
+    expect(menu.style.getPropertyValue('--profile-control-text')).toBe('#ffeeee');
   });
 
   it('renders the persisted profile description and theme', async () => {

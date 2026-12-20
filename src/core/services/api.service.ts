@@ -40,6 +40,11 @@ export class ConversationReadSupersededError extends ApiError {
   }
 }
 
+export function profileRegistrationSeconds(profile: object): number | null {
+  const ms = 'registeredAtUnixMs' in profile ? profile.registeredAtUnixMs : null;
+  return typeof ms === 'number' && Number.isSafeInteger(ms) && ms > 0 ? Math.floor(ms / 1000) : null;
+}
+
 export function centralProfileAppearance(value:unknown):Record<string,unknown>{
  if(value==null)return {};
  if(typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['profilePicture','displayNameStyle','profileTheme','typingIndicator'].includes(key)))throw Error('Invalid profile appearance.');
@@ -751,7 +756,7 @@ export class ApiService {
       const page=await centralHost().profile.search({q:query.get('nameContains')??query.get('usernameContains')??'',after:query.get('cursor')??'',limit:Math.min(2,limit)},{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       if(page.items.some(profile=>!profile.keyBindingVerified||!profile.listed))throw new ApiError('Unverified profile directory.',502,'invalid_response',route,null);
-      return {items:page.items.map(profile=>({...centralProfileAppearance(profile.appearance),userID:profile.identityId,username:profile.username,displayName:profile.displayName,description:profile.bio,creationTimestamp:null})),cursor:page.next||null} as T;
+      return {items:page.items.map(profile=>({...centralProfileAppearance(profile.appearance),userID:profile.identityId,username:profile.username,displayName:profile.displayName,description:profile.bio,creationTimestamp:profileRegistrationSeconds(profile)})),cursor:page.next||null} as T;
     }
     if(route==='/users/me/link'&&method==='GET'){
       const own=await centralHost().profile.getPublic({signal:options.signal});

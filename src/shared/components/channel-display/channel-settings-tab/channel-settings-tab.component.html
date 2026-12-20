@@ -144,8 +144,7 @@
             [disabled]="busy() || !presentationAvailable()"
             [value]="draft().nsfwMessage" (input)="change({nsfwMessage: nsfwMessage.value})"
             [attr.aria-invalid]="nsfwMessageError() ? 'true' : null"
-            aria-describedby="channel-settings-nsfw-message-hint channel-settings-nsfw-message-error"></textarea>
-          <p hlmFieldDescription id="channel-settings-nsfw-message-hint">Leave blank for the default warning.</p>
+            aria-describedby="channel-settings-nsfw-message-error"></textarea>
           <p id="channel-settings-nsfw-message-error" class="text-sm text-destructive" aria-live="polite">{{ nsfwMessageError() }}</p>
         </div>
       }
