@@ -4,8 +4,6 @@ import {CANONICAL_MENTION_PATTERN} from '@shared/utils/message-mentions';
 import { ROLE_COLOR_PATTERN } from '../constants/role.constants';
 import {gifProvider} from './gif-links';
 
-const KLIPY_GIF_URL =
-  /^https:\/\/static[12]?\.klipy\.com\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*\.gif$/i;
 const WAVE_CHARACTER_DELAY_MS = 70;
 const BLOOM_CHARACTER_DELAY_MS = 45;
 const EXPLODE_CHARACTER_DELAY_MS = 30;
@@ -194,7 +192,7 @@ export function markdownToHtml(
 }
 
 export function isKlipyGifUrl(message: string): boolean {
-  return KLIPY_GIF_URL.test(message);
+  return gifProvider(message) === 'Klipy';
 }
 
 /**
@@ -347,7 +345,7 @@ function tokenizeInlineMarkdown(value: string): InlineToken[] {
       const content = provider
         ? `<img class="markdown-gif" data-gif-url="${escapeHtml(url)}" alt="${provider} GIF" referrerpolicy="no-referrer">`
           + `<span class="markdown-gif-fallback">${label}</span>`
-          + (provider === 'Klipy' ? '<img class="markdown-klipy-watermark" src="/images/KLIPY%20Light%20with%20logo.svg" alt="Powered by KLIPY" draggable="false">' : '')
+          + (provider === 'Klipy' ? '<img class="markdown-klipy-watermark" src="/klipy-watermark.svg" alt="Powered by KLIPY" draggable="false">' : '')
         : label;
       return [{kind: 'literal', value: part, html: `<a class="markdown-link${provider ? ' markdown-gif-frame' : ''}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${content}</a>`}];
     }

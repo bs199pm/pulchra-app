@@ -1,3 +1,4 @@
+import {prepareServerControls} from './server-controls.mjs';
 import {connectCentralHost} from '@pulchra/standard-library/browser';
 
 let connection;
@@ -11,10 +12,15 @@ export function reconnectDesktopHost(){
 export async function prepareBrowserHost(){
   if(window.pulchraDesktop?.hostToken)return;
   if(location.protocol!=='https:'||location.hostname!=='pulchra.mors')return;
+  await bootstrapBrowser();
+  await prepareServerControls(centralHost,bootstrapBrowser);
+}
+async function bootstrapBrowser(){
   const response=await fetch('/browser/bootstrap',{method:'POST',headers:{'X-Pulchra-Bootstrap':'1'},credentials:'omit',cache:'no-store',redirect:'error'});
   if(!response.ok)throw Error('Local browser connection is unavailable.');
   const value=await response.json();
   if(value.endpoint!==location.origin||typeof value.token!=='string'||!/^[0-9a-f]{64}$/.test(value.token))throw Error('Invalid local browser connection.');
+  if(browserCredentials?.token!==value.token)disconnectHost();
   browserCredentials=value;
 }
 export function hostCredentials(){

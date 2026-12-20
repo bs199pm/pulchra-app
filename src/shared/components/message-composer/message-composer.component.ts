@@ -60,6 +60,7 @@ import {
 } from '@shared/components/message-text-editor/message-text-editor.component';
 import {clearMessageFormatting} from './clear-message-formatting';
 import {CANONICAL_MENTION_PATTERN} from '../../utils/message-mentions';
+import {GifDiscovery, GifPicker} from '../gif-picker/gif-picker';
 import {EmojiPanelComponent, type EmojiItem} from '../emoji-panel/emoji-panel';
 import {ClickPopoverDirective, type OverlayRef} from '../../overlay';
 
@@ -102,6 +103,7 @@ const MARKDOWN_TOOLBAR_INTERACTION_GUARD_MS = 250;
     GoogleIcon,
     MessageTextEditor,
     NgTemplateOutlet,
+    GifPicker,
     EmojiPanelComponent,
     ClickPopoverDirective,
   ],
@@ -139,6 +141,7 @@ const MARKDOWN_TOOLBAR_INTERACTION_GUARD_MS = 250;
 export class MessageComposer implements OnDestroy {
   readonly fileAppearance = fileAppearance;
 
+  readonly gifs = inject(GifDiscovery);
   readonly emojiShortcodes = inject(EmojiShortcodeService);
   readonly emojiQuery = signal<ReturnType<typeof emojiQueryAt>>(null);
   readonly emojiIndex = signal(0);
@@ -319,13 +322,19 @@ export class MessageComposer implements OnDestroy {
   }
 
   insertEmoji(emoji: EmojiItem, overlay?: OverlayRef): void {
+    this.insertMediaText(emoji.group === 'Community' ? `:${emoji.name}:` : emoji.emoji, overlay);
+  }
+
+  insertMediaText(text: string, overlay?: OverlayRef, link = false): void {
     const insert = () => {
       if (this.draftDisabled()) return;
       const value = this.messageText();
       const selection = this.lastEditorSelection;
       const start = selection?.value === value ? selection.selectionStart : value.length;
       const end = selection?.value === value ? selection.selectionEnd : value.length;
-      this.messageTextEditor()?.replaceRange(start, end, emoji.group === 'Community' ? `:${emoji.name}:` : emoji.emoji);
+      const before = link && /\S$/.test(value.slice(0,start)) ? ' ' : '';
+      const after = link && /^\S/.test(value.slice(end)) ? ' ' : '';
+      this.messageTextEditor()?.replaceRange(start, end, before + text + after);
     };
     // Insert after the overlay releases focus, so typing resumes at the new caret.
     if (overlay) {

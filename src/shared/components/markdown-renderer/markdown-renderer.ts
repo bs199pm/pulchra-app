@@ -1,3 +1,4 @@
+import {isKlipyMedia} from '@core/utils/gif-links';
 import {gifBytes} from '@core/runtime/client.mjs';
 import {reportError} from '@core/services/report-error';
 import { afterRenderEffect, ChangeDetectionStrategy, Component, ComponentRef, computed, ElementRef, inject, Injector, input, Renderer2, RendererStyleFlags2, untracked, ViewContainerRef } from '@angular/core';
@@ -195,17 +196,18 @@ export class MarkdownRendererComponent {
           }
         }
         if (tag === 'img' && element.classList.contains('markdown-gif')) {
-          const source=element.getAttribute('data-gif-url');
-          if(source && !preview)void gifBytes(source,gifController.signal).then(bytes=>{
-            if(gifController.signal.aborted)return;
-            const url=URL.createObjectURL(new Blob([bytes],{type:'image/gif'}));gifUrls.add(url);
-            this.renderer.setAttribute(element,'src',url);
-          }).catch(()=>{});
-
           if (preview) continue;
           const frame = stack.at(-1)!;
           element.addEventListener('load', () => frame.classList.add('gif-loaded'), {once:true});
           element.addEventListener('error', () => frame.classList.remove('gif-loaded'), {once:true});
+          const source=element.getAttribute('data-gif-url');
+          if (isKlipyMedia(source)) {
+            this.renderer.setAttribute(element,'src',source);
+          } else if (source) void gifBytes(source,gifController.signal).then(bytes=>{
+            if(gifController.signal.aborted)return;
+            const url=URL.createObjectURL(new Blob([bytes],{type:'image/gif'}));gifUrls.add(url);
+            this.renderer.setAttribute(element,'src',url);
+          }).catch(()=>{});
         }
         if (tag === 'img' && element.classList.contains('markdown-emoji')) {
           const slug = element.dataset['emojiSlug'] ?? '';

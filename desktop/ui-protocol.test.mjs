@@ -14,6 +14,7 @@ test('desktop resources load locally with SPA routes and bounded file access',as
   installUiProtocol({root,getHostOrigin:()=>'http://127.0.0.1:4318',protocol:{handle:(scheme,callback)=>{assert.equal(scheme,'pulchra-ui');handle=callback;}}});
   const response=await handle(new Request('pulchra-ui://app/message-boards'));
   assert.equal(await response.text(),'<title>Pulchra</title>');
+  assert.match(response.headers.get('Content-Security-Policy'),/img-src [^;]*https:\/\/static\.klipy\.com https:\/\/static1\.klipy\.com https:\/\/static2\.klipy\.com;/);
   assert.match(response.headers.get('Content-Security-Policy'),/connect-src 'self' http:\/\/127.0.0.1:4318/);
   assert.match((await handle(new Request('pulchra-ui://app/main.js'))).headers.get('Content-Type'),/javascript/);
   assert.equal((await handle(new Request('pulchra-ui://app/missing.js'))).status,404);

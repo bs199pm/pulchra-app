@@ -198,6 +198,28 @@ export function mirrorOrigins(primary, values) {
   return mirrors;
 }
 
+// This anonymous check catches mistakes at save time. Only Host can
+// authorize an exchange. Offline addresses remain candidates for later checks.
+export async function validateNewMirrors(root,list,primary,mirrors,fetcher) {
+  const previous = list.mirrors?.[primary] ?? [];
+  await Promise.all(mirrors.map(async (url,index)=>{
+    if(previous.includes(url))return;
+    const signal=AbortSignal.timeout(5000);
+    const path='/v1/route-proof/'+randomBytes(32).toString('hex');
+    const proof=async address=>{
+      const route=await trustedRoute(root,list,address);
+      const response=route?.certificate
+        ? await httpsResponse(address+path,{ca:await readFile(route.certificate),signal})
+        : await anonymousGet(fetcher,address+path,signal);
+      return response.ok ? readBody(response,128) : null;
+    };
+    const [expected,actual]=await Promise.all([proof(primary),proof(url)]).catch(()=>[]);
+    if(expected && (actual===null || actual!==expected || !/^[A-Za-z0-9+/]{43}=$/.test(expected))){
+      throw Error(`Mirror ${index+1} failed server identity verification.`);
+    }
+  }));
+}
+
 // Keep the host configuration hash stable so editing an active entry never
 // replaces its process. Only publish routes bound to the same HTTPS origin.
 async function verifiedRoutes(root,list,primary) {
@@ -238,20 +260,8 @@ export async function syncMonitor(root,list) {
   await persist(root,'monitor.json',JSON.stringify(targets));
 }
 
-export function dailyHistory(samples, today = new Date()) {
-  const start = new Date(today);
-  start.setHours(0,0,0,0);
-  start.setDate(start.getDate()-59);
-  const days = {};
-  for (const [at,outcome] of samples) {
-    const date = new Date(at*1000);
-    if (!(date >= start && date <= today)) continue;
-    const key = date.toDateString();
-    const state = outcome === 'primary' ? 'Operational' : outcome === 'failed' ? 'Unreachable' : 'Connection issues';
-    days[key] = !days[key] || days[key] === state ? state : 'Connection issues';
-  }
-  return days;
-}
+import {dailyHistory} from '../src/core/runtime/server-history.mjs';
+export {dailyHistory};
 
 export async function serverHistory(root,list) {
   const history = await readOptional(path.join(root,'server-history.json'));

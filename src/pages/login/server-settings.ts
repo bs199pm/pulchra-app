@@ -1,9 +1,10 @@
+import {serverControls} from '@core/runtime/server-controls.mjs';
 import {ServerStatuses, ServerStatusIcon} from './server-status';
 import {Location, NgTemplateOutlet} from '@angular/common';
 import {Router} from '@angular/router';
 import {ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, output, signal, WritableSignal} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideArrowLeft, lucideCheck, lucideChevronRight, lucideEye, lucideEyeOff, lucideInfo, lucideLoaderCircle, lucidePencil, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
+import {lucideArrowLeft, lucideCheck, lucideChevronRight, lucideEye, lucideEyeOff, lucideFingerprint, lucideInfo, lucideLoaderCircle, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmInputImports} from '@spartan-ng/helm/input';
@@ -13,7 +14,7 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
 @Component({
   selector: 'server-settings-page',
   imports: [ServerStatusIcon, NgIcon, NgTemplateOutlet, HlmButtonImports, HlmDialogImports, HlmInputImports, HlmTooltipImports],
-  providers: [provideIcons({lucideChevronRight,lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideInfo,lucideLoaderCircle,lucidePencil,lucidePlus,lucideRefreshCw,lucideTrash2})],
+  providers: [provideIcons({lucideChevronRight,lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideFingerprint,lucideInfo,lucideLoaderCircle,lucidePlus,lucideRefreshCw,lucideTrash2})],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main>
@@ -54,17 +55,15 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
             @for (mirror of mirrors(); track mirror; let i = $index) {
               <div>
                 <label [for]="'server-mirror-' + i">Mirror URL {{ i + 1 }}</label>
-                <div class="mirror-row">
-                  <div class="address-field">
-                    @if (editing()?.mirrors?.includes(mirror.url)) {
-                      <server-status-icon [status]="routeChecks()[mirror.url]" />
-                    }
-                    <input hlmInput [id]="'server-mirror-' + i" #mirrorInput [type]="mirror.visible ? 'url' : 'password'"
-                      autocomplete="off" spellcheck="false" placeholder="https://mirror.example.org" [value]="mirror.url"
-                      (input)="mirror.url = mirrorInput.value" required />
-                    <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="(mirror.visible ? 'Hide' : 'Show') + ' mirror URL ' + (i+1)"
-                      (click)="mirror.visible = !mirror.visible"><ng-icon [name]="mirror.visible ? 'lucideEyeOff' : 'lucideEye'" /></button>
-                  </div>
+                <div class="address-field mirror-field">
+                  @if (editing()?.mirrors?.includes(mirror.url)) {
+                    <server-status-icon [status]="routeChecks()[mirror.url]" />
+                  }
+                  <input hlmInput [id]="'server-mirror-' + i" #mirrorInput [type]="mirror.visible ? 'url' : 'password'"
+                    autocomplete="off" spellcheck="false" placeholder="https://mirror.example.org" [value]="mirror.url"
+                    (input)="mirror.url = mirrorInput.value" required />
+                  <button hlmBtn type="button" variant="ghost" size="icon-sm" [attr.aria-label]="(mirror.visible ? 'Hide' : 'Show') + ' mirror URL ' + (i+1)"
+                    (click)="mirror.visible = !mirror.visible"><ng-icon [name]="mirror.visible ? 'lucideEyeOff' : 'lucideEye'" /></button>
                   <button hlmBtn type="button" variant="destructive" size="icon-sm" [attr.aria-label]="'Remove mirror ' + (i+1)"
                     (click)="removeMirror(i)"><ng-icon name="lucideTrash2" /></button>
                 </div>
@@ -91,7 +90,10 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
               @let check = statuses.values()[entry.url];
               @let version = !check ? 'Checking version…' : check.serverVersion ? 'Version ' + check.serverVersion : 'Version unavailable';
               <server-status-icon [status]="check" />
-              <strong>{{ entry.nickname || 'Saved server' }}</strong>
+              <button type="button" class="cursor-pointer text-left underline-offset-4 hover:underline focus-visible:underline"
+                aria-haspopup="dialog" hlmTooltip="Edit server" (click)="edit(entry)" [disabled]="busy()">
+                <strong>{{ entry.nickname || 'Saved server' }}</strong>
+              </button>
               <ng-template #serverDetails>
                 <strong class="server-version-title">Pulchra Server</strong>
                 <div>{{ version }}</div>
@@ -109,8 +111,8 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
               }
             </div>
             <div class="actions">
-              <button hlmBtn type="button" variant="ghost" size="icon" aria-label="Edit" hlmTooltip="Edit"
-                (click)="edit(entry)" [disabled]="busy()"><ng-icon name="lucidePencil" aria-hidden="true" /></button>
+              <button hlmBtn type="button" variant="ghost" size="icon" aria-label="Server identity" hlmTooltip="Server identity"
+                (click)="change('identity',entry.url)" [disabled]="busy()"><ng-icon name="lucideFingerprint" aria-hidden="true" /></button>
               <button hlmBtn type="button" variant="destructive" size="icon" aria-label="Delete" hlmTooltip="Delete"
                 (click)="removing.set(entry.url)" [disabled]="busy()"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
             </div>
@@ -156,13 +158,13 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
     h1 {font-size:1.75rem;font-weight:650;margin:1rem 0}
     section {border-top:1px solid var(--border);padding:1.25rem 0}
     form {display:grid;gap:1rem;min-width:min(20rem, calc(100vw - 5rem))}
-    .mirror-row {display:flex;gap:.35rem;align-items:end}
-    .mirror-row .address-field {flex:1;min-width:0}
     label {display:block} input {width:100%;margin-top:.35rem}
     .address-field {position:relative} .address-field input {padding-right:2.5rem}
     .address-field server-status-icon {position:absolute;left:.65rem;bottom:1rem;transform:translateY(50%)}
     .address-field server-status-icon + input {padding-left:2.1rem}
     .address-field button {position:absolute;right:.2rem;bottom:.125rem}
+    .mirror-field input {padding-right:4rem}
+    .mirror-field button:first-of-type {right:2rem}
     p {color:var(--muted-foreground)} strong {overflow-wrap:anywhere}
     header,article,.actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
     article {justify-content:space-between;padding:.85rem 0;border-bottom:1px solid var(--border)}
@@ -204,7 +206,7 @@ export class ServerSettingsPage implements OnInit {
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
   readonly back=output<void>();
-  private readonly desktop=window.pulchraDesktop!;
+  private readonly desktop=serverControls()!;
   readonly address=signal('');
   readonly mirrors=signal<{url:string;visible:boolean}[]>([]);
   addMirror(){
@@ -299,7 +301,7 @@ export class ServerSettingsPage implements OnInit {
       }
     } finally { this.refreshState.set('idle'); }
   }
-  async change(action:'save'|'delete',url:string,nickname?:string){
+  async change(action:'save'|'delete'|'identity',url:string,nickname?:string){
     if(this.busy())return;
     this.busy.set(true);this.error.set('');
     try {
@@ -322,8 +324,10 @@ export class ServerSettingsPage implements OnInit {
         if(action==='save')this.editorOpen.set(false);
         if(action==='save')await Promise.all([this.statuses.check(new URL(url).origin, true),this.loadHistory()]);
       }
-    } catch {
-      if(action==='save')this.saveError.set('Could not save the server. Enter an HTTPS origin without a path.');
+    } catch (error) {
+      const mismatch=String(error).match(/Mirror \d+ failed server identity verification\./);
+      if(action==='save')this.saveError.set(mismatch?.[0] ?? 'Could not save the server. Enter an HTTPS origin without a path.');
+      else if(action==='identity')this.error.set('Could not verify server identity. Check that the primary address is reachable.');
       else this.error.set('Could not remove this server.');
     } finally {this.busy.set(false);}
   }

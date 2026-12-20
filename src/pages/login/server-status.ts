@@ -1,3 +1,4 @@
+import {serverControls} from '@core/runtime/server-controls.mjs';
 import {ChangeDetectionStrategy, Component, DestroyRef, Injectable, computed, inject, input, signal} from '@angular/core';
 import type {ServerCheck} from '@core/interfaces/desktop';
 import {NgIcon, provideIcons} from '@ng-icons/core';
@@ -10,7 +11,7 @@ export class ServerStatuses {
   private readonly pending = new Map<string, Promise<void>>();
 
   constructor() {
-    const unsubscribe = window.pulchraDesktop?.onActiveRoute?.(({url, result}) => {
+    const unsubscribe = serverControls()?.onActiveRoute?.(({url, result}) => {
       if (this.values()[url] && !this.pending.has(url)) this.set(url, result);
     });
     if (unsubscribe) inject(DestroyRef).onDestroy(unsubscribe);
@@ -21,7 +22,7 @@ export class ServerStatuses {
     if (pending) return pending;
     if (!refresh && this.values()[url]) return Promise.resolve();
     const started = performance.now();
-    const request = window.pulchraDesktop!.serverStatus!(url)
+    const request = serverControls()!.serverStatus!(url)
       .catch(() => ({status: 'Unavailable'}))
       .then(result => {
         if (this.pending.get(url) !== request) return;
@@ -82,7 +83,7 @@ export class ServerStatusIcon {
     }`,
 })
 export class CurrentServerSummary {
-  private readonly desktop = window.pulchraDesktop;
+  private readonly desktop = serverControls();
   protected readonly url = this.desktop?.currentServer ? this.desktop.currentServer() : this.desktop?.server;
   protected readonly nickname = signal('Saved server');
   protected readonly statuses = inject(ServerStatuses);

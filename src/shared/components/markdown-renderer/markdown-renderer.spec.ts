@@ -35,12 +35,29 @@ describe('provider GIF links', () => {
     expect(element.querySelector('img.markdown-gif')).not.toBeNull();
   });
 
+  it('shows the bundled watermark only on loaded KLIPY GIFs', async () => {
+    const url='https://static1.klipy.com/cats/hello.gif?sig=a%2Fb&v=1&v=2';
+    const {element} = await render(url+' https://tenor.com/bGYEt.gif https://media.giphy.com/media/test/giphy.gif');
+    expect(element.querySelectorAll('.markdown-gif-frame')).toHaveLength(3);
+    const marks = element.querySelectorAll<HTMLImageElement>('.markdown-klipy-watermark');
+    expect(marks).toHaveLength(1);
+    const mark = marks[0];
+    expect(mark.getAttribute('src')).toBe('/klipy-watermark.svg');
+    expect(mark.alt).toBe('Powered by KLIPY');
+    const card = mark.closest('a')!;
+    expect(card.getAttribute('href')).toBe(url);
+    expect(card.querySelector('.markdown-gif')!.getAttribute('src')).toBe(url);
+    expect(getComputedStyle(mark).display).toBe('none');
+    card.querySelector('.markdown-gif')!.dispatchEvent(new Event('load'));
+    expect(getComputedStyle(mark).display).not.toBe('none');
+  });
+
   it('embeds share links alongside text and retains a clickable link on failure', async () => {
     const url = 'https://tenor.com/bGYEt.gif';
     const {element} = await render(`Look ${url}`);
     const image = element.querySelector<HTMLImageElement>('img.markdown-gif')!;
     const link = image.closest('a')!;
-    expect(image.getAttribute('src')).toBe(`/api/gif?url=${encodeURIComponent(url)}`);
+    expect(image.getAttribute('data-gif-url')).toBe(url);
     expect(link.href).toBe(url);
     image.dispatchEvent(new Event('load'));
     expect(link.classList.contains('gif-loaded')).toBe(true);

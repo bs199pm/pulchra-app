@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {readFile,writeFile} from 'node:fs/promises';
 import {testDirectory} from '../acceptance/test-workspace.mjs';
-import {checkRoute,checkRoutes,dailyHistory,mirrorOrigins,serverHistory,serverList,storeServers,syncMirrors,syncMonitor} from './servers.mjs';
+import {checkRoute,checkRoutes,dailyHistory,mirrorOrigins,validateNewMirrors,serverHistory,serverList,storeServers,syncMirrors,syncMonitor} from './servers.mjs';
 
 test('daily history uses local days and preserves any observed issue',()=>{
   const today=new Date(2026,11,18,23,59);
@@ -104,4 +104,22 @@ test('only verified mirrors can carry the primary account while offline',async t
   list.mirrors[primary]=[];
   await syncMirrors(root,list,primary);
   assert.deepEqual((await saved()).mirrors,[]);
+});
+
+test('reject a different process even when it copies the primary origin',async t=>{
+  const root=await testDirectory(t,'mirror-save-');
+  const list={active:primary,legacy:primary,servers:[primary]};
+  let different=true;
+  const fetcher=async address=>{
+    const url=new URL(address);
+    if(url.origin===other)throw Error('offline');
+    if(url.pathname==='/v1/capabilities')return Response.json({origin:primary,version:1,operations:['session.create']});
+    return new Response(Buffer.alloc(32,url.origin===backup && different ? 1 : 0).toString('base64'));
+  };
+  const save=()=>validateNewMirrors(root,list,primary,[other,backup],fetcher);
+  await assert.rejects(save(),/Mirror 2/);
+  different=false;
+  await save();
+  different=true;
+  await assert.rejects(save(),/Mirror 2/);
 });

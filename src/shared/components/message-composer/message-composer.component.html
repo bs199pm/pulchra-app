@@ -179,6 +179,16 @@
           </button>
         }
         @if (!customActionsOnly() && !editorTemplate()) {
+        @if (gifs.enabled()) {
+          <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action"
+            aria-label="Insert GIF" hlmTooltip="Insert GIF" position="top" [disabled]="draftDisabled()"
+            [clickPopoverDisabled]="draftDisabled()" [clickPopover]="gifPicker" clickPopoverPlacement="top"
+            clickPopoverAlignment="end" clickPopoverWidth="352px" clickPopoverMaxWidth="calc(100vw - 32px)"
+            #gifPopover="clickPopover" aria-haspopup="dialog" [attr.aria-expanded]="gifPopover.isOpen">GIF</button>
+          <ng-template #gifPicker let-overlayRef="overlayRef">
+            <gif-picker role="dialog" aria-label="GIF picker" (selected)="insertMediaText($event,overlayRef,true)" />
+          </ng-template>
+        }
         <button hlmInputGroupButton type="button" size="icon-sm" class="composer-secondary-action"
           aria-label="Insert emoji" hlmTooltip="Insert emoji" position="top"
           [disabled]="draftDisabled()"

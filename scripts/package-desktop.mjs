@@ -52,7 +52,7 @@ await buildDesktop({effectiveOptionComputed:async()=>{
       await rm(path.join(context.appOutDir,'debug.log'),{force:true});
     },
     directories:{output},asar:true,npmRebuild:false,
-    files:['desktop/**','!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
+    files:['desktop/**','src/core/runtime/gif-media.mjs','src/core/runtime/browser-utils.mjs','src/core/runtime/server-history.mjs','!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
     extraResources:[{from:path.join(root,'.package-work','ui','browser'),to:'host/ui'},{from:path.join(root,'installer'),to:'browser-access',filter:['*.ps1']},
       {from:hostStage,to:'host',filter:hostFiles},
       {from:mediaDirectory,to:'host/media-tools',filter:mediaFiles},

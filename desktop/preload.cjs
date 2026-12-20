@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
     save:(key,value)=>ipcRenderer.sendSync('desktop:channel-selection-save',key,value)},
   sandboxOrigin:ipcRenderer.sendSync('desktop:sandbox-origin'),
   hostOrigin:ipcRenderer.sendSync('desktop:host-origin'),
+  gif:url=>ipcRenderer.invoke('desktop:gif',url),
   linkPreview:url=>ipcRenderer.invoke('desktop:link-preview',url),
   hostToken:ipcRenderer.sendSync('desktop:host-token'),
   parentWindowHandle:ipcRenderer.sendSync('desktop:parent-window-handle'),

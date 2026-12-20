@@ -30,7 +30,7 @@ export function superviseHost(options,{onError=()=>{},onRestart=()=>{},intervalM
 }
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(e){if(e.code==='ESRCH')return false;throw e;}};
-async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,onStarted=()=>{}}) {
+async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,launcher,launcherApp,onStarted=()=>{}}) {
  if(!path.isAbsolute(binary??'')||!path.isAbsolute(config??'')||!path.isAbsolute(stateFile??'')||!/^[0-9a-f]{64}$/.test(sha256??''))throw Error('Explicit pinned host/configuration required.');
  if(!safeStorage?.isEncryptionAvailable()||(process.platform==='linux' && safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS-protected local credential storage unavailable.');
  binary=await realpath(binary);config=await realpath(config);
@@ -66,7 +66,7 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,on
   }
  }
  const token=reusableToken??randomBytes(32).toString('hex');
- const child=spawn(binary,['--config',config],{cwd:path.dirname(binary),env:{...process.env,PULCHRA_MONITOR_ROOT:monitorRoot},windowsHide:true,detached:true,stdio:['pipe','pipe','ignore']});
+ const child=spawn(binary,['--config',config],{cwd:path.dirname(binary),env:{...process.env,PULCHRA_MONITOR_ROOT:monitorRoot,PULCHRA_SERVER_LAUNCHER:launcher,PULCHRA_SERVER_LAUNCHER_APP:launcherApp},windowsHide:true,detached:true,stdio:['pipe','pipe','ignore']});
  let spawned=false;child.stdin.on('error',()=>{});
  try{
   await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});spawned=true;

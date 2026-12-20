@@ -1,3 +1,4 @@
+import {serverControls} from '@core/runtime/server-controls.mjs';
 import {PostComposerState} from '@core/services/posts/post-composer-state';
 import {PostNotificationService} from '@core/services/posts/post-notification.service';
 import {CurrentServerSummary} from '@pages/login/server-status';
@@ -38,7 +39,7 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SiteHeader {
-  protected readonly canConfigureServers = !!window.pulchraDesktop?.serverList;
+  protected readonly canConfigureServers = !!serverControls()?.serverList;
   readonly content = inject(HeaderContent);
   private readonly router = inject(Router);
   private readonly routeUrl = toSignal(

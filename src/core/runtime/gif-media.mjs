@@ -22,7 +22,7 @@ async function boundedBody(response, limit) {
 
 async function request(url, signal, fetcher) {
   for (let redirects = 0; redirects < 6; redirects++) {
-    const response = await fetcher(providerUrl(url), {signal, redirect:'manual'});
+    const response = await fetcher(providerUrl(url), {signal, redirect:'manual',credentials:'omit',referrerPolicy:'no-referrer'});
     if ([301,302,303,307,308].includes(response.status)) {
       await response.body?.cancel();
       url = new URL(response.headers.get('location'), url).href;
@@ -52,8 +52,6 @@ export async function loadGif(value, {signal, fetcher = fetch} = {}) {
     const id = /^\/(?:gifs|embed)\/(?:[\w-]*-)?([A-Za-z0-9]+)\/?$/.exec(url.pathname)?.[1];
     if (id) url = new URL(`https://media.giphy.com/media/${id}/giphy.gif`);
   }
-  // Player URLs describe the same Klipy item as the share page.
-  if (url.hostname === 'klipy.com') url.pathname = url.pathname.replace(/\/player\/?$/, '');
   let response = await request(url.href, signal, fetcher);
   if (response.headers.get('content-type')?.includes('text/html')) {
     const image = imageMetadata(text(await boundedBody(response, 2 * 1024 * 1024)));

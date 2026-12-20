@@ -1,7 +1,10 @@
+import {loadGif} from '../src/core/runtime/gif-media.mjs';
 import {resolveLinkPreview} from './link-preview.mjs';
+import {confirmServer,inspectTrust,resetTrust,trustFiles,trustedFingerprint,warnIfChanged} from './server-trust.mjs';
+import {clipboard} from 'electron';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
-import {mirrorOrigins,checkRoute,checkRoutes,syncMirrors,syncMonitor,serverHistory,serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
+import {mirrorOrigins,validateNewMirrors,checkRoute,checkRoutes,syncMirrors,syncMonitor,serverHistory,serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
 import {randomUUID} from 'node:crypto';
 import {uiOrigin} from './origin.mjs';
 import {installDesktopPermissions} from './permissions.mjs';
@@ -23,7 +26,7 @@ import {errorReports} from './error-reports.mjs';
 import {loadLatestRelease} from './update-release.mjs';
 import {installMacFullscreen} from './mac-fullscreen.mjs';
 import {downloadInstaller,launchInstaller} from './update-installer.mjs';
-import {readFile,writeFile,rename,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,rename,mkdir,unlink} from 'node:fs/promises';
 protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -55,7 +58,10 @@ function acceptLinks(args) {
   }
   if(window) {if(window.isMinimized()) window.restore();window.show();window.focus();}
 }
-if(!app.requestSingleInstanceLock({dataRoot})) app.quit();
+const requestId=process.argv.find(arg=>/^--server-request=[a-f0-9]{32}$/.test(arg))?.slice('--server-request='.length);
+let handleServerRequest;
+const waitingRequests=[];
+if(!app.requestSingleInstanceLock({dataRoot,requestId:requestId??null})) app.quit();
 else {
   let reports;
   const log=createDebugLog(path.join(app.getPath('userData'),'debug.log'),()=>reports);
@@ -63,7 +69,12 @@ else {
   process.on('unhandledRejection',error=>log.error('desktop_unhandled_rejection',error));
   log.event('application_start',{version:app.getVersion()});
   acceptLinks(process.argv);
-  app.on('second-instance',(_event,args)=>{if(!args.includes('--background-host'))acceptLinks(args);});
+  app.on('second-instance',(_event,args,_cwd,data)=>{
+    if(data?.dataRoot===dataRoot && /^[a-f0-9]{32}$/.test(data.requestId)){
+      if(handleServerRequest)void handleServerRequest(data.requestId);
+      else waitingRequests.push(data.requestId);
+    }else if(!args.includes('--background-host'))acceptLinks(args);
+  });
   app.on('open-url',(event,url)=>{event.preventDefault();acceptLinks([url]);});
   void app.whenReady().then(async()=>{
   if(process.platform==='win32')app.setAppUserModelId('org.pulchra.desktop');
@@ -73,7 +84,10 @@ else {
   const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostFiles[process.platform+'-'+process.arch][process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'];
   const managed=!process.env.PULCHRA_V2_CONFIG && !process.env.PULCHRA_SERVER_URL;
   let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
-  if(backgroundHost && managed && !list.active){app.quit();return;}
+  if(managed && !await readFile(path.join(dataRoot,'servers.json')).then(()=>true,error=>{
+    if(error.code!=='ENOENT')throw error;
+    return false;
+  }))await storeServers(dataRoot,list);
   async function prepareHost(selection){
     const activeRoot=managed ? (selection.active ? serverDirectory(dataRoot,selection,selection.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
     let route=null;
@@ -106,6 +120,8 @@ else {
     if(managed && selection.active)await syncMirrors(dataRoot,selection,selection.active);
     const hostOptions={
       binary,sha256,monitorRoot:managed ? dataRoot : undefined,
+      launcher:managed ? process.execPath : undefined,
+      launcherApp:managed && !app.isPackaged ? fileURLToPath(import.meta.url) : undefined,
       config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
       onStarted:pid=>log.event('host_started',{pid})};
     const selectionRoot=managed && identityRoot!==dataRoot ? identityRoot : app.getPath('userData');
@@ -130,14 +146,139 @@ else {
     const {browserAddress}=await import('./setup/browser.mjs');
     await shell.openExternal(browserAddress);
   }
+  const supervise=()=>superviseHost(hostOptions,{onError:error=>log.error('host_restart',error),
+    onRestart:()=>reports.error('host_restart')});
+  let stopSupervision=()=>{};
+  let switching=false;
+  const warned=new Set();
+  const showTrust=options=>window?.isVisible()?dialog.showMessageBox(window,options):dialog.showMessageBox(options);
+  const filesFor=async url=>{
+    const canonical=(await trustedRoute(dataRoot,list,url))?.origin ?? url;
+    return trustFiles(path.join(serverDirectory(dataRoot,list,canonical),'host.json'),canonical);
+  };
+  let activeTrust=managed && list.active ? await filesFor(list.active) : null;
+  const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? '',mirrors:list.mirrors?.[url] ?? []}));
+  const checkStatus=async url=>{
+    const snapshot=list;
+    const host=url===snapshot.active ? {config:hostOptions.config,pid:hostConnection.pid} : null;
+    const status=await checkRoutes(dataRoot,snapshot,url,net.fetch,host);
+    if(snapshot===list && snapshot.mirrors?.[url]?.length && await syncMirrors(dataRoot,snapshot,url))await updateMonitor();
+    return status;
+  };
+  const changeServer=async(action,input,nickname,mirrors,fromBrowser=false)=>{
+    if(!managed || switching)throw Error('Server configuration is busy.');
+    const selected=serverOrigin(input.trim());
+    switching=true;
+    try{
+      let updated={...list,nicknames:{...list.nicknames},mirrors:{...list.mirrors}};
+      let reset;
+      if(action==='identity' && list.servers.includes(selected)){
+        const files=await filesFor(selected);
+        if(files && files.pin===activeTrust?.pin && !await trustedFingerprint(files)){
+          await confirmServer(files,hostConnection,showTrust,warned);
+          return entries();
+        }
+        const pin=await inspectTrust(files,showTrust,value=>clipboard.writeText(value));
+        if(!pin)return entries();
+        if(files.pin!==activeTrust?.pin){
+          await resetTrust(files,pin);
+          return entries();
+        }
+        reset={files,pin};
+        updated.active=null;
+      }else if(action==='save'){
+        if(typeof nickname!=='string' || !nickname.trim() || nickname.trim().length>80)throw Error('Invalid nickname.');
+        if(mirrors!==undefined){
+          updated.mirrors[selected]=mirrorOrigins(selected,mirrors);
+          await validateNewMirrors(dataRoot,list,selected,updated.mirrors[selected],net.fetch);
+        }
+        updated.nicknames[selected]=nickname.trim();
+        updated.servers=[...new Set([...list.servers,selected])];
+      }else if(action==='delete' && list.servers.includes(selected)){
+        updated.servers=list.servers.filter(url=>url!==selected);
+        delete updated.nicknames[selected];
+        delete updated.mirrors[selected];
+        if(selected===list.active)updated.active=null;
+      }else if(action==='use' && list.servers.includes(selected)){
+        if((await checkStatus(selected)).status!=='Reachable')throw Error('Server unavailable.');
+        updated.active=selected;
+      }else throw Error('Unknown server action.');
+      if(action!=='use' && (list.mirrors?.[selected]?.length || updated.mirrors[selected]?.length)){
+        await syncMirrors(dataRoot,updated,selected);
+      }
+      if(updated.active===list.active){
+        list=await storeServers(dataRoot,updated);
+        await updateMonitor();
+        if(selected===list.active && !list.mirrors[selected]?.length)window?.webContents.send('desktop:server-disconnected',false);
+        return entries();
+      }
+      const previousEndpoint=hostOrigin;
+      const next=await prepareHost(updated);
+      const nextTrust=updated.active ? await filesFor(updated.active) : null;
+      stopSupervision();
+      let nextConnection;
+      try{
+        const current=await ensureHost(hostOptions);
+        await stopHost(current.pid);
+        nextConnection=await ensureHost(next.hostOptions);
+        if(reset)await resetTrust(reset.files,reset.pin);
+        if(nextTrust && !await confirmServer(nextTrust,nextConnection,showTrust,warned))
+          throw Error('Server trust cancelled.');
+        list=await storeServers(dataRoot,updated);
+        await updateMonitor();
+      }catch(error){
+        if(nextConnection)await stopHost(nextConnection.pid);
+        hostConnection=await ensureHost(hostOptions);
+        // Rollback creates a new local credential for the previous server.
+        if(nextConnection && window)await window.loadURL(origin+'/login');
+        throw error;
+      }finally{
+        if(nextConnection && list.active===updated.active){
+          hostOptions=next.hostOptions;
+          hostConnection=nextConnection;
+          activeTrust=nextTrust;
+          hostOrigin=nextConnection.endpoint;
+          selectedChannels=next.selectedChannels;
+          reports.stop();
+          reports=errorReports(next.reporting);
+        }
+        if(window)stopSupervision=supervise();
+      }
+      if(window)clearPresentation();
+      // A different loopback port needs a new document CSP. Ordinary switches reuse the port.
+      if(window && (fromBrowser || action!=='use' || previousEndpoint!==hostOrigin))await window.loadURL(origin+'/login');
+      return entries();
+    }finally{switching=false;}
+  };
+
+  // Only the authenticated Host writes these requests. The command line carries
+  // a random identifier, never a URL, password or local credential.
+  const processRequest=async id=>{
+    const base=path.join(dataRoot,'server-'+id);
+    const request=await readFile(base+'.request','utf8').catch(()=>null);
+    if(!request)return;
+    await unlink(base+'.request');
+    let result={ok:false};
+    try{
+      const {pid,input}=JSON.parse(request);
+      if(pid!==hostConnection.pid || input.ticket!==id || !managed)throw Error('Stale server request.');
+      await changeServer(input.action,input.url,input.nickname,input.mirrors,true);
+      result={ok:true};
+    }catch(error){
+      result.error=error.message?.match(/Mirror [0-9]+ failed server identity verification[.]/)?.[0];
+    }
+    await writeFile(base+'.tmp',JSON.stringify(result),{mode:0o600});
+    await rename(base+'.tmp',base+'.result');
+  };
+  handleServerRequest=id=>processRequest(id).catch(error=>log.error('browser_server_request',error));
+  if(requestId)await handleServerRequest(requestId);
+  for(const id of waitingRequests.splice(0))await handleServerRequest(id);
   if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',
     ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
       devTools:!app.isPackaged,contextIsolation:true,nodeIntegration:false,sandbox:true}});
-  const supervise=()=>superviseHost(hostOptions,{onError:error=>log.error('host_restart',error),
-    onRestart:()=>reports.error('host_restart')});
-  let stopSupervision=supervise();
+  stopSupervision=supervise();
   origin='pulchra-ui://app';
   installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin});
   // The session can finish requests after Electron destroys the window.
@@ -224,17 +365,13 @@ else {
   });
   ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
   ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});
-  let switching=false;
-  const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? '',mirrors:list.mirrors?.[url] ?? []}));
+  // Host can detect a change during any operation, even after login.
+  setInterval(()=>{
+    if(activeTrust && !switching && !window.isDestroyed())
+      void warnIfChanged(activeTrust,hostConnection,showTrust,warned).catch(error=>log.error('server_identity',error));
+  },3000).unref();
   invoke('desktop:server-list',()=>managed ? entries() : []);
   invoke('desktop:server-history',()=>managed ? serverHistory(dataRoot,list) : {});
-  const checkStatus=async url=>{
-    const snapshot=list;
-    const host=url===snapshot.active ? {config:hostOptions.config,pid:hostConnection.pid} : null;
-    const status=await checkRoutes(dataRoot,snapshot,url,net.fetch,host);
-    if(snapshot===list && snapshot.mirrors?.[url]?.length && await syncMirrors(dataRoot,snapshot,url))await updateMonitor();
-    return status;
-  };
   invoke('desktop:route-status',(primary,url)=>{
     if(!managed)throw Error('Unknown server.');
     return checkRoute(dataRoot,list,primary,url,net.fetch);
@@ -258,66 +395,7 @@ else {
       }
     }finally{checkingRoutes=false;}
   },15000).unref();
-  invoke('desktop:server-change',async(action,input,nickname,mirrors)=>{
-    if(!managed || switching)throw Error('Server configuration is busy.');
-    const selected=serverOrigin(input.trim());
-    switching=true;
-    try{
-      let updated={...list,nicknames:{...list.nicknames},mirrors:{...list.mirrors}};
-      if(action==='save'){
-        if(typeof nickname!=='string' || !nickname.trim() || nickname.trim().length>80)throw Error('Invalid nickname.');
-        if(mirrors!==undefined)updated.mirrors[selected]=mirrorOrigins(selected,mirrors);
-        updated.nicknames[selected]=nickname.trim();
-        updated.servers=[...new Set([...list.servers,selected])];
-      }else if(action==='delete' && list.servers.includes(selected)){
-        updated.servers=list.servers.filter(url=>url!==selected);
-        delete updated.nicknames[selected];
-        delete updated.mirrors[selected];
-        if(selected===list.active)updated.active=null;
-      }else if(action==='use' && list.servers.includes(selected)){
-        if((await checkStatus(selected)).status!=='Reachable')throw Error('Server unavailable.');
-        updated.active=selected;
-      }else throw Error('Unknown server action.');
-      if(action!=='use' && (list.mirrors?.[selected]?.length || updated.mirrors[selected]?.length)){
-        await syncMirrors(dataRoot,updated,selected);
-      }
-      if(updated.active===list.active){
-        list=await storeServers(dataRoot,updated);
-        await updateMonitor();
-        if(selected===list.active && !list.mirrors[selected]?.length)window.webContents.send('desktop:server-disconnected',false);
-        return entries();
-      }
-      const previousEndpoint=hostOrigin;
-      const next=await prepareHost(updated);
-      stopSupervision();
-      let nextConnection;
-      try{
-        const current=await ensureHost(hostOptions);
-        await stopHost(current.pid);
-        nextConnection=await ensureHost(next.hostOptions);
-        list=await storeServers(dataRoot,updated);
-        await updateMonitor();
-      }catch(error){
-        if(nextConnection)await stopHost(nextConnection.pid);
-        hostConnection=await ensureHost(hostOptions);
-        throw error;
-      }finally{
-        if(nextConnection && list.active===updated.active){
-          hostOptions=next.hostOptions;
-          hostConnection=nextConnection;
-          hostOrigin=nextConnection.endpoint;
-          selectedChannels=next.selectedChannels;
-          reports.stop();
-          reports=errorReports(next.reporting);
-        }
-        stopSupervision=supervise();
-      }
-      clearPresentation();
-      // A different loopback port needs a new document CSP. Ordinary switches reuse the port.
-      if(action!=='use' || previousEndpoint!==hostOrigin)await window.loadURL(origin+'/login');
-      return entries();
-    }finally{switching=false;}
-  });
+  invoke('desktop:server-change',changeServer);
   ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
   ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});
   ipcMain.on('desktop:host-token',event=>{event.returnValue=trusted(event)?hostConnection.token:null;});
@@ -333,6 +411,7 @@ else {
     event.returnValue=Number.isSafeInteger(handle)&&handle>0?handle:null;
   });
   ipcMain.on('desktop:unread', (event,value)=>{if(trusted(event))updateBadge(value===true);});
+  invoke('desktop:gif',url=>loadGif(url,{signal:AbortSignal.timeout(12000)}));
   let previewRequests=0;
   invoke('desktop:link-preview',async url=>{
     if(typeof url!=='string'||url.length>2048||previewRequests>=4)return null;
@@ -361,7 +440,7 @@ else {
   notifications=createDesktopNotifications({openDesktop:uri=>acceptLinks([uri]),log,url:()=>origin+'/__notifications',
     installProtocol:protocol=>installUiProtocol({protocol,root:uiRoot,getHostOrigin:()=>hostOrigin}),
     mute:request=>askRenderer('mute',request)});
-  const clearPresentation=()=>{
+  function clearPresentation(){
     notifications.clear();closing.clear();unread=false;applyBadge();
     for(const resolve of pendingPresentation.values())resolve(null);
     pendingPresentation.clear();
@@ -424,6 +503,10 @@ else {
   installScreenSharing(window, origin, {desktopCapturer, ipcMain, log, BrowserWindow, screen});
   installDesktopFocus(window);
   window.once('ready-to-show',()=>{window.show();window.maximize();});
+  if(activeTrust && !await trustedFingerprint(activeTrust)){
+    try { await confirmServer(activeTrust,hostConnection,showTrust,warned); }
+    catch(error){log.error('first_server_verification',error);}
+  }
   await window.loadURL(origin);
   app.on('before-quit',event=>{
     if(quitting)return;event.preventDefault();

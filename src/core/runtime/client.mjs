@@ -1,3 +1,4 @@
+import {serverControls} from './server-controls.mjs';
 import {centralHost,reconnectDesktopHost} from './central-host.mjs';
 
 // One account watcher is shared by all UI consumers. A failed lifecycle
@@ -91,7 +92,8 @@ async function observedTransition(operation) {
     if (current === revision) {refresh = undefined; observe();}
   }
 }
-export async function switchDesktopServer(url) {
+export async function switchServer(url) {
+  if(!window.pulchraDesktop)return serverControls().serverChange('use',url);
   await observeAccountTransition(async()=>{
     await window.pulchraDesktop.serverChange('use',url);
     reconnectDesktopHost();
@@ -310,4 +312,10 @@ export async function notificationArtwork(id,signal=sessionWork.signal){
 export function mediaUrl() {return pending('media presentation');}
 export async function* readMedia() {pending('media read');}
 export async function linkPreview(url,signal) {signal?.throwIfAborted();const value=await window.pulchraDesktop?.linkPreview?.(url);signal?.throwIfAborted();return value??null;}
-export async function gifBytes() {return pending('GIF resource');}
+export async function gifBytes(url,signal) {
+  signal.throwIfAborted();
+  const bytes=window.pulchraDesktop?.gif ? await window.pulchraDesktop.gif(url)
+    : await (await import('./gif-media.mjs')).loadGif(url,{signal});
+  signal.throwIfAborted();
+  return bytes;
+}

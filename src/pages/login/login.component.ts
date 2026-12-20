@@ -1,4 +1,5 @@
-import {switchDesktopServer} from '@core/runtime/client.mjs';
+import {serverControls} from '@core/runtime/server-controls.mjs';
+import {switchServer} from '@core/runtime/client.mjs';
 import {NgTemplateOutlet} from '@angular/common';
 import type {ServerEntry} from '@core/interfaces/desktop';
 import {ServerStatuses, ServerStatusIcon} from './server-status';
@@ -80,9 +81,10 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoginPage {
-  private readonly activeServer = signal(window.pulchraDesktop?.currentServer ? window.pulchraDesktop.currentServer() : window.pulchraDesktop?.server);
+  private readonly controls = serverControls();
+  private readonly activeServer = signal(this.controls?.currentServer ? this.controls.currentServer() : this.controls?.server);
   protected get server(){return this.activeServer();}
-  protected readonly savedServers = globalThis.window.pulchraDesktop?.savedServers;
+  protected readonly savedServers = this.controls?.savedServers;
   protected get needsServer(){return this.savedServers != null && !this.server;}
   protected readonly serverPage = signal(false);
   protected readonly serverEntries = signal<ServerEntry[]>([]);
@@ -102,7 +104,7 @@ export class LoginPage {
     this.serverPage.set(false);
     if (this.savedServers == null) return;
     try {
-      const entries = await window.pulchraDesktop!.serverList!();
+      const entries = await this.controls!.serverList!();
       this.serverEntries.set(entries);
       if (this.server) void this.statuses.check(this.server, true);
       if (!entries.some(entry => entry.url === this.failedServer())) {
@@ -131,7 +133,7 @@ export class LoginPage {
     this.serverError.set('');
     try {
       this.switchingServer.set(true);
-      await switchDesktopServer(target);
+      await switchServer(target);
       this.activeServer.set(target);
       void this.statuses.check(target,true);
       this.passphrase.set('');

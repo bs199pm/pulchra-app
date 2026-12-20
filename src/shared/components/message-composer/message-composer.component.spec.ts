@@ -35,11 +35,15 @@ describe('shared message composer', () => {
 
   it('resolves once per URL and lets a new message preview a previously dismissed URL', async () => {
     const preview = {url:'https://example.org/article',title:'Article',description:'Description'};
-    const request = vi.fn(async () => ({ok:true,json:async()=>({preview})}));
-    vi.stubGlobal('fetch',request);
+    const request = vi.fn(async () => preview);
+    vi.stubGlobal('pulchraDesktop',{linkPreview:request});
     const fixture = TestBed.createComponent(MessageComposer);
     try {
       fixture.componentRef.setInput('linkPreviewsEnabled',true);
+      fixture.componentRef.setInput('value','https://static1.klipy.com/cats/hello.gif');
+      await fixture.whenStable();
+      await new Promise(resolve=>setTimeout(resolve,550));
+      expect(request).not.toHaveBeenCalled();
       fixture.componentRef.setInput('value',preview.url);
       await fixture.whenStable();
       await new Promise(resolve=>setTimeout(resolve,550));await fixture.whenStable();
