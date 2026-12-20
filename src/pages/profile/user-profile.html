@@ -725,10 +725,10 @@
                       size="sm"
                       class="remove-follower-button"
                       [attr.aria-label]="'Remove follower ' + item.userID"
-                      [disabled]="isFollowerRemovalPending(item.userID)"
-                      (click)="removeFollower(item.userID)"
+                      [disabled]="isFollowRemovalPending(item.userID)"
+                      (click)="removeFollowEntry('followers', item.userID)"
                     >
-                      @if (isFollowerRemovalPending(item.userID)) {
+                      @if (isFollowRemovalPending(item.userID)) {
                         <hlm-spinner aria-label="Removing follower" />
                       }
                       Remove
@@ -799,6 +799,22 @@
                     [profilePictureSize]="44"
                     [showActivityStatus]="false"
                   ></user-display>
+                  @if (isOwnProfile()) {
+                    <button
+                      hlmBtn
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="remove-follower-button"
+                      [disabled]="isFollowRemovalPending(item.userID)"
+                      (click)="removeFollowEntry('following', item.userID)"
+                    >
+                      @if (isFollowRemovalPending(item.userID)) {
+                        <hlm-spinner aria-label="Unfollowing" />
+                      }
+                      Unfollow
+                    </button>
+                  }
                 </div>
               }
               @if (followingList.error) {

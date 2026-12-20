@@ -3,13 +3,14 @@ import {ServerSettingsPage} from './server-settings';
 import {ServerStatuses} from './server-status';
 
 describe('Server settings', () => {
-  it('keeps identity management separate from editing through the nickname', async () => {
+  it('shows the version and saved fingerprint when editing without changing trust', async () => {
     const previous = Object.getOwnPropertyDescriptor(window, 'pulchraDesktop');
     const entry = {url: 'https://primary.example', nickname: 'Pulchra', mirrors: ['https://mirror.example']};
     const calls: string[][] = [];
     Object.defineProperty(window, 'pulchraDesktop', {configurable: true, value: {
       serverList: async () => [entry],
-      serverStatus: async () => ({status: 'Reachable'}),
+      serverStatus: async () => ({status: 'Reachable', serverVersion: '0.1.36'}),
+      serverFingerprint: async () => 'abcd'.repeat(16),
       serverChange: async (action: string, url: string) => {
         calls.push([action, url]);
         return [entry];
@@ -21,12 +22,7 @@ describe('Server settings', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       fixture.detectChanges();
-      const button = fixture.nativeElement.querySelector('button[aria-label="Server identity"]');
-      expect(fixture.nativeElement.querySelector('button[aria-label="Edit"]')).toBeNull();
-      expect(button.querySelector('ng-icon')).toBeTruthy();
-      button.click();
-      await fixture.whenStable();
-      expect(calls).toEqual([['identity', entry.url]]);
+      expect(fixture.nativeElement.querySelector('.server-info,button[aria-label="Server identity"]')).toBeNull();
       const nickname = fixture.nativeElement.querySelector('article button[aria-haspopup="dialog"]');
       expect(nickname.textContent.trim()).toBe(entry.nickname);
       nickname.click();
@@ -34,6 +30,13 @@ describe('Server settings', () => {
       await fixture.whenStable();
       expect(document.querySelector<HTMLInputElement>('#server-nickname')?.value).toBe(entry.nickname);
       expect(document.querySelector<HTMLInputElement>('#server-address')?.value).toBe(entry.url);
+      expect(document.querySelector<HTMLInputElement>('#server-address')?.type).toBe('password');
+      await vi.waitFor(() => {
+        TestBed.tick();
+        expect(document.querySelector('hlm-dialog-content')?.textContent).toContain('Version 0.1.36');
+        expect(document.querySelector('.fingerprint code')?.textContent).toBe(Array(16).fill('ABCD').join(' '));
+      });
+      expect(calls).toEqual([]);
       const mirror = document.querySelector<HTMLInputElement>('#server-mirror-0')!;
       const controls = mirror.parentElement!.querySelectorAll('button');
       expect(controls[0].getAttribute('aria-label')).toBe('Show mirror URL 1');

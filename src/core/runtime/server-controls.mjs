@@ -36,6 +36,10 @@ export async function prepareServerControls(host, bootstrap) {
         continue;
       }
       if (result === 'pending') continue;
+      if (route==='fingerprint') {
+        if (!result.ok || result.fingerprint===undefined) throw Error('Fingerprint unavailable.');
+        return result.fingerprint;
+      }
       if (result.prompt) {
         const prompt=result.prompt;
         const choice=await present?.(prompt) ?? 'cancel';
@@ -60,9 +64,10 @@ export async function prepareServerControls(host, bootstrap) {
     onServerTrust(receive){
       present=receive;
       if(catalog.active)void serverChange('identity',catalog.active,undefined,undefined,'startup')
-        .catch(()=>{}); // Offline at startup. The identity button can retry.
+        .catch(()=>{}); // Offline at startup. Selecting the server can retry.
       return ()=>{present=undefined;};
     },
+    serverFingerprint:url=>serverChange('identity',url,undefined,undefined,'fingerprint'),
     serverList,
     serverChange,
     serverStatus:url=>request('check',{url}),

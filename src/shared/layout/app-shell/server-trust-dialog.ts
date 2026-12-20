@@ -54,19 +54,12 @@ import {serverControls} from '@core/runtime/server-controls.mjs';
               <p>This forgets the fingerprint and disconnects the server if active. Your account stays on this device. Verify the new fingerprint independently before trusting it.</p>
             }
           }
-          @if (copyStatus()) { <p role="status">{{ copyStatus() }}</p> }
           <hlm-dialog-footer>
             <button hlmBtn variant="outline" id="trust-cancel" type="button" (click)="answer('cancel')">
               {{ review.kind === 'first' || review.kind === 'reset' ? 'Cancel' : 'Close' }}
             </button>
             @switch (review.kind) {
               @case ('first') { <button hlmBtn type="button" (click)="answer('trust')">Trust server</button> }
-              @case ('identity') {
-                @if (review.fingerprint) {
-                  <button hlmBtn type="button" variant="secondary" (click)="copy(review)">Copy fingerprint</button>
-                  <button hlmBtn type="button" variant="destructive" (click)="answer('review-reset')">Reset trust?</button>
-                }
-              }
               @case ('reset') { <button hlmBtn type="button" variant="destructive" (click)="answer('reset')">Reset trust</button> }
             }
           </hlm-dialog-footer>
@@ -81,9 +74,8 @@ import {serverControls} from '@core/runtime/server-controls.mjs';
   `,
 })
 export class ServerTrustDialog {
-  protected readonly titles = {first:'Trust this server?', identity:'Server identity', changed:'Server identity changed', reset:'Reset server trust?'};
+  protected readonly titles = {first:'Trust this server?', changed:'Server identity changed', reset:'Reset server trust?'};
   protected readonly prompt = signal<ServerTrustPrompt | null>(null);
-  protected readonly copyStatus = signal('');
   private finish?: (choice:ServerTrustChoice)=>void;
 
   constructor() {
@@ -96,7 +88,6 @@ export class ServerTrustDialog {
           stop = serverControls()?.onServerTrust?.(review => new Promise<ServerTrustChoice>(resolve => {
             if (this.finish) return resolve('cancel');
             this.finish = resolve;
-            this.copyStatus.set('');
             this.prompt.set(review);
           }));
         });
@@ -108,14 +99,6 @@ export class ServerTrustDialog {
 
   protected formatted(value:string) {
     return value.toUpperCase().match(/.{4}/g)?.join(' ');
-  }
-
-  protected async copy(review:ServerTrustPrompt) {
-    if (!review.fingerprint) return;
-    let status = 'Fingerprint copied.';
-    try { await navigator.clipboard.writeText(review.fingerprint); }
-    catch { status = 'Could not copy. Select the fingerprint to copy it manually.'; }
-    if (this.prompt() === review) this.copyStatus.set(status);
   }
 
   protected answer(choice:ServerTrustChoice) {

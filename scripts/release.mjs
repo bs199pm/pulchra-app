@@ -93,7 +93,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
       '--draft', '--title', `Pulchra Desktop ${tag}`, '--notes',
       [
         `[Download for Windows](${download}Windows-x64-Setup.exe). Open the x64 installer.`,
-        `[Download for Mac](${download}macOS-arm64.dmg) (Apple silicon). Open the disk image and drag Pulchra Desktop to Applications.`,
+        `[Download for Mac](${download}macOS-arm64.dmg) (Apple silicon). Quit Pulchra Desktop and open **Pulchra Setup** from the disk image. If an older version fails to restart after downloading an update, choose **Apply changes** in Setup.`,
         `[Download for Linux](${download}Linux-x64.deb) (64-bit Intel/AMD Ubuntu, Debian or Linux Mint). Open the package, select Install, then launch Pulchra Desktop from the applications menu.`,
         `[Portable Linux AppImage](${download}Linux-x64.AppImage) for other x64 distributions. Make it executable before opening.`,
         `Updates use ML-DSA-65. Includes the shared browser interface. Checksums and dependency versions are attached. Source commit ${manifest.sourceRevision}.`,

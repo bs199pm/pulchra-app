@@ -72,6 +72,15 @@
 
         <div hlmCollapsibleContent>
             <ul hlmSidebarMenu [attr.aria-label]="section.label + ' channels'">
+                @if (section.key === 'messages' && draftRecipient(); as recipient) {
+                    <li hlmSidebarMenuItem>
+                        <button hlmSidebarMenuButton type="button" size="lg" [isActive]="true"
+                            [closeMobileSidebarOnClick]="true" aria-current="page">
+                            <user-display [userID]="recipient" [clickable]="false" [profilePictureSize]="35"
+                                [showUsername]="false" displayNameSize="text-sm" />
+                        </button>
+                    </li>
+                }
                 @for (channel of section.channels; track channel.channelID) {
                     <li hlmSidebarMenuItem>
                         <button
@@ -157,7 +166,7 @@
                         </button>
                     </li>
                 } @empty {
-                    @if (kind() === 'dm') {
+                    @if (kind() === 'dm' && !draftRecipient()) {
                         <li hlmEmpty>
                             <div hlmEmptyHeader>
                                 <p hlmEmptyDescription>

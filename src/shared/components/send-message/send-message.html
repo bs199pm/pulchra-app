@@ -1,4 +1,5 @@
-<message-composer [recordingContext]="canSendVoiceMessage() && attachments().length < maxMessageAttachmentCount ? channelIDSignal() ?? null : null"
+<message-composer [autofocus]="newDirectMessage()" [disabled]="sendingFirstMessage()"
+  [recordingContext]="canSendVoiceMessage() && attachments().length < maxMessageAttachmentCount ? channelIDSignal() ?? null : null"
   (audioRecorded)="addSelectedAttachments([$event])" [linkPreviewsEnabled]="true"
   [value]="messageText()" [canCreateMessage]="canCreateMessage()" [canSend]="canSend()"
   [restrictionDescription]="restrictionDescription()"

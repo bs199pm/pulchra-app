@@ -69,11 +69,10 @@ export async function confirmServer(files, connection, show, warned) {
   }
 }
 
-export async function inspectTrust(files,show) {
+export async function confirmTrustReset(files,show) {
   const fingerprint=await trustedFingerprint(files);
   const details={address:files.origin,fingerprint};
-  const choice=await show({kind:'identity',...details});
-  if(!fingerprint || choice!=='review-reset')return;
+  if(!fingerprint)return;
   if(await show({kind:'reset',...details})==='reset')return fingerprint;
 }
 

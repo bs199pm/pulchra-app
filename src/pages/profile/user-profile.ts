@@ -360,7 +360,7 @@ export class UserProfileComponent {
   }
   readonly contributionCategories: readonly {id: ContributionCategory; label: string}[] = [
     {id:'messages', label:'Messages'}, {id:'reactions', label:'Reactions'}, {id:'posts', label:'Posts'},
-    {id:'emojisAdded', label:'Emojis added'}, {id:'total', label:'Total contributions'},
+    {id:'total', label:'Total contributions'},
   ];
   readonly contributionCategoryLabel = computed(() => this.contributionCategories.find(item => item.id === this.contributionCategory())?.label ?? 'Contributions');
   readonly contributionDetail = computed(() => {
@@ -387,7 +387,7 @@ export class UserProfileComponent {
   private readonly contributionRefresh = signal(0);
   retryContributions(): void { this.contributionRefresh.update(value => value + 1); }
   readonly followMutationPending = signal(false);
-  readonly followerRemovalsPending = signal<ReadonlySet<UserID>>(new Set());
+  readonly followRemovalsPending = signal<ReadonlySet<UserID>>(new Set());
   readonly blockMutationPending = signal(false);
   readonly blockDialogState = signal<BrnDialogState>('closed');
   readonly navigationWarningState = signal<BrnDialogState>('closed');
@@ -1127,40 +1127,42 @@ export class UserProfileComponent {
     }
   }
 
-  isFollowerRemovalPending(userID: UserID): boolean {
-    return this.followerRemovalsPending().has(userID);
+  isFollowRemovalPending(userID: UserID): boolean {
+    return this.followRemovalsPending().has(userID);
   }
 
-  async removeFollower(followerUserID: UserID): Promise<void> {
+  async removeFollowEntry(tab: FollowListTab, userID: UserID): Promise<void> {
     const profileUserID = this.validUserID();
     if (
       !profileUserID ||
       !this.isOwnProfile() ||
-      this.isFollowerRemovalPending(followerUserID)
+      this.isFollowRemovalPending(userID)
     ) {
       return;
     }
 
-    this.followerRemovalsPending.update((pending) => new Set(pending).add(followerUserID));
+    this.followRemovalsPending.update((pending) => new Set(pending).add(userID));
     try {
-      const summary = await this.followService.removeFollower(followerUserID);
+      const summary = tab === 'following'
+        ? await this.followService.unfollowUser(userID)
+        : await this.followService.removeFollower(userID);
       if (profileUserID !== this.validUserID() || !this.isOwnProfile()) {
         return;
       }
 
       if (summary.userID === profileUserID) this.followSummary.set(summary);
-      this.patchFollowList('followers', {
-        items: this.followList('followers').items.filter(
-          (item) => item.userID !== followerUserID,
-        ),
+      this.patchFollowList(tab, {
+        items: this.followList(tab).items.filter(item => item.userID !== userID),
       });
-      this.appNotifications.sendAppNotification({level: 'success', message: 'Follower removed.'});
+      this.appNotifications.sendAppNotification({level: 'success', message: tab === 'following' ? 'Unfollowed.' : 'Follower removed.'});
     } catch (caughtError) {reportError(caughtError,'user-profile.ts:1030');
-      this.appNotifications.sendAppNotification({level: 'error', message: 'Unable to remove this follower. Please try again.'});
+      this.appNotifications.sendAppNotification({level: 'error', message: tab === 'following'
+        ? 'Unable to unfollow this user. Please try again.'
+        : 'Unable to remove this follower. Please try again.'});
     } finally {
-      this.followerRemovalsPending.update((pending) => {
+      this.followRemovalsPending.update((pending) => {
         const nextPending = new Set(pending);
-        nextPending.delete(followerUserID);
+        nextPending.delete(userID);
         return nextPending;
       });
     }

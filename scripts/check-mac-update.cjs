@@ -6,7 +6,11 @@ const {pathToFileURL} = require('node:url');
 
 async function check() {
   const version = process.argv[2];
-  const resources = path.resolve('Pulchra Desktop.app/Contents/Resources/app.asar');
+  const running = path.resolve(path.dirname(process.execPath), '../..');
+  const installed = path.resolve('home/Applications/Pulchra Desktop.app');
+  assert.equal(require('node:os').homedir(), path.resolve('home'));
+  assert.ok(running.startsWith(path.resolve('AppTranslocation') + '/'));
+  const resources = path.join(running, 'Contents/Resources/app.asar');
   assert.equal(require(path.join(resources, 'package.json')).version, '0.0.0');
   const moduleUrl = name => pathToFileURL(path.join(resources, 'desktop', name)).href;
   const {loadLatestRelease, releaseEndpoint} = await import(moduleUrl('update-release.mjs'));
@@ -28,6 +32,12 @@ async function check() {
   signature = fs.readFileSync('release.sig');
   const release = await loadLatestRelease({}, fetcher);
   const file = await downloadInstaller(release, {directory: path.resolve('updates'), fetcher});
-  await launchInstaller(file, release);
+  const {macUpdateTarget, relaunchMacBundle} = await import(moduleUrl('update-mac.mjs'));
+  assert.equal(await macUpdateTarget(running), installed);
+  const updated = await launchInstaller(file, release);
+  assert.equal(updated, installed);
+  let launch;
+  relaunchMacBundle({relaunch:options=>{launch=options;}}, updated);
+  assert.deepEqual(launch, {execPath:'/usr/bin/open',args:[installed]});
 }
 check().catch(error => {console.error(error); process.exitCode = 1;});

@@ -464,7 +464,6 @@
                     @if (percent !== undefined && percent < 100) { <span>{{ percent }}%</span> }
                   </span>
                 }
-                <span class="composer-media-index">{{ index + 1 }}</span>
                 @if (!editingLocked()) {
                 <button
                   hlmBtn
@@ -489,7 +488,6 @@
                     } @else {
                       <img [src]="item.previewUrl" [alt]="'Moving media ' + (index + 1)" />
                     }
-                    <span class="composer-media-index">{{ index + 1 }}</span>
                     <span class="composer-preview-control composer-preview-handle" aria-hidden="true">
                       <ng-icon name="lucideGripVertical" />
                     </span>

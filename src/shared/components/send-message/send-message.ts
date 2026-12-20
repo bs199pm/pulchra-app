@@ -2,7 +2,8 @@ import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageI
 import {accountTransition} from '@core/services/standard-library-bridge';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import type {ConversationMessageDraft, ConversationDraftAttachment} from '@core/services/message-drafts.service';
-import {Component, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
+import {centralConversationPermissions} from '@core/services/api.service';
+import {Component, input, output, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
 import {ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
 import {ChannelService, type Channel} from '@core/services/channel.service';
@@ -64,6 +65,9 @@ export class SendMessageComponent implements OnDestroy {
   readonly userService = inject(UserService);
   readonly roleCatalog = inject(RoleCatalogService);
 
+  readonly newDirectMessage = input(false);
+  readonly sendingFirstMessage = input(false);
+  readonly firstMessageSubmit = output<Omit<ConversationMessageDraft, 'channelID'>>();
   readonly channelIDSignal = signal<UUIDv4 | undefined>(undefined);
 
   private readonly directConversation = computed(() => {
@@ -275,6 +279,7 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   private hasEffectiveChannelPermission(action: string): boolean {
+    if (this.newDirectMessage()) return centralConversationPermissions(true, false).includes(action);
     const selected=this.channelIDSignal(),central=selected?this.channelService.getChannelByID(selected):undefined;
     if((central?.kind==='dm'||central?.kind==='profile_chat')&&selected?.startsWith('scope_'))return central.currentUserPermissions?.includes(action)===true;
     if (!this.permissions.can(action)) {
@@ -672,12 +677,9 @@ export class SendMessageComponent implements OnDestroy {
     const channelID = this.channelIDSignal();
     const attachments = this.attachments();
 
-    if (!channelID || !this.canSend()) {
-      return;
-    }
+    if (!this.canSend() || this.sendingFirstMessage()) return;
 
-    this.messageSubmit.emit({
-      channelID,
+    const content = {
       messageText,
       ...(this.composer()?.previewDraft() ? {linkPreview:this.composer()!.previewDraft()!} : {}),
       attachments: [...attachments],
@@ -685,7 +687,12 @@ export class SendMessageComponent implements OnDestroy {
       ...(this.replyToMessageIDSignal()
         ? { replyToMessageID: this.replyToMessageIDSignal() }
         : {})
-    });
+    };
+    if (!channelID) {
+      if (this.newDirectMessage()) this.firstMessageSubmit.emit(content);
+      return;
+    }
+    this.messageSubmit.emit({channelID, ...content});
     this.emitTypingActivity(false);
 
     this.messageText.set('');
@@ -699,7 +706,9 @@ export class SendMessageComponent implements OnDestroy {
     const channelID = this.channelIDSignal();
     const messageText = gifUrl.trim();
 
-    if (!channelID || !messageText || !this.canCreateMessage()) {
+    if (!messageText || !this.canCreateMessage() || this.sendingFirstMessage()) return;
+    if (!channelID) {
+      if (this.newDirectMessage()) this.firstMessageSubmit.emit({messageText, attachments: []});
       return;
     }
 

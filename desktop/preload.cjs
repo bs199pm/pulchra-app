@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
     ipcRenderer.send('desktop:trust-ready');
     return stop;
   },
+  serverFingerprint:url=>ipcRenderer.invoke('desktop:server-fingerprint',url),
   serverList:()=>ipcRenderer.invoke('desktop:server-list'),
   serverHistory:()=>ipcRenderer.invoke('desktop:server-history'),
   onServerDisconnected:receive=>subscribe('desktop:server-disconnected',receive),

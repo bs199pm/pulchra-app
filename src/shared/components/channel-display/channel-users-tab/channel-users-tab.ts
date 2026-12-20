@@ -39,6 +39,7 @@ export class ChannelUsersTabComponent {
 
   @Input() channelSelected = false;
   @Input() privateChannel = false;
+  @Input() directMessage = false;
   @Input() currentUserIsOwner = false;
   @Input() ownerUserID?: UserID;
   @Input() usersError?: string;
@@ -56,7 +57,7 @@ export class ChannelUsersTabComponent {
   @Output() readonly ownershipTransferRequested = new EventEmitter<User>();
 
   canViewHistoryAccess(): boolean {
-    return this.currentUserIsOwner;
+    return this.currentUserIsOwner && !this.directMessage;
   }
 
   historyAccessLabel(userID: UserID): string {

@@ -1,3 +1,6 @@
+import {SendMessageComponent} from '@shared/components/send-message/send-message';
+import {ChannelMessageSubmissionService} from '@shared/components/channel-display/channel-message-submission.service';
+import type {ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
 import {reportError} from '@core/services/report-error';
 import {
@@ -67,6 +70,7 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
     DiscoverySearch,
     Skeleton,
     ChannelDisplayComponent,
+    SendMessageComponent,
     ChannelListComponent,
     MentionUserSearchComponent,
     UserDisplayComponent,
@@ -80,7 +84,7 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
     HlmSpinnerImports,
     SidebarSwipe
   ],
-  providers: [provideIcons({
+  providers: [ChannelMessageSubmissionService, provideIcons({
     lucideCheckCheck,
     lucideMessageCirclePlus,
     lucideX
@@ -92,6 +96,7 @@ export class MessagesComponent implements OnDestroy {
   protected openPublicSearch(query: string): void {
     void this.router.navigate(['/community-hub'], {queryParams: {q: query}});
   }
+  private readonly submission = inject(ChannelMessageSubmissionService);
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private disposed = false;
@@ -138,6 +143,10 @@ export class MessagesComponent implements OnDestroy {
   private readonly router = inject(Router);
   private readonly sidebarService = inject(HlmSidebarService);
   protected readonly requestedRecipient = signal<UserID | undefined>(undefined);
+  protected readonly draftRecipient = computed(() =>
+    this.directMessageStarterOpen() && !this.inboxLoading() && !this.inboxError()
+      ? this.requestedRecipient() : undefined
+  );
   private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
 
   constructor() {
@@ -192,7 +201,7 @@ export class MessagesComponent implements OnDestroy {
       if (this.directMessageStarterOpen()) {
         const recipient = this.requestedRecipient();
         const selected = this.selectedUserIDs();
-        if (recipient && selected.length === 1 && selected[0] === recipient) {
+        if (!this.directMessagePending() && recipient && selected.length === 1 && selected[0] === recipient) {
           const existing = this.findDirectPeerChannel(this.channelService.dmChannels(), recipient);
           if (existing) {
             untracked(() => {
@@ -278,6 +287,11 @@ export class MessagesComponent implements OnDestroy {
   }
 
   openDirectMessageStarter(): void {
+    if (this.requestedRecipient()) {
+      this.requestedRecipient.set(undefined);
+      this.selectedUsers.set([]);
+      this.directMessageError.set(undefined);
+    }
     const hadSelectedMessage = this.selectedMessageID() !== undefined;
     this.directMessageStarterOpen.set(true);
     this.selectedChannelIDQueryParam.set(undefined);
@@ -363,7 +377,7 @@ export class MessagesComponent implements OnDestroy {
     this.directMessageError.set(undefined);
   }
 
-  async startDirectMessage(): Promise<void> {
+  async startDirectMessage(firstMessage?: Omit<ConversationMessageDraft, 'channelID'>): Promise<void> {
     const session = this.api.sessionToken();
     const assertSession = () => {
       if (session !== this.api.sessionToken()) throw new Error('The account session changed.');
@@ -376,6 +390,16 @@ export class MessagesComponent implements OnDestroy {
       return;
     }
 
+    const open = (channel: Channel) => {
+      if (firstMessage) {
+        void this.submission.submit({...firstMessage, channelID: channel.channelID}, () => {});
+        if (this.disposed || this.draftRecipient() !== selectedUsers[0].userID) return;
+      }
+      this.selectedUsers.set([]);
+      this.userSearchQuery.set('');
+      this.channelService.setSelectedChannel(channel);
+      this.handleChannelSelect(channel);
+    };
     this.directMessagePending.set(true);
     this.directMessageError.set(undefined);
     let createdChannel: Channel | undefined;
@@ -397,10 +421,7 @@ export class MessagesComponent implements OnDestroy {
             assertSession();
           }
 
-          this.selectedUsers.set([]);
-          this.userSearchQuery.set('');
-          this.channelService.setSelectedChannel(existingChannel);
-          this.handleChannelSelect(existingChannel);
+          open(existingChannel);
           return;
         }
       }
@@ -422,10 +443,7 @@ export class MessagesComponent implements OnDestroy {
       );
       assertSession();
 
-      this.selectedUsers.set([]);
-      this.userSearchQuery.set('');
-      this.channelService.setSelectedChannel(createdChannel);
-      this.handleChannelSelect(createdChannel);
+      open(createdChannel);
     } catch (error) {reportError(error,'messages.ts:381');
       if (session !== this.api.sessionToken()) return;
       if (createdChannel) {

@@ -693,11 +693,12 @@ export class ApiService {
       }
       options.signal?.throwIfAborted();
       if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      const total={messages:0,reactions:0,posts:0,emojisAdded:0},other={...total};
+      const total={messages:0,reactions:0,posts:0},other={...total};
       const communities=[];
-      for(const {scopeId,counts} of result.items){
+      for(const {scopeId,counts:{messages,reactions,posts}} of result.items){
+        const counts={messages,reactions,posts};
         const name=names.get(scopeId);
-        for(const key of ['messages','reactions','posts','emojisAdded'] as const){
+        for(const key of ['messages','reactions','posts'] as const){
           total[key]+=counts[key];
           if(!name)other[key]+=counts[key];
         }

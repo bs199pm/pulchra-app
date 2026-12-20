@@ -76,12 +76,12 @@ describe('UserProfileComponent', () => {
     sessionToken = signal('account:1');
     accountChanges = new Subject<RealtimeEvent>();
     getContributionSummary = vi.fn().mockImplementation((_id: string, own: boolean) => Promise.resolve(own
-      ? {messages:10,reactions:5,posts:2,emojisAdded:3,total:20,visibility:'all'}
-      : {messages:3,reactions:1,posts:2,emojisAdded:0,total:6,visibility:'public'}));
+      ? {messages:10,reactions:5,posts:2,total:17,visibility:'all'}
+      : {messages:3,reactions:1,posts:2,total:6,visibility:'public'}));
     getContributionBreakdown = vi.fn().mockResolvedValue({
-      communities: [{communityId:'community_' + 'b'.repeat(32), name:'Sharps', counts:{messages:7,reactions:3,posts:0,emojisAdded:2,total:12}}],
-      other:{messages:3,reactions:2,posts:2,emojisAdded:1,total:8},
-      total:{messages:10,reactions:5,posts:2,emojisAdded:3,total:20},
+      communities: [{communityId:'community_' + 'b'.repeat(32), name:'Sharps', counts:{messages:7,reactions:3,posts:0,total:10}}],
+      other:{messages:3,reactions:2,posts:2,total:7},
+      total:{messages:10,reactions:5,posts:2,total:17},
     });
     routeParams = new BehaviorSubject(convertToParamMap({ userID: "ada" }));
     queryParams = new BehaviorSubject(convertToParamMap({}));
@@ -138,7 +138,7 @@ describe('UserProfileComponent', () => {
       imports: [UserProfileComponent],
       providers: [
         {provide: CommunityNavigation, useValue: {openCommunity: vi.fn(), previewCommunity: vi.fn()}},
-        {provide: ApiService, useValue: {sessionToken, sessionChanged: new Subject<void>(), get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({})}},
+        {provide: ApiService, useValue: {sessionToken, sessionChanged: new Subject<void>(), delete: vi.fn(), get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({})}},
         {provide: LoginService, useValue: {authenticated, authStateChanges: EMPTY}},
         {provide: PrototypeCoordinator, useValue: {communityRealtime, busy: signal(false), publicSearchBusy: signal(false), previewAutomaticInvite:vi.fn().mockResolvedValue(undefined), automatic:signal({phase:'invite_preview'}), communities:signal([{community_id:'community_' + 'b'.repeat(32), avatar_url:'data:image/png;base64,aWNvbg=='}])}},
         {provide: ContributionService, useValue: {getSummary:getContributionSummary, getBreakdown:getContributionBreakdown}},
@@ -413,16 +413,16 @@ describe('UserProfileComponent', () => {
   it('opens a lifetime contribution breakdown and displays its sum', async () => {
     await fixture.whenStable();
     const button = fixture.nativeElement.querySelector('[aria-label="View contributions"]') as HTMLButtonElement;
-    expect(button.textContent).toContain('20');
+    expect(button.textContent).toContain('17');
     button.click();
     await fixture.whenStable();
     const breakdown = document.querySelector('[aria-label="Contribution breakdown"]') as HTMLElement;
     expect(breakdown.textContent).toContain('Messages10');
     expect(breakdown.textContent).toContain('Reactions5');
     expect(breakdown.textContent).toContain('Posts2');
-    expect(breakdown.textContent).toContain('Emojis added3');
-    expect(breakdown.textContent).toContain('Total contributions20');
-    expect(document.body.textContent).toContain('Only you can see these totals.');
+    expect(breakdown.textContent).not.toContain('Emojis added');
+    expect(breakdown.textContent).toContain('Total contributions17');
+    expect(document.body.textContent).toContain('Activity in anonymous channels is excluded.');
   });
 
   it('navigates every ghost stat row to current communities, Other and the total, then returns', async () => {
@@ -490,7 +490,7 @@ describe('UserProfileComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(fixture.componentInstance.contributionSummary()?.total).toBe(6);
-    resolve({messages:999,reactions:999,posts:999,emojisAdded:0,total:2997,visibility:'all'});
+    resolve({messages:999,reactions:999,posts:999,total:2997,visibility:'all'});
     await fixture.whenStable();
     expect(fixture.componentInstance.contributionSummary()?.total).toBe(6);
     expect(fixture.componentInstance.contributionSummary()?.visibility).toBe('public');
@@ -873,6 +873,46 @@ describe('UserProfileComponent', () => {
     });
     expect(loadUserSummaries).toHaveBeenCalledWith([FOLLOWING_ID]);
     expect(loadUserSummaries).toHaveBeenCalledWith([FOLLOWER_ID]);
+  });
+
+  it('unfollows from my Following tab and refreshes my count without closing People', async () => {
+    authenticated.set(false);
+    const api = TestBed.inject(ApiService);
+    let following = 1;
+    vi.mocked(api.get).mockImplementation(async () => ({follow: {
+      userID: USER_ID, isFollowing: false, followerCount: 12, followingCount: following,
+    }}));
+    vi.mocked(api.delete).mockImplementation(async () => {
+      following = 0;
+      return {follow: {userID: FOLLOWING_ID, isFollowing: false, followerCount: 0, followingCount: 9}};
+    });
+    listFollowing.mockImplementation(async () => ({items: following ? [{userID: FOLLOWING_ID}] : [], cursor: null}));
+    actualFollows = TestBed.runInInjectionContext(() => new FollowService());
+    getFollowSummary.mockImplementation(actualFollows.getFollowSummary.bind(actualFollows));
+    unfollowUser.mockImplementation(actualFollows.unfollowUser.bind(actualFollows));
+    authenticated.set(true);
+    await fixture.whenStable();
+    fixture.componentInstance.openFollowList('following');
+    await fixture.whenStable();
+    const dialog = document.querySelector<HTMLElement>('.follow-dialog-content')!;
+    const button = dialog.querySelector<HTMLButtonElement>('.follow-list-row button.remove-follower-button')!;
+    expect(button.textContent.trim()).toBe('Unfollow');
+    button.click();
+    await fixture.whenStable();
+    expect(api.delete).toHaveBeenCalledWith(`/users/${FOLLOWING_ID}/follow`);
+    expect(removeFollower).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.profileDetails().following).toBe(0);
+    expect(fixture.componentInstance.followDialogState()).toBe('open');
+    expect(dialog.textContent).toContain('Not following anyone yet');
+  });
+
+  it('hides Unfollow when viewing someone else?s Following tab', async () => {
+    currentUser.set({userID: FOLLOWER_ID} as User);
+    await fixture.whenStable();
+    fixture.componentInstance.openFollowList('following');
+    await fixture.whenStable();
+    const row = document.querySelector('.follow-dialog-content .follow-list-row')!;
+    expect(row.querySelector('.remove-follower-button')).toBeNull();
   });
 
   it('lets profile owners remove a follower and updates the list and count', async () => {

@@ -83,8 +83,7 @@ export async function launchInstaller(file,release,{executable=process.execPath,
   }
   if(process.platform==='darwin'){
     const {replaceMacBundle}=await import('./update-mac.mjs');
-    await replaceMacBundle(file,release,executable);
-    return;
+    return replaceMacBundle(file,release,executable);
   }
   const child=spawnProcess(file,['--updated','/S',...(relaunch?['--force-run']:[]),`/D=${path.dirname(executable)}`],
     {detached:true,stdio:'ignore',windowsHide:true,windowsVerbatimArguments:true});

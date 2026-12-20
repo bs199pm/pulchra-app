@@ -229,6 +229,7 @@ test('verified upload publishes exact source, then prunes; retry does not recrea
   const create = calls.find(c => c[1] === 'create');
   assert.equal(create[create.indexOf('--target') + 1], manifest.sourceRevision);
   const notes=create[create.indexOf('--notes')+1];
+  assert.match(notes,/Pulchra Setup.*Apply changes/);
   for(const suffix of ['Windows-x64-Setup.exe','macOS-arm64.dmg','Linux-x64.deb','Linux-x64.AppImage']){
     assert.ok(notes.includes(`(https://github.com/${repository}/releases/download/v0.1.7/Pulchra-Desktop-0.1.7-${suffix})`));
   }

@@ -76,6 +76,7 @@
                     } @else {
                         <channel-list
                             kind="dm"
+                            [draftRecipient]="draftRecipient()"
                             (channelSelected)="handleChannelSelect($event)"
                         ></channel-list>
                     }
@@ -104,6 +105,21 @@
                     srOnlyText="Toggle direct-message sidebar"
                 ></button>
             </channel-display>
+        }
+        @else if (draftRecipient(); as recipient) {
+            @for (peer of [recipient]; track peer) {
+                <div class="flex items-center gap-2 p-3">
+                    <button hlmSidebarTrigger type="button" srOnlyText="Toggle direct-message sidebar"></button>
+                    <user-display [userID]="peer" [profilePictureSize]="32" [showUsername]="false" />
+                </div>
+                <div class="mt-auto p-3">
+                    @if (directMessageError(); as error) {
+                        <p class="text-sm text-destructive" role="alert">{{ error }}</p>
+                    }
+                    <send-message [newDirectMessage]="true" [sendingFirstMessage]="directMessagePending()"
+                        (firstMessageSubmit)="startDirectMessage($event)" />
+                </div>
+            }
         }
         @else if (requestedRecipient() && inboxLoading()) {
             <p role="status" class="p-3 text-sm">Opening conversation&#8230;</p>

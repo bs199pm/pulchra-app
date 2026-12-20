@@ -91,3 +91,14 @@ test('bounded checks coalesce, recover from synchronous failures and stop in-fli
   const last=monitor.check();await Promise.resolve();monitor.stop();resolve(update('1.0.0'));await last;
   assert.equal(monitor.state().available,false);
 });
+
+test('ambiguous Mac installation gives setup instructions instead of a retry loop',async()=>{
+  const failure=Object.assign(Error('missing installation'),{code:'MAC_INSTALL_LOCATION'});
+  const monitor=createUpdateMonitor({currentVersion:'0.1.60',validate:validateUpdate,
+    loadLatest:async()=>update('0.1.63'),download:async()=>'verified.zip',install:async()=>{throw failure;}});
+  await monitor.check();
+  await monitor.download();
+  await assert.rejects(monitor.restart(),failure);
+  assert.match(monitor.state().error,/Pulchra Setup/);
+  monitor.stop();
+});

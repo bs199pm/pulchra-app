@@ -92,6 +92,7 @@ export class ChannelListComponent {
     signal<ReadonlyMap<string, MessagePreview>>(new Map());
   private readonly failedDMPreviews = signal<ReadonlySet<Channel['channelID']>>(new Set());
   readonly kind = input<Extract<ChannelKind, 'board' | 'dm'>>('board');
+  readonly draftRecipient = input<UserID>();
   readonly canCreateBoardChannels = input(false);
   readonly canManageChannelGroups = input(false);
   readonly canReorderUncategorizedChannels = input(false);

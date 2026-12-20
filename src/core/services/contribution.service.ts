@@ -6,12 +6,11 @@ export interface ContributionSummary {
   messages: number;
   reactions: number;
   posts: number;
-  emojisAdded: number;
   total: number;
   visibility: 'all' | 'public';
 }
 
-export type ContributionCategory = 'messages' | 'reactions' | 'posts' | 'emojisAdded' | 'total';
+export type ContributionCategory = 'messages' | 'reactions' | 'posts' | 'total';
 export type ContributionCounts = Omit<ContributionSummary, 'visibility'>;
 export interface ContributionBreakdown {
   communities: readonly {communityId: string; name: string; counts: ContributionCounts}[];
@@ -19,14 +18,15 @@ export interface ContributionBreakdown {
   total: ContributionCounts;
 }
 
-const categories: readonly ContributionCategory[] = ['messages', 'reactions', 'posts', 'emojisAdded', 'total'];
+const metrics = ['messages', 'reactions', 'posts'] as const;
+const categories: readonly ContributionCategory[] = [...metrics, 'total'];
 function readCounts(value: unknown): ContributionCounts {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid contribution breakdown.');
-  const row = {emojisAdded: 0, ...value} as Record<string, unknown>;
-  if (Object.keys(row).length !== 4 || Object.keys(row).some(key => !categories.slice(0, 4).includes(key as ContributionCategory))
+  const row = value as Record<string, unknown>;
+  if (Object.keys(row).length !== metrics.length || metrics.some(key => !Object.hasOwn(row, key))
     || Object.values(row).some(count => typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0)) throw new Error('Invalid contribution breakdown.');
   const counts = row as unknown as ContributionCounts;
-  const total = counts.messages + counts.reactions + counts.posts + counts.emojisAdded;
+  const total = counts.messages + counts.reactions + counts.posts;
   if (!Number.isSafeInteger(total)) throw new Error('Invalid contribution breakdown.');
   return {...counts, total};
 }
@@ -61,14 +61,13 @@ export class ContributionService {
   async getSummary(userID: string, ownProfile: boolean): Promise<ContributionSummary> {
     const value = await this.api.get<unknown>(`/users/${toUUID(userID)}/contributions`);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Contribution totals could not be read.');
-    // Older peers omit the new category. Their original totals remain valid.
-    const row = {emojisAdded: 0, ...value} as Record<string, unknown>;
-    const fields = ['messages', 'reactions', 'posts', 'emojisAdded', 'total', 'visibility'];
+    const row = value as Record<string, unknown>;
+    const fields = [...categories, 'visibility'];
     if (Object.keys(row).length !== fields.length || Object.keys(row).some(key => !fields.includes(key))
-      || fields.slice(0, 5).some(key => typeof row[key] !== 'number' || !Number.isSafeInteger(row[key]) || (row[key] as number) < 0)
+      || categories.some(key => typeof row[key] !== 'number' || !Number.isSafeInteger(row[key]) || (row[key] as number) < 0)
       || row['visibility'] !== (ownProfile ? 'all' : 'public')) throw new Error('Contribution totals could not be read.');
     const summary = row as unknown as ContributionSummary;
-    const sum = summary.messages + summary.reactions + summary.posts + summary.emojisAdded;
+    const sum = summary.messages + summary.reactions + summary.posts;
     if (!Number.isSafeInteger(sum) || sum !== summary.total) throw new Error('Contribution totals could not be read.');
     return {...summary};
   }

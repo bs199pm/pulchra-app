@@ -28,7 +28,6 @@ it('waits for the shell to paint and requires a separate decision to reset serve
       return result;
     };
     expect(await review('first','Cancel')).toBe('cancel');
-    expect(await review('identity','Reset trust?')).toBe('review-reset');
     expect(await review('reset','Cancel')).toBe('cancel');
     const pending = show({...details,kind:'changed',id:'warning',previous:'1234'.repeat(16)});
     fixture.detectChanges();

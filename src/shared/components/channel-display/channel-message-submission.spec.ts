@@ -44,7 +44,7 @@ function setup(options: {anonymous?: boolean; noUser?: boolean} = {}) {
     getChannelByID: () => ({anonymousMode: options.anonymous ?? false}),
     advanceChannelLatestMessageSequence: vi.fn(),
   };
-  const upload = vi.fn(async () => ({mediaID}));
+  const upload = vi.fn(async () => mediaID);
   const scroll = vi.fn();
   TestBed.configureTestingModule({providers: [
     ChannelMessageSubmissionService,
@@ -52,7 +52,7 @@ function setup(options: {anonymous?: boolean; noUser?: boolean} = {}) {
     {provide: ChannelService, useValue: channels},
     {provide: MessageService, useValue: messages},
     {provide: UserService, useValue: {myUser: () => options.noUser ? undefined : {userID}}},
-    {provide: MediaService, useValue: {APIUploadMediaFile: upload}},
+    {provide: MediaService, useValue: {apiService: {sessionToken: () => 'test'}, uploadCentralFile: upload}},
   ]});
   const submission = TestBed.inject(ChannelMessageSubmissionService);
   const component = {
@@ -87,7 +87,7 @@ describe('channel message submission behavior', () => {
       parentMessageID, silentMentions: true,
       localAttachmentPreviews: [expect.objectContaining({url: 'blob:message-preview', spoilered: true})]})]);
     await vi.waitFor(() => expect(post).toHaveBeenCalled());
-    expect(upload).toHaveBeenCalledWith(event.attachments[0].file, {spoilered: true});
+    expect(upload).toHaveBeenCalledWith(channelID, event.attachments[0].file, expect.any(String));
     expect(post).toHaveBeenCalledWith(`/channels/${channelID}/messages`, {
       message: 'A reply', silentMentions: true, attachmentIDs: [mediaID], parentMessageID,
     }, undefined);

@@ -1,6 +1,6 @@
 import {loadGif} from '../src/core/runtime/gif-media.mjs';
 import {resolveLinkPreview} from './link-preview.mjs';
-import {confirmServer,inspectTrust,resetTrust,trustFiles,trustedFingerprint,warnIfChanged} from './server-trust.mjs';
+import {confirmServer,confirmTrustReset,resetTrust,trustFiles,trustedFingerprint,warnIfChanged} from './server-trust.mjs';
 import {channelSelections} from './channel-selection.mjs';
 import {createDesktopNotifications} from './notifications.mjs';
 import {mirrorOrigins,validateNewMirrors,checkRoute,checkRoutes,syncMirrors,syncMonitor,serverHistory,serverList,serverDirectory,localServer,serverOrigin,storeServers,checkServer,trustedRoute,privateHttpsOrigin} from './servers.mjs';
@@ -163,6 +163,10 @@ else {
   };
   let activeTrust=managed && list.active ? await filesFor(list.active) : null;
   const entries=()=>list.servers.map(url=>({url,nickname:list.nicknames?.[url] ?? '',mirrors:list.mirrors?.[url] ?? []}));
+  const serverFingerprint=async url=>{
+    if(!managed || !list.servers.includes(url))throw Error('Unknown server.');
+    return (await trustedFingerprint(await filesFor(url))) ?? null;
+  };
   const checkStatus=async url=>{
     const snapshot=list;
     const host=url===snapshot.active ? {config:hostOptions.config,pid:hostConnection.pid} : null;
@@ -183,10 +187,7 @@ else {
       let reset;
       if(action==='identity' && list.servers.includes(selected)){
         const files=await filesFor(selected);
-        if(!files){
-          if(!browserRequest?.startup)await present(hostConnection)({kind:'identity',address:selected});
-          return entries();
-        }
+        if(!files)return entries();
         if(files.pin===activeTrust?.pin && !await trustedFingerprint(files)){
           await confirmServer(files,hostConnection,present(hostConnection),warned);
           return entries();
@@ -195,7 +196,7 @@ else {
           if(files.pin===activeTrust?.pin)await warnIfChanged(files,hostConnection,present(hostConnection),warned);
           return entries();
         }
-        const pin=await inspectTrust(files,present(hostConnection));
+        const pin=await confirmTrustReset(files,present(hostConnection));
         if(!pin)return entries();
         if(files.pin!==activeTrust?.pin){
           await resetTrust(files,pin);
@@ -292,6 +293,10 @@ else {
         return;
       }
       if(pid!==hostConnection.pid)throw Error('Stale server request.');
+      if(input.action==='identity' && input.route==='fingerprint'){
+        await publish({ok:true,fingerprint:await serverFingerprint(input.url)});
+        return;
+      }
       await changeServer(input.action,input.url,input.nickname,input.mirrors,{
         startup:input.action==='identity' && input.route==='startup',
         async show(prompt,pid){
@@ -346,10 +351,10 @@ else {
         // renderer's event stream. End that stream before waiting for exit.
         if(process.platform!=='win32')await window.loadURL('about:blank');
         await stopHost(current.pid);
-        await launchInstaller(file,release,options);
+        const installedBundle=await launchInstaller(file,release,options);
         if(process.platform==='darwin' && options?.relaunch!==false){
           const {relaunchMacBundle}=await import('./update-mac.mjs');
-          relaunchMacBundle(app);
+          relaunchMacBundle(app,installedBundle);
         }
         if(process.platform==='linux' && options?.relaunch!==false)app.relaunch({execPath:process.env.APPIMAGE,args:process.argv.includes('--portable')?['--portable']:[]});
         installerLaunched=true;
@@ -469,6 +474,7 @@ else {
       }
     }finally{checkingRoutes=false;}
   },15000).unref();
+  invoke('desktop:server-fingerprint',serverFingerprint);
   invoke('desktop:server-change',changeServer);
   ipcMain.on('desktop:sandbox-origin',event=>{event.returnValue=trusted(event)?origin:null;});
   ipcMain.on('desktop:host-origin',event=>{event.returnValue=trusted(event)?hostOrigin:null;});

@@ -91,7 +91,13 @@ export function createUpdateMonitor({currentVersion, loadLatest, readRemembered 
       if(phase!=='downloaded'||!downloaded)throw Error('No downloaded update.');
       installOnClose=false;phase='installing';error=null;emit();
       try {await install(downloaded,latest,{relaunch});}
-      catch(caught){phase='downloaded';error='Could not restart to update. Please try again.';emit();onError('update_install',caught);throw caught;}
+      catch(caught){
+        phase='downloaded';
+        error=caught?.code==='MAC_INSTALL_LOCATION' || (process.platform==='darwin' && ['EROFS','EACCES','EPERM'].includes(caught?.code))
+          ? 'Pulchra could not update the installed app. Quit Pulchra and run Pulchra Setup from the latest Mac disk image.'
+          : 'Could not restart to update. Please try again.';
+        emit();onError('update_install',caught);throw caught;
+      }
     },
     async start() {
       try {await accept(await readRemembered(), false);} catch(error) {if(error.code!=='ENOENT')onError('update_cache',error);}

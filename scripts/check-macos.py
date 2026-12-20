@@ -25,7 +25,6 @@ def native(version, gui=False):
     subprocess.run(['codesign','--force','--sign','-',app],check=True)
     # Run the verifier embedded in the old app using its exact Electron runtime.
     # No account, login keychain, or user session is required for this operation.
-    executable=app/'Contents/MacOS/Pulchra Desktop'
     env=dict(os.environ,ELECTRON_RUN_AS_NODE='1',HOME=str(work/'home'),
              CFFIXED_USER_HOME=str(work/'home'))
     (work/'home').mkdir()
@@ -35,7 +34,24 @@ def native(version, gui=False):
         spec.loader.exec_module(gui_test)
         gui_test.run(work,version)
         return
-    subprocess.run([executable,'check-mac-update.cjs',version],env=env,check=True,timeout=120)
+    # Model a Gatekeeper launch while keeping both bundles inside this test.
+    mount=work/'AppTranslocation/11111111-1111-1111-1111-111111111111/d'
+    mount.mkdir(parents=True)
+    running=mount/app.name
+    app.rename(running)
+    app=work/'home/Applications'/running.name
+    app.parent.mkdir()
+    subprocess.run(['ditto',running,app],check=True)
+    mount.chmod(0o555)
+    try:
+        subprocess.run([running/'Contents/MacOS/Pulchra Desktop','check-mac-update.cjs',version],
+                       env=env,check=True,timeout=120)
+    finally:
+        mount.chmod(0o755)
+    if plistlib.loads((running/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']!='0.0.0':
+        raise ValueError('Updater replaced the translocated copy')
+    executable=app/'Contents/MacOS/Pulchra Desktop'
+    plist=app/'Contents/Info.plist'
     subprocess.run(['codesign','--verify','--deep','--strict',app],check=True)
     installed=plistlib.loads(plist.read_bytes())
     if installed['CFBundleShortVersionString']!=version:

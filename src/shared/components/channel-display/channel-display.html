@@ -83,6 +83,7 @@
         brnTabsContent="users"
         [channelSelected]="!!channel()"
         [privateChannel]="channel()?.restricted ?? false"
+        [directMessage]="channel()?.kind === 'dm'"
         [currentUserIsOwner]="currentUserCanManagePrivateChannel()"
         [ownerUserID]="channelOwnerUserID()"
         [usersError]="participants.error()"

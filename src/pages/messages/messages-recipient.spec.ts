@@ -11,6 +11,8 @@ import {ChannelService} from '@core/services/channel.service';
 import {PresenceService} from '@core/services/presence.service';
 import {AccountPresenceService} from '@core/services/account-presence.service';
 import {ChannelListComponent} from '@shared/components/channel-list/channel-list';
+import {ChannelMessageSubmissionService} from '@shared/components/channel-display/channel-message-submission.service';
+import {SendMessageComponent} from '@shared/components/send-message/send-message';
 import {MessagesComponent} from './messages';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
@@ -18,12 +20,15 @@ import {CommunityNavigation} from '@core/services/community-navigation';
 import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 
 @Component({selector: 'channel-list', template: ''})
-class EmptyChannelList { readonly kind = input<string>(); }
+class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); }
+
+@Component({selector:'send-message', template:''})
+class DraftComposer { readonly newDirectMessage = input(false); readonly sendingFirstMessage = input(false); }
 
 @Component({imports:[NgTemplateOutlet], template:'<header><ng-container [ngTemplateOutlet]="content.search()" /></header>'})
 class SearchHeader { readonly content = inject(HeaderContent); }
 
-it('opens the DM starter with the selected recipient and supports discovery from the header', async () => {
+it('opens the composer directly for a profile recipient and supports discovery from the header', async () => {
   const recipient = 'pid_' + 'b'.repeat(51) + 'a';
   const getUserProfile = vi.fn().mockResolvedValue({userID: recipient, displayName: 'Alice', username: 'alice'});
   TestBed.configureTestingModule({providers: [
@@ -35,17 +40,18 @@ it('opens the DM starter with the selected recipient and supports discovery from
     {provide: LoginService, useValue: {authenticated: () => false}},
     {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
     {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
-    {provide: AccountPresenceService, useValue: {}},
+    {provide: AccountPresenceService, useValue: {retain: () => () => {}}},
     {provide: ChannelService, useValue: {dmChannels: () => [], hasUnreadChannels: () => false, selectedChannel: () => undefined, clearSelectedChannel: vi.fn()}},
     {provide: UserService, useValue: {myUser: () => undefined, getUserByID: () => undefined, getUserProfile}},
   ]});
-  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent]}, add: {imports: [EmptyChannelList]}});
+  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent, SendMessageComponent], providers: [ChannelMessageSubmissionService]},
+    add: {imports: [EmptyChannelList, DraftComposer], providers: [{provide: ChannelMessageSubmissionService, useValue: {}}]}});
   const harness = await RouterTestingHarness.create();
   await harness.navigateByUrl('/a/dm?recipient=' + recipient, MessagesComponent);
   await harness.fixture.whenStable();
   expect(getUserProfile).toHaveBeenCalledWith(recipient);
-  expect(harness.routeNativeElement?.querySelector('button[aria-label="Remove Alice"]')).toBeTruthy();
-  expect(harness.routeNativeElement?.querySelector('.messages-new-dm-selection-row')?.textContent).toContain('Alice');
+  expect(harness.routeNativeElement?.querySelector('send-message')).toBeTruthy();
+  expect(harness.routeNativeElement?.textContent).not.toContain('Start direct message');
   const header = TestBed.createComponent(SearchHeader);
   await header.whenStable();
   const search = header.nativeElement.querySelector('header input') as HTMLInputElement;
@@ -72,7 +78,8 @@ it('shows sidebar skeletons only while loading an inbox without cached conversat
       clearSelectedChannel: vi.fn(), refreshDirectChannels: () => refresh,
     }},
   ]});
-  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent]}, add: {imports: [EmptyChannelList]}});
+  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent, SendMessageComponent], providers: [ChannelMessageSubmissionService]},
+    add: {imports: [EmptyChannelList, DraftComposer], providers: [{provide: ChannelMessageSubmissionService, useValue: {}}]}});
   const harness = await RouterTestingHarness.create();
   await harness.navigateByUrl('/a/dm', MessagesComponent);
   await harness.fixture.whenStable();
