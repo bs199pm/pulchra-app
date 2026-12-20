@@ -76,8 +76,13 @@
                     <li hlmSidebarMenuItem>
                         <button hlmSidebarMenuButton type="button" size="lg" [isActive]="true"
                             [closeMobileSidebarOnClick]="true" aria-current="page">
-                            <user-display [userID]="recipient" [clickable]="false" [profilePictureSize]="35"
-                                [showUsername]="false" displayNameSize="text-sm" />
+                            @if (draftGroupName(); as name) {
+                                <ng-icon name="lucideUsersRound" aria-hidden="true" />
+                                <strong class="truncate">{{ name }}</strong>
+                            } @else {
+                                <user-display [userID]="recipient" [clickable]="false" [profilePictureSize]="35"
+                                    [showUsername]="false" displayNameSize="text-sm" />
+                            }
                         </button>
                     </li>
                 }

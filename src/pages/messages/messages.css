@@ -16,6 +16,10 @@ hlm-sidebar-wrapper {
     overflow: hidden;
 }
 
+.draft-conversation {
+    container: channel-header / inline-size;
+}
+
 .messages-empty-sidebar-trigger {
     position: absolute;
     top: 0.75rem;

@@ -18,6 +18,7 @@ import type {BoardForwardSource} from '../interfaces/message-board';
 import {parseCommunityForwardSource} from './forwarded-message';
 
 export interface Message {
+  membership?: {action: 'added' | 'removed' | 'left'; historyDays?: number|null; batchId?: string|null; userIDs: readonly UserID[]};
   pinTarget?: UUIDv7;
   linkPreview?: LinkPreview;
   silentMentions?: boolean;
@@ -158,6 +159,7 @@ export interface ForwardMessageRequest {
 }
 
 interface CreateMessageParams {
+  membership?: Message['membership'];
   pinTarget?: string;
   linkPreview?: LinkPreview;
   silentMentions?: boolean;
@@ -1035,6 +1037,7 @@ export class MessageService implements OnDestroy {
         ? toUUIDv7(params.messageID)
         : undefined,
       messageSequence: params.messageSequence,
+      ...(params.membership ? {membership:params.membership} : {}),
       ...(params.pinTarget ? {pinTarget:toUUIDv7(params.pinTarget)} : {}),
       channelID: toUUIDv4(params.channelID),
       userID: params.userID !== undefined ? toUUID(params.userID) : undefined,
@@ -1551,7 +1554,7 @@ export class MessageService implements OnDestroy {
         if (pending.refresh) {
           if (pending.refreshChannel !== false) await this.channelService?.loadChannelByID(channel, {force: true});
           this.assertCurrentSession(session);
-          for (const message of this.messagesSignal()) if (message.channelID === channel && message.messageID && !message.pinTarget) pending.ids.add(message.messageID);
+          for (const message of this.messagesSignal()) if (message.channelID === channel && message.messageID && !message.pinTarget && !message.membership) pending.ids.add(message.messageID);
           const refreshed=await this.loadChannelMessagePageFromApi(channel);
           for(const message of refreshed.items)if(message.messageID)pending.ids.delete(message.messageID);
         }
@@ -1933,6 +1936,7 @@ export class MessageService implements OnDestroy {
     return this.createMessage({
       messageID: message.messageID as string,
       pinTarget: message.pinTarget,
+      membership: message.membership,
       ...(message.messageSequence !== undefined
         ? { messageSequence: message.messageSequence as number }
         : {}),

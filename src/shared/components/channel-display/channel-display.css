@@ -700,6 +700,10 @@ channel-name {
   height: 100%;
 }
 
+.channel-container:has(> channel-users-tab) {
+  gap: 0;
+}
+
 .users-page {
   gap: 0.75rem;
   overflow: hidden;
@@ -747,7 +751,6 @@ channel-name {
   overflow-y: auto;
   overscroll-behavior-x: none;
   scrollbar-gutter: stable;
-  border-top: 1px solid var(--border);
 }
 
 .channel-user-row {

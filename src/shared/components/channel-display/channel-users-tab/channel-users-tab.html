@@ -3,7 +3,7 @@
     <div class="users-page-actions">
       <div hlmInputGroup class="channel-user-search">
         <span hlmInputGroupAddon>
-          <google-icon aria-hidden="true" [size]="18">search</google-icon>
+          <ng-icon name="lucideSearch" size="18" aria-hidden="true" />
         </span>
         <input
           hlmInputGroupInput
@@ -23,7 +23,7 @@
             aria-label="Clear user search"
             (click)="searchChange.emit('')"
           >
-            <google-icon>close</google-icon>
+            <ng-icon name="lucideX" size="16" aria-hidden="true" />
           </button>
         }
       </div>
@@ -31,12 +31,11 @@
         <button
           hlmBtn
           type="button"
-          size="sm"
           [disabled]="usersLoading"
           (click)="inviteRequested.emit()"
         >
           <ng-icon name="lucideUserPlus" />
-          Invite people
+          Invite
         </button>
       }
     </div>
@@ -82,6 +81,7 @@
       </div>
     } @else {
       <div class="channel-user-list" role="list">
+        @let showMemberActions = canManageMembers();
         @for (user of users; track user.userID) {
           <div class="channel-user-row" role="listitem">
             <div class="channel-user-identity">
@@ -98,11 +98,7 @@
               }
             </div>
 
-            @if (
-              privateChannel
-              && currentUserIsOwner
-              && user.userID !== ownerUserID
-            ) {
+            @if (showMemberActions && user.userID !== ownerUserID) {
               @if (actionPendingUserID === user.userID) {
                 <hlm-spinner aria-label="Updating channel member" />
               } @else {
@@ -113,16 +109,18 @@
                   size="icon-sm"
                   aria-label="Member actions"
                   [hlmDropdownMenuTrigger]="memberActions"
+                  align="end"
                 >
                   <ng-icon name="lucideEllipsisVertical" />
                 </button>
                 <ng-template #memberActions>
-                  <div hlmDropdownMenu aria-label="Member actions">
+                  <div hlmDropdownMenu class="w-max min-w-48 whitespace-nowrap" aria-label="Member actions">
                     <button
                       hlmDropdownMenuItem
                       type="button"
                       (click)="ownershipTransferRequested.emit(user)"
                     >
+                      <ng-icon name="lucideCrown" size="16px" aria-hidden="true" />
                       Make channel owner
                     </button>
                     <button
@@ -131,6 +129,7 @@
                       variant="destructive"
                       (click)="kickRequested.emit(user)"
                     >
+                      <ng-icon name="lucideUserMinus" size="16px" aria-hidden="true" />
                       Kick from channel
                     </button>
                   </div>

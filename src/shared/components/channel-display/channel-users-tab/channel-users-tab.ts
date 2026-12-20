@@ -2,7 +2,6 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 
 import type { User, UserID } from '@core/services/user.service';
 import type { ChannelMember } from '@core/services/channel.service';
-import { GoogleIconComponent } from '../../google-icon/google-icon';
 import { Skeleton } from '../../skeleton/skeleton';
 import { UserDisplayComponent } from '../../user-display/user-display';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
@@ -13,14 +12,13 @@ import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEllipsisVertical, lucideUserPlus } from '@ng-icons/lucide';
+import { lucideCrown, lucideEllipsisVertical, lucideSearch, lucideUserMinus, lucideUserPlus, lucideX } from '@ng-icons/lucide';
 
 @Component({
   selector: 'channel-users-tab',
   templateUrl: './channel-users-tab.html',
   styleUrl: './channel-users-tab.css',
   imports: [
-    GoogleIconComponent,
     UserDisplayComponent,
     NgIcon,
     HlmAlertImports,
@@ -32,7 +30,7 @@ import { lucideEllipsisVertical, lucideUserPlus } from '@ng-icons/lucide';
     HlmSpinnerImports,
     Skeleton,
   ],
-  providers: [provideIcons({ lucideEllipsisVertical, lucideUserPlus })],
+  providers: [provideIcons({ lucideCrown, lucideEllipsisVertical, lucideSearch, lucideUserMinus, lucideUserPlus, lucideX })],
 })
 export class ChannelUsersTabComponent {
   readonly loadingPlaceholders = [0, 1, 2, 3, 4];
@@ -55,6 +53,11 @@ export class ChannelUsersTabComponent {
   @Output() readonly inviteRequested = new EventEmitter<void>();
   @Output() readonly kickRequested = new EventEmitter<User>();
   @Output() readonly ownershipTransferRequested = new EventEmitter<User>();
+
+  canManageMembers(): boolean {
+    return this.privateChannel && this.currentUserIsOwner
+      && (!this.directMessage || this.members.filter(member => member.accepted !== false).length >= 3);
+  }
 
   canViewHistoryAccess(): boolean {
     return this.currentUserIsOwner && !this.directMessage;

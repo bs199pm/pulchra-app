@@ -3,6 +3,7 @@ export interface ChannelPageOption {
   id: ChannelPage;
   label: string;
   icon: string;
+  disabled?: boolean;
   isEnabled?: () => boolean;
 }
 export const CHANNEL_PAGES: readonly ChannelPageOption[] = [

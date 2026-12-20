@@ -16,14 +16,16 @@ const expectedContract=['0.2.280','0.2.281'].includes(expectedVersion)
   : legacy ? 'd47ad37fe4be77a253d0404ee774e41714e8774fe3112fd72840570dac75de63'
   : previousBindings ? '0cdbee3b47d1207c11b186d46500791bde1715f5f772665efcab4f4d1662a711'
   : ['0.2.293','0.2.294'].includes(expectedVersion) ? '20479fb27bbde85f033eb861ef9f6fe7c7aecee0a793ab11ab8ad34529e58ce5'
-  : 'bbe3d85f226b6116db169be3dde5fce135895c8dc8203d288d3fdbc179ab15b6';
+  : /^0\.2\.29[5-7]$/.test(expectedVersion) ? 'bbe3d85f226b6116db169be3dde5fce135895c8dc8203d288d3fdbc179ab15b6'
+  : '7a91fb67c1d7249484111094797a04739904b9b3f7ff06a08b6bef2ff758997c';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
 const expectedSource = expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
   : legacy ? '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3'
   : previousBindings ? 'd24785a26eb2d0927ec2b6ae2e0c46353fd13e1d354ec10ca9ac2f125e10a8c6'
-  : '5646abce3cdfd25834fa379a062033396be8558a159c6d02810182134cc4d9d1';
+  : /^0\.2\.29[5-7]$/.test(expectedVersion) ? '5646abce3cdfd25834fa379a062033396be8558a159c6d02810182134cc4d9d1'
+  : '316f53827d97f864e2ea06a65070650b797fa416ffaf17a7f0c1f34409f05345';
 if(createHash('sha256').update(source).digest('hex')!==expectedSource)throw Error(`SDK ${metadata.version} central.mjs checksum mismatch.`);
 if(typeof connectCentralHost!=='function')throw Error(`SDK ${metadata.version} is missing the connectCentralHost browser export.`);
 console.log(`Installed central SDK ${metadata.version} and pinned local contract verified.`);

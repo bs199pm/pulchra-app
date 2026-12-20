@@ -1,12 +1,13 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import {newRequestId} from '@pulchra/standard-library/browser';
+import { Component, computed, inject, resource, signal } from '@angular/core';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInputImports } from '@spartan-ng/helm/input';
+import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { HlmSelectImports } from '@spartan-ng/helm/select';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideX } from '@ng-icons/lucide';
+import { lucideSearch, lucideX } from '@ng-icons/lucide';
 
 import {
   ChannelService,
@@ -15,9 +16,9 @@ import {
   type PendingChannelInvitation,
 } from '@core/services/channel.service';
 import type { UUIDv4 } from '@core/types/id.types';
-import type { PublicUserProfile, UserID } from '@core/services/user.service';
-import { OVERLAY_DATA, OVERLAY_REF, type OverlayRef } from '../../overlay';
-import { MentionUserSearchComponent } from '../mention-user-search/mention-user-search';
+import { UserService, type PublicUserProfile, type UserID } from '@core/services/user.service';
+import { BrnDialogRef, injectBrnDialogContext } from '@spartan-ng/brain/dialog';
+import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { UserDisplayComponent } from '../user-display/user-display';
 
 export interface ChannelMemberInviteDialogData {
@@ -25,44 +26,45 @@ export interface ChannelMemberInviteDialogData {
   excludedUserIDs: readonly UserID[];
 }
 
-type HistorySelection = 'all' | '7' | '30' | '90' | 'from_now' | 'custom';
-
-const HISTORY_SELECTIONS = new Set<HistorySelection>([
-  'all',
-  '7',
-  '30',
-  '90',
-  'from_now',
-  'custom',
-]);
+const HISTORY_OPTIONS = [
+  { value: 'all', label: 'All history' },
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+  { value: 'from_now', label: 'From now on' },
+  { value: 'custom', label: 'Last X days' },
+] as const;
+type HistorySelection = typeof HISTORY_OPTIONS[number]['value'];
 
 @Component({
   selector: 'channel-member-invite-dialog',
   templateUrl: './channel-member-invite-dialog.html',
-  styleUrl: './channel-member-invite-dialog.css',
+  host: { class: 'grid min-w-0 gap-4' },
   imports: [
-    MentionUserSearchComponent,
+    HlmDialogImports,
     UserDisplayComponent,
     NgIcon,
     HlmAlertImports,
     HlmButtonImports,
     HlmFieldImports,
-    HlmInputImports,
+    HlmInputGroupImports,
     HlmSelectImports,
     HlmSpinnerImports,
   ],
-  providers: [provideIcons({ lucideX })],
+  providers: [provideIcons({ lucideSearch, lucideX })],
 })
 export class ChannelMemberInviteDialogComponent {
+  private readonly users = inject(UserService);
   private readonly channelService = inject(ChannelService);
-  private readonly overlayRef = inject(OVERLAY_REF) as OverlayRef<readonly (ChannelMember | PendingChannelInvitation)[]>;
-  readonly data = inject(OVERLAY_DATA) as ChannelMemberInviteDialogData;
+  private readonly dialog = inject<BrnDialogRef<readonly (ChannelMember | PendingChannelInvitation)[]>>(BrnDialogRef);
+  readonly data = injectBrnDialogContext<ChannelMemberInviteDialogData>();
+  readonly historyOptions = HISTORY_OPTIONS;
+  readonly historyLabel = (value: unknown) => this.historyOptions.find(option => option.value === value)?.label ?? '';
 
   readonly query = signal('');
   readonly selectedUsers = signal<readonly Partial<PublicUserProfile>[]>([]);
   readonly historySelection = signal<HistorySelection>('all');
   readonly customHistoryDays = signal('30');
-  private readonly openedAt = Date.now();
   private readonly invitedUserIDs = signal<readonly UserID[]>([]);
   readonly invitePending = signal(false);
   readonly errorMessage = signal<string | undefined>(undefined);
@@ -71,13 +73,44 @@ export class ChannelMemberInviteDialogComponent {
       .map(user => user.userID)
       .filter((userID): userID is UserID => userID !== undefined)
   );
-  readonly excludedUserIDs = computed(() => [
-    ...new Set([
-      ...this.data.excludedUserIDs,
-      ...this.invitedUserIDs(),
-      ...this.selectedUserIDs(),
-    ]),
-  ]);
+  private readonly viewerID = computed(() => this.users.myUser()?.userID);
+  private readonly excludedUserIDs = computed(() => new Set([
+    this.viewerID(),
+    ...this.data.excludedUserIDs,
+    ...this.invitedUserIDs(),
+  ]));
+  readonly searchTerm = computed(() => this.query().trim().toLowerCase());
+  readonly directory = resource({
+    params: () => {
+      const term = this.searchTerm();
+      // The directory supports browsing or a minimum of three characters.
+      if (term && Array.from(term).length < 3) return undefined;
+      return { term, excluded: this.excludedUserIDs() };
+    },
+    loader: async ({ params: { term, excluded }, abortSignal }) => {
+      if (term) await new Promise(resolve => setTimeout(resolve, 200));
+      const matches = new Map<UserID, Partial<PublicUserProfile>>();
+      let cursor: string | undefined;
+      do {
+        abortSignal.throwIfAborted();
+        const page = await this.users.searchUserProfiles(term, { limit: 2, cursor });
+        for (const user of page.items) {
+          if (user.userID && !excluded.has(user.userID)) matches.set(user.userID, user);
+          if (matches.size === 9) break;
+        }
+        if (!page.cursor || page.cursor === cursor) break;
+        cursor = page.cursor;
+      } while (matches.size < 9);
+      return [...matches.values()];
+    },
+  });
+  readonly suggestions = computed(() => {
+    if (this.directory.hasValue()) return this.directory.value();
+    const term = this.searchTerm();
+    return (term ? this.users.searchCachedUsers(term) : this.users.users())
+      .filter(user => !this.excludedUserIDs().has(user.userID))
+      .slice(0, 9);
+  });
   readonly canInvite = computed(() =>
     this.selectedUserIDs().length > 0
     && this.historyAccessRequest() !== undefined
@@ -97,36 +130,11 @@ export class ChannelMemberInviteDialogComponent {
         : undefined;
     }
   );
-  readonly historyDescription = computed(() => {
-    const access = this.historyAccessRequest();
-    if (!access) {
-      return 'Enter a whole number from 1 to 3650 days.';
-    }
-    if (access.mode === 'all') {
-      return 'Selected people will be able to see the channelâ€™s complete history.';
-    }
-    if (access.mode === 'from_now') {
-      return 'Selected people will only see messages posted after they are invited.';
-    }
-    const visibleFrom = new Date(
-      this.openedAt - (access.days * 24 * 60 * 60 * 1000)
-    );
-    const formattedDate = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-    }).format(visibleFrom);
-    return `Selected people will see messages posted since ${formattedDate}. `
-      + 'This cutoff will not move.';
-  });
 
   setHistorySelection(value: unknown): void {
-    if (
-      this.invitePending()
-      || typeof value !== 'string'
-      || !HISTORY_SELECTIONS.has(value as HistorySelection)
-    ) {
-      return;
-    }
-    this.historySelection.set(value as HistorySelection);
+    const option = this.historyOptions.find(item => item.value === value);
+    if (this.invitePending() || !option) return;
+    this.historySelection.set(option.value);
     this.errorMessage.set(undefined);
   }
 
@@ -142,13 +150,11 @@ export class ChannelMemberInviteDialogComponent {
     this.errorMessage.set(undefined);
   }
 
-  selectUser(user: Partial<PublicUserProfile>): void {
+  toggleUser(user: Partial<PublicUserProfile>): void {
     const userID = user.userID;
-    if (
-      this.invitePending()
-      || !userID
-      || this.selectedUserIDs().includes(userID)
-    ) {
+    if (this.invitePending() || !userID) return;
+    if (this.selectedUserIDs().includes(userID)) {
+      this.removeSelectedUser(userID);
       return;
     }
 
@@ -169,7 +175,7 @@ export class ChannelMemberInviteDialogComponent {
 
   cancel(): void {
     if (!this.invitePending()) {
-      this.overlayRef.close();
+      this.dialog.close();
     }
   }
 
@@ -189,11 +195,12 @@ export class ChannelMemberInviteDialogComponent {
     this.invitePending.set(true);
     this.errorMessage.set(undefined);
 
+    const batchId = newRequestId();
     const results = await Promise.allSettled(
       selectedUsers.map(user =>
         this.channelService.addChannelMemberInApi(
           this.data.channelID,
-          { userID: user.userID, historyAccess }
+          { userID: user.userID, historyAccess, batchId }
         )
       )
     );
@@ -211,7 +218,7 @@ export class ChannelMemberInviteDialogComponent {
     });
 
     if (failedUsers.length === 0) {
-      this.overlayRef.close(invitedMembers);
+      this.dialog.close(invitedMembers);
     } else {
       this.selectedUsers.set(failedUsers);
       this.invitedUserIDs.update(userIDs => [

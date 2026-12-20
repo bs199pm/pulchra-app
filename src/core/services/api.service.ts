@@ -427,6 +427,8 @@ export class ApiService {
       const key=JSON.stringify([session,body['dmType'],body['name']]);
       if(this.pendingConversation?.key!==key)this.pendingConversation={key,input:{requestId:newRequestId(),kind:body['dmType'] as 'direct'|'group',name:body['name']}};
       const pending=this.pendingConversation,created=await host.conversation.create(pending.input,requestOptions);current();
+      // A first message can be sent before the channel view starts its normal sync.
+      await host.message.sync(created.scopeId,requestOptions);current();
       const state=await host.conversation.state(created.scopeId,requestOptions);current();
       if(this.pendingConversation===pending)this.pendingConversation=undefined;
       return {channel:this.conversationChannel(created.scopeId,pending.input.name,state,own)} as T;
@@ -540,11 +542,20 @@ export class ApiService {
           if(!target)throw new ApiError('Message not found.',404,'not_found',route,null);
           before=String(this.centralSequence(target.sequence)+1);
         }
-        const page=await host.message.history({scopeId:scope,before},requestOptions);current();
+        const page:Awaited<ReturnType<typeof host.message.history>> & {membershipEvents?:Array<{
+          operationId:string;sequence:string;actorIdentity:string;acceptedAtMs?:number|null;memberIdentity:string;
+          action:'added'|'removed'|'left';historyDays?:number|null;batchId?:string|null;
+        }>} = await host.message.history({scopeId:scope,before},requestOptions);current();
         const messages=await Promise.all(page.messages.map(row=>this.conversationMessage(scope,own,row)));
         const pins=(page.pinEvents??[]).map(pin=>({messageID:pin.operationId,channelID:scope,messageSequence:this.centralSequence(pin.sequence),
           userID:pin.actorIdentity,pinTarget:pin.messageId,timestamp:Math.floor((pin.acceptedAtMs??0)/1000),message:'pinned a message.',isEdited:false,deliveryStatus:'delivered'}));
-        return {items:[...messages,...pins].sort((a,b)=>a.messageSequence-b.messageSequence),cursor:page.nextBefore??null,newerCursor:null} as T;
+        const changes=(page.membershipEvents??[]).map(change=>({
+          messageID:change.operationId,channelID:scope,messageSequence:this.centralSequence(change.sequence),
+          userID:change.actorIdentity,timestamp:Math.floor((change.acceptedAtMs??0)/1000),
+          membership:{action:change.action,historyDays:change.historyDays,batchId:change.batchId,userIDs:[change.memberIdentity]},
+          message:change.action==='left'?'Left the chat.':change.action==='added'?'Added to the chat.':'Removed from the chat.',isEdited:false,deliveryStatus:'delivered',
+        }));
+        return {items:[...messages,...pins,...changes].sort((a,b)=>a.messageSequence-b.messageSequence),cursor:page.nextBefore??null,newerCursor:null} as T;
       }
       const body=options.body as {message?:unknown;attachmentIDs?:unknown;parentMessageID?:unknown;sharedPostID?:unknown;sharedPostOwnerID?:unknown;linkPreview?:unknown}|null;
       if(!body||typeof body.message!=='string'||Object.keys(body).some(key=>!['message','attachmentIDs','parentMessageID','sharedPostID','sharedPostOwnerID','linkPreview'].includes(key))
@@ -648,11 +659,18 @@ export class ApiService {
         creationTimestamp:null,accepted:member.accepted,...(member.ignoredAt==null?{}:{ignoredAtMessageSequence:this.centralSequence(member.ignoredAt)})})),cursor:null} as T;
     }
     if(conversationMemberRequest&&method==='POST'){
-      const body=options.body as {userID?:unknown;historyAccess?:{mode?:unknown}}|null;
-      if(!body||typeof body.userID!=='string'||Object.keys(body).some(key=>!['userID','historyAccess'].includes(key))
-        ||body.historyAccess?.mode!=='all'||Object.keys(body.historyAccess).some(key=>key!=='mode'))
-        throw new ApiError('This invitation requires all-history access.',400,'invalid_input',route,null);
-      const result=await centralHost().conversation.request({scopeId:conversationMemberRequest[1],recipientIdentity:body.userID},{signal:options.signal});
+      const body=options.body as {userID?:unknown;batchId?:string;historyAccess?:{mode?:unknown;days?:number}}|null;
+      const access=body?.historyAccess;
+      const days=access?.mode==='from_now'?0:access?.mode==='all'?undefined:access?.days;
+      if(!body||typeof body.userID!=='string'||Object.keys(body).some(key=>!['userID','historyAccess','batchId'].includes(key))
+        ||!access||!['all','from_now','days'].includes(String(access.mode))
+        ||Object.keys(access).some(key=>key!=='mode'&&!(key==='days'&&access.mode==='days'))
+        ||(access.mode==='days'&&(!days||!Number.isSafeInteger(days)||days<1||days>3650))
+        ||(days!==undefined&&!body.batchId))
+        throw new ApiError('Invalid invitation history.',400,'invalid_input',route,null);
+      const input={scopeId:conversationMemberRequest[1],recipientIdentity:body.userID,
+        ...(body.batchId?{batchId:body.batchId}:{}),...(days!==undefined?{historyDays:days}:{})};
+      const result=await centralHost().conversation.request(input,{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       return {invitation:{userID:result.recipientIdentity,pending:result.pending}} as T;
     }

@@ -1,10 +1,11 @@
+import type {UserID} from '@core/services/user.service';
 import type {PinHistoryEntry} from '@pulchra/standard-library/central';
 import {computed, effect, signal} from '@angular/core';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {reportError} from '@core/services/report-error';
 
 type Call = Awaited<ReturnType<ReturnType<typeof centralHost>['media']['history']>>['calls'][number];
-export type VoiceEvent = {system: true; id: string; messageID: string; createdAtMs?: number; userID?: never; starter?: string; text: string; target?: string; icon: 'lucidePhone' | 'lucidePhoneOff' | 'lucidePin'};
+export type VoiceEvent = {system: true; id: string; messageID: string; createdAtMs?: number; userID?: never; starter?: string; text: string; target?: string; members?: readonly UserID[]; historyDays?: number|null; icon: 'lucidePhone' | 'lucidePhoneOff' | 'lucidePin' | 'lucideUserPlus' | 'lucideUserX' | 'lucideLogOut'};
 
 function duration(ms: number): string {
   const seconds = Math.floor(ms / 1000);

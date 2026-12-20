@@ -4,16 +4,17 @@ import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {HlmItemImports} from '@spartan-ng/helm/item';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {ChannelMembersService} from '@core/services/channel-members.service';
-import {GoogleIcon} from '@shared/components/google-icon/google-icon.component';
+import {NgIcon, provideIcons} from '@ng-icons/core';
+import {lucideSearch, lucideX} from '@ng-icons/lucide';
 import {UserDisplay} from '@shared/components/user-display/user-display.component';
 @Component({
   selector: 'channel-users-tab',
-  providers: [ChannelMembersService],
+  providers: [ChannelMembersService, provideIcons({lucideSearch, lucideX})],
   imports: [
     HlmEmptyImports,
     HlmInputGroupImports,
     HlmItemImports,
-    GoogleIcon,
+    NgIcon,
     UserDisplay,
   ],
   template: `
@@ -21,7 +22,7 @@ import {UserDisplay} from '@shared/components/user-display/user-display.componen
       <label class="visually-hidden" for="channel-user-search">Search channel users</label>
       <div hlmInputGroup class="channel-user-search">
         <span hlmInputGroupAddon>
-          <google-icon aria-hidden="true" [size]="18">search</google-icon>
+          <ng-icon name="lucideSearch" size="18" aria-hidden="true" />
         </span>
         <input
           hlmInputGroupInput
@@ -42,7 +43,7 @@ import {UserDisplay} from '@shared/components/user-display/user-display.componen
             aria-label="Clear user search"
             (click)="search.set('')"
           >
-            <google-icon>close</google-icon>
+            <ng-icon name="lucideX" size="16" aria-hidden="true" />
           </button>
         }
       </div>

@@ -1,6 +1,7 @@
 import {SendMessageComponent} from '@shared/components/send-message/send-message';
 import {ChannelMessageSubmissionService} from '@shared/components/channel-display/channel-message-submission.service';
 import type {ConversationMessageDraft} from '@core/services/message-drafts.service';
+import {NgTemplateOutlet} from '@angular/common';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
 import {reportError} from '@core/services/report-error';
 import {
@@ -22,6 +23,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCheckCheck,
   lucideMessageCirclePlus,
+  lucideUsersRound,
   lucideX
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
@@ -31,6 +33,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
+import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 
 import { CHANNEL_NAME_MAX_LENGTH } from '@core/constants/channel.constants';
 import { AppTitleStrategy } from '@core/services/app-title.strategy';
@@ -51,6 +54,10 @@ import {
 } from '@shared/components/channel-display/channel-display';
 import type { ChannelPage } from '@shared/components/channel-display/channel-display';
 import { ChannelListComponent } from '@shared/components/channel-list/channel-list';
+import { HlmTabsImports } from '@spartan-ng/helm/tabs';
+import { BrnTabsContent } from '@spartan-ng/brain/tabs';
+import { ChannelHeader } from '@shared/components/channel-header/channel-header.component';
+import { CHANNEL_PAGES } from '@shared/components/channel-header/channel-pages';
 import { MentionUserSearchComponent } from '@shared/components/mention-user-search/mention-user-search';
 import { UserDisplayComponent } from '@shared/components/user-display/user-display';
 import { SidebarSwipe } from '@core/directives/sidebar-swipe';
@@ -70,6 +77,10 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
     DiscoverySearch,
     Skeleton,
     ChannelDisplayComponent,
+    ChannelHeader,
+    NgTemplateOutlet,
+    HlmTabsImports,
+    BrnTabsContent,
     SendMessageComponent,
     ChannelListComponent,
     MentionUserSearchComponent,
@@ -82,11 +93,13 @@ const SELECTED_MESSAGE_ID_QUERY_PARAM = 'selectedMessageID';
     HlmInputImports,
     HlmSidebarImports,
     HlmSpinnerImports,
+    HlmTooltipImports,
     SidebarSwipe
   ],
   providers: [ChannelMessageSubmissionService, provideIcons({
     lucideCheckCheck,
     lucideMessageCirclePlus,
+    lucideUsersRound,
     lucideX
   })]
 })
@@ -143,6 +156,12 @@ export class MessagesComponent implements OnDestroy {
   private readonly router = inject(Router);
   private readonly sidebarService = inject(HlmSidebarService);
   protected readonly requestedRecipient = signal<UserID | undefined>(undefined);
+  protected readonly draftPages = CHANNEL_PAGES.filter(page => page.id !== 'vc')
+    .map(page => ({...page, disabled: page.id !== 'messages' && page.id !== 'users'}));
+  protected readonly draftTab = signal<ChannelPage>('messages');
+  protected readonly draftGroupName = computed(() => this.selectedUsers().length > 1
+    ? this.directMessageName(this.selectedUsers()) : undefined);
+  protected readonly draftViewer = this.userService.myUser;
   protected readonly draftRecipient = computed(() =>
     this.directMessageStarterOpen() && !this.inboxLoading() && !this.inboxError()
       ? this.requestedRecipient() : undefined
@@ -170,6 +189,7 @@ export class MessagesComponent implements OnDestroy {
         this.requestedRecipient.set(undefined);
         if (recipient && /^pid_[a-z2-7]{51}[aq]$/.test(recipient) && recipient !== this.userService.myUser()?.userID) {
           const userID = toUUID(recipient);
+          this.draftTab.set('messages');
           this.requestedRecipient.set(userID);
           const cached = this.userService.getUserByID(userID);
           this.selectedUsers.set([cached ?? {userID}]);
@@ -356,6 +376,7 @@ export class MessagesComponent implements OnDestroy {
     if (
       this.directMessagePending()
       || !userID
+      || userID === this.userService.myUser()?.userID
       || this.selectedUserIDs().includes(userID)
     ) {
       return;
@@ -387,6 +408,14 @@ export class MessagesComponent implements OnDestroy {
         user.userID !== undefined
     );
     if (selectedUsers.length === 0 || this.directMessagePending()) {
+      return;
+    }
+
+    if (!firstMessage && selectedUsers.length > 1) {
+      this.directMessageStarterOpen.set(true);
+      this.userSearchQuery.set('');
+      this.draftTab.set('messages');
+      this.requestedRecipient.set(selectedUsers[0].userID);
       return;
     }
 
@@ -539,7 +568,7 @@ export class MessagesComponent implements OnDestroy {
   }
 
   private directMessageName(
-    users: readonly (Partial<PublicUserProfile> & { userID: UserID })[]
+    users: readonly Partial<PublicUserProfile>[]
   ): string {
     const fallback = users.length === 1 ? 'Direct message' : 'Group direct message';
     const names = users

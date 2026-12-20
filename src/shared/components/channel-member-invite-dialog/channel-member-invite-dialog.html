@@ -1,152 +1,164 @@
-<section class="channel-member-dialog" aria-labelledby="channel-member-invite-title">
-  <header class="channel-member-dialog-header">
-    <div>
-      <h2 id="channel-member-invite-title">Invite people</h2>
-      <p class="text-sm text-muted-foreground">
-        Give existing users immediate access to this private channel.
-      </p>
-    </div>
-  </header>
+<hlm-dialog-header class="-mx-4 border-b px-4 pb-4">
+  <h2 hlmDialogTitle>Invite people</h2>
+  <p hlmDialogDescription>Give existing users immediate access to this private channel.</p>
+</hlm-dialog-header>
 
-  <div hlmField>
-    <label hlmFieldLabel for="channel-member-invite-search">Find people</label>
+<div class="grid grid-cols-[minmax(0,1fr)_11rem] items-start gap-2">
+  <div hlmInputGroup>
+    <span hlmInputGroupAddon>
+      <ng-icon name="lucideSearch" size="18" aria-hidden="true" />
+    </span>
     <input
-      hlmInput
+      hlmInputGroupInput
       id="channel-member-invite-search"
       type="search"
+      aria-label="Search by username"
       autocomplete="off"
-      placeholder="Search by username"
+      placeholder="Username"
       [disabled]="invitePending()"
       [value]="query()"
       (input)="setQuery($any($event.target).value)"
     >
-    <p hlmFieldDescription>
-      Select as many people as you need. People with access are excluded.
-    </p>
   </div>
-
-  @if (query().trim()) {
-    <mention-user-search
-      [query]="query()"
-      [excludedUserIDs]="excludedUserIDs()"
-      (userSelected)="selectUser($event)"
-    ></mention-user-search>
-  }
-
-  @if (selectedUsers().length > 0) {
-    <div class="channel-member-dialog-selection">
-      <span class="text-xs font-medium text-muted-foreground">
-        Selected ({{ selectedUsers().length }})
-      </span>
-      <div class="channel-member-dialog-selection-list">
-        @for (user of selectedUsers(); track user.userID) {
-          <div class="channel-member-dialog-selection-row">
-            <user-display
-              [userID]="user.userID"
-              [clickable]="false"
-              [showActivityStatus]="false"
-              [profilePictureSize]="36"
-            ></user-display>
-            @if (user.userID; as userID) {
-              <button
-                hlmBtn
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                [attr.aria-label]="'Remove ' + (user.displayName || user.username || 'user')"
-                [disabled]="invitePending()"
-                (click)="removeSelectedUser(userID)"
-              >
-                <ng-icon name="lucideX" />
-              </button>
-            }
-          </div>
-        }
-      </div>
-    </div>
-  }
-
   <div hlmField>
-    <label hlmFieldLabel for="channel-member-history-access">Chat history</label>
-    <hlm-select
-      [disabled]="invitePending()"
-      [value]="historySelection()"
-      (valueChange)="setHistorySelection($event)"
-    >
-      <hlm-select-trigger
-        buttonId="channel-member-history-access"
-        class="w-full"
-      >
-        <hlm-select-value />
-      </hlm-select-trigger>
-      <hlm-select-content *hlmSelectPortal>
-        <hlm-select-group>
-          <hlm-select-item value="all">All history</hlm-select-item>
-          <hlm-select-item value="7">Last 7 days</hlm-select-item>
-          <hlm-select-item value="30">Last 30 days</hlm-select-item>
-          <hlm-select-item value="90">Last 90 days</hlm-select-item>
-          <hlm-select-item value="from_now">From now on</hlm-select-item>
-          <hlm-select-item value="custom">Custom number of days</hlm-select-item>
-        </hlm-select-group>
-      </hlm-select-content>
-    </hlm-select>
-    <p hlmFieldDescription>{{ historyDescription() }}</p>
-  </div>
-
-  @if (historySelection() === 'custom') {
-    <div hlmField>
-      <label hlmFieldLabel for="channel-member-custom-history-days">
-        Previous days
-      </label>
-      <input
-        hlmInput
-        id="channel-member-custom-history-days"
-        type="number"
-        inputmode="numeric"
-        min="1"
-        max="3650"
-        step="1"
+    <label class="sr-only" for="channel-member-history-access">Chat history</label>
+    @let custom = historySelection() === 'custom';
+    <div class="relative">
+      <hlm-select
         [disabled]="invitePending()"
-        [value]="customHistoryDays()"
-        (input)="setCustomHistoryDays($any($event.target).value)"
+        [value]="historySelection()"
+        [itemToString]="historyLabel"
+        (valueChange)="setHistorySelection($event)"
       >
-      @if (!historyAccessRequest()) {
-        <hlm-field-error>Enter a whole number from 1 to 3650.</hlm-field-error>
+        <hlm-select-trigger
+          buttonId="channel-member-history-access"
+          class="w-full"
+        >
+          @if (custom) {
+            <span class="sr-only">Last {{ customHistoryDays() || 'X' }} {{ customHistoryDays() === '1' ? 'day' : 'days' }}</span>
+          } @else {
+            <hlm-select-value />
+          }
+        </hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          <hlm-select-group>
+            @for (option of historyOptions; track option.value) {
+              <hlm-select-item [value]="option.value">
+                @if (option.value === 'custom') {
+                  Last <span class="inline-flex h-6 w-14 items-center justify-center rounded-md bg-muted px-1">X</span> days
+                } @else {
+                  {{ option.label }}
+                }
+              </hlm-select-item>
+            }
+          </hlm-select-group>
+        </hlm-select-content>
+      </hlm-select>
+      @if (custom) {
+        <div class="pointer-events-none absolute inset-y-0 start-2.5 flex items-center gap-1.5 text-sm">
+          Last
+          <input
+            #days
+            class="pointer-events-auto h-6 w-14 rounded-md bg-muted px-1 text-center tabular-nums focus:ring-2 focus:ring-ring focus:outline-none"
+            id="channel-member-custom-history-days"
+            aria-label="Chat history in days"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            max="3650"
+            step="1"
+            required
+            [attr.aria-invalid]="!historyAccessRequest()"
+            [disabled]="invitePending()"
+            [value]="customHistoryDays()"
+            (focus)="days.select()"
+            (input)="setCustomHistoryDays(days.value)"
+          >
+          {{ customHistoryDays() === '1' ? 'day' : 'days' }}
+        </div>
       }
     </div>
-  }
+    @if (!historyAccessRequest()) {
+      <hlm-field-error forceShow>Enter a whole number from 1 to 3650.</hlm-field-error>
+    }
+  </div>
+</div>
 
-  @if (errorMessage(); as error) {
-    <div hlmAlert variant="destructive">
-      <p hlmAlertDescription>{{ error }}</p>
-    </div>
-  }
-
-  <footer class="channel-member-dialog-actions">
-    <button
-      hlmBtn
-      type="button"
-      variant="ghost"
-      [disabled]="invitePending()"
-      (click)="cancel()"
-    >
-      Cancel
-    </button>
-    <button
-      hlmBtn
-      type="button"
-      [disabled]="!canInvite()"
-      (click)="invite()"
-    >
-      @if (invitePending()) {
-        <hlm-spinner aria-label="Inviting selected users" />
-      }
-      @if (invitePending()) {
-        Inviting {{ selectedUsers().length }}...
+<div class="-mt-2 grid h-[18.625rem] grid-cols-3 grid-rows-3 gap-2" [attr.aria-busy]="directory.isLoading()">
+  @for (user of suggestions(); track user.userID) {
+    @if (user.userID; as id) {
+      <button
+        type="button"
+        class="relative flex min-w-0 flex-col items-center justify-center rounded-lg border bg-background/30 p-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/10"
+        [attr.aria-pressed]="selectedUserIDs().includes(id)"
+        [disabled]="invitePending()"
+        (click)="toggleUser(user)"
+      >
+        <user-display class="stacked" [userID]="id" [userSnapshot]="user" [profilePictureSize]="36"
+          [contentGap]="0.25" displayNameSize="text-sm" [animateDisplayName]="true"
+          [clickable]="false" [showActivityStatus]="false" [showUsername]="false" />
+      </button>
+    }
+  } @empty {
+    <div class="col-span-3 py-6 text-center text-sm text-muted-foreground" role="status">
+      @if (directory.isLoading()) {
+        Searching...
+      } @else if (directory.error()) {
+        Could not load people. <button hlmBtn variant="link" type="button" (click)="directory.reload()">Retry</button>
+      } @else if (directory.status() === 'idle') {
+        Type at least three characters to search all users.
       } @else {
-        Invite {{ selectedUsers().length }}
-        {{ selectedUsers().length === 1 ? 'person' : 'people' }}
+        {{ searchTerm() ? 'No matching people.' : 'No one available to invite.' }}
       }
-    </button>
-  </footer>
-</section>
+    </div>
+  }
+</div>
+
+<div class="-my-1.5 flex h-10 flex-wrap content-start gap-x-1 gap-y-3 overflow-y-auto py-1.5">
+  @for (user of selectedUsers(); track user.userID) {
+    @if (user.userID; as id) {
+      <button hlmBtn type="button" variant="secondary" size="sm" class="max-w-full overflow-hidden"
+        [attr.aria-label]="'Remove ' + user.username" [disabled]="invitePending()" (click)="removeSelectedUser(id)">
+        <user-display class="min-w-0" [userID]="id" [userSnapshot]="user" displayNameSize="text-sm"
+          [showProfilePicture]="false" [showUsername]="false" [clickable]="false" [animateDisplayName]="true" />
+        <ng-icon name="lucideX" aria-hidden="true" />
+      </button>
+    }
+  }
+</div>
+
+@if (errorMessage(); as error) {
+  <div hlmAlert variant="destructive">
+    <p hlmAlertDescription>{{ error }}</p>
+  </div>
+}
+
+<hlm-dialog-footer>
+  <button
+    hlmBtn
+    type="button"
+    variant="outline"
+    [disabled]="invitePending()"
+    (click)="cancel()"
+  >
+    Cancel
+  </button>
+  <button
+    hlmBtn
+    type="button"
+    [disabled]="!canInvite()"
+    (click)="invite()"
+  >
+    @if (invitePending()) {
+      <hlm-spinner aria-label="Inviting selected users" />
+    }
+    @if (invitePending()) {
+      Inviting {{ selectedUsers().length }}...
+    } @else if (!selectedUsers().length) {
+      Invite people
+    } @else {
+      Invite {{ selectedUsers().length }}
+      {{ selectedUsers().length === 1 ? 'person' : 'people' }}
+    }
+  </button>
+</hlm-dialog-footer>

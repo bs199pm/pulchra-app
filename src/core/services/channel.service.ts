@@ -220,6 +220,7 @@ export interface ListChannelAudienceResponse {
 export interface PendingChannelInvitation { userID: UserID; pending: true; }
 
 export interface AddChannelMemberRequest {
+  batchId?: string;
   userID: string;
   channelMemberID?: string;
   historyAccess?: ChannelHistoryAccessRequest;
@@ -2369,6 +2370,7 @@ export class ChannelService implements OnDestroy {
   ): AddChannelMemberRequest {
     return {
       userID: toUUID(request.userID),
+      ...(request.batchId ? {batchId:request.batchId} : {}),
       ...(request.channelMemberID !== undefined
         ? { channelMemberID: toUUIDv4(request.channelMemberID) }
         : {}),

@@ -3,7 +3,7 @@ import {Component, inject, input, signal} from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
-import {UserService} from '@core/services/user.service';
+import {UserService, type UserID} from '@core/services/user.service';
 import {ApiService} from '@core/services/api.service';
 import {LoginService} from '@core/services/login.service';
 import {BlockService} from '@core/services/block.service';
@@ -20,7 +20,7 @@ import {CommunityNavigation} from '@core/services/community-navigation';
 import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 
 @Component({selector: 'channel-list', template: ''})
-class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); }
+class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); readonly draftGroupName = input<string>(); }
 
 @Component({selector:'send-message', template:''})
 class DraftComposer { readonly newDirectMessage = input(false); readonly sendingFirstMessage = input(false); }
@@ -47,11 +47,21 @@ it('opens the composer directly for a profile recipient and supports discovery f
   TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent, SendMessageComponent], providers: [ChannelMessageSubmissionService]},
     add: {imports: [EmptyChannelList, DraftComposer], providers: [{provide: ChannelMessageSubmissionService, useValue: {}}]}});
   const harness = await RouterTestingHarness.create();
-  await harness.navigateByUrl('/a/dm?recipient=' + recipient, MessagesComponent);
+  const page = await harness.navigateByUrl('/a/dm?recipient=' + recipient, MessagesComponent);
   await harness.fixture.whenStable();
   expect(getUserProfile).toHaveBeenCalledWith(recipient);
   expect(harness.routeNativeElement?.querySelector('send-message')).toBeTruthy();
   expect(harness.routeNativeElement?.textContent).not.toContain('Start direct message');
+  const usersTab = harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[aria-label="Channel Users"]')!;
+  expect(usersTab.disabled).toBe(false);
+  usersTab.click();
+  await harness.fixture.whenStable();
+  expect(harness.routeNativeElement?.querySelector('[brnTabsContent="users"]')?.hasAttribute('hidden')).toBe(false);
+  page.selectUser({userID: ('pid_' + 'c'.repeat(51) + 'a') as UserID});
+  await harness.fixture.whenStable();
+  expect(page.selectedUserIDs()).toHaveLength(2);
+  expect(page.directMessagePending()).toBe(false);
+  expect(page.directMessageError()).toBeUndefined();
   const header = TestBed.createComponent(SearchHeader);
   await header.whenStable();
   const search = header.nativeElement.querySelector('header input') as HTMLInputElement;

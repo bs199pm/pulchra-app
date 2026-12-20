@@ -1,3 +1,4 @@
+import {HlmDialogService} from '@spartan-ng/helm/dialog';
 import {computed, inject, signal, type Signal} from '@angular/core';
 import {ChannelService, type Channel} from '@core/services/channel.service';
 import {UserService, type User, type UserID} from '@core/services/user.service';
@@ -13,6 +14,7 @@ export class ChannelParticipants {
   private readonly channelService = inject(ChannelService);
   private readonly userService = inject(UserService);
   private readonly overlays = inject(OverlayService);
+  private readonly dialogs = inject(HlmDialogService);
 
   constructor(
     private readonly channel: Signal<Channel | undefined>,
@@ -343,16 +345,11 @@ export class ChannelParticipants {
     }
 
     this.managementError.set(undefined);
-    this.overlays.openDialog<
-      ChannelMemberInviteDialogComponent,
-      ChannelMemberInviteDialogData,
-      unknown
-    >(ChannelMemberInviteDialogComponent, {
-      width: 'min(32rem, calc(100vw - 2rem))',
-      maxHeight: 'calc(100vh - 2rem)',
-      ariaLabel: 'Invite people to the private channel',
-      closeOnOutsideClick: false,
-      data: {
+    this.dialogs.open<unknown, ChannelMemberInviteDialogData>(ChannelMemberInviteDialogComponent, {
+      contentClass: 'w-[min(44rem,calc(100vw-2rem))] max-w-none sm:max-w-none max-h-[90dvh] overflow-y-auto',
+      autoFocus: '#channel-member-invite-search',
+      closeOnOutsidePointerEvents: false,
+      context: {
         channelID: channel.channelID,
         excludedUserIDs: this.channelService.channelMembers()
           .filter(member => member.channelID === channel.channelID)

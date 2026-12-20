@@ -44,7 +44,7 @@
           ></channel-event>
         }
 
-        @if (pinEvent(item.message); as event) {
+        @if (systemEvent(item.message); as event) {
           <div [voiceHistoryEvent]="event" [actorProfile]="item.message.userID ? users.getUserByID(item.message.userID) : undefined" [attr.data-message-id]="event.messageID" (messageSelected)="pinSelected.emit(item.message.pinTarget!)"></div>
         } @else {
         <user-message

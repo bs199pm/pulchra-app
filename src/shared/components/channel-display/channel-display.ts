@@ -137,6 +137,7 @@ export function messageAuthorUserIDs(messages: readonly Message[]): UserID[] {
   messages.forEach(message => {
     if (!message.isAnonymous && !message.isBlocked && message.userID) {
       userIDs.add(message.userID);
+      for (const member of message.membership?.userIDs ?? []) userIDs.add(member);
     }
 
     const forwardedMessage = message.forwardedMessage;
@@ -597,7 +598,23 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
   });
 
   readonly channelMessageDisplayItems = computed(() => {
-    return this.toChannelMessageDisplayItems(this.channelMessages());
+    // Only combine adjacent admissions by the same actor in a short burst.
+    // Keep the original operations intact for paging and read markers.
+    const timeline: Message[] = [];
+    for (const message of this.channelMessages()) {
+      const last = timeline.at(-1);
+      if (last?.membership?.action === 'added' && message.membership?.action === 'added'
+          && last.userID === message.userID && last.membership.batchId
+          && last.membership.batchId === message.membership.batchId
+          && last.membership.historyDays === message.membership.historyDays) {
+        timeline[timeline.length - 1] = {...last, membership: {
+          ...last.membership, userIDs: [...last.membership.userIDs, ...message.membership.userIDs],
+        }};
+      } else {
+        timeline.push(message);
+      }
+    }
+    return this.toChannelMessageDisplayItems(timeline);
   });
 
   readonly channelPinnedMessageDisplayItems = computed(() => {
@@ -620,7 +637,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
       return {
         message,
         sameUserAbove: !!previousMessage
-          && !message.pinTarget && !previousMessage.pinTarget
+          && !message.pinTarget && !previousMessage.pinTarget && !message.membership && !previousMessage.membership
           && !dateChangedAbove
           && !previousMessage.isAnonymous
           && !message.isAnonymous
@@ -628,7 +645,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
           && !message.isBlocked
           && previousMessage.userID === message.userID,
         sameUserBelow: !!nextMessage
-          && !message.pinTarget && !nextMessage.pinTarget
+          && !message.pinTarget && !nextMessage.pinTarget && !message.membership && !nextMessage.membership
           && !dateChangedBelow
           && !nextMessage.isAnonymous
           && !message.isAnonymous

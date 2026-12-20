@@ -40,7 +40,8 @@
                         variant="ghost"
                         size="icon-xs"
                         aria-label="Start a new direct message"
-                        title="Start a new direct message"
+                        hlmTooltip="Start a new direct message"
+                        position="bottom"
                         (click)="openDirectMessageStarter()"
                     >
                         <ng-icon name="lucideMessageCirclePlus" />
@@ -77,6 +78,7 @@
                         <channel-list
                             kind="dm"
                             [draftRecipient]="draftRecipient()"
+                            [draftGroupName]="draftGroupName()"
                             (channelSelected)="handleChannelSelect($event)"
                         ></channel-list>
                     }
@@ -108,16 +110,30 @@
         }
         @else if (draftRecipient(); as recipient) {
             @for (peer of [recipient]; track peer) {
-                <div class="flex items-center gap-2 p-3">
-                    <button hlmSidebarTrigger type="button" srOnlyText="Toggle direct-message sidebar"></button>
-                    <user-display [userID]="peer" [profilePictureSize]="32" [showUsername]="false" />
-                </div>
-                <div class="mt-auto p-3">
-                    @if (directMessageError(); as error) {
-                        <p class="text-sm text-destructive" role="alert">{{ error }}</p>
-                    }
-                    <send-message [newDirectMessage]="true" [sendingFirstMessage]="directMessagePending()"
-                        (firstMessageSubmit)="startDirectMessage($event)" />
+                <div hlmTabs [tab]="draftTab()" class="draft-conversation min-h-0 flex-1">
+                    <channel-header [activePage]="draftTab()" [pages]="draftPages" (pageChange)="draftTab.set($event)">
+                        <button hlmSidebarTrigger type="button" srOnlyText="Toggle direct-message sidebar"></button>
+                        @if (draftGroupName(); as name) {
+                            <ng-icon name="lucideUsersRound" aria-hidden="true" />
+                            <strong class="truncate">{{ name }}</strong>
+                        } @else {
+                            <user-display class="block min-w-0 flex-1" [userID]="peer" [clickable]="false"
+                                [showUsername]="false" [showActivityStatus]="false" [profilePictureSize]="28" />
+                        }
+                    </channel-header>
+                    <div brnTabsContent="users" class="min-h-0 overflow-y-auto p-4">
+                        <div class="grid gap-3">
+                            <ng-container [ngTemplateOutlet]="peoplePicker" />
+                            <button hlmBtn type="button" class="justify-self-end" (click)="draftTab.set('messages')">Done</button>
+                        </div>
+                    </div>
+                    <div brnTabsContent="messages" tabindex="-1" class="mt-auto px-2 pb-2">
+                        @if (directMessageError(); as error) {
+                            <p class="text-sm text-destructive" role="alert">{{ error }}</p>
+                        }
+                        <send-message [newDirectMessage]="true" [sendingFirstMessage]="directMessagePending()"
+                            (firstMessageSubmit)="startDirectMessage($event)" />
+                    </div>
                 </div>
             }
         }
@@ -144,68 +160,7 @@
                 </div>
 
                 <div hlmEmptyContent class="messages-new-dm-content">
-                    <div hlmField class="w-full text-left">
-                        <label hlmFieldLabel for="direct-message-user-search">
-                            Find people
-                        </label>
-                        <input
-                            hlmInput
-                            id="direct-message-user-search"
-                            type="search"
-                            autocomplete="off"
-                            placeholder="Search by username"
-                            [disabled]="directMessagePending()"
-                            [value]="userSearchQuery()"
-                            (input)="setUserSearchQuery($any($event.target).value)"
-                        >
-                        <p hlmFieldDescription>
-                            Selected people will be added when the conversation is created.
-                        </p>
-                    </div>
-
-                    @if (userSearchQuery().trim()) {
-                        <mention-user-search
-                            class="messages-new-dm-results"
-                            [query]="userSearchQuery()"
-                            [excludedUserIDs]="excludedUserIDs()"
-                            (userSelected)="selectUser($event)"
-                        ></mention-user-search>
-                    }
-
-                    @if (selectedUsers().length > 0) {
-                        <div class="messages-new-dm-selection">
-                            <span class="text-xs font-medium text-muted-foreground">
-                                Selected ({{ selectedUsers().length }})
-                            </span>
-                            <div class="messages-new-dm-selection-list">
-                                @for (user of selectedUsers(); track user.userID) {
-                                    <div class="messages-new-dm-selection-row">
-                                        <user-display
-                                            [userID]="user.userID"
-                                            [userSnapshot]="user"
-                                            [clickable]="false"
-                                            [showActivityStatus]="false"
-                                            [profilePictureSize]="36"
-                                        ></user-display>
-                                        @if (user.userID; as userID) {
-                                            <button
-                                                hlmBtn
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon-sm"
-                                                [attr.aria-label]="'Remove '
-                                                    + (user.displayName || user.username || 'user')"
-                                                [disabled]="directMessagePending()"
-                                                (click)="removeSelectedUser(userID)"
-                                            >
-                                                <ng-icon name="lucideX" />
-                                            </button>
-                                        }
-                                    </div>
-                                }
-                            </div>
-                        </div>
-                    }
+                    <ng-container [ngTemplateOutlet]="peoplePicker" />
 
                     @if (directMessageError(); as error) {
                         <div hlmAlert variant="destructive" class="text-left">
@@ -224,7 +179,7 @@
                             <hlm-spinner aria-label="Starting conversation" />
                             Starting...
                         } @else if (selectedUsers().length > 1) {
-                            Start group message
+                            Continue to group message
                         } @else {
                             Start direct message
                         }
@@ -234,3 +189,74 @@
         }
     </section>
 </hlm-sidebar-wrapper>
+
+<ng-template #peoplePicker>
+    <div hlmField class="w-full text-left">
+        <label hlmFieldLabel for="direct-message-user-search">
+            {{ draftRecipient() ? 'Invite people' : 'Find people' }}
+        </label>
+        <input
+            hlmInput
+            id="direct-message-user-search"
+            type="search"
+            autocomplete="off"
+            placeholder="Search by username"
+            [disabled]="directMessagePending()"
+            [value]="userSearchQuery()"
+            (input)="setUserSearchQuery($any($event.target).value)"
+        >
+        <p hlmFieldDescription>
+            {{ draftRecipient() ? 'Invitations will be sent with your first message.' : 'Selected people will be added when the conversation is created.' }}
+        </p>
+    </div>
+
+    @if (userSearchQuery().trim()) {
+        <mention-user-search
+            class="messages-new-dm-results"
+            [query]="userSearchQuery()"
+            [excludedUserIDs]="excludedUserIDs()"
+            (userSelected)="selectUser($event)"
+        ></mention-user-search>
+    }
+
+    @if (selectedUsers().length > 0) {
+        <div class="messages-new-dm-selection">
+            <span class="text-xs font-medium text-muted-foreground">
+                {{ draftRecipient() ? 'People' : 'Selected' }} ({{ selectedUsers().length + (draftRecipient() && draftViewer() ? 1 : 0) }})
+            </span>
+            <div class="messages-new-dm-selection-list">
+                @if (draftRecipient() && draftViewer(); as viewer) {
+                    <div class="messages-new-dm-selection-row">
+                        <user-display [userID]="viewer.userID" [clickable]="false" [showActivityStatus]="false" [profilePictureSize]="36" />
+                        <span class="text-muted-foreground text-xs">You</span>
+                    </div>
+                }
+                @for (user of selectedUsers(); track user.userID) {
+                    <div class="messages-new-dm-selection-row">
+                        <user-display
+                            [userID]="user.userID"
+                            [userSnapshot]="user"
+                            [clickable]="false"
+                            [showActivityStatus]="false"
+                            [profilePictureSize]="36"
+                        ></user-display>
+                        @if (user.userID !== requestedRecipient() && user.userID; as userID) {
+                            <button
+                                hlmBtn
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                [attr.aria-label]="'Remove '
+                                    + (user.displayName || user.username || 'user')"
+                                [disabled]="directMessagePending()"
+                                (click)="removeSelectedUser(userID)"
+                            >
+                                <ng-icon name="lucideX" />
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</ng-template>

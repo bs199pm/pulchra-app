@@ -15,7 +15,7 @@ import {
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucidePencil, lucidePlus } from '@ng-icons/lucide';
+import { lucideChevronRight, lucidePencil, lucidePlus, lucideUsersRound } from '@ng-icons/lucide';
 import { ChannelService } from '@core/services/channel.service';
 import {ApiService} from '@core/services/api.service';
 import {RealtimeService} from '@core/services/realtime.service';
@@ -75,7 +75,7 @@ type MessagePreview = Omit<Message,'timestamp'> & {timestamp:number|null};
     GroupDMIconComponent,
     UserDisplayComponent
   ],
-  providers: [provideIcons({ lucideChevronRight, lucidePencil, lucidePlus })],
+  providers: [provideIcons({ lucideChevronRight, lucidePencil, lucidePlus, lucideUsersRound })],
 })
 export class ChannelListComponent {
   private readonly api = inject(ApiService);
@@ -92,6 +92,7 @@ export class ChannelListComponent {
     signal<ReadonlyMap<string, MessagePreview>>(new Map());
   private readonly failedDMPreviews = signal<ReadonlySet<Channel['channelID']>>(new Set());
   readonly kind = input<Extract<ChannelKind, 'board' | 'dm'>>('board');
+  readonly draftGroupName = input<string>();
   readonly draftRecipient = input<UserID>();
   readonly canCreateBoardChannels = input(false);
   readonly canManageChannelGroups = input(false);

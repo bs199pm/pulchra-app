@@ -1,5 +1,5 @@
 import {VoiceHistoryEvent} from '../voice-history-event.component';
-import {pinHistoryEvent} from '../channel-voice-history';
+import {pinHistoryEvent, type VoiceEvent} from '../channel-voice-history';
 import type {ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {MessageArrivalsDirective} from '../message-arrivals.directive';
 import {NotificationSeenDirective} from '@core/directives/notification-seen.directive';
@@ -85,7 +85,21 @@ export class ChannelMessagesTabComponent implements AfterViewInit, OnDestroy {
   @Input() directMessageAcceptanceError?: string;
 
   readonly users = inject(UserService);
-  pinEvent(message:Message) {
+  systemEvent(message: Message): VoiceEvent | undefined {
+    if (message.membership && message.userID && message.messageID) {
+      const {action, userIDs} = message.membership;
+      if (action === 'left') {
+        return {
+          system: true, id: message.messageID, messageID: message.messageID,
+          starter: message.userID, text: 'left the chat.', icon: 'lucideLogOut',
+        };
+      }
+      return {
+        system: true, id: message.messageID, messageID: message.messageID,
+        starter: message.userID, members: userIDs, historyDays:message.membership.historyDays, text: action,
+        icon: action === 'added' ? 'lucideUserPlus' : 'lucideUserX',
+      };
+    }
     return message.pinTarget && message.userID && message.messageID ? pinHistoryEvent({
       operationId:message.messageID, messageId:message.pinTarget, actorIdentity:message.userID, acceptedAtMs:message.timestamp*1000,
     }) : undefined;
