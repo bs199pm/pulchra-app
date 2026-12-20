@@ -36,6 +36,8 @@ await mkdir(stage,{recursive:true});
 const hostStage=path.join(stage,'native-host');
 const hostFiles=await stageHostFiles(`${platform.nodeName}-${Arch[arch]}`,hostBinary,hostStage);
 await cp(path.join(root,'desktop'),path.join(stage,'desktop'),{recursive:true});
+const runtimeFiles=['gif-media.mjs','browser-utils.mjs','server-history.mjs'].map(name=>'src/core/runtime/'+name);
+for(const file of runtimeFiles)await cp(path.join(root,file),path.join(stage,file));
 await bundle({entryPoints:[path.join(root,'desktop/link-preview.mjs')],outfile:path.join(stage,'desktop/link-preview.mjs'),bundle:true,platform:'node',format:'esm',target:'node24'});
 await writeFile(path.join(stage,'package.json'),JSON.stringify({name:'pulchra-desktop',version,private:true,
   description:'Pulchra Desktop',author:'Pulchra Project',type:'module',main:'desktop/entry.mjs'},null,2));
@@ -52,7 +54,7 @@ await buildDesktop({effectiveOptionComputed:async()=>{
       await rm(path.join(context.appOutDir,'debug.log'),{force:true});
     },
     directories:{output},asar:true,npmRebuild:false,
-    files:['desktop/**','src/core/runtime/gif-media.mjs','src/core/runtime/browser-utils.mjs','src/core/runtime/server-history.mjs','!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
+    files:['desktop/**',...runtimeFiles,'!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
     extraResources:[{from:path.join(root,'.package-work','ui','browser'),to:'host/ui'},{from:path.join(root,'installer'),to:'browser-access',filter:['*.ps1']},
       {from:hostStage,to:'host',filter:hostFiles},
       {from:mediaDirectory,to:'host/media-tools',filter:mediaFiles},
