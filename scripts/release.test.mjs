@@ -67,6 +67,13 @@ test('release checks the installed central SDK and rejects a modified client', a
   const check = () => spawnSync(process.execPath,['scripts/sdk-binding.mjs','--check'],{cwd:root,encoding:'utf8'});
   const accepted=check();
   assert.equal(accepted.status,0,accepted.stderr);
+  const metadata=path.join(sdk,'SDK_COMPATIBILITY.json');
+  const original=await readFile(metadata,'utf8');
+  await writeFile(metadata,JSON.stringify({...JSON.parse(original),hostLocalContractSha256:'0'.repeat(64)}));
+  const mismatch=check();
+  assert.equal(mismatch.status,1,mismatch.stderr);
+  assert.match(mismatch.stderr,/^Error: SDK \S+ host contract mismatch\./m);
+  await writeFile(metadata,original);
   const client=path.join(sdk,'src/central.mjs');
   await writeFile(client,(await readFile(client,'utf8'))+'\n// modified artifact\n');
   const rejected = check();
