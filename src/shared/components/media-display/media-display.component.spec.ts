@@ -42,9 +42,11 @@ describe('message attachment viewer', () => {
     fixture.componentRef.setInput('mediaID', 'attachment');
     await fixture.whenStable();
     expect(fixture.nativeElement.classList.contains('media-visual')).toBe(false);
+    expect(fixture.nativeElement.classList.contains('media-awaiting-type')).toBe(true);
     type(mediaType);
     await fixture.whenStable();
     expect(fixture.componentInstance.view().state).toBe('loading');
+    expect(fixture.nativeElement.classList.contains('media-awaiting-type')).toBe(false);
     expect(fixture.nativeElement.classList.contains('media-visual')).toBe(mediaType === 'image/png');
     expect(fixture.nativeElement.classList.contains('media-nonvisual')).toBe(mediaType !== 'image/png');
     expect(fixture.nativeElement.classList.contains('media-document')).toBe(mediaType === 'application/pdf');

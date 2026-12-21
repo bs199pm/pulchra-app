@@ -8,6 +8,17 @@ import {CommunityManagementContext} from './community-management-context';
 import {CommunityInsightsComponent, storageTrend} from './community-insights.component';
 import {InsightsChartComponent} from './insights-chart.component';
 
+// Keep the real Angular view query and render effect. Only stub canvas drawing in jsdom.
+const drawRing=vi.hoisted(()=>vi.fn());
+vi.mock('chart.js',async importOriginal=>({
+  ...await importOriginal<typeof import('chart.js')>(),
+  Chart:class {
+    static register() {}
+    constructor(canvas:HTMLCanvasElement,config:unknown) {drawRing(canvas,config);}
+    destroy() {}
+  },
+}));
+
 describe('Storage over time',()=>{
   const daily=(values:(number|null)[])=>values.map((storage_bytes,i)=>({day_ms:i*86400000,storage_bytes}));
   it('keeps missing readings blank and projects seven days from the current total',()=>{
@@ -59,7 +70,7 @@ describe('Insights change notifications',()=>{
     const fixture = TestBed.createComponent(CommunityInsightsComponent);
     await fixture.whenStable();
     const headings = Array.from(fixture.nativeElement.querySelectorAll('h3'), (heading: HTMLHeadingElement) => heading.textContent);
-    expect(headings.slice(0, 4)).toEqual(['Total members', 'Net member growth', 'Storage', 'Storage over time']);
+    expect(headings.slice(0, 3)).toEqual(['Total members', 'Net member growth', 'Storage']);
     expect(fixture.nativeElement.querySelector('.storage-chart app-insights-chart')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="storage"]').textContent.trim()).toBe('1.25 GB');
     expect(headings).not.toContain('Participating members');
@@ -67,8 +78,15 @@ describe('Insights change notifications',()=>{
     expect(headings).not.toContain('New-member activation');
     expect(headings).not.toContain('New-member retention');
     expect(headings.slice(headings.indexOf('Activity totals'), headings.indexOf('Channel activity')+1))
-      .toEqual(['Activity totals','Operating systems','Channel activity']);
+      .toEqual(['Activity totals','Storage over time','Operating systems','Channel activity']);
+    expect(fixture.nativeElement.querySelector('.insights-grid > .storage-chart + .platform-card:last-child #platform-heading')).not.toBeNull();
+    const canvas=fixture.nativeElement.querySelector('app-platform-ring canvas');
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
+    expect(drawRing).toHaveBeenCalledWith(canvas,expect.objectContaining({
+      type:'doughnut',data:{datasets:[expect.objectContaining({data:[2,1,1]})]},
+    }));
     const legend = fixture.nativeElement.querySelector('.platform-list');
+    expect(fixture.nativeElement.querySelector('.platform-breakdown').textContent.trim()).toBe(legend.textContent.trim());
     expect(legend.textContent).toContain('Windows250%');
     expect(legend.textContent).toContain('macOS \u2013 Web125%');
     expect(legend.textContent).toContain('Linux125%');

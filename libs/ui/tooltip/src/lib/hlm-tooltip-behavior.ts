@@ -103,6 +103,7 @@ export class HlmTooltipBehavior {
 	private _tooltipHovered = false;
 	private _triggerHovered = false;
 	private _contentHoverTimeout: ReturnType<typeof setTimeout> | undefined;
+	private _stopScrollListener?: () => void;
 	private _listenersRefs: (() => void)[] = [];
 	private _delaySubject: Subject<DelayConfig> | undefined = undefined;
 	private _componentRef: ComponentRef<BrnTooltipContent> | undefined = undefined;
@@ -155,7 +156,7 @@ export class HlmTooltipBehavior {
 				if (!this._overlayRef) return;
 				this._setupDelayMechanism();
 				this._cleanupTriggerEvents();
-				this._initTriggers();
+				this._initHoverListeners();
 
 				/**
 				 * This effect is used to update the tooltip content when the tooltip text changes.
@@ -282,11 +283,6 @@ export class HlmTooltipBehavior {
 		};
 	}
 
-	private _initTriggers() {
-		this._initScrollListener();
-		this._initHoverListeners();
-	}
-
 	/**
 	 * Tooltips are supplementary labels for a trigger that already has its own action, so - like Radix
 	 * and Base UI - they open only on mouse/pen hover and keyboard focus, never on touch (a touch tap
@@ -328,24 +324,23 @@ export class HlmTooltipBehavior {
 	/** Snapshot the group skip decision once, so the delay and the instant-open state agree even if a
 	 *  sibling flips the window during the show delay. */
 	private _requestShow(): void {
+		// Capture nested scrolls during the opening delay and while visible.
+		// Idle triggers (including all 168 Insights cells) need no scroll work.
+		this._stopScrollListener ??= this._renderer.listen(this._document.defaultView, 'scroll', () => {
+			this._triggerHovered = false;
+			this._dismiss();
+		}, { capture: true });
 		const skip = !!this._group && !this._group.isOpenDelayed();
 		this.delay(true, skip ? 0 : this.showDelay(), skip);
 	}
 
-	private _initScrollListener(): void {
-		this._listenersRefs = [
-			...this._listenersRefs,
-			// Element scroll events do not bubble. Capture them before virtual
-			// lists recycle triggers, and cancel delayed opens as well as visible
-			// tooltips (including those currently hovered).
-			this._renderer.listen(this._document.defaultView, 'scroll', () => {
-				this._triggerHovered = false;
-				this._dismiss();
-			}, { capture: true }),
-		];
+	private _stopWatchingScroll(): void {
+		this._stopScrollListener?.();
+		this._stopScrollListener = undefined;
 	}
 
 	private _cleanupTriggerEvents(): void {
+		this._stopWatchingScroll();
 		for (const eventRef of this._listenersRefs) {
 			eventRef();
 		}
@@ -376,6 +371,7 @@ export class HlmTooltipBehavior {
 
 	private _show(instant = false): void {
 		if (!this._tooltipText() || this.mutableTooltipDisabled()) {
+			this._stopWatchingScroll();
 			return;
 		}
 		if (this._overlayRef) this._overlayRef.overlayElement.style.pointerEvents = 'auto';
@@ -460,7 +456,9 @@ export class HlmTooltipBehavior {
 	}
 
 	private _hide(): void {
-		if (!this._componentRef || this._tooltipHovered) return;
+		if (this._tooltipHovered) return;
+		this._stopWatchingScroll();
+		if (!this._componentRef) return;
 		// Already closing (exit animation in flight): nothing to do.
 		if (this._componentRef.instance.state() === 'closed') return;
 		this._clearContentHoverTimeout();

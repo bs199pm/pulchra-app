@@ -1,7 +1,39 @@
 import {afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, viewChild} from '@angular/core';
-import {Chart, ChartData, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip} from 'chart.js';
+import {ArcElement, DoughnutController, Chart, ChartData, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip} from 'chart.js';
 
-Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
+Chart.register(ArcElement, DoughnutController, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
+
+@Component({
+  selector: 'app-platform-ring',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: '<canvas #canvas aria-hidden="true"></canvas>',
+  styles: ':host { display:block; position:relative; width:100%; aspect-ratio:1; }',
+})
+export class PlatformRingComponent {
+  readonly slices=input.required<readonly {count:number;color:string}[]>();
+  private readonly canvas=viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
+
+  constructor() {
+    afterRenderEffect(onCleanup=>{
+      const slices=this.slices();
+      const segmented=slices.length>1;
+      const counts=slices.map(slice=>slice.count);
+      // Keep at least half of the smallest slice visible at the inner rim.
+      const smallest=Math.min(...counts)/counts.reduce((sum,count)=>sum+count,0);
+      const spacing=segmented ? Math.min(4,smallest*Math.PI*48) : 0;
+      const chart=new Chart(this.canvas().nativeElement,{
+        type:'doughnut',
+        data:{datasets:[{
+          data:counts,
+          backgroundColor:slices.map(slice=>slice.color),
+          borderWidth:0, spacing, borderRadius:segmented ? 7 : 0,
+        }]},
+        options:{cutout:'50%',animation:false,events:[],plugins:{legend:{display:false},tooltip:{enabled:false}}},
+      });
+      onCleanup(()=>chart.destroy());
+    });
+  }
+}
 
 export interface InsightsSeries {label:string; values:(number|null)[]}
 

@@ -279,6 +279,127 @@ describe('Channel history scrolling', () => {
     fixture.destroy();
   });
 
+  it('spreads a coarse wheel step across frames and reverses without replaying the old direction', async () => {
+    const {fixture, area} = await mount();
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    vi.spyOn(window, 'matchMedia').mockReturnValue({...preference, matches: false});
+    let frame!: FrameRequestCallback;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frame = callback; return 1; });
+    const wheel = (deltaY: number) => area.dispatchEvent(new WheelEvent('wheel', {deltaY, cancelable: true}));
+    expect(wheel(-120)).toBe(false);
+    frame(performance.now() + 16);
+    expect(area.scrollTop).toBeGreaterThan(580);
+    expect(area.scrollTop).toBeLessThan(700);
+    frame(performance.now() + 80);
+    expect(area.scrollTop).toBe(580);
+    expect(wheel(-120)).toBe(false);
+    expect(wheel(80)).toBe(false);
+    frame(performance.now() + 80);
+    expect(area.scrollTop).toBe(660);
+    expect(wheel(-8)).toBe(true);
+    vi.mocked(window.matchMedia).mockReturnValue({...preference, matches: true});
+    expect(wheel(-120)).toBe(true);
+    fixture.destroy();
+  });
+
+  it('keeps overlapping messages in view during a wheel burst without limiting thumb drags', async () => {
+    more.set(true);
+    const {fixture, area} = await mount();
+    const view = fixture.componentInstance;
+    for (const expected of [500, 300]) {
+      area.dispatchEvent(new WheelEvent('wheel', {deltaY: -2500}));
+      area.dispatchEvent(new Event('scrollend'));
+      area.scrollTop = 0;
+      view.onScroll();
+      expect(area.scrollTop).toBe(expected);
+      await fixture.whenStable();
+      expect(loadOlder).not.toHaveBeenCalled();
+    }
+    area.dispatchEvent(new WheelEvent('wheel', {deltaY: -80}));
+    area.scrollTop -= 80;
+    view.onScroll();
+    expect(area.scrollTop).toBe(220);
+    area.dispatchEvent(new Event('pointerdown'));
+    area.scrollTop = 0;
+    view.onScroll();
+    expect(area.scrollTop).toBe(0);
+    await fixture.whenStable();
+    expect(loadOlder).toHaveBeenCalledOnce();
+    fixture.destroy();
+  });
+
+  it('reserves offscreen space for attachments and pending cards before mounting them', async () => {
+    const {fixture} = await mount();
+    const view = fixture.componentInstance;
+    const plain = view.padding().top;
+    messages.update(rows => rows.map((row, index) => index === 0 ? {...row, attachmentIDs: ['image']} :
+      index === 1 ? {...row, pendingBotCard: true} : row));
+    await fixture.whenStable();
+    expect(view.padding().top).toBeGreaterThanOrEqual(plain + 2 * 180);
+    expect(view.messages().map(row => row.messageID)).toEqual(['8', '9']);
+    fixture.destroy();
+  });
+
+  it('moves across offscreen rows in one scroll and keeps space for the rows left behind', async () => {
+    messages.set(Array.from({length: 200}, (_, i) => post(String(i), i * 1000)));
+    const {fixture, area} = await mount();
+    const view = fixture.componentInstance;
+    expect(view.padding().top).toBeGreaterThan(0);
+    area.scrollTop = 0;
+    view.onScroll();
+    await fixture.whenStable();
+    expect(view.messages()[0].messageID).toBe('0');
+    expect(view.padding().top).toBe(0);
+    expect(view.padding().bottom).toBeGreaterThan(0);
+    expect(view.messages().length).toBeLessThan(50);
+    // Layout can finish between the last scroll event and a thumb drag.
+    extraHeight = 80;
+    area.scrollTop = area.scrollHeight;
+    view.onScroll();
+    await fixture.whenStable();
+    expect(view.messages().at(-1)?.messageID).toBe('199');
+    expect(view.padding().bottom).toBe(0);
+    expect(loadOlder).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('shows a single message skeleton above existing rows while history loads', async () => {
+    const {fixture, area} = await mount();
+    const first = area.querySelector('[data-message-id]');
+    loading.set(true);
+    await fixture.whenStable();
+    const status = area.querySelector('[role="status"][aria-label="Loading older messages"]');
+    expect(status?.querySelectorAll('.list-row')).toHaveLength(1);
+    expect(status?.querySelector('.message-avatar')).not.toBeNull();
+    expect(area.querySelector('hlm-spinner')).toBeNull();
+    expect(area.querySelector('[data-message-id]')).toBe(first);
+    loading.set(false);
+    await fixture.whenStable();
+    expect(area.querySelector('[aria-label="Loading older messages"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('does not page again on scroll events from restoring the reading position', async () => {
+    more.set(true);
+    const {fixture, area} = await mount();
+    const view = fixture.componentInstance;
+    area.scrollTop = 0;
+    view.onScroll();
+    await fixture.whenStable();
+    expect(loadOlder).toHaveBeenCalledOnce();
+    messages.update(rows => [post('older', -1000), ...rows]);
+    await fixture.whenStable();
+    expect(area.scrollTop).toBe(100);
+    view.onScroll();
+    view.onScroll();
+    expect(loadOlder).toHaveBeenCalledOnce();
+    area.scrollTop = 0;
+    view.onScroll();
+    await fixture.whenStable();
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+    fixture.destroy();
+  });
+
   it('fills a tall viewport around a linked row without marking the newest message read', async () => {
     messages.set(Array.from({length: 400}, (_, i) => post(String(i), i * 1000)));
     const {fixture, area} = await mount('200');

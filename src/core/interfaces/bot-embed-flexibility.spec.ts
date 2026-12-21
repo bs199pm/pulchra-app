@@ -69,12 +69,14 @@ describe('Embed flexibility production tree', () => {
     const images = createEmbedImages(load, async () => true);
     try {
       const tree = validateBotEmbed({tag:'div', text:'', styles:{}, command:null, arguments:{},
-        children:Array.from({length:8}, (_, i) => ({tag:'img', id:`image${i}`, text:'', styles:{}, command:null, arguments:{}, children:[],
+        children:Array.from({length:8}, (_, i) => ({tag:'img', id:`image${i}`, text:'', styles:i === 0 ? {height:'32px'} : {}, command:null, arguments:{}, children:[],
           image:{attachment_id:(i + 1).toString(16).padStart(64, '0'), alt:`Image ${i + 1}`}}))});
       const root = view.update(tree) as HTMLElement;
       images.update(tree, n => view.element(n));
       await Promise.resolve(); await Promise.resolve();
       expect(root.querySelectorAll('img')).toHaveLength(8);
+      expect(root.querySelector('img')!.hasAttribute('data-embed-image-frame')).toBe(false);
+      expect(root.querySelectorAll('img[data-embed-image-frame]')).toHaveLength(7);
       expect(load).toHaveBeenCalledTimes(8);
       expect([...root.querySelectorAll('img')].map(image => image.dataset['embedImageState'])).toEqual(Array(8).fill('loaded'));
       images.dispose();

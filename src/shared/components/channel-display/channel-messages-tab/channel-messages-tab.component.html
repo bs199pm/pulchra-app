@@ -4,7 +4,8 @@
     (wheel)="onViewportInteraction($event)" (pointerdown)="onViewportInteraction()"
     (touchstart)="onViewportInteraction()" (keydown)="onViewportInteraction()" tabindex="-1" role="region" aria-label="Channel messages">
     <div #messageContent class="channel-message-content" [messageArrivals]="displayItems()"
-      [arrivalContext]="channelID()" [arrivalsReady]="boards.messageLoadState() === 'ready'" [arrivalsActive]="active()">
+      [style.padding-top.px]="padding().top" [style.padding-bottom.px]="padding().bottom"
+      [arrivalContext]="channelID()" [arrivalsReady]="boards.messageLoadState() === 'ready'" [arrivalsActive]="active() && atBottom()">
       @switch (boards.messageLoadState()) {
         @case ('loading') {
           <app-skeleton-layout layout="messages" [rows]="3" label="Loading messages" />
@@ -23,10 +24,10 @@
         }
         @default {
           @if (boards.olderMessagesLoading()) {
-            <div class="history-status" role="status"><hlm-spinner aria-label="Loading older messages" /></div>
+            <app-skeleton-layout layout="messages" [rows]="1" label="Loading older messages" />
           } @else if (boards.olderMessagesError(); as error) {
             <div class="history-status" role="status">{{ error }} <button hlmBtn variant="ghost" size="sm" (click)="loadOlderMessages()">Retry</button></div>
-          } @else if (hasOlderMessages()) {
+          } @else if (!padding().top && hasOlderMessages()) {
             <div class="history-status"><button hlmBtn type="button" variant="ghost" size="sm" (click)="loadOlderMessages()">Load older messages</button></div>
           }
           @for (item of displayItems(); track item.key) {

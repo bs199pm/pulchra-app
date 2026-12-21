@@ -11,7 +11,9 @@ class Timeline {
   readonly channel = signal({channelID: 'scope_one'});
   readonly pins = signal<ReturnType<typeof pinHistoryEvent>[]>([]);
   private readonly history = channelVoiceHistory(() => this.channel().channelID);
-  readonly rows = computed(() => this.history.timeline<never>([], this.pins()));
+  readonly posts = signal<{messageID: string; text: string; createdAtMs: number}[]>([]);
+  readonly more = signal(false);
+  readonly rows = computed(() => this.history.timeline(this.posts(), this.pins(), this.more()));
 }
 
 it('keeps existing system rows mounted when a pin refreshes the same channel', async () => {
@@ -38,4 +40,23 @@ it('keeps existing system rows mounted when a pin refreshes the same channel', a
   fixture.componentInstance.pins.set([]);
   await fixture.whenStable();
   expect(rows()).toHaveLength(0);
+});
+
+it('keeps older calls from anchoring the reader above an unloaded page of messages', async () => {
+  vi.stubGlobal('pulchraDesktop', {hostOrigin: 'http://127.0.0.1:43210', hostToken: 'a'.repeat(64)});
+  vi.spyOn(centralHost().media, 'watchHistory').mockImplementation(async function* (scopeId) {
+    yield {scopeId, calls: [{id: 'call', starter: 'alex', startedMs: 1000, endedMs: 3000}], next: null};
+  });
+  const fixture = TestBed.createComponent(Timeline);
+  const timeline = fixture.componentInstance;
+  const ids = () => timeline.rows().map(row => row.messageID);
+  const post = (createdAtMs: number) => ({messageID: String(createdAtMs), text: 'post', createdAtMs});
+  await vi.waitFor(() => expect(ids()).toEqual(['call/start', 'call/end']));
+  timeline.more.set(true);
+  timeline.posts.set([post(4000)]);
+  expect(ids()).toEqual(['4000']);
+  timeline.posts.set([post(2000), post(4000)]);
+  expect(ids()).toEqual(['2000', 'call/end', '4000']);
+  timeline.more.set(false);
+  expect(ids()).toEqual(['call/start', '2000', 'call/end', '4000']);
 });

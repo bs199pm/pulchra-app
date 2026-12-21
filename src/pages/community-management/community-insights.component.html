@@ -20,9 +20,8 @@
         </div>
       }
     </div>
-    <div class="insight storage-chart" aria-hidden="true"><app-skeleton class="h-52 w-full" /></div>
     <div class="insights-grid" aria-hidden="true">
-      @for (panel of [0, 1, 2, 3]; track panel) {
+      @for (panel of [0, 1, 2, 3, 4, 5]; track panel) {
         <div class="insight flex flex-col gap-4">
           <app-skeleton class="h-5 w-40" shape="text" />
           <app-skeleton class="h-4 w-1/2" shape="text" />
@@ -30,7 +29,7 @@
         </div>
       }
     </div>
-    @for (panel of [0, 1, 2]; track panel) {
+    @for (panel of [0, 1]; track panel) {
       <div class="insight wide flex flex-col gap-4" aria-hidden="true">
         <app-skeleton class="h-5 w-40" shape="text" />
         <app-skeleton class="h-40 w-full" />
@@ -56,26 +55,6 @@
       </article>
     }
   </section>
-  <section class="insight storage-chart">
-    <h3>Storage over time</h3>
-    @if (storage(); as trend) {
-      <app-insights-chart title="Storage over time" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
-      <p class="storage-note">
-        @if (trend.estimate != null) {
-          Estimated storage in 7 days is <strong>{{formatStorage(trend.estimate)}}</strong>.
-          @if (trend.adjusted) {
-            Assumes recent activity continues and channel cleanup runs on schedule.
-          } @else {
-            Based on past totals only. Channel cleanup schedules are unavailable.
-          }
-        } @else {
-          A 7-day forecast needs today's reading and at least two earlier daily readings.
-        }
-      </p>
-    } @else {
-      <div class="empty-state">No storage readings for this period.</div>
-    }
-  </section>
   <div class="insights-grid">
     @for (chart of charts(); track chart.title) {
       <section class="insight"><h3>{{chart.title}}</h3>
@@ -89,27 +68,44 @@
       <div><dt>Reactions</dt><dd>{{d.reactions | number}}</dd></div>
       <div><dt>Focused viewing time</dt><dd data-testid="focused-time">{{duration(d.total_ms)}}</dd></div>
     </dl></section>
+    <section class="insight storage-chart">
+      <h3>Storage over time</h3>
+      @if (storage(); as trend) {
+        <app-insights-chart title="Storage over time" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
+        @if (trend.estimate != null) {
+          <p class="storage-note">
+            Estimated storage in 7 days is <strong>{{formatStorage(trend.estimate)}}</strong>.
+            @if (trend.adjusted) {
+              Assumes recent activity continues and channel cleanup runs on schedule.
+            } @else {
+              Based on past totals only. Channel cleanup schedules are unavailable.
+            }
+          </p>
+        }
+      } @else {
+        <div class="empty-state">No storage readings for this period.</div>
+      }
+    </section>
+    <section class="insight platform-card" aria-labelledby="platform-heading">
+      <h3 id="platform-heading">Operating systems</h3>
+      @if (platforms(); as chart) {
+        <div class="platform-breakdown">
+          <app-platform-ring class="platform-ring" [slices]="chart.slices" />
+          <dl class="platform-list">
+            @for (slice of chart.slices; track slice.label) {
+              <div>
+                <dt><span [style.background-color]="slice.color"></span>{{slice.label}}</dt>
+                <dd>{{slice.count | number}}</dd>
+                <dd>{{100 * slice.count / chart.total | number:'1.0-1'}}%</dd>
+              </div>
+            }
+          </dl>
+        </div>
+      } @else {
+        <div class="empty-state">No operating system data for this period.</div>
+      }
+    </section>
   </div>
-  <section class="insight wide" aria-labelledby="platform-heading">
-    <h3 id="platform-heading">Operating systems</h3>
-    @if (platforms(); as chart) {
-      <div class="platform-breakdown">
-        <div class="platform-ring" [style.background]="chart.gradient" aria-hidden="true"></div>
-        <div class="platform-center"><strong>{{chart.total | number}}</strong>Active members</div>
-        <dl class="platform-list">
-          @for (slice of chart.slices; track slice.label) {
-            <div>
-              <dt><span [style.background-color]="slice.color"></span>{{slice.label}}</dt>
-              <dd>{{slice.count | number}}</dd>
-              <dd>{{100 * slice.count / chart.total | number:'1.0-1'}}%</dd>
-            </div>
-          }
-        </dl>
-      </div>
-    } @else {
-      <div class="empty-state">No operating system data for this period.</div>
-    }
-  </section>
   <section class="insight wide"><h3>Channel activity</h3>
     <div class="table-scroll" tabindex="-1"><table><thead><tr><th>Channel</th><th>Active members</th><th>Participants</th><th>Messages</th><th>Reactions</th><th>Viewing time</th></tr></thead>
     <tbody>@for (channel of channels(); track channel.channel_id) {<tr><td>@if (channel.catalogID; as id) {<channel-name [channelID]="id" [compact]="true" [showDescription]="false" [showUnreadCount]="false" />} @else {Channel {{channel.channel_id.slice(0,8) }}}</td><td>{{channel.active_members | number}}</td><td>{{channel.participants | number}}</td><td>{{channel.messages | number}}</td><td>{{channel.reactions | number}}</td><td>{{duration(channel.total_ms)}}</td></tr>}

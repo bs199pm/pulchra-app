@@ -17,20 +17,21 @@
 .message-attachments[data-count='9'] { grid-template-rows: repeat(3, minmax(0, 1fr)); }
 .message-attachments[data-count='10'] { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .message-attachments:is([data-count='3'], [data-count='5'], [data-count='7']) media-display:first-child { grid-row: span 2; }
-// Match compact file/audio frames during loading as well as after decoding.
-.message-attachments:not(:has(> media-display.media-visual)) {
+// An attachment ID can arrive before its type. Keep the gallery frame
+// until every tile is known to be nonvisual or unavailable.
+.message-attachments:not(:has(> media-display:is(.media-visual, .media-awaiting-type))) {
   display: flex;
   flex-direction: column;
   width: min(100%, 22rem);
   height: auto;
 }
-.message-attachments:not(:has(> media-display.media-visual)) > media-display {
+.message-attachments:not(:has(> media-display:is(.media-visual, .media-awaiting-type))) > media-display {
   height: auto;
   min-height: 3rem;
   flex: 0 0 auto;
 }
-.message-attachments:not(:has(> media-display.media-visual)) > media-display.media-document { min-height: 4rem; }
-.message-attachments:not(:has(> media-display.media-visual)) > media-display.media-audio { min-height: calc(3rem + 2px); }
+.message-attachments:not(:has(> media-display:is(.media-visual, .media-awaiting-type))) > media-display.media-document { min-height: 4rem; }
+.message-attachments:not(:has(> media-display:is(.media-visual, .media-awaiting-type))) > media-display.media-audio { min-height: calc(3rem + 2px); }
 .forward-dialog { width: min(32rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 2rem); display: flex; flex-direction: column; overflow: hidden; }
 .forward-dialog > hlm-dialog-header, .forward-dialog > hlm-dialog-footer { flex-shrink: 0; }
 .forward-dialog > forward-destination-picker { flex: none; min-height: 0; }
@@ -48,8 +49,8 @@
   --spoiler-emblem-size: 1.5rem;
   --spoiler-hint-display: none;
 }
-.compact-preview-attachments.message-attachments[data-count='1']:has(> .media-visual) { width: min(100%, 14rem); }
-.compact-preview-attachments.message-attachments:not(:has(> .media-visual)) { height: auto; }
+.compact-preview-attachments.message-attachments[data-count='1']:has(> :is(.media-visual, .media-awaiting-type)) { width: min(100%, 14rem); }
+.compact-preview-attachments.message-attachments:not(:has(> :is(.media-visual, .media-awaiting-type))) { height: auto; }
 
 .message-reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin: .25rem 0 0 calc(var(--pfp-size) + .75rem); }
 .reaction-add-button { border-radius: 999px; color: var(--muted-foreground); }

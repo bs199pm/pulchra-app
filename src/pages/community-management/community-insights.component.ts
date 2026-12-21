@@ -10,7 +10,7 @@ import {reportError} from '@core/services/report-error';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {ChannelName} from '@shared/components/channel-name/channel-name.component';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
-import {InsightsChartComponent} from './insights-chart.component';
+import {InsightsChartComponent, PlatformRingComponent} from './insights-chart.component';
 import {CommunityManagementContext} from './community-management-context';
 
 type Insights = Awaited<ReturnType<ReturnType<typeof import('@core/runtime/central-host.mjs').centralHost>['insights']['read']>>;
@@ -70,7 +70,7 @@ export function storageTrend(
 
 @Component({
   selector: 'app-community-insights',
-  imports: [DecimalPipe, HlmSelectImports, HlmButtonImports, HlmTooltipImports, ChannelName, Skeleton, InsightsChartComponent],
+  imports: [DecimalPipe, HlmSelectImports, HlmButtonImports, HlmTooltipImports, ChannelName, Skeleton, InsightsChartComponent, PlatformRingComponent],
   templateUrl: './community-insights.component.html',
   styleUrls: ['./management-section.css', './community-insights.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -132,14 +132,8 @@ export class CommunityInsightsComponent {
     const total=data.active_members;
     const slices=platformLabels.map(([key,label,color])=>({label,color,count:counts[key]??0}))
       .filter(row=>row.count>0).sort((a,b)=>b.count-a.count);
-    let cumulative=0;
-    const stops=slices.map(({color,count})=>{
-      const start=cumulative;
-      cumulative+=count;
-      return `${color} ${100*start/total}% ${100*cumulative/total}%`;
-    });
-    if (cumulative!==total) return null;
-    return {slices,total,gradient:`conic-gradient(${stops.join(',')})`};
+    if (slices.reduce((sum,slice)=>sum+slice.count,0)!==total) return null;
+    return {slices,total};
   });
   protected readonly channels=computed(()=>this.data()?.channels.slice(0,5).map(row=>({...row,
     catalogID:this.boards.boardChannels().find(channel=>channel.channelID.replace(/^channel05_/,'')===row.channel_id)?.channelID,

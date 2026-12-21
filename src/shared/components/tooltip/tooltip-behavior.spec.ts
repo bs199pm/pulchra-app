@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import {Component} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {HlmTooltip} from '@spartan-ng/helm/tooltip';
+import {vi} from 'vitest';
 
 @Component({
   imports: [HlmTooltip],
@@ -129,6 +130,27 @@ describe('shared tooltip content hover', () => {
     await fixture.whenStable();
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('only watches scroll while a tooltip is pending or open', async () => {
+    const added = vi.spyOn(window, 'addEventListener');
+    const removed = vi.spyOn(window, 'removeEventListener');
+    try {
+      const fixture = TestBed.createComponent(TooltipHost);
+      fixture.componentInstance.showDelay = 500;
+      await fixture.whenStable();
+      const trigger: HTMLButtonElement = fixture.nativeElement.querySelector('button');
+      const listeners = () => added.mock.calls.filter(([name, , options]) =>
+        name === 'scroll' && typeof options === 'object' && options?.capture);
+      expect(listeners()).toHaveLength(0);
+      trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+      expect(listeners()).toHaveLength(1);
+      window.dispatchEvent(new Event('scroll'));
+      expect(removed.mock.calls.some(([name, fn]) => name === 'scroll' && fn === listeners()[0][1])).toBe(true);
+    } finally {
+      added.mockRestore();
+      removed.mockRestore();
+    }
   });
 
   it('keeps restored focus without showing a tooltip for programmatic, mouse or touch focus', async () => {

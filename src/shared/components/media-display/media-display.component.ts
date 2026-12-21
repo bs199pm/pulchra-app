@@ -41,6 +41,7 @@ const mountedIcons = new WeakMap<MessageBoardService, Map<string, MountedIcon>>(
     '[class.media-natural-size]': 'naturalSize()',
     '[class.media-nonvisual]': 'nonVisual()',
     '[class.media-visual]': 'visual()',
+    '[class.media-awaiting-type]': "presentationKind() === null && view().state !== 'unavailable'",
     '[class.media-document]': "presentationKind() === 'download'",
     '[class.media-audio]': "presentationKind() === 'audio'",
     '[class.media-awaiting-size]': 'naturalSize() && !imageReady()',

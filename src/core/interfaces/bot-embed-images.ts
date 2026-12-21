@@ -58,6 +58,10 @@ export function createEmbedImages(
         if (node.image) {
           const image = element(node) as HTMLImageElement;
           if (!image) return;
+          // Attachment dimensions are unavailable until the image decodes.
+          // Preserve explicitly sized images and compact icons/avatars.
+          image.toggleAttribute('data-embed-image-frame', 'attachment_id' in node.image &&
+            !node.styles['height'] && !node.attributes?.['height']);
           retained.add(image);
           const asset='asset' in node.image ? node.image.asset : undefined;
           const id='attachment_id' in node.image ? node.image.attachment_id : JSON.stringify(asset);

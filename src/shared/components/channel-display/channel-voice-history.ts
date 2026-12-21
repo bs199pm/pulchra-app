@@ -75,8 +75,17 @@ export function channelVoiceHistory(selectedChannelID: () => string | null) {
       }
     } catch (error) {if (!controller.signal.aborted) reportError(error,'channel.voice-history.older');}
     finally {if (!controller.signal.aborted) loading = false;}
-  }, timeline<T extends {createdAtMs?: number}>(posts: readonly T[], pins: readonly VoiceEvent[] = []): readonly (T | VoiceEvent)[] {
-    const entries = [...events(),...pins];
+  }, timeline<T extends {createdAtMs?: number}>(posts: readonly T[], pins: readonly VoiceEvent[] = [], hasOlderMessages = false): readonly (T | VoiceEvent)[] {
+    // Voice history pages independently. Anchoring on a call before the loaded
+    // message range would insert the next message page below the reader.
+    let calls = events();
+    if (hasOlderMessages && calls.length) {
+      let oldest = Infinity;
+      for (const post of posts) oldest = Math.min(oldest, post.createdAtMs ?? Infinity);
+      for (const pin of pins) oldest = Math.min(oldest, pin.createdAtMs ?? Infinity);
+      calls = calls.filter(event => (event.createdAtMs ?? 0) >= oldest);
+    }
+    const entries = [...calls,...pins];
     if (!entries.length) return posts;
     return [...posts,...entries].sort((a,b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0));
   }};

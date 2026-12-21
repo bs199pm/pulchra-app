@@ -60,6 +60,7 @@ select:focus-visible, [data-control="channel-select"]:focus-visible, [data-contr
 [data-embed-avatar] {display:inline-block;width:32px;height:32px;vertical-align:middle;}
 formatted-message,member-name {display:block;}
 img { max-width:100%; max-height:480px; object-fit:contain; }
+:where(img[data-embed-image-frame]) { width:min(100%,420px); aspect-ratio:16/9; }
 canvas { display:block; max-width:100%; height:auto; max-height:480px; object-fit:contain; }
 svg { display:block; max-width:100%; max-height:480px; overflow:hidden; }
     :host { display:block; box-sizing:border-box; width:100%;
