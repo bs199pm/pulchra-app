@@ -15,6 +15,8 @@ export interface PostDraftMedia {
   name: string;
   type: string;
   blob: Blob;
+  /** A browser preview is already owned by the composer. Never persisted. */
+  hasPreview?: boolean;
 }
 
 export interface PostDraft {
@@ -107,7 +109,7 @@ export class PostDraftService {
     return {id: stored.id, createdAt: stored.createdAt};
   }
 
-  async save(draft: PostDraft, mediaReady?: (id: string, asset: MediaAsset) => void,
+  async save(draft: PostDraft, mediaReady?: (id: string, asset?: MediaAsset) => void,
     mediaProgress?: (id: string, label: string) => void, mediaFailed?: (id: string, error: unknown) => void): Promise<void> {
     return this.enqueue(async (session) => {
       const attachments: StoredDraft['media'][number][] = [];
@@ -146,7 +148,7 @@ export class PostDraftService {
   }
 
   private async prepareItem(session: string, draftId: string, item: PostDraftMedia, getScope: () => Promise<string>,
-    mediaReady?: (id: string, asset: MediaAsset) => void,
+    mediaReady?: (id: string, asset?: MediaAsset) => void,
     mediaProgress?: (id: string, label: string) => void): Promise<string> {
     let mediaID = this.uploaded.get(item.blob);
     if (mediaID === undefined) {
@@ -171,12 +173,17 @@ export class PostDraftService {
       const manifest = new Uint8Array(await crypto.subtle.digest('SHA-256', await bytes.arrayBuffer()));
       const uploadId = await postRequestId('draft-file', draftId, item.id, file.name, file.type, Array.from(manifest));
       this.requireSession(session);
-      mediaID = await this.media.uploadCentralFile(scopeId, file, uploadId, mediaProgress ? percent => mediaProgress(item.id, percent === 100 ? 'Finishing draft…' : percent + '% saved to draft') : undefined, false);
+      mediaID = await this.media.uploadCentralFile(scopeId, file, uploadId, (percent, phase) => {
+        const label = phase === 'waiting' ? 'Queued' : phase === 'processing' ? 'Processing image'
+          : percent === 100 ? 'Loading preview' : 'Saving ' + percent + '%';
+        mediaProgress?.(item.id, label);
+      }, false);
       this.requireSession(session);
       this.uploaded.set(item.blob, mediaID);
     }
     if (mediaReady) {
-      const asset = await this.media.APILoadMediaAssetByID(mediaID);
+      // Reading a staged file back decrypts and transfers the entire normalized image.
+      const asset = item.hasPreview ? undefined : await this.media.APILoadMediaAssetByID(mediaID);
       this.requireSession(session);
       mediaReady(item.id, asset);
     }

@@ -1,21 +1,21 @@
 import {DecimalPipe} from '@angular/common';
-import {Component, computed, inject, DestroyRef, input, output, signal, WritableSignal} from '@angular/core';
+import {Component, computed, effect, inject, DestroyRef, input, output, signal, WritableSignal} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmSliderImports} from '@spartan-ng/helm/slider';
 import {HlmSwitchImports} from '@spartan-ng/helm/switch';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2} from '@ng-icons/lucide';
+import {lucideGauge, lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2} from '@ng-icons/lucide';
 import {MAX_MEDIA_FILE_SIZE_BYTES} from '@core/services/media.service';
-import {AUDIO_BITRATE, encodePostVideo, hasPostVideoAudio, videoSettings, VideoTooLarge} from '@core/services/posts/post-video';
+import {AUDIO_BITRATE, encodePostVideo, estimateVideoEdit, VideoMeasurement, hasPostVideoAudio, videoSettings, VideoEdit, VideoTooLarge} from '@core/services/posts/post-video';
 
 type TrimSide = 'start' | 'end';
 
 @Component({
   selector: 'post-video-editor',
   imports: [DecimalPipe, HlmButtonImports, HlmDialogImports, HlmSliderImports, HlmSwitchImports, HlmTooltipImports, NgIcon],
-  providers: [provideIcons({lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2})],
+  providers: [provideIcons({lucideGauge, lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2})],
   template: `
     <hlm-dialog state="open" (stateChanged)="$event === 'closed' && cancelled.emit()">
       <hlm-dialog-content *hlmDialogPortal class="video-editor">
@@ -24,8 +24,9 @@ type TrimSide = 'start' | 'end';
         </hlm-dialog-header>
         <div class="preview">
           <button type="button" [hidden]="!!previewError()" [attr.aria-label]="playing() ? 'Pause video' : 'Play video'"
-            [disabled]="!valid() || progress() !== null" (click)="togglePlayback(preview)">
-            <video #preview [src]="url" [muted]="removeAudio()" playsinline preload="auto"
+            [disabled]="!valid() || locked()" (click)="togglePlayback(preview)">
+            <video #preview [src]="url" [muted]="removeAudio()" [defaultPlaybackRate]="speed()"
+              [playbackRate]="speed()" [preservesPitch]="false" playsinline preload="auto"
               (loadedmetadata)="loaded(preview, strip)" (error)="previewError.set('This video cannot be previewed on this device.')"
               (play)="trackPlayback(preview)" (pause)="trackPlayback(preview)"></video>
           </button>
@@ -41,7 +42,7 @@ type TrimSide = 'start' | 'end';
               <div class="selection" [style.left.%]="100 * start() / duration()"
                 [style.right.%]="100 * (duration() - end()) / duration()">
                 @for (side of sides; track side) {
-                  <button type="button" role="slider" [class]="'trim-' + side" [disabled]="progress() !== null"
+                  <button type="button" role="slider" [class]="'trim-' + side" [disabled]="locked()"
                     [class.dragging]="dragging?.side === side"
                     [attr.aria-label]="'Trim ' + side" [attr.aria-valuetext]="time(this[side]())"
                     [attr.aria-valuenow]="this[side]()" [attr.aria-valuemin]="side === 'start' ? 0 : start() + minimum()"
@@ -60,38 +61,44 @@ type TrimSide = 'start' | 'end';
             @if (activeTool() === 'Resolution') {
               <span>{{ settings().width }} × {{ settings().height }}</span>
               <hlm-slider aria-label="Resolution" [min]="minEdge()" [max]="maxEdge()" [step]="2" [value]="[edge()]"
-                [disabled]="progress() !== null || minEdge() === maxEdge()" (valueChange)="setSlider(edge, $event)" />
+                [disabled]="locked() || minEdge() === maxEdge()" (valueChange)="setSlider(edge, $event)" />
             } @else if (activeTool() === 'Quality') {
               <span>{{ settings().bitrate / 1000000 | number:'1.2-2' }} Mbps</span>
               <hlm-slider aria-label="Quality" [min]="0" [max]="100" [step]="1" [value]="[quality()]"
-                [disabled]="progress() !== null" (valueChange)="setSlider(quality, $event)" />
+                [disabled]="locked()" (valueChange)="setSlider(quality, $event)" />
+            } @else if (activeTool() === 'Speed') {
+              <span class="tabular-nums">{{ speed() }}&times; <span class="text-muted-foreground">&middot; {{ time(outputDuration()) }}</span></span>
+              <hlm-slider aria-label="Playback speed" [min]="0.5" [max]="4" [step]="0.25" [value]="[speed()]"
+                [disabled]="locked()" (valueChange)="setSlider(speed, $event)" />
             } @else if (hasAudio()) {
               <div class="flex items-center gap-2">
                 <span class="me-auto">{{ audioBitrate() / 1000 }} kbps</span>
                 <label for="remove-video-audio">Remove audio</label>
                 <hlm-switch inputId="remove-video-audio" aria-label="Remove audio" [checked]="removeAudio()"
-                  [disabled]="progress() !== null" (checkedChange)="removeAudio.set($event); error.set('')" />
+                  [disabled]="locked()" (checkedChange)="removeAudio.set($event); error.set('')" />
               </div>
               <hlm-slider aria-label="Audio bitrate in kbps" [min]="32" [max]="128" [step]="16" [value]="[audioKbps()]"
-                [disabled]="removeAudio() || progress() !== null" (valueChange)="setSlider(audioKbps, $event)" />
+                [disabled]="removeAudio() || locked()" (valueChange)="setSlider(audioKbps, $event)" />
             } @else {
               <span class="text-muted-foreground">This video has no audio track.</span>
             }
             @if (activeTool() !== 'Audio' || hasAudio()) {
               <button hlmBtn type="button" variant="ghost" size="icon-xs" class="reset-tool"
                 [attr.aria-label]="'Reset ' + activeTool()" [hlmTooltip]="'Reset ' + activeTool()"
-                [disabled]="!edited()[activeTool()] || progress() !== null" (click)="resetTool()">
+                [disabled]="!edited()[activeTool()] || locked()" (click)="resetTool()">
                 <ng-icon name="lucideRotateCcw" aria-hidden="true" />
               </button>
             }
           </div>
         }
         @if (error()) { <p role="alert">{{ error() }}</p> }
+        @else if (tooLarge()) { <p role="alert">Over 100 MB. Shorten the clip or lower the resolution.</p> }
+        @else if (atRisk()) { <p role="alert">Likely to exceed 100 MB. Adjust the edits to restart compression.</p> }
         <div class="video-tools -my-2" role="group" aria-label="Video editing tools">
           @for (tool of tools; track tool.name) {
             <button hlmBtn type="button" variant="ghost" class="h-11 flex-col gap-0.5 px-1 text-xs"
               [attr.aria-label]="edited()[tool.name] ? tool.name + ', edited' : null"
-              [attr.aria-pressed]="activeTool() === tool.name" [disabled]="!duration() || progress() !== null"
+              [attr.aria-pressed]="activeTool() === tool.name" [disabled]="!duration() || locked()"
               (click)="activeTool.set(tool.name)">
               <span class="relative flex" aria-hidden="true">
                 <ng-icon [name]="tool.icon" class="text-xl" />
@@ -103,9 +110,11 @@ type TrimSide = 'start' | 'end';
         </div>
         <hlm-dialog-footer class="flex-row flex-wrap items-center justify-end">
           @if (valid()) {
-            <output class="estimate" aria-label="Estimated size">
-              {{ estimate().value | number:estimate().digits }} {{ estimate().unit }}
-              @if (bytes() > limit) {
+            <output class="estimate" [attr.aria-label]="prepared() ? 'File size' : tooLarge() ? 'Over limit' : 'Estimated size'"
+              [attr.data-bytes]="prepared()?.size" [attr.data-status]="sizeStatus()">
+              @if (tooLarge()) { &gt; 100 MB }
+              @else { {{ estimate().value | number:estimate().digits }} {{ estimate().unit }} }
+              @if (tooLarge() || bytes() > limit) {
                 <span role="img" tabindex="0" [aria-label]="limitWarning" [hlmTooltip]="limitWarning">
                   <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
                 </span>
@@ -113,8 +122,8 @@ type TrimSide = 'start' | 'end';
             </output>
           }
           <button hlmBtn type="button" variant="outline" (click)="cancelled.emit()">Cancel</button>
-          <button hlmBtn type="button" [disabled]="!valid() || progress() !== null" (click)="apply(preview)">
-            {{ progress() === null ? 'Apply edits' : 'Compressing · ' + progress() + '%' }}
+          <button hlmBtn type="button" [disabled]="!valid() || applying() || tooLarge()" (click)="apply(preview)">
+            {{ !applying() ? 'Apply edits' : 'Compressing · ' + progress() + '%' }}
           </button>
         </hlm-dialog-footer>
       </hlm-dialog-content>
@@ -135,7 +144,7 @@ type TrimSide = 'start' | 'end';
     .trim:not([hidden]), .setting {
       display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: 3.5rem; align-content: center; gap: .4rem;
     }
-    .video-tools { display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 26rem); justify-self: center; }
+    .video-tools { display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; justify-self: center; }
     .video-tools button { color: var(--muted-foreground); }
     .video-tools button[aria-pressed=true] { color: var(--foreground); }
     .edit-dot { position: absolute; top: 0; left: calc(100% + .15rem); width: .4rem; height: .4rem; border-radius: 50%; background: var(--primary); }
@@ -172,6 +181,7 @@ type TrimSide = 'start' | 'end';
       border-radius: 2px; pointer-events: none;
     }
     .estimate { display: inline-flex; align-items: center; gap: .35rem; margin-right: auto; font-variant-numeric: tabular-nums; }
+    .estimate[data-status]::before { content: attr(data-status); color: var(--muted-foreground); font-weight: 400; }
     .estimate span { display: flex; color: var(--warning); cursor: help; font-size: 1rem; }
     [role=alert] { color: var(--destructive); }
   `,
@@ -187,6 +197,7 @@ export class PostVideoEditor {
     {name: 'Resolution', icon: 'lucideScaling'},
     {name: 'Quality', icon: 'lucideGem'},
     {name: 'Audio', icon: 'lucideVolume2'},
+    {name: 'Speed', icon: 'lucideGauge'},
   ] as const;
   readonly activeTool = signal<typeof this.tools[number]['name']>('Trim');
   readonly duration = signal(0);
@@ -200,12 +211,22 @@ export class PostVideoEditor {
   dragging: {side: TrimSide; x: number; time: number; pointer: number} | null = null;
   readonly edge = signal(1920);
   readonly quality = signal(50);
+  readonly speed = signal(1);
+  readonly outputDuration = computed(() => (this.end() - this.start()) / this.speed());
   private readonly compression = computed(() => 100 - this.quality());
   readonly hasAudio = signal(true);
   readonly removeAudio = signal(false);
   readonly audioKbps = signal(AUDIO_BITRATE / 1000);
   readonly audioBitrate = computed(() => this.hasAudio() && !this.removeAudio() ? this.audioKbps() * 1000 : 0);
-  readonly progress = signal<number | null>(null);
+  readonly progress = signal(0);
+  readonly applying = signal(false);
+  readonly prepared = signal<File | null>(null);
+  readonly tooLarge = signal(false);
+  private readonly previous = signal<VideoMeasurement | null>(null);
+  private readonly projected = signal<number | null>(null);
+  readonly atRisk = computed(() => (this.projected() ?? 0) > this.limit && !this.prepared());
+  readonly locked = computed(() => this.applying() && !this.atRisk());
+  private job?: AbortController;
   readonly previewError = signal('');
   readonly error = signal('');
   private readonly dimensions = signal({width: 0, height: 0});
@@ -222,22 +243,55 @@ export class PostVideoEditor {
     Trim: this.start() !== 0 || this.end() !== this.duration(),
     Resolution: !!this.duration() && this.edge() !== this.maxEdge(),
     Quality: this.quality() !== 50,
+    Speed: this.speed() !== 1,
     Audio: this.hasAudio() && this.audioBitrate() !== AUDIO_BITRATE,
   }));
   readonly settings = computed(() => {
     const {width, height} = this.dimensions();
     return videoSettings(width, height, this.edge(), this.compression());
   });
-  // Reserve room for audio and estimated container overhead. Only the encoded bytes gate saving.
-  readonly bytes = computed(() => (this.end() - this.start()) * (this.settings().bitrate + this.audioBitrate()) / 8 * 1.02);
+  private readonly edit = computed<VideoEdit>(() => ({
+    start: this.start(), end: this.end(), longEdge: this.edge(), compression: this.compression(),
+    audioBitrate: this.audioBitrate(), speed: this.speed(),
+  }));
+  // WebCodecs can substantially overshoot its bitrate target. Only a finished file has a known size.
+  private readonly initialEstimate = computed(() => {
+    const previous = this.previous();
+    return previous && estimateVideoEdit(this.edit(), this.settings().bitrate, previous);
+  });
+  readonly bytes = computed(() => this.prepared()?.size ?? this.projected() ?? this.initialEstimate()
+    ?? this.outputDuration() * (this.settings().bitrate + this.audioBitrate()) / 8 * 1.02);
+  readonly sizeStatus = computed(() => {
+    if (this.prepared() || this.tooLarge()) return null;
+    const label = this.projected() === null && this.initialEstimate() === null ? 'Target' : 'Est.';
+    return this.progress() && !this.applying() ? this.progress() + '% · ' + label : label;
+  });
   readonly estimate = computed(() => {
     const bytes = this.bytes();
     if (bytes >= 1024 ** 3) return {value: bytes / 1024 ** 3, digits: '1.2-2', unit: 'GB'};
-    if (bytes >= 1024 ** 2) return {value: bytes / 1024 ** 2, digits: '1.1-1', unit: 'MB'};
+    if (bytes >= 1024 ** 2) {
+      const digits = bytes < 5 * 1024 ** 2 && this.initialEstimate() !== null ? '1.2-2' : '1.1-1';
+      return {value: bytes / 1024 ** 2, digits, unit: 'MB'};
+    }
     return {value: bytes / 1024, digits: '1.1-1', unit: 'KB'};
   });
 
   constructor() {
+    effect(onCleanup => {
+      const edit = this.edit();
+      if (!this.valid() || this.previewError()) return;
+      const timer = setTimeout(() => this.prepare(edit), 180);
+      onCleanup(() => {
+        clearTimeout(timer);
+        this.job?.abort();
+        this.job = undefined;
+        this.prepared.set(null);
+        this.projected.set(null);
+        this.tooLarge.set(false);
+        this.progress.set(0);
+        this.applying.set(false);
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       cancelAnimationFrame(this.frame);
       this.controller.abort();
@@ -260,6 +314,7 @@ export class PostVideoEditor {
     switch (this.activeTool()) {
       case 'Resolution': this.edge.set(this.maxEdge()); break;
       case 'Quality': this.quality.set(50); break;
+      case 'Speed': this.speed.set(1); break;
       case 'Audio':
         this.removeAudio.set(false);
         this.audioKbps.set(AUDIO_BITRATE / 1000);
@@ -317,7 +372,7 @@ export class PostVideoEditor {
   }
 
   beginDrag(event: PointerEvent, side: TrimSide, video: HTMLVideoElement): void {
-    if (event.button !== 0 || this.dragging || this.progress() !== null) return;
+    if (event.button !== 0 || this.dragging || this.locked()) return;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     this.dragging = {side, x:event.clientX, time:this[side](), pointer:event.pointerId};
     this.seek(video, this[side]());
@@ -325,7 +380,7 @@ export class PostVideoEditor {
 
   drag(event: PointerEvent, strip: HTMLCanvasElement, video: HTMLVideoElement): void {
     const drag = this.dragging;
-    if (!drag || drag.pointer !== event.pointerId || this.progress() !== null) return;
+    if (!drag || drag.pointer !== event.pointerId || this.locked()) return;
     this.setEdge(drag.side, drag.time + (event.clientX - drag.x) / strip.getBoundingClientRect().width * this.duration(), video);
   }
 
@@ -390,24 +445,46 @@ export class PostVideoEditor {
     update();
   }
 
-  async apply(video: HTMLVideoElement): Promise<void> {
-    if (!this.valid() || this.progress() !== null) return;
+  apply(video: HTMLVideoElement): void {
+    if (!this.valid() || this.applying() || this.tooLarge()) return;
     video.pause();
+    const file = this.prepared();
+    if (file) {
+      this.applied.emit(file);
+      return;
+    }
+    this.applying.set(true);
+    void this.prepare(this.edit());
+  }
+
+  private async prepare(edit: VideoEdit): Promise<void> {
+    if (this.job || this.tooLarge() || this.prepared()) return;
     this.error.set('');
-    this.progress.set(0);
-    const signal = this.controller.signal;
+    this.job = new AbortController();
+    const {signal} = this.job;
+    const initial = this.initialEstimate();
     try {
-      const file = await encodePostVideo(this.file(), this.limit, {
-        start: this.start(), end: this.end(), longEdge: this.edge(), compression: this.compression(),
-        audioBitrate: this.audioBitrate(),
-      }, percent => this.progress.set(percent), signal);
-      if (!signal.aborted) this.applied.emit(file);
+      const file = await encodePostVideo(this.file(), this.limit, edit, (percent, estimate) => {
+        if (signal.aborted) return;
+        this.progress.set(percent);
+        if (estimate === undefined) return;
+        // A full measurement of these frames is more reliable than the first
+        // few chunks. Give the current pass more weight as it progresses.
+        const weight = percent / 100;
+        this.projected.set(initial === null ? estimate : initial + weight * (estimate - initial));
+      }, signal);
+      if (signal.aborted || edit !== this.edit()) return;
+      this.previous.set({edit, bitrate: this.settings().bitrate, bytes: file.size});
+      this.prepared.set(file);
+      if (this.applying()) this.applied.emit(file);
     } catch (error) {
-      if (!signal.aborted) this.error.set(error instanceof VideoTooLarge
-        ? 'Still over 100 MB. Shorten the clip or lower the quality.'
-        : 'Could not encode this video. Try a lower resolution or another file.');
-    } finally {
-      this.progress.set(null);
+      if (signal.aborted) return;
+      this.job = undefined;
+      this.applying.set(false);
+      this.progress.set(0);
+      this.projected.set(null);
+      if (error instanceof VideoTooLarge) this.tooLarge.set(true);
+      else this.error.set('Could not encode this video. Try a lower resolution or another file.');
     }
   }
 }

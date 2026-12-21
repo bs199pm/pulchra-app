@@ -433,7 +433,10 @@
           >
             @for (item of composerFiles(); track item.id; let index = $index) {
               <figure cdkDrag [cdkDragData]="item">
-                @if (item.processing) {
+                @if (item.processing && item.previewUrl && item.file.type.startsWith('image/')) {
+                  <img [src]="item.previewUrl" decoding="async" [alt]="'Selected media ' + (index + 1)" />
+                  <div class="composer-media-status photo-progress" role="status"><hlm-spinner />{{ item.progressLabel || 'Queued' }}</div>
+                } @else if (item.processing) {
                   <div class="composer-media-status" role="status"><hlm-spinner />{{ item.progressLabel || 'Queued' }}</div>
                 } @else if (item.file.type.startsWith('video/') && (!item.failed || item.tooLarge)) {
                   <button type="button" class="composer-video" [disabled]="editingLocked()"

@@ -115,7 +115,7 @@ export class CommunityMembersComponent {
     {id: 'member', accessorKey: 'display_name', header: 'Member', cell: () => this.memberCell()},
     {id: 'membership', accessorKey: 'state', header: 'Status', cell: () => this.membershipCell()},
     {id: 'roles', accessorKey: 'assignments', header: 'Roles', cell: () => this.rolesCell()},
-    {id: 'lastActive', accessorFn: member => member.lastActiveAtMs, enableSorting: true, header: 'Last active', cell: () => this.lastActiveCell()},
+    {id: 'lastActive', accessorFn: member => member.lastActiveAtMs, enableSorting: true, header: 'Last action', cell: () => this.lastActiveCell()},
     {id: 'joined', accessorFn: member => member.joinedAtMs, enableSorting: true, header: 'Community joined', cell: () => this.joinedCell()},
     {id: 'details', enableSorting: false, header: 'Details', cell: () => this.detailsCell()},
   ];

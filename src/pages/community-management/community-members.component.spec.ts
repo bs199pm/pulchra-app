@@ -696,10 +696,11 @@ describe('Community member management', () => {
     const facts=()=>document.querySelector('.member-facts')!.textContent!;
     const lastActive=()=>root.querySelectorAll('tbody tr')[0].querySelectorAll('td')[3];
     expect(root.querySelector('[title="Managed bot role"]')?.textContent?.trim()).toBe('Ada');
-    expect(root.querySelectorAll('th')[3].textContent).toContain('Last active');
+    expect(root.querySelectorAll('th')[3].textContent).toContain('Last action');
     expect(lastActive().textContent).toContain('2023');
     expect(lastActive().querySelector('time')?.getAttribute('datetime')).toMatch(/^2023-11-14T/);
     expect(root.querySelectorAll('tbody tr')[1].querySelectorAll('td')[3].textContent).toContain('Unknown');
+    expect(facts()).toContain('Last community action');
     expect(facts()).toContain('away');expect(facts()).toContain('2023');
     realtime.set([{...row,presence:'offline'}]);await f.whenStable();
     expect(facts()).toContain('Offline or hidden');expect(facts()).toContain('2023');
@@ -735,7 +736,7 @@ describe('Community member management', () => {
     expect(f.nativeElement.textContent).not.toContain('Ada');
   });
 
-  it.each(['Community joined', 'Last active'])('sorts the complete directory by %s before pagination, with unknowns last', async (heading) => {
+  it.each(['Community joined', 'Last action'])('sorts the complete directory by %s before pagination, with unknowns last', async (heading) => {
     const rows = Array.from({length: 52}, (_, index) => ({...page().rows[0],
       id: (index + 1).toString(16).padStart(64, '0'), display_name: `Member ${index}`,
       joinedAtMs: index===0?null:index*60_000,lastActiveAtMs:index===0?null:index*60_000,

@@ -188,12 +188,22 @@ async function* notificationScopes(host,options) {
     after=page.next;
   }while(true);
 }
+// A notification cursor tracks delivery, not when the message was sent.
+// Expire delayed popups without changing channel read positions.
+const LIVE_NOTIFICATION_MS = 30_000;
+function liveNotification(scope, acceptedAtMs) {
+  const now=Date.now();
+  return Number.isSafeInteger(acceptedAtMs) && acceptedAtMs>=scope.liveSince
+    && Math.abs(now-acceptedAtMs)<=LIVE_NOTIFICATION_MS;
+}
 // The SDK supplies an initial catch-up and coalesces changes during delivery.
 export async function observeNotifications(host,signal){
   const options={signal};
+  const started=Date.now();
   let scopes=new Map();
   try{
     for await(const changed of host.notification.scopeChanges(options)){
+      const observed=Date.now();
       const requested=new Set(changed);
       let needsCatalog=changed===null || changed.some(id=>!scopes.has(id));
       let recoveryDelay=500;
@@ -202,6 +212,9 @@ export async function observeNotifications(host,signal){
           if(needsCatalog){
             const catalog=new Map();
             for await(const scope of notificationScopes(host,options)){
+              // Newly joined communities can expose years of unread history.
+              // A new DM may be discovered by its first incoming message.
+              scope.liveSince=scopes.get(scope.id)?.liveSince ?? (scope.direct ? started : observed);
               catalog.set(scope.id,scope);
               if(changed===null || !scopes.has(scope.id))requested.add(scope.id);
             }
@@ -262,7 +275,7 @@ async function deliverScopeNotifications(host,scope,view,options){
     for(const item of page.items){
       // Recheck the current visible object before presenting a cached notification preview.
       const {message}=await host.message.get(scopeId,item.id,options);
-      if(!message)continue;
+      if(!message || !liveNotification(scope,message.acceptedAtMs))continue;
       let profile;
       if(!message.anonymous && message.authorIdentity){
         try{
@@ -272,7 +285,7 @@ async function deliverScopeNotifications(host,scope,view,options){
       }
       const embed=!message.anonymous && message.text.startsWith('{"format":"pulchra.bot-form.v1",');
       const preview=embed?'Embed message':item.body==null?'New message':Array.from(message.text).slice(0,160).join('');
-      messages.push({item,profile,anonymous:message.anonymous,preview});
+      messages.push({item,profile,anonymous:message.anonymous,preview,acceptedAtMs:message.acceptedAtMs});
     }
   }
   const session=await host.account.session(options);
@@ -281,7 +294,8 @@ async function deliverScopeNotifications(host,scope,view,options){
   await host.notification.ack({scopeId,through:Number(page.nextAfter)},options);
   options.signal.throwIfAborted();
   if(!view.isCurrent())return;
-  for(const {item,preview,anonymous,profile} of messages){
+  for(const {item,preview,anonymous,profile,acceptedAtMs} of messages){
+    if(!liveNotification(scope,acceptedAtMs))continue;
     const id=crypto.randomUUID(),data={displayName:anonymous?'Anonymous':profile?.displayName||profile?.username||item.title,channelName:scope.name,direct:scope.direct,anonymous,preview};
     targets.set(id,{direct:scope.direct,channelID:scopeId,messageID:item.id,community:scope.community,icon:scope.icon,avatar:profile?.appearance?.profilePicture?.imageMediaID});
     if(targets.size>128)targets.delete(targets.keys().next().value);

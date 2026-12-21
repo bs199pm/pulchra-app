@@ -52,6 +52,50 @@ describe('Account-scoped profile uploads', () => {
     expect(upload.mock.calls[0][1]).toBe(compressed);
   });
 
+  it('retries a busy local photo piece with the same stage ID and bytes', async () => {
+    setup();
+    TestBed.overrideProvider(ProtocolMediaTransferService, {useValue:{}});
+    const media = TestBed.runInInjectionContext(() => new MediaService());
+    const requestId='a'.repeat(32), scopeId='scope_'+'a'.repeat(52), fileId='blob_'+'a'.repeat(52);
+    const stage={requestId,receivedPieces:0,totalPieces:1,cancelled:false,finished:false};
+    const pieces:string[]=[];
+    vi.stubGlobal('fetch',vi.fn(async (url:URL,init:RequestInit)=>{
+      if(url.pathname==='/v1/files/staging')return Response.json(stage);
+      if(url.pathname==='/v1/files/staging/'+requestId+'/pieces'){
+        pieces.push(String(init.body));
+        return pieces.length===1 ? new Response(null,{status:503}) : Response.json({...stage,receivedPieces:1});
+      }
+      if(url.pathname==='/v1/files/staging/'+requestId+'/finish')return Response.json({
+        scopeId,fileId,ciphertextBytes:42,ciphertextHash:'hash',status:'prepared',availableRemotely:false,
+      });
+      throw Error('Unexpected media request');
+    }));
+    const bytes=new TextEncoder().encode('photo');
+    const file=Object.assign(new File([bytes],'photo.jpg',{type:'image/jpeg'}),{
+      slice:()=>({arrayBuffer:async()=>bytes.buffer}),
+    });
+    await expect(media.uploadCentralFile(scopeId,file,requestId,undefined,false)).resolves.toBe(fileId);
+    expect(pieces.map(piece=>JSON.parse(piece))).toEqual(Array(2).fill({index:0,contentBase64:btoa('photo')}));
+  });
+
+  it('does not read photos back from the Host when the composer already has previews', async () => {
+    const {api, upload} = setup();
+    const read = vi.fn();
+    Object.assign(TestBed.inject(MediaService), {APILoadMediaAssetByID: read});
+    upload.mockResolvedValue('saved');
+    const photo = {...draft().media[0], hasPreview:true};
+    const service = TestBed.inject(PostDraftService);
+    const ready = vi.fn();
+    await service.save({...draft(), media:[photo]}, ready);
+    await service.save({...draft(), media:[photo], description:'edited'}, ready);
+    expect(ready).toHaveBeenCalledWith(photo.id, undefined);
+    expect(upload).toHaveBeenCalledOnce();
+    expect(read).not.toHaveBeenCalled();
+    expect(api.put).toHaveBeenLastCalledWith('/users/me/preferences/post-draft', expect.objectContaining({
+      media:[{id:photo.id, name:photo.name, type:photo.type, mediaID:'saved'}],
+    }));
+  });
+
   it('prepares 20 photos concurrently and saves them in selection order', async () => {
     const {api, upload} = setup();
     const media = Array.from({length:20}, (_, i) => ({...draft().media[0], id:String(i), name:i+'.png'}));

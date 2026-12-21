@@ -736,7 +736,8 @@ export class ProfilePostsComponent {
       ...accepted.map((file) => ({
         id: crypto.randomUUID(),
         file,
-        previewUrl: '',
+        previewUrl: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/apng'].includes(file.type)
+          && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '',
         processing: true,
       })),
     ]);
@@ -1401,8 +1402,8 @@ export class ProfilePostsComponent {
     // Capture the edit while the composer owns it. Saving belongs to the
     // signed-in session and can finish after navigation destroys this view.
     const model = this.composerModel();
-    const media = this.composerFiles().map(({id, file}) => ({
-      id, name: file.name, type: file.type, blob: file,
+    const media = this.composerFiles().map(({id, file, previewUrl}) => ({
+      id, name: file.name, type: file.type, blob: file, hasPreview: !!previewUrl,
     }));
     const save = async () => {
       if (session !== this.api.sessionToken()) throw new Error('The draft account session changed.');
@@ -1418,7 +1419,7 @@ export class ProfilePostsComponent {
       await this.drafts.save(draft, (id, asset) => {
         if (session !== this.api.sessionToken()) return;
         this.composerFiles.update(items => items.map(item => item.id === id
-          ? {...item, previewUrl: protocolMediaUrl(asset.url), processing: false, failed: false} : item));
+          ? {...item, previewUrl: asset ? protocolMediaUrl(asset.url) : item.previewUrl, processing: false, failed: false} : item));
       }, (id, progressLabel) => {
         if (session !== this.api.sessionToken()) return;
         this.composerFiles.update(items => items.map(item => item.id === id && item.processing

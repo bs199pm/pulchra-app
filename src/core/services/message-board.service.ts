@@ -208,6 +208,20 @@ export class MessageBoardService {
     return admission?.id === channel.channelID && admission.scope === this.channelScope();
   }
 
+  canRestoreNsfwWarning(channel: BoardChannel): boolean {
+    const {disableAll, channelIDs} = this.warningPreferences.preferences();
+    return !!channel.nsfw && !disableAll && channelIDs.includes(channel.channelID);
+  }
+
+  async restoreNsfwWarning(channel: BoardChannel): Promise<boolean> {
+    if (!this.canRestoreNsfwWarning(channel)) return false;
+    // Keep the current visit open when the saved exception disappears.
+    if (this.selectedChannel()?.channelID === channel.channelID) {
+      this.nsfwAdmission.set({id: channel.channelID, scope: this.channelScope()});
+    }
+    return this.warningPreferences.update({channelID: channel.channelID, disableChannel: false});
+  }
+
   async confirmNsfwChannel(preferences?: {disableAll: boolean; disableChannel: boolean}): Promise<BoardChannel | null> {
     const channel = this.nsfwWarningChannel();
     if (!channel) return null;
@@ -753,7 +767,7 @@ export class MessageBoardService {
       return false;
     }
     this.pendingNsfwID.set(null);
-    if (!channel.nsfw) this.nsfwAdmission.set(null);
+    if (this.nsfwAdmission()?.id !== channel.channelID || !channel.nsfw) this.nsfwAdmission.set(null);
     if (this.selectedChannelID() === channel.channelID) return true;
     this.cancelPreload();
     const visits=this.channelVisits.get(channel.channelID)??0;

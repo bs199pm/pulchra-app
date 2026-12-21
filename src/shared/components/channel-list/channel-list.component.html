@@ -114,6 +114,13 @@
                   {{ notifications.isMuted(channel.channelID) ? 'Change channel mute' : 'Mute channel' }}
                   <ng-icon name="lucideChevronRight" class="ml-auto" aria-hidden="true" />
                 </button>
+                @if (channel.nsfw && boards.canRestoreNsfwWarning(channel)) {
+                  <button hlmDropdownMenuItem type="button" [disabled]="boards.warningPreferences.saving()"
+                    (triggered)="restoreWarning(channel)">
+                    <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
+                    Restore NSFW warning
+                  </button>
+                }
               </hlm-dropdown-menu>
             </ng-template>
             <ng-template #muteMenu>

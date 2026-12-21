@@ -149,7 +149,7 @@
           } @empty { @if (!member.managedBotRole) { <span class="hint">No role assignments</span> } }</div></dd>
           <dt>Community joined</dt><dd>@if (member.joinedAtMs; as joined) { {{ joined | date:'medium' }} } @else {Date unavailable}</dd>
           <dt>Presence</dt><dd>{{ presenceLabel(member) }}</dd>
-          <dt>Last community activity</dt><dd>@if (member.lastActiveAtMs; as observed) { {{ observed | date:'medium' }} } @else {Unknown or not shared}</dd></dl>
+          <dt>Last community action</dt><dd>@if (member.lastActiveAtMs; as observed) { {{ observed | date:'medium' }} } @else {Unknown or not shared}</dd></dl>
         @if (member.can_assign_roles && member.state === 'active') {
           @if (availableRoles().length) {
             <div class="grid gap-2">
@@ -233,7 +233,7 @@
 <ng-template #membershipCell let-cell><span class="badge member-status" [attr.data-member-status]="cell.row.original.state"><span class="status-dot" aria-hidden="true"></span>{{ cell.row.original.banned ? 'Banned' : memberStateFilterLabel(cell.row.original.state) }}</span></ng-template>
 <ng-template #lastActiveCell let-cell>
   @if (cell.row.original.lastActiveAtMs; as observed) {
-    <time [attr.datetime]="observed | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'" title="Latest visible community activity">{{ observed | date:'MMM d yyyy &middot; h:mm a' }}</time>
+    <time [attr.datetime]="observed | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'" title="Latest visible action in this community">{{ observed | date:'MMM d yyyy &middot; h:mm a' }}</time>
     <span class="date-elapsed">{{ elapsed(observed) }}</span>
   } @else { <span class="hint">Unknown</span> }
 </ng-template>

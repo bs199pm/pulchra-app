@@ -8,7 +8,7 @@ import {reportError} from '@core/services/report-error';
 import {formatCallDuration} from '@core/services/call-duration';
 import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, output, signal, untracked} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucidePhone, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare} from '@ng-icons/lucide';
+import {lucidePhone, lucideTriangleAlert, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
 import {HlmEmptyImports} from '@spartan-ng/helm/empty';
@@ -25,7 +25,7 @@ import {UserDisplay} from '@shared/components/user-display/user-display.componen
 @Component({
   selector: 'channel-list',
   imports: [DatePipe, CdkContextMenuTrigger, HlmDropdownMenuImports, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmEmptyImports, HlmSidebarImports, HlmTooltipImports, ChannelName, UserDisplay],
-  providers: [provideIcons({lucidePhone, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare})],
+  providers: [provideIcons({lucidePhone, lucideTriangleAlert, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare})],
   templateUrl: './channel-list.component.html',
   styleUrl: './channel-list.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -65,6 +65,12 @@ export class ChannelList {
   async prepareMenu(channel?: BoardChannel): Promise<void> {
     if (channel) this.menuChannelID.set(channel.channelID);
     await Promise.all([this.pins.load(), this.notifications.load()]);
+  }
+
+  async restoreWarning(channel: BoardChannel): Promise<void> {
+    if (!await this.boards.restoreNsfwWarning(channel)) {
+      this.notifyError(this.boards.warningPreferences.error() || 'Could not restore the NSFW warning. Please try again.');
+    }
   }
 
   async readAll(channelID: string): Promise<void> {

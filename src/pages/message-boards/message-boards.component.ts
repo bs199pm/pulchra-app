@@ -10,6 +10,7 @@ import {merge} from 'rxjs';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityStandingComponent} from './community-standing.component';
 import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
+import {UserService} from '@core/services/user.service';
 import type {BoardUser} from '@core/interfaces/message-board';
 import {PinnedChannelsService} from '@core/services/pinned-channels.service';
 import {reportError} from '@core/services/report-error';
@@ -104,6 +105,7 @@ export class MessageBoards implements OnDestroy {
   });
   readonly rulesGate = inject(CommunityRulesService);
   readonly boards = inject(MessageBoardService);
+  protected readonly accountUser = inject(UserService).myUser;
   private readonly injector = inject(Injector);
   private readonly reviewScope = computed(() => this.boards.hasCommunityPermission(16) || this.boards.hasCommunityPermission(17)
     ? this.boards.prototype.activeCommunity()?.community_id : undefined);

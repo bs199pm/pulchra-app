@@ -236,7 +236,10 @@
           (checkedChange)="changeWarningChoices({disableAll: $event})" />
         <label hlmFieldLabel for="nsfw-disable-all">Disable all NSFW warnings</label>
       </div>
-      <p class="text-sm text-muted-foreground">Saved when you enter. Change these anytime in Profile settings → Content warnings.</p>
+      <p class="text-sm text-muted-foreground">Saved when you enter. Change these anytime in Profile settings →
+        <a class="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+          [routerLink]="['/a/u', accountUser()?.username || 'me', 'settings']"
+          [queryParams]="{tab: 'content-warnings'}">Content warnings</a>.</p>
       @if (boards.warningPreferences.error()) {
         <p role="alert" class="text-sm text-destructive">{{ boards.warningPreferences.error() }}</p>
         @if (!boards.warningPreferences.ready()) {

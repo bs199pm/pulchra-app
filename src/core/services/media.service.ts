@@ -172,7 +172,7 @@ export class MediaService implements OnDestroy {
   private imageFinish = Promise.resolve();
 
   /** Stage and seal on the host; retrying the same request resumes that upload. */
-  async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number) => void, remote = true, signal?: AbortSignal): Promise<string> {
+  async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number, phase?: 'waiting' | 'processing') => void, remote = true, signal?: AbortSignal): Promise<string> {
     const session = this.apiService.sessionToken(), host = centralHost();
     const current = () => { signal?.throwIfAborted(); if (session !== this.apiService.sessionToken()) throw Error('The upload account session changed.'); };
     current();
@@ -183,24 +183,45 @@ export class MediaService implements OnDestroy {
     this.toMediaFileSizeBytes(file.size, file.type);
     if (!file.size) throw Error('The selected file is empty.');
     if (needsImagePreparation(file)) { file = await this.prepareUploadFile(file); current(); }
-    const stage = await host.file.stage({requestId, scopeId, filename: file.name, mimeType: file.type || 'application/octet-stream', plaintextBytes: file.size}, {signal});
+    // Draft staging is idempotent by request ID and piece index. The Host can
+    // briefly return 503 while another large photo holds the local write lock.
+    const stageRequest = async <T>(run: () => Promise<T>): Promise<T> => {
+      for (let attempt = 0; ; attempt++) {
+        current();
+        try { return await run(); }
+        catch (error) {
+          if (remote || !(error instanceof CentralHostError) || error.status !== 503 || attempt >= 2) throw error;
+          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    };
+    const stage = await stageRequest(() => host.file.stage({requestId, scopeId, filename: file.name, mimeType: file.type || 'application/octet-stream', plaintextBytes: file.size}, {signal}));
     current();
     if (stage.cancelled) throw Error('Upload was cancelled.');
     if (!remote && onProgress) onProgress(stage.finished ? 100 : Math.floor(100 * stage.receivedPieces / stage.totalPieces));
     if (!stage.finished) for (let index = stage.receivedPieces; index < stage.totalPieces; index++) {
       const bytes = new Uint8Array(await file.slice(index * 1048576, (index + 1) * 1048576).arrayBuffer());
       current();
-      let binary = '';
-      for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-      await host.file.stagePiece(requestId, {index, contentBase64: btoa(binary)}, {signal});
+      const native = bytes as Uint8Array & {toBase64?(): string};
+      let contentBase64: string;
+      if (native.toBase64) {
+        contentBase64 = native.toBase64();
+      } else {
+        let binary = '';
+        for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+        contentBase64 = btoa(binary);
+      }
+      await stageRequest(() => host.file.stagePiece(requestId, {index, contentBase64}, {signal}));
       current();
-      if (!remote) onProgress?.(Math.floor(100 * (index + 1) / stage.totalPieces));
+      if (!remote && index + 1 < stage.totalPieces) onProgress?.(Math.floor(100 * (index + 1) / stage.totalPieces));
     }
+    const image = file.type.startsWith('image/');
+    if (!remote && image && !stage.finished) onProgress?.(99, 'waiting');
     const finish = () => {
       current();
-      return host.file.finishStage(requestId, {signal});
+      if (!remote && image && !stage.finished) onProgress?.(99, 'processing');
+      return stageRequest(() => host.file.finishStage(requestId, {signal}));
     };
-    const image = file.type.startsWith('image/');
     const pending = image ? this.imageFinish.then(finish) : finish();
     if (image) this.imageFinish = pending.then(() => {}, () => {});
     const asset = await pending; current();

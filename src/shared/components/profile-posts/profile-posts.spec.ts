@@ -13,7 +13,7 @@ import { BehaviorSubject, EMPTY } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PostDraftService } from '@core/services/posts/post-draft.service';
-import {hasPostVideoAudio, VideoTooLarge} from '@core/services/posts/post-video';
+import {estimateVideoEdit, hasPostVideoAudio, VideoTooLarge} from '@core/services/posts/post-video';
 import { PostNotificationService } from '@core/services/posts/post-notification.service';
 import { PostService, type ProfilePost } from '@core/services/posts/post.service';
 import { RealtimeService } from '@core/services/realtime.service';
@@ -41,6 +41,24 @@ const POST = {
   updatedAt: 1_700_000_000,
   postedAt: 1_700_000_000,
 } as unknown as ProfilePost;
+
+describe('Video size estimates after an edit', () => {
+  const edit = {start: 1, end: 21, speed: 2, longEdge: 720, compression: 50, audioBitrate: 128000};
+  const previous = {edit, bitrate: 800000, bytes: 1160000};
+
+  it('adjusts the measured size for the output duration and the new audio rate', () => {
+    expect(estimateVideoEdit({...edit, audioBitrate: 0}, previous.bitrate, previous)).toBe(1000000);
+    expect(estimateVideoEdit({...edit, audioBitrate: 64000}, previous.bitrate, previous)).toBe(1080000);
+  });
+
+  it('keeps a measured bitrate floor for small changes and discards unrelated measurements', () => {
+    const limited = {...previous, bytes: 2560000};
+    expect(estimateVideoEdit({...edit, compression: 51}, 778124, limited)).toBe(limited.bytes);
+    for (const change of [{start: 2}, {end: 8}, {speed: 1}, {longEdge: 500}, {compression: 75}]) {
+      expect(estimateVideoEdit({...edit, ...change}, previous.bitrate, limited)).toBeNull();
+    }
+  });
+});
 
 describe('ProfilePostsComponent mobile post actions', () => {
   let fixture: ComponentFixture<ProfilePostsComponent>;
@@ -183,7 +201,8 @@ describe('ProfilePostsComponent mobile post actions', () => {
     await fixture.whenStable();
     try {
       await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, files);
-      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure img')).toHaveLength(19));
+      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure img')).toHaveLength(20));
+      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure [role=status]')).toHaveLength(1));
       expect(composer.canSubmit()).toBe(false);
       showFirst();
       await vi.waitFor(() => expect(composer.canSubmit()).toBe(true));
@@ -270,16 +289,27 @@ describe('ProfilePostsComponent mobile post actions', () => {
         expect(editor.offsetHeight).toBe(height);
       });
     }
-    expect([...tools].map(button => button.textContent.trim())).toEqual(['Trim', 'Resolution', 'Quality', 'Audio']);
+    expect([...tools].map(button => button.textContent.trim())).toEqual(['Trim', 'Resolution', 'Quality', 'Audio', 'Speed']);
     const editedTools = () => [...tools].filter(tool => tool.querySelector('.edit-dot')).map(tool => tool.textContent.trim());
     const reset = () => editor.querySelector<HTMLButtonElement>('.reset-tool');
     expect(editedTools()).toEqual([]);
     expect(reset()).toBeNull();
     await userEvent.click(tools[3]);
     expect(editor.offsetHeight).toBe(height);
-    const remove = editor.querySelector<HTMLElement>('#remove-video-audio')!;
     expect(preview.muted).toBe(false);
     const originalSize = parseFloat(estimate.textContent);
+    await userEvent.click(tools[4]);
+    const speed = editor.querySelector<HTMLElement>('.setting [role=slider]')!;
+    speed.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await vi.waitFor(() => expect(preview.playbackRate).toBe(1.25));
+    expect(editedTools()).toEqual(['Speed']);
+    expect(parseFloat(estimate.textContent)).toBeLessThan(originalSize);
+    await userEvent.click(reset()!);
+    expect(preview.playbackRate).toBe(1);
+    expect(editedTools()).toEqual([]);
+    await userEvent.click(tools[3]);
+    const remove = editor.querySelector<HTMLElement>('#remove-video-audio')!;
     await userEvent.click(editor.querySelector('[brnSliderTrack]')!);
     const reducedSize = parseFloat(estimate.textContent);
     expect(reducedSize).toBeLessThan(originalSize);
@@ -361,12 +391,28 @@ describe('ProfilePostsComponent mobile post actions', () => {
     await userEvent.click(reset()!);
     expect(resolution.textContent.trim()).toBe(originalResolution);
     expect(editedTools()).toEqual(['Trim', 'Audio']);
+    const changeTime = performance.now();
     await userEvent.click(resolution.querySelector('[brnSliderTrack]')!);
     await userEvent.click(tools[2]);
     await userEvent.click(tools[1]);
     expect(editor.querySelector('.setting')!.textContent.trim()).toBe(`${width} × ${heightPx}`);
+    // Capture the last displayed estimate before the deadline, even if encoding continues.
+    let earlyMB: number | undefined;
+    await vi.waitFor(() => {
+      if (performance.now() - changeTime < 5000 && !estimate.dataset['status']?.includes('Target')) {
+        earlyMB = sizeInMB();
+      }
+      expect(estimate.getAttribute('aria-label')).toBe('File size');
+    }, {timeout:15000});
+
+    const measuredBytes = Number(estimate.dataset['bytes']);
+    expect(measuredBytes).toBeGreaterThan(0);
+    expect(earlyMB).toBeDefined();
+    expect(Math.abs(earlyMB! * 1024 ** 2 / measuredBytes - 1)).toBeLessThanOrEqual(.05);
+    expect(sizeInMB()).toBeCloseTo(measuredBytes / 1024 ** 2, 1);
     await userEvent.click(document.querySelector<HTMLButtonElement>('.video-editor hlm-dialog-footer button:last-child')!);
     await vi.waitFor(() => expect(composer.canSubmit()).toBe(true), {timeout:15000});
+    expect(upload.mock.calls[0][1].size).toBe(measuredBytes);
     expect(upload.mock.calls[0][1].size).toBeLessThan(100 * 1024 * 1024);
     expect(await hasPostVideoAudio(upload.mock.calls[0][1])).toBe(false);
     const output = document.createElement('video');

@@ -323,6 +323,11 @@
 
 .composer-media-status { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; height: 100%; padding: 2.5rem .5rem; text-align: center; font-size: .8rem; color: var(--muted-foreground); }
 
+.composer-media-status.photo-progress {
+  position: absolute; inset: auto 0 0; height: auto; flex-direction: row;
+  padding: .4rem; background: color-mix(in oklch, var(--background) 85%, transparent); color: var(--foreground);
+}
+
 .post-content-warning { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: .5rem; background: var(--card); color: var(--muted-foreground); }
 
 .composer-options { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; }
