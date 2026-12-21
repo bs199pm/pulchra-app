@@ -21,6 +21,24 @@ function fixture() {
 }
 
 describe('Independent conversation list reconciliation', () => {
+  it('opens the DM catalog before sidebar read states finish and marks through the verified cursor', async () => {
+    const {service, get} = fixture();
+    const channelID = 'scope_' + 'a'.repeat(52);
+    const state = {channelID, userID:channel.ownerUserID, lastReadSequence:2, localThrough:7, unreadCount:1, updatedAt:null};
+    let finish!: () => void;
+    get.mockResolvedValueOnce({items:[{...channel, channelID}], cursor:null})
+      .mockImplementationOnce(() => new Promise(resolve => {finish = () => resolve({items:[state], cursor:null});}));
+    await service.refreshDirectChannels({backgroundReadStates:true});
+    expect(service.dmChannels()[0].channelID).toBe(channelID);
+    expect(service.channelReadStates()).toHaveLength(0);
+    finish();
+    await vi.waitFor(() => expect(service.unreadCountForChannel(channelID)).toBe(1));
+    const mark = vi.spyOn(service, 'markChannelReadInApi').mockResolvedValue(undefined);
+    await service.markAllChannelsReadInApi('dm');
+    expect(mark).toHaveBeenCalledWith(channelID, 7);
+    service.ngOnDestroy();
+  });
+
   it('uses verified unread counts on background DM refreshes before opening the inbox', async () => {
     const {service, get, events} = fixture();
     const channelID = 'scope_' + 'a'.repeat(52);

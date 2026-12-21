@@ -1,3 +1,4 @@
+import {decodePiece, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {defaultAvatarColor} from '../utils/profile-color';
 import {communityChannelSections} from '../utils/community-channel-sections';
@@ -52,7 +53,7 @@ import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coord
 import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 
 export type MessageBoardLoadState = 'loading' | 'ready' | 'unavailable';
-type LoadedMedia = {readonly presentation: Pick<MediaPresentation, 'display_name' | 'media_type' | 'byte_length'> & Partial<MediaPresentation>; readonly bytes: Uint8Array; readonly thumbnailUrl?: string | null};
+type LoadedMedia = {readonly presentation: Pick<MediaPresentation, 'display_name' | 'media_type' | 'byte_length'> & Partial<MediaPresentation>; readonly bytes: Uint8Array; readonly thumbnailUrl?: string | null; readonly openVideo?: () => Promise<string>};
 // On-demand renderer memory, never persisted. This is an accounting budget,
 // not a hard JavaScript heap limit; engine object overhead varies.
 const COMMUNITY_CACHE_BYTES = 500 * 1024 * 1024;
@@ -2389,6 +2390,14 @@ export class MessageBoardService {
       const size=content.plaintextBytes,count=content.totalPieces;
       if(content.fileId!==attachmentID||!Number.isSafeInteger(size)||size<1||size>100*1024*1024||count!==Math.ceil(size/(1024*1024)))throw Error('Invalid attachment size');
       if(isIcon()&&!['image/webp','image/apng','image/png'].includes(content.mimeType))throw Error('Invalid channel icon content');
+      if (preview && ['video/mp4','video/webm','video/ogg'].includes(content.mimeType)) {
+        onMediaType(content.mimeType);
+        return {
+          presentation: {display_name: content.filename, media_type: content.mimeType, byte_length: String(size) as DecimalU64V05},
+          bytes: new Uint8Array(), thumbnailUrl: null,
+          openVideo: () => videoUrl(content, (index, signal) => host.file.contentPiece(attachmentID,index,{signal}), current),
+        };
+      }
       const cacheKey=JSON.stringify([transition,session,channelID,attachmentID]);
       const cached=this.imageCache.get(cacheKey);
       // The authorized first piece above revalidates access; retain decoded image
@@ -2403,9 +2412,7 @@ export class MessageBoardService {
       for(let index=0;index<count;index++){
         const piece=index===0?content:await host.file.contentPiece(attachmentID,index);
         if(!current()){bytes.fill(0);return null;}
-        if(piece.fileId!==attachmentID||piece.index!==index||piece.totalPieces!==count||piece.plaintextBytes!==size||piece.filename!==content.filename||piece.mimeType!==content.mimeType||piece.contentBase64.length>1_398_104)throw Error('Invalid attachment piece');
-        const decoded=Uint8Array.from(atob(piece.contentBase64),char=>char.charCodeAt(0));
-        if(decoded.length!==Math.min(1024*1024,size-index*1024*1024))throw Error('Incomplete attachment piece');
+        const decoded=decodePiece(piece,content,index);
         bytes.set(decoded,index*1024*1024);decoded.fill(0);
       }
       onMediaType(content.mimeType);if(isIcon())onAspectRatio(1);

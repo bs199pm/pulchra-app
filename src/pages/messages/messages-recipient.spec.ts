@@ -1,3 +1,5 @@
+import {MessageDraftsService} from '@core/services/message-drafts.service';
+import {By} from '@angular/platform-browser';
 import {TestBed} from '@angular/core/testing';
 import {Component, inject, input, signal} from '@angular/core';
 import {NgTemplateOutlet} from '@angular/common';
@@ -23,7 +25,14 @@ import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); readonly draftGroupName = input<string>(); }
 
 @Component({selector:'send-message', template:''})
-class DraftComposer { readonly newDirectMessage = input(false); readonly sendingFirstMessage = input(false); }
+class DraftComposer {
+  readonly draftRecipient = input<string>();
+  readonly checkingRecipient = input(false);
+  readonly sendingFirstMessage = input(false);
+  readonly messageText = signal('');
+  readonly attachments = signal([]);
+  readonly silentMentions = signal(false);
+}
 
 @Component({imports:[NgTemplateOutlet], template:'<header><ng-container [ngTemplateOutlet]="content.search()" /></header>'})
 class SearchHeader { readonly content = inject(HeaderContent); }
@@ -32,6 +41,7 @@ it('opens the composer directly for a profile recipient and supports discovery f
   const recipient = 'pid_' + 'b'.repeat(51) + 'a';
   const getUserProfile = vi.fn().mockResolvedValue({userID: recipient, displayName: 'Alice', username: 'alice'});
   TestBed.configureTestingModule({providers: [
+    {provide: MessageDraftsService, useValue: {}},
     provideRouter([{path: 'a/dm', component: MessagesComponent}, {path:'community-hub', children:[]}]),
     {provide: PrototypeCoordinator, useValue: {busy:()=>false, publicSearchBusy:()=>false, communities:()=>[]}},
     {provide: CommunityNavigation, useValue: {}},
@@ -74,11 +84,49 @@ it('opens the composer directly for a profile recipient and supports discovery f
   expect(TestBed.inject(HeaderContent).search()).toBeNull();
 });
 
+it('lets a profile recipient draft during inbox loading and transfers it to a late matching DM', async () => {
+  const recipient = 'pid_' + 'b'.repeat(51) + 'a';
+  const channelID = 'scope_' + 'a'.repeat(52);
+  const channels = signal<{channelID: string}[]>([]);
+  let finish!: () => void;
+  const refresh = new Promise<void>(resolve => {finish = resolve;});
+  const updateConversation = vi.fn();
+  TestBed.configureTestingModule({providers: [
+    provideRouter([{path: 'a/dm', component: MessagesComponent}]),
+    {provide: MessageDraftsService, useValue: {conversationSnapshot: () => undefined, updateConversation}},
+    {provide: ApiService, useValue: {sessionToken: () => 'test'}},
+    {provide: LoginService, useValue: {authenticated: () => true}},
+    {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
+    {provide: AccountPresenceService, useValue: {retain: () => () => {}}},
+    {provide: UserService, useValue: {myUser: () => undefined, getUserByID: () => ({userID: recipient, username:'alice', displayName:'Alice'}), loadMyUser: async () => {}}},
+    {provide: ChannelService, useValue: {
+      dmChannels: channels, selectedChannel: () => undefined, hasUnreadChannels: () => false,
+      directMessagePictureUserID: () => recipient, setSelectedChannel: vi.fn(), clearSelectedChannel: vi.fn(),
+      refreshDirectChannels: () => refresh,
+    }},
+  ]});
+  TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent, SendMessageComponent], providers: [ChannelMessageSubmissionService]},
+    add: {imports: [EmptyChannelList, DraftComposer], providers: [{provide: ChannelMessageSubmissionService, useValue: {}}]}});
+  const harness = await RouterTestingHarness.create();
+  const page = await harness.navigateByUrl('/a/dm?recipient=' + recipient, MessagesComponent);
+  const composer: DraftComposer = harness.routeDebugElement!.query(By.directive(DraftComposer)).componentInstance;
+  expect(composer.checkingRecipient()).toBe(true);
+  composer.messageText.set('Still typing');
+  await page.startDirectMessage({messageText:'Still typing', attachments:[]});
+  expect(page.directMessagePending()).toBe(false);
+  channels.set([{channelID}]);
+  finish();
+  await harness.fixture.whenStable();
+  expect(updateConversation).toHaveBeenCalledWith(expect.objectContaining({channelID, messageText:'Still typing'}));
+});
+
 it('shows sidebar skeletons only while loading an inbox without cached conversations', async () => {
   const channels = signal<{channelID: string}[]>([]);
   let finish!: () => void;
   const refresh = new Promise<void>(resolve => { finish = resolve; });
   TestBed.configureTestingModule({providers: [
+    {provide: MessageDraftsService, useValue: {}},
     provideRouter([{path: 'a/dm', component: MessagesComponent}]),
     {provide: ApiService, useValue: {sessionToken: () => 'test'}},
     {provide: LoginService, useValue: {authenticated: () => true}},

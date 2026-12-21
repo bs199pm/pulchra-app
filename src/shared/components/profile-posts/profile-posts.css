@@ -284,6 +284,11 @@
   padding: 0 !important;
 }
 
+/* Keep the frame and controls stationary while the selected photo expands. */
+.post-viewer-dialog[data-state="open"] {
+  animation: none !important;
+}
+
 .post-viewer-dialog:focus-visible {
   outline: none;
   box-shadow: none;

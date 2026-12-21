@@ -1,3 +1,4 @@
+import {releaseMediaUrl} from '@core/services/video-url';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {mediaUrl} from '@core/runtime/client.mjs';
 import {mediaTransitionOrigin} from './media-transition-origin';
@@ -305,7 +306,7 @@ export class MediaDisplay {
       let ref: OverlayRef<void> | undefined;
       const release = () => {
         active = false;
-        for (const url of urls) URL.revokeObjectURL(url);
+        for (const url of urls) releaseMediaUrl(url);
         urls.clear();
         this.closeViewer = undefined;
         this.viewerExpanded.set(false);
@@ -325,6 +326,12 @@ export class MediaDisplay {
         // Resolve video metadata/thumbnail without buffering the original file.
         const loaded = await this.boards.loadMedia(channelID, id, false, undefined, true, undefined, this.forwardReference());
         if (!active || !loaded) return null;
+        if (!preview && loaded.openVideo) {
+          const url = await loaded.openVideo();
+          if (!active) { releaseMediaUrl(url); return null; }
+          urls.add(url);
+          return {url, mimeType: loaded.presentation.media_type, alt: loaded.presentation.display_name};
+        }
         if (!preview && loaded.presentation.presentation_handle && loaded.presentation.media_type.startsWith('video/')) {
           return {url: mediaUrl(loaded.presentation.presentation_handle, loaded.presentation.media_type),
             mimeType: loaded.presentation.media_type, alt: loaded.presentation.display_name};
@@ -454,7 +461,7 @@ export class MediaDisplay {
             forgetIcon();
             URL.revokeObjectURL(sharedIcon.view.url);
           }
-        } else if (objectURL !== null) URL.revokeObjectURL(objectURL);
+        } else if (objectURL) releaseMediaUrl(objectURL);
       });
       const existingIcon = shareIcon ? icons?.get(iconKey) : undefined;
       if (existingIcon) {
@@ -466,7 +473,7 @@ export class MediaDisplay {
       }
       const naturalSize = this.naturalSize(), preview = this.interactive();
       const read = () => this.boards.loadMedia(channelID, mediaID, false,
-        naturalSize ? ratio => { if (!cancelled) this.setAspectRatio(ratio); } : undefined, preview,
+        naturalSize ? ratio => { if (!cancelled) this.setAspectRatio(ratio); } : undefined, true,
         mediaType => { if (!cancelled) this.loadingKind.set(mediaKind(mediaType)); }, forwardReference);
       const reading = retryDelays.length ? (async () => {
         for (let attempt = 0; !cancelled; attempt++) {
@@ -513,22 +520,25 @@ export class MediaDisplay {
           } finally { bitmap.close(); }
           if (cancelled) return;
         }
-        objectURL = URL.createObjectURL(blob);
+        objectURL = loaded.openVideo
+          ? (preview ? '' : await loaded.openVideo())
+          : URL.createObjectURL(blob);
+        if (cancelled) { releaseMediaUrl(objectURL); objectURL = null; return; }
         let ready: Extract<MediaView, {state: 'ready'}> = {
           state: 'ready',
           kind: mediaKind(loaded.presentation.media_type),
           // Central file content is the video itself, not a legacy image thumbnail.
           // The existing viewer loads the original when the user opens the tile.
-          url: loaded.thumbnailUrl !== undefined ? loaded.thumbnailUrl ?? ''
+          url: loaded.openVideo ? objectURL : loaded.thumbnailUrl !== undefined ? loaded.thumbnailUrl ?? ''
             : preview && mediaKind(loaded.presentation.media_type) === 'video' ? '' : objectURL,
           displayName: loaded.presentation.display_name,
           mediaType: loaded.presentation.media_type,
-          byteLength: loaded.bytes.byteLength,
+          byteLength: Number(loaded.presentation.byte_length ?? loaded.bytes.byteLength),
           blob,
         };
         // Formats without parsed header dimensions (including video previews)
         // must establish their proportions before the mosaic becomes visible.
-        if (naturalSize && !this.sizeReady() && ready.url && ['image', 'video'].includes(ready.kind)) {
+        if (naturalSize && !this.sizeReady() && ready.url && (ready.kind === 'image' || (preview && ready.kind === 'video'))) {
           const sizingImage = new Image();
           sizingImage.src = ready.url;
           await sizingImage.decode();

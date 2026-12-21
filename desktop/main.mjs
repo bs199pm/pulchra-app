@@ -26,7 +26,7 @@ import {loadLatestRelease} from './update-release.mjs';
 import {installMacFullscreen} from './mac-fullscreen.mjs';
 import {downloadInstaller,launchInstaller} from './update-installer.mjs';
 import {readFile,writeFile,rename,mkdir,unlink} from 'node:fs/promises';
-protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
+protocol.registerSchemesAsPrivileged([{scheme:'pulchra-ui',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true,allowServiceWorkers:true}}]);
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const uiRoot=app.isPackaged?path.join(process.resourcesPath,'host','ui'):path.join(root,'ui');

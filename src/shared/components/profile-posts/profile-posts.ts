@@ -20,6 +20,7 @@ import {
   ElementRef,
   TemplateRef,
   ViewChild,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -229,6 +230,8 @@ export class ProfilePostsComponent {
     this.sortOption() === 'curated' || this.sortOption() === 'oldest' || this.sortOption() === 'least-reactions' ? 'asc' : 'desc',
   );
   readonly selectedPostID = signal<string | null>(null);
+  private readonly postViewer = viewChild<unknown, ElementRef<HTMLElement>>('postViewer', {read: ElementRef});
+  private openingTile?: PostActionTransitionOrigin & {postID: string; ratio: number};
   readonly postPendingDeletion = signal<ProfilePost | null>(null);
   readonly deleteDialogState = signal<BrnDialogState>('closed');
   private readonly uploadRequested = signal(false);
@@ -352,6 +355,43 @@ export class ProfilePostsComponent {
 
 
   constructor() {
+    // Measure after PostFeed scrolls the selected card into place.
+    afterRenderEffect({read: onCleanup => {
+      const panel = this.postViewer()?.nativeElement;
+      const origin = this.openingTile;
+      if (!panel || !origin || origin.postID !== this.selectedPostID()) return;
+      const card = panel.querySelector<HTMLElement>(`[data-post-id="${CSS.escape(origin.postID)}"]`);
+      const photo = card?.querySelector<HTMLElement>('.post-media-slide media-display');
+      if (!card || !photo?.animate) return;
+      const destination = photo.getBoundingClientRect();
+      if (!origin.width || !origin.height || !destination.width || !destination.height) return;
+
+      // The grid fills a cropped tile, while the viewer contains the entire photo.
+      // Scale both axes equally and reveal the cropped edges as the photo expands.
+      const scale = Math.max(origin.width / origin.ratio, origin.height)
+        / Math.min(destination.width / origin.ratio, destination.height);
+      const x = origin.left + origin.width / 2 - destination.left - destination.width / 2;
+      const y = origin.top + origin.height / 2 - destination.top - destination.height / 2;
+      const insetX = (destination.width - origin.width / scale) / 2;
+      const insetY = (destination.height - origin.height / scale) / 2;
+      const radius = (parseFloat(origin.borderRadius) || 0) / scale;
+      const animation = photo.animate([
+        {transform: `translate(${x}px, ${y}px) scale(${scale})`,
+          clipPath: `inset(${insetY}px ${insetX}px round ${radius}px)`},
+        {transform: 'none', clipPath: 'inset(0px 0px round 0px)'},
+      ], {duration: 300, easing: 'cubic-bezier(0.22, 0.8, 0.25, 1)'});
+      // Reveal the controls and their contrast gradient as the photo settles.
+      const fade: KeyframeAnimationOptions = {delay: 180, duration: 180, easing: 'ease-out', fill: 'backwards'};
+      const opacity = [{opacity: 0}, {opacity: 1}];
+      const controls = card.querySelectorAll('.post-stats, .post-media-actions, .post-media-dots, .post-card__body');
+      const reveals = Array.from(controls, element => element.animate(opacity, fade));
+      reveals.push(card.animate(opacity, {...fade, pseudoElement: '::after'}));
+      onCleanup(() => {
+        animation.cancel();
+        reveals.forEach(reveal => reveal.cancel());
+      });
+    }});
+
     effect(() => { this.composer.revision(); this.composerOpen.set(false); });
     effect(() => {
       if (!this.uploadRequested() || !this.ownProfile()) return;
@@ -499,6 +539,11 @@ export class ProfilePostsComponent {
       return;
     }
 
+    const tile = event.currentTarget as HTMLElement;
+    const image = tile?.querySelector('img');
+    this.openingTile = image?.naturalWidth && image.naturalHeight && !this.prefersReducedMotion()
+      ? {...this.transitionOrigin(tile), postID: post.postID, ratio: image.naturalWidth / image.naturalHeight}
+      : undefined;
     this.openPost(post.postID);
   }
 
@@ -663,6 +708,7 @@ export class ProfilePostsComponent {
   }
 
   closePost(): void {
+    this.openingTile = undefined;
     this.selectedPostID.set(null);
 
     if (this.route.snapshot.queryParamMap.has(POST_QUERY_PARAM)) {

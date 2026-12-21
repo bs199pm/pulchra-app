@@ -1,3 +1,9 @@
+import {PostShareDestinations} from '@core/services/posts/post-share-destinations';
+import {ContentSharingService} from '@core/services/content-sharing.service';
+import {NotificationCountService} from '@core/services/notification-count.service';
+import {PresenceService} from '@core/services/presence.service';
+import {AccountPresenceService} from '@core/services/account-presence.service';
+import {BlockService} from '@core/services/block.service';
 import {LoginService} from '@core/services/login.service';
 import {MessageForwardingService} from '@core/services/message-forwarding';
 import {NativeDialogTracker} from '@core/services/native-dialog-tracker';
@@ -79,6 +85,12 @@ describe('ProfilePostsComponent mobile post actions', () => {
       imports: [ProfilePostsComponent],
       providers: [
         {provide: MessageForwardingService, useValue: {}},
+        {provide: PostShareDestinations, useValue: {}},
+        {provide: ContentSharingService, useValue: {}},
+        {provide: NotificationCountService, useValue: {observe: () => () => {}}},
+        {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
+        {provide: AccountPresenceService, useValue: {retain: () => () => {}}},
+        {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
         {provide: LoginService, useValue: {authenticated: signal(true)}},
         {provide: UserService, useValue: {myUser: signal(null), getUserByID: () => undefined}},
         {provide: ChannelService, useValue: {channels: signal([]), channelMembers: signal([])}},
@@ -1040,6 +1052,65 @@ describe('ProfilePostsComponent mobile post actions', () => {
     } as never);
 
     expect(component.posts()).toEqual([pinned, second]);
+  });
+
+  it.runIf(typeof Element.prototype.animate === 'function')('expands a cropped post tile into the unchanged viewer', async () => {
+    const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="teal"/></svg>');
+    const photo = {mediaID: 'blob_' + 'a'.repeat(52), mimeType: 'image/png', url: poster, uploadStatus:'ready'} as ProfilePost['media'][number];
+    Object.assign(TestBed.inject(MediaService), {getMediaAssetByID: () => photo, APILoadMediaAssetByID: async () => photo});
+    const first = {...POST, postID:'00000000-0000-7000-8000-000000000003'} as ProfilePost;
+    fixture.componentInstance.posts.set([first, {...POST, media:[photo], posters:[poster]}]);
+    await fixture.whenStable();
+    const tile = fixture.nativeElement.querySelectorAll('.post-tile')[1] as HTMLButtonElement;
+    await tile.querySelector('img')!.decode();
+    const origin = tile.getBoundingClientRect();
+    const route = TestBed.inject(ActivatedRoute);
+    vi.mocked(TestBed.inject(Router).navigate).mockImplementation(async (_, options) => {
+      (route.queryParamMap as BehaviorSubject<ReturnType<typeof convertToParamMap>>).next(convertToParamMap(options?.queryParams ?? {}));
+      return true;
+    });
+    tile.click();
+    await vi.waitFor(() => expect(document.querySelector('.post-viewer-dialog post-feed')).toBeTruthy());
+    const panel = document.querySelector<HTMLElement>('.post-viewer-dialog')!;
+    const card = panel.querySelector<HTMLElement>(`[data-post-id="${POST_ID}"]`)!;
+    const media = card.querySelector<HTMLElement>('.post-media-slide media-display')!;
+    const controls = ['.post-card__body', '.post-stats', '.post-media-actions'].map(selector => card.querySelector(selector)!);
+    const stationary = [panel, ...controls];
+    const bounds = () => stationary.map(element => element.getBoundingClientRect().toJSON());
+    const layout = bounds();
+    expect(panel.getAnimations()).toHaveLength(0);
+    const motion = media.getAnimations().find(animation => animation.effect?.getTiming().duration === 300);
+    expect(motion).toBeDefined();
+    const reveals = controls.map(element => element.getAnimations()[0]);
+    const seek = (time: number) => {
+      for (const animation of [motion!, ...reveals]) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+    };
+    const opacity = () => controls.map(element => Number(getComputedStyle(element).opacity));
+    seek(0);
+    expect(opacity()).toEqual([0, 0, 0]);
+    const start = media.getBoundingClientRect();
+    expect(bounds()).toEqual(layout);
+    expect(start.left + start.width / 2).toBeCloseTo(origin.left + origin.width / 2, 0);
+    expect(start.top + start.height / 2).toBeCloseTo(origin.top + origin.height / 2, 0);
+    expect(getComputedStyle(media).clipPath).toContain('inset');
+    seek(150);
+    expect(opacity()).toEqual([0, 0, 0]);
+    expect(bounds()).toEqual(layout);
+    expect(media.getBoundingClientRect().toJSON()).not.toEqual(start.toJSON());
+    seek(250);
+    expect(opacity().every(value => value > 0 && value < 1)).toBe(true);
+    expect(bounds()).toEqual(layout);
+    for (const animation of [motion!, ...reveals]) animation.finish();
+    await Promise.all([motion!, ...reveals].map(animation => animation.finished));
+    expect(opacity()).toEqual([1, 1, 1]);
+    expect(getComputedStyle(panel).transform).toBe('none');
+    expect(getComputedStyle(panel).clipPath).toBe('none');
+    expect(bounds()).toEqual(layout);
+    expect(getComputedStyle(media).transform).toBe('none');
+    expect(getComputedStyle(media).clipPath).toBe('none');
   });
 
   it('carries the profile colors into the post viewer and clears them for an unthemed profile', async () => {

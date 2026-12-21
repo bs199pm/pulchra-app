@@ -727,7 +727,7 @@ export class ChannelService implements OnDestroy {
     return sortedChannels.map(channel => this.cloneChannel(channel));
   }
 
-  async refreshDirectChannels(): Promise<void> {
+  async refreshDirectChannels(options: {backgroundReadStates?: boolean} = {}): Promise<void> {
     this.directRefreshNeeded = true;
     if (this.directRefreshPromise) return this.directRefreshPromise;
     const generation = this.cacheGeneration;
@@ -745,7 +745,12 @@ export class ChannelService implements OnDestroy {
         }
         for (const channel of channels) this.channelMembersLoadedAt.delete(channel.channelID);
         if (channels.length && !this.directRefreshNeeded) {
-          await this.loadChannelReadStatesFromApi({kind: 'dm'});
+          const states = this.loadChannelReadStatesFromApi({kind: 'dm'});
+          if (options.backgroundReadStates) {
+            void states.catch(error => reportError(error, 'channel.dm-read-states'));
+          } else {
+            await states;
+          }
         }
       }
     })();
@@ -1015,7 +1020,8 @@ export class ChannelService implements OnDestroy {
     await Promise.allSettled(unreadChannels.map(channel =>
       this.markChannelReadInApi(
         channel.channelID,
-        channel.latestMessageSequence ?? 0
+        channel.latestMessageSequence ?? this.channelReadStatesSignal()
+          .find(state => state.channelID === channel.channelID)?.localThrough ?? 0
       )
     ));
   }

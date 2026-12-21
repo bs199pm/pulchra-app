@@ -381,19 +381,27 @@ export class UserService implements OnDestroy {
     };
   }
 
+  private lastProfileSearch: ListUserProfilesResponse['items'] = [];
+
   async searchUserProfiles(
     nameContains: string,
     request: Omit<ListUserProfilesRequest, 'nameContains'> = {}
   ): Promise<ListUserProfilesResponse> {
-    return this.listUserProfiles({
-      ...request,
-      nameContains
-    });
+    const page = await this.listUserProfiles({...request, nameContains});
+    this.lastProfileSearch = page.items;
+    return page;
   }
 
   async resolveProfileUsername(value: string): Promise<string | undefined> {
     const username = value.toLowerCase();
     if (!/^[a-z0-9_]{3,32}$/.test(username)) return undefined;
+    // A suggestion already came from the verified directory. Do not resolve
+    // arbitrary cached contacts (which may be unlisted) as public usernames.
+    const match = this.lastProfileSearch.find(item => item.username === username);
+    if (match?.userID && this.getUserByID(match.userID)?.username === username &&
+        Date.now() - (this.profileValidatedAt.get(match.userID) ?? 0) < PUBLIC_PROFILE_CACHE_TTL_MILLISECONDS) {
+      return match.userID;
+    }
     const own = await this.loadMyUser();
     if (own?.username === username) return own.userID;
     let cursor: string | undefined;
@@ -607,6 +615,7 @@ export class UserService implements OnDestroy {
     this.myUser.set(null);
     this.myUserLoading.set(false);
     this.myUserError.set(null);
+    this.lastProfileSearch = [];
     this.profileValidatedAt.clear();
     this.profileReadRevisions.clear();
     this.profileLoadPromises.clear();

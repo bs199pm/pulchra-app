@@ -33,6 +33,21 @@ describe('Profile refresh ordering', () => {
     return {service, get, requests, batches, events, authStateChanges, sessionActive};
   }
 
+  it('opens a selected search result without another directory or public profile request', async () => {
+    const {service, get} = setup();
+    const person = profile('Available person').profile;
+    vi.mocked(TestBed.inject(ApiService).get)
+      .mockResolvedValueOnce({items: [person], cursor: null})
+      .mockRejectedValueOnce(new Error('Unexpected second directory request'));
+    const {items} = await service.searchUserProfiles('available', {limit: 2});
+    const selected = await service.resolveProfileUsername(items[0].username!);
+    expect(selected).toBe(id);
+    expect((await service.getUserProfile(selected!)).displayName).toBe(person.displayName);
+    expect(get).toHaveBeenCalledTimes(1);
+    service.removeUser(toUUID(id));
+    await expect(service.resolveProfileUsername('person')).rejects.toThrow('Unexpected second directory request');
+  });
+
   it('recovers the profile used for presence after the host is busy at unlock', async () => {
     vi.stubGlobal('pulchraDesktop', {hostOrigin: 'http://127.0.0.1:43210', hostToken: 'a'.repeat(64)});
     const read = vi.spyOn(centralHost().account, 'profile')

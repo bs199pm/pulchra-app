@@ -1,6 +1,63 @@
 import {TestBed} from '@angular/core/testing';
-import {expect, it} from 'vitest';
+import {expect, it, vi} from 'vitest';
 import {VideoControls} from './video-controls';
+
+it('ignores short waits and clears the buffering indicator on pause', () => {
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+  const fixture = TestBed.createComponent(VideoControls);
+  try {
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'paused', {value:false});
+    fixture.componentRef.setInput('video', video);
+    fixture.detectChanges();
+    const indicator = () => {
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector('.video-buffering');
+    };
+    video.dispatchEvent(new Event('waiting'));
+    vi.advanceTimersByTime(299);
+    expect(indicator()).toBeNull();
+    video.dispatchEvent(new Event('playing'));
+    vi.advanceTimersByTime(300);
+    expect(indicator()).toBeNull();
+    video.dispatchEvent(new Event('waiting'));
+    vi.advanceTimersByTime(300);
+    expect(indicator()).toBeTruthy();
+    video.dispatchEvent(new Event('pause'));
+    expect(indicator()).toBeNull();
+  } finally {
+    fixture.destroy();
+    vi.useRealTimers();
+  }
+});
+
+it('paints buffered ranges separately from the profile post playhead', () => {
+  const video = document.createElement('video');
+  Object.defineProperties(video, {
+    duration: {value: 100},
+    currentTime: {value: 25},
+    buffered: {configurable: true, value: {
+      length: 2, start: (i: number) => [0, 80][i], end: (i: number) => [60, 90][i],
+    }},
+  });
+  const fixture = TestBed.createComponent(VideoControls);
+  fixture.componentRef.setInput('video', video);
+  fixture.componentRef.setInput('active', false);
+  fixture.componentRef.setInput('postMode', true);
+  fixture.detectChanges();
+  const bar = fixture.nativeElement.querySelector('.video-seek');
+  const track = () => getComputedStyle(bar).getPropertyValue('--video-track');
+  expect(track()).toContain('25%');
+  expect(track()).toContain('60%');
+  expect(track()).toContain('80%');
+  expect(track()).toContain('90%');
+  Object.defineProperty(video, 'buffered', {value: {length: 0}});
+  video.dispatchEvent(new Event('progress'));
+  fixture.detectChanges();
+  expect(track()).toContain('25%');
+  expect(track()).not.toContain('60%');
+  fixture.destroy();
+});
 
 it.runIf(!!document.createElement('video').canPlayType('video/mp4; codecs="avc1.64000a"'))('tracks a one-second looping post video between timeupdate events', async () => {
   const video = document.createElement('video');

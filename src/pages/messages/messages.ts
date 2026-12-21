@@ -1,6 +1,6 @@
 import {SendMessageComponent} from '@shared/components/send-message/send-message';
 import {ChannelMessageSubmissionService} from '@shared/components/channel-display/channel-message-submission.service';
-import type {ConversationMessageDraft} from '@core/services/message-drafts.service';
+import {MessageDraftsService, type ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {NgTemplateOutlet} from '@angular/common';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
 import {reportError} from '@core/services/report-error';
@@ -110,6 +110,8 @@ export class MessagesComponent implements OnDestroy {
     void this.router.navigate(['/community-hub'], {queryParams: {q: query}});
   }
   private readonly submission = inject(ChannelMessageSubmissionService);
+  private readonly drafts = inject(MessageDraftsService);
+  private readonly recipientComposer = viewChild<SendMessageComponent>('recipientComposer');
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private disposed = false;
@@ -163,7 +165,7 @@ export class MessagesComponent implements OnDestroy {
     ? this.directMessageName(this.selectedUsers()) : undefined);
   protected readonly draftViewer = this.userService.myUser;
   protected readonly draftRecipient = computed(() =>
-    this.directMessageStarterOpen() && !this.inboxLoading() && !this.inboxError()
+    this.directMessageStarterOpen()
       ? this.requestedRecipient() : undefined
   );
   private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
@@ -225,6 +227,17 @@ export class MessagesComponent implements OnDestroy {
           const existing = this.findDirectPeerChannel(this.channelService.dmChannels(), recipient);
           if (existing) {
             untracked(() => {
+              // The recipient can start typing before the catalog identifies an existing DM.
+              const composer = this.recipientComposer();
+              if (composer?.draftRecipient() === recipient && (composer.messageText() || composer.attachments().length)) {
+                const saved = this.drafts.conversationSnapshot(existing.channelID);
+                this.drafts.updateConversation({
+                  ...saved, channelID: existing.channelID,
+                  messageText: [saved?.messageText, composer.messageText()].filter(Boolean).join('\n'),
+                  attachments: [...(saved?.attachments ?? []), ...composer.attachments()],
+                  silentMentions: composer.silentMentions() || saved?.silentMentions,
+                });
+              }
               this.selectedUsers.set([]);
               this.handleChannelSelect(existing);
             });
@@ -263,7 +276,7 @@ export class MessagesComponent implements OnDestroy {
     this.inboxLoading.set(true);
     this.inboxError.set(false);
     try {
-      await Promise.all([this.userService.loadMyUser(), this.channelService.refreshDirectChannels()]);
+      await Promise.all([this.userService.loadMyUser(), this.channelService.refreshDirectChannels({backgroundReadStates: true})]);
     } catch (caughtError) {reportError(caughtError,'messages.ts:190');
       if (!this.disposed && session === this.api.sessionToken()) this.inboxError.set(true);
     } finally {
@@ -399,6 +412,7 @@ export class MessagesComponent implements OnDestroy {
   }
 
   async startDirectMessage(firstMessage?: Omit<ConversationMessageDraft, 'channelID'>): Promise<void> {
+    if (firstMessage && (this.inboxLoading() || this.inboxError())) return;
     const session = this.api.sessionToken();
     const assertSession = () => {
       if (session !== this.api.sessionToken()) throw new Error('The account session changed.');

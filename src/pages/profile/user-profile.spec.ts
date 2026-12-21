@@ -544,6 +544,26 @@ describe('UserProfileComponent', () => {
     expect(posts!.composerOpen()).toBe(true);
   });
 
+  it('keeps the public identity visible while checking access without showing profile details', async () => {
+    currentUser.set({userID: FOLLOWER_ID} as User);
+    getUserByID.mockReturnValue({userID: USER_ID, username: 'ada', displayName: 'Ada Lovelace', description: 'Profile details'});
+    let allow!: () => void;
+    vi.mocked(TestBed.inject(BlockService).getBlockStatus).mockImplementation(() => new Promise(resolve => {
+      allow = () => resolve({userID: USER_ID as User['userID'], isBlockedByMe: false, interactionBlocked: false});
+    }));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(root.querySelector('profile-skeleton')?.textContent).toContain('Ada Lovelace');
+    });
+    expect(root.textContent).not.toContain('Profile details');
+    expect(root.querySelector('profile-skeleton user-display.avatar')).toBeTruthy();
+    allow();
+    await fixture.whenStable();
+    expect(root.querySelector('.profile-header')?.textContent).toContain('Ada Lovelace');
+  });
+
   it('uses the profile display name in the document title', async () => {
     getUserByID.mockReturnValue({
       userID: USER_ID,

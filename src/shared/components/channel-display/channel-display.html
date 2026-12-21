@@ -12,7 +12,7 @@
       <ng-content select="[channelLeadingAction]" />
       @if (headerPeerUserID(); as userID) {
         <user-display class="channel-header-user-display" [userID]="userID"
-          [clickable]="false" [showUsername]="false" [showActivityStatus]="false" [profilePictureSize]="28" />
+          [clickable]="false" [showUsername]="false" [showActivityStatus]="false" [profilePictureSize]="35" displayNameSize="text-sm" />
       } @else {
         <channel-name [channelID]="channel()?.channelID" [showUnreadCount]="false" />
       }

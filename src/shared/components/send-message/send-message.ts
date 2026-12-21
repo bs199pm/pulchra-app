@@ -65,7 +65,8 @@ export class SendMessageComponent implements OnDestroy {
   readonly userService = inject(UserService);
   readonly roleCatalog = inject(RoleCatalogService);
 
-  readonly newDirectMessage = input(false);
+  readonly draftRecipient = input<string>();
+  readonly checkingRecipient = input(false);
   readonly sendingFirstMessage = input(false);
   readonly firstMessageSubmit = output<Omit<ConversationMessageDraft, 'channelID'>>();
   readonly channelIDSignal = signal<UUIDv4 | undefined>(undefined);
@@ -195,10 +196,11 @@ export class SendMessageComponent implements OnDestroy {
     this.hasEffectiveChannelPermission('media.spoiler.set')
   );
   readonly canUseGifPicker = computed(() =>
-    this.canCreateMessage()
+    !this.checkingRecipient() && this.canCreateMessage()
       && this.permissions.canAny(['gif.search', 'gif.trending.list'])
   );
   readonly canSend = computed(() => {
+    if (this.checkingRecipient()) return false;
     const messageText = this.messageText();
     const attachments = this.attachmentPreviews();
 
@@ -279,7 +281,7 @@ export class SendMessageComponent implements OnDestroy {
   }
 
   private hasEffectiveChannelPermission(action: string): boolean {
-    if (this.newDirectMessage()) return centralConversationPermissions(true, false).includes(action);
+    if (this.draftRecipient()) return centralConversationPermissions(true, false).includes(action);
     const selected=this.channelIDSignal(),central=selected?this.channelService.getChannelByID(selected):undefined;
     if((central?.kind==='dm'||central?.kind==='profile_chat')&&selected?.startsWith('scope_'))return central.currentUserPermissions?.includes(action)===true;
     if (!this.permissions.can(action)) {
@@ -689,7 +691,7 @@ export class SendMessageComponent implements OnDestroy {
         : {})
     };
     if (!channelID) {
-      if (this.newDirectMessage()) this.firstMessageSubmit.emit(content);
+      if (this.draftRecipient()) this.firstMessageSubmit.emit(content);
       return;
     }
     this.messageSubmit.emit({channelID, ...content});
@@ -706,9 +708,9 @@ export class SendMessageComponent implements OnDestroy {
     const channelID = this.channelIDSignal();
     const messageText = gifUrl.trim();
 
-    if (!messageText || !this.canCreateMessage() || this.sendingFirstMessage()) return;
+    if (!messageText || this.checkingRecipient() || !this.canCreateMessage() || this.sendingFirstMessage()) return;
     if (!channelID) {
-      if (this.newDirectMessage()) this.firstMessageSubmit.emit({messageText, attachments: []});
+      if (this.draftRecipient()) this.firstMessageSubmit.emit({messageText, attachments: []});
       return;
     }
 

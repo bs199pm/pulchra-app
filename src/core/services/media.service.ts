@@ -1,3 +1,4 @@
+import {decodePiece, releaseMediaUrl, videoUrl} from '@core/services/video-url';
 import {ACCEPTED_IMAGE_MIME_TYPES, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
@@ -483,7 +484,7 @@ export class MediaService implements OnDestroy {
 
   removeMediaAsset(mediaID: UUIDv4): void {
     const url=this.centralMediaUrls.get(mediaID);
-    if(url)URL.revokeObjectURL(url);
+    if(url)releaseMediaUrl(url);
     this.centralMediaUrls.delete(mediaID);
     if (!this.getMediaAssetByID(mediaID)) return;
     this.mediaAssetsSignal.update(mediaAssets =>
@@ -496,7 +497,7 @@ export class MediaService implements OnDestroy {
   clearMediaAssets(): void {
     for(const read of this.centralMediaReads)read.abort();
     this.centralMediaReads.clear();
-    for(const url of this.centralMediaUrls.values())URL.revokeObjectURL(url);
+    for(const url of this.centralMediaUrls.values())releaseMediaUrl(url);
     this.centralMediaUrls.clear();
     this.preparedImages = new WeakMap();
     this.mediaAssetBatchGeneration += 1;
@@ -761,24 +762,28 @@ export class MediaService implements OnDestroy {
       current();
       const size=first.plaintextBytes,count=first.totalPieces,mimeType=this.toSupportedMediaMimeType(first.mimeType);
       if(first.fileId!==mediaID||!Number.isSafeInteger(size)||size<1||size>100*1024*1024||count!==Math.ceil(size/(1024*1024)))throw Error('Invalid central media size.');
-      bytes=new Uint8Array(size);
-      for(let index=0;index<count;index++){
-        const piece=index===0?first:await host.file.contentPiece(mediaID,index,options);current();
-        if(piece.fileId!==mediaID||piece.index!==index||piece.totalPieces!==count||piece.plaintextBytes!==size||piece.filename!==first.filename||piece.mimeType!==first.mimeType)throw Error('Invalid central media piece.');
-        const decoded=atob(piece.contentBase64);
-        const offset=index*1024*1024;
-        if(decoded.length!==Math.min(1024*1024,size-offset))throw Error('Incomplete central media piece.');
-        for(let i=0;i<decoded.length;i++)bytes[offset+i]=decoded.charCodeAt(i);
+      let url: string;
+      if (mimeType.startsWith('video/')) {
+        url = await videoUrl(first, (index, signal) => host.file.contentPiece(mediaID,index,signal ? {signal} : options),
+          () => !controller.signal.aborted && session === this.apiService.sessionToken());
+      } else {
+        bytes=new Uint8Array(size);
+        for(let index=0;index<count;index++){
+          const piece=index===0?first:await host.file.contentPiece(mediaID,index,options);current();
+          const part=decodePiece(piece,first,index);
+          bytes.set(part,index*1024*1024);
+          part.fill(0);
+        }
+        url=URL.createObjectURL(new Blob([bytes],{type:mimeType}));
       }
-      current();
-      const url=URL.createObjectURL(new Blob([bytes],{type:mimeType}));
       try{
+        current();
         const asset=this.createMediaAsset({mediaID,url,mimeType,fileSizeBytes:size,uploadStatus:'ready'});
         const previous=this.centralMediaUrls.get(mediaID);
         this.centralMediaUrls.set(mediaID,url);this.upsertMediaAsset(asset);
-        if(previous)URL.revokeObjectURL(previous);
+        if(previous)releaseMediaUrl(previous);
         return asset;
-      }catch(error){URL.revokeObjectURL(url);throw error;}
+      }catch(error){releaseMediaUrl(url);throw error;}
     }finally{bytes?.fill(0);this.centralMediaReads.delete(controller);}
   }
 

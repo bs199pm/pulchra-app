@@ -764,7 +764,16 @@ export class ApiService {
       const page=await host.conversation.list({after:query.get('cursor')??'',includeRequestedPeer:true},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const items=[];
-      for(const item of page.items){const messages=await host.conversation.messages(item.scopeId,requestOptions);items.push({...this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity),latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')});}
+      for(const item of page.items){
+        const channel=this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity);
+        // Only ignored requests need a message sequence to decide visibility.
+        // The sidebar loads previews independently once the catalog is visible.
+        if(channel.currentUserIgnoredAtMessageSequence===undefined)items.push(channel);
+        else {
+          const messages=await host.conversation.messages(item.scopeId,requestOptions);
+          items.push({...channel,latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')});
+        }
+      }
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       return {items,cursor:page.next} as T;
     }
@@ -775,7 +784,7 @@ export class ApiService {
       const page=await centralHost().profile.search({q:query.get('nameContains')??query.get('usernameContains')??'',after:query.get('cursor')??'',limit:Math.min(2,limit)},{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       if(page.items.some(profile=>!profile.keyBindingVerified||!profile.listed))throw new ApiError('Unverified profile directory.',502,'invalid_response',route,null);
-      return {items:page.items.map(profile=>({...centralProfileAppearance(profile.appearance),userID:profile.identityId,username:profile.username,displayName:profile.displayName,description:profile.bio,creationTimestamp:profileRegistrationSeconds(profile)})),cursor:page.next||null} as T;
+      return {items:page.items.map(profile=>({profilePicture:{},...centralProfileAppearance(profile.appearance),userID:profile.identityId,username:profile.username,displayName:profile.displayName,description:profile.bio,creationTimestamp:profileRegistrationSeconds(profile)})),cursor:page.next||null} as T;
     }
     if(route==='/users/me/link'&&method==='GET'){
       const own=await centralHost().profile.getPublic({signal:options.signal});

@@ -15,6 +15,7 @@ export class VideoControls {
   readonly video = input.required<HTMLVideoElement>();
   readonly active = input(true);
   readonly postMode = input(false);
+  readonly buffering = signal(false);
   readonly feedback = signal<'play' | 'pause' | null>(null);
   readonly playback = signal({playing:false, time:0, duration:0, buffered:'none', error:false});
   private readonly seekBar = viewChild.required<ElementRef<HTMLInputElement>>('seekBar');
@@ -23,11 +24,31 @@ export class VideoControls {
   constructor() {
     effect(onCleanup => {
       const video = this.video();
+      let delay: number | undefined;
+      const clearBuffering = () => {
+        window.clearTimeout(delay);
+        delay = undefined;
+        this.buffering.set(false);
+      };
+      const waiting = () => {
+        if (delay !== undefined || video.paused) return;
+        delay = window.setTimeout(() => {
+          if (this.active() && !video.paused && !video.ended && !video.error) {
+            this.buffering.set(true);
+          }
+        }, 300);
+      };
+      const stopEvents = ['playing', 'pause', 'ended', 'emptied', 'abort', 'error'];
+      video.addEventListener('waiting', waiting);
+      stopEvents.forEach(event => video.addEventListener(event, clearBuffering));
       const sync = () => this.sync(video);
       const events = ['loadedmetadata','durationchange','timeupdate','progress','loadeddata','seeked','play','pause','ended','emptied'];
       events.forEach(event => video.addEventListener(event, sync));
       sync();
       onCleanup(() => {
+        clearBuffering();
+        video.removeEventListener('waiting', waiting);
+        stopEvents.forEach(event => video.removeEventListener(event, clearBuffering));
         events.forEach(event => video.removeEventListener(event, sync));
         video.pause();
       });
