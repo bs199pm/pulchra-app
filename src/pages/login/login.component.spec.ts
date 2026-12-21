@@ -161,7 +161,7 @@ class FakePrototypeCoordinator {
     this.profileState.set(MISSING_PROFILE);
   }
 
-  refreshLoginProfile(): Promise<void> { return this.refresh(); }
+  finishLogin(): void {}
 
   refresh(): Promise<void> {
     this.refreshCalls += 1;
@@ -232,7 +232,7 @@ describe('LoginPage', () => {
           {path: 'login', component: CommunitySetupStub},
           {path: 'community-hub', component: CommunitySetupStub},
           {path: 'profile', component: OwnProfileStub},
-          {path: 'message-boards', component: CommunitySetupStub},
+          {path: 'a/c/:communityId', component: CommunitySetupStub},
         ]),
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: authentication},
         {provide: CommunityRulesService, useValue: {}},
@@ -516,7 +516,7 @@ describe('LoginPage', () => {
     clickButton(root, 'Login');
     await fixture.whenStable();
     expect(ui.prepareForAccountUnlockCalls).toBe(1);
-    expect(TestBed.inject(Router).url).toBe('/message-boards');
+    expect(TestBed.inject(Router).url).toBe('/a/c/network_existing?tab=messages');
     expect(TestBed.inject(MessageBoardService).initialize).toHaveBeenCalled();
     expect(vi.mocked(TestBed.inject(MessageBoardService).initialize).mock.invocationCallOrder[0])
       .toBeLessThan(startNetwork.mock.invocationCallOrder[0]);
@@ -535,7 +535,7 @@ describe('LoginPage', () => {
     clickButton(root, 'Login');
     await fixture.whenStable();
     expect(ui.prepareForAccountUnlockCalls).toBe(1);
-    expect(TestBed.inject(Router).url).toBe('/message-boards');
+    expect(TestBed.inject(Router).url).toBe('/a/c/network_existing?tab=messages');
   });
 
   it('shows clear password rules without byte terminology', async () => {

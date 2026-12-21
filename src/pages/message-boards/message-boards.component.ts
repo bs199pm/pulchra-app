@@ -305,6 +305,16 @@ export class MessageBoards implements OnDestroy {
       }, Math.min(1000 * 2 ** Math.min(attempts - 1, 5), 30000));
       onCleanup(() => clearTimeout(timer));
     });
+    // A remembered desktop channel can arrive after the first login page.
+    // Recheck the preference before selecting so a manual choice wins.
+    effect(() => {
+      const pending = this.pendingChannelRestore();
+      if (!pending || !this.boards.communityChannels().some(row => row.channelID === pending)) return;
+      untracked(() => {
+        this.pendingChannelRestore.set(null);
+        if (!this.requestedChannelID() && pending === this.rememberedChannel()) this.applyRequestedChannel();
+      });
+    });
     let recoveringCatalog = false;
     effect(() => {
       if (this.boards.channelLoadState() !== 'ready') {recoveringCatalog = true;return;}
@@ -644,12 +654,15 @@ export class MessageBoards implements OnDestroy {
     this.applyRequestedChannel();
   }
 
+  private readonly pendingChannelRestore = signal<string | null>(null);
+
   private applyRequestedChannel(): void {
     const requestedChannelID = this.requestedChannelID() ?? this.rememberedChannel();
     if (requestedChannelID === null) return;
     const requestedChannel = this.boards
       .communityChannels()
       .find((channel) => channel.channelID === requestedChannelID);
+    this.pendingChannelRestore.set(!requestedChannel && !this.requestedChannelID() ? requestedChannelID : null);
     if (requestedChannel === undefined) return;
     if (this.boards.selectedChannel()?.channelID === requestedChannel.channelID) {
       if (this.requestedChannelID()) this.rememberChannel(requestedChannel);

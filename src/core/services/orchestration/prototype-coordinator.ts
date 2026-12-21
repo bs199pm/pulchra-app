@@ -36,10 +36,17 @@ export class PrototypeCoordinator {
   private readonly nativeChanges = inject(MESSAGE_BOARD_NATIVE_CHANGES);
   private readonly catalogChanges = inject(NATIVE_CATALOG_CHANGES);
   private readonly presenceChanges = inject(NATIVE_PRESENCE_CHANGES);
+  private readonly openingBoard = signal(false);
+  finishLogin(): void {
+    if (!this.openingBoard()) return;
+    this.openingBoard.set(false);
+    void this.pollAutomaticSetup(true);
+  }
+
   private readonly presenceRefresh = effect((onCleanup) => {
     const profile = this.profileState();
     this.ui.unlockReceipt();
-    if (!this.ui.unlocked() || profile?.state !== 'ready' || !profile.network_id) return;
+    if (this.openingBoard() || !this.ui.unlocked() || profile?.state !== 'ready' || !profile.network_id) return;
     let stopped = false, running = false, pending = false;
     const refresh = async () => {
       pending = true;
@@ -68,7 +75,7 @@ export class PrototypeCoordinator {
     // The authenticated hub can have a community catalog without an unlocked
     // community Core. Lock/logout clears that catalog in clearProtectedState.
     const hasCatalog = this.hasCommunityCatalog();
-    if (!this.ui.unlocked() && !hasCatalog) return;
+    if (this.openingBoard() || (!this.ui.unlocked() && !hasCatalog)) return;
     const subscription=this.nativeChanges.subscribe(()=>void this.refreshCommunityUnreadCounts());
     const catalogSubscription = hasCatalog ? this.catalogChanges.subscribe(scopes => {
       if (scopes === null || this.communitiesState().some(row => scopes.includes(row.community_id))) {
@@ -268,13 +275,6 @@ export class PrototypeCoordinator {
     return this.accountStateLoad;
   }
 
-  /** Loads protected community and connection metadata only after local unlock. */
-  refreshLoginProfile(): Promise<void> {
-    return this.transitions.run(async () => {
-      this.profileState.set(await this.readWithRecovery(() => this.client.profileState()));
-    }, undefined, undefined, false);
-  }
-
   private async readWithRecovery<T>(read: () => Promise<T>): Promise<T> {
     const account = accountTransition, generation = this.recoveryGeneration;
     for (let attempt = 0; ; attempt++) {
@@ -294,24 +294,34 @@ export class PrototypeCoordinator {
     }
   }
 
-  refresh(): Promise<void> {
+  refresh(forLogin = false): Promise<void> {
     const account = accountTransition, generation = this.recoveryGeneration;
     const current = () => !this.lifetime.destroyed && account === accountTransition && generation === this.recoveryGeneration;
     // Metadata reads share the action queue without disabling the current view.
     const refresh = this.transitions.run(async () => {
+      const catalog = this.readWithRecovery(() => forLogin ? this.client.listCommunities(undefined, true) : this.client.listCommunities());
       const [profile, node, communities, automatic] = await Promise.allSettled([
-        this.readWithRecovery(() => this.client.profileState()),
+        forLogin ? catalog.catch(() => []).then(rows => {
+          const selected = rows.find(row => row.active && row.admission_state === 'active');
+          return this.readWithRecovery(() => this.client.profileState(selected?.community_id, selected));
+        }) : this.readWithRecovery(() => this.client.profileState()),
         this.readWithRecovery(() => this.client.nodeStatus()),
-        this.readWithRecovery(() => this.client.listCommunities()),
-        this.readWithRecovery(() => this.client.pollAutomaticSetup()),
+        catalog,
+        forLogin ? catalog.then(rows => rows.some(row => row.active) ? null
+          : this.readWithRecovery(() => this.client.pollAutomaticSetup()))
+          : this.readWithRecovery(() => this.client.pollAutomaticSetup()),
       ]);
       if (!current()) return;
       if (profile.status === 'fulfilled') this.profileState.set(profile.value);
       if (node.status === 'fulfilled') this.nodeState.set(node.value);
       if (communities.status === 'fulfilled') {
-        this.communitiesState.set(await this.branding.loadCommunityImages(communities.value));
+        const openingBoard = forLogin && communities.value.some(row => row.active);
+        if (openingBoard) this.openingBoard.set(true);
+        const rows = openingBoard ? communities.value : await this.branding.loadCommunityImages(communities.value);
+        if (!current()) return;
+        this.communitiesState.set(rows);
       }
-      if (automatic.status === 'fulfilled') {
+      if (automatic.status === 'fulfilled' && automatic.value) {
         this.automaticState.set(
           automatic.value.phase === 'unavailable' ? null : automatic.value,
         );
@@ -319,7 +329,7 @@ export class PrototypeCoordinator {
       if (profile.status === 'rejected') {
         throw profile.reason;
       }
-      await this.refreshPendingRequests();
+      if (!forLogin) await this.refreshPendingRequests();
       this.messageState.set('Status refreshed.');
     }, undefined, current, false);
     // Login already refreshes this scope before opening the boards route.
@@ -333,6 +343,7 @@ export class PrototypeCoordinator {
 
   /** Removes protected metadata from the webview while retaining only account existence. */
   clearProtectedState(): void {
+    this.openingBoard.set(false);
     this.recoveryGeneration++;
     this.joinRequestsRevision++;
     this.joinRequestsState.set([]);

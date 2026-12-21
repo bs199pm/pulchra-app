@@ -17,7 +17,8 @@ const expectedContract=['0.2.280','0.2.281'].includes(expectedVersion)
   : previousBindings ? '0cdbee3b47d1207c11b186d46500791bde1715f5f772665efcab4f4d1662a711'
   : ['0.2.293','0.2.294'].includes(expectedVersion) ? '20479fb27bbde85f033eb861ef9f6fe7c7aecee0a793ab11ab8ad34529e58ce5'
   : /^0\.2\.29[5-7]$/.test(expectedVersion) ? 'bbe3d85f226b6116db169be3dde5fce135895c8dc8203d288d3fdbc179ab15b6'
-  : '7a91fb67c1d7249484111094797a04739904b9b3f7ff06a08b6bef2ff758997c';
+  : expectedVersion==='0.2.298' ? '7a91fb67c1d7249484111094797a04739904b9b3f7ff06a08b6bef2ff758997c'
+  : '289683f693a953cd73c5fe63ca87c7f7ad6f56b59f5116d5a002bde84df6a6cf';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
 const expectedSource = expectedVersion === '0.2.280'

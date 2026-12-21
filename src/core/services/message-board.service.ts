@@ -408,6 +408,7 @@ export class MessageBoardService {
   readonly olderMessagesLoading = signal(false);
   readonly olderMessagesError = signal<string | null>(null);
   private channelRefreshGeneration = 0;
+  private openingCatalogGeneration?: number;
   private sequence = 0;
   private v05EventsRunning = false;
   private v05EventsRequested = false;
@@ -1109,7 +1110,7 @@ export class MessageBoardService {
     this.stopCentralMessages();
   }
 
-  async initialize(): Promise<void> {
+  async initialize(forLogin = false): Promise<void> {
     this.boardProjectionObserved = true;
     // Clear an internal discussion synchronously, before startup hydration can
     // suspend this method and allow the ordinary boards route to render it.
@@ -1171,11 +1172,11 @@ export class MessageBoardService {
     this.nsfwAdmission.set(null);
     this.pendingNsfwID.set(null);
     this.dismissedNsfwID.set(null);
-    this.channelRefreshGeneration++;
-    await this.refreshBoardSession(session);
+    if (this.openingCatalogGeneration !== this.channelRefreshGeneration) this.channelRefreshGeneration++;
+    await this.refreshBoardSession(session, forLogin);
   }
 
-  private async refreshBoardSession(session: string): Promise<void> {
+  private async refreshBoardSession(session: string, forLogin = false): Promise<void> {
     const generation = ++this.boardRefreshGeneration;
     const current = () => generation === this.boardRefreshGeneration && session === this.boardSession()
       && this.activeBoardSession === session && this.ui.unlocked() && this.ui.view.lock().phase === 'unlocked';
@@ -1185,12 +1186,21 @@ export class MessageBoardService {
     if (this.unreadScope() !== this.channelScope()) this.unreadCounts.set(new Map());
     this.unreadScope.set(this.channelScope());
     this.pendingReadMarkers.clear();this.pendingReadWrites.clear();this.readWritesActive.clear();
+    const loadChannels = () => {
+      if (this.openingCatalogGeneration === this.channelRefreshGeneration && this.channelCatalogScope() === this.channelScope()) return;
+      if (!forLogin) return this.refreshChannels();
+      // Login only needs the first authorized, usable page. Keep reading the
+      // remaining pages under the same account, scope and generation checks.
+      let ready!: () => void;
+      const firstPage = new Promise<void>(resolve => { ready = resolve; });
+      return Promise.race([this.refreshChannels(false, ready), firstPage]);
+    };
     // The community coordinator owns the live member and presence projection.
     const [, enabled] = await Promise.all([
       this.warningPreferences.load(),
       this.initializeBoardSession(),
       this.catalogDirty || this.channelCatalogScope() !== this.channelScope() || this.channelLoadStateValue() !== 'ready'
-        ? this.refreshChannels() : Promise.resolve(),
+        ? loadChannels() : Promise.resolve(),
     ]);
     if (!current()) return;
     await this.ensureMessages();
@@ -1226,14 +1236,19 @@ export class MessageBoardService {
   private catalogDirty = true;
 
   private async watchChannelCatalog(signal: AbortSignal) {
+    let initial = true;
     try {
       for await (const scopes of this.readHost().notification.scopeChanges({signal})) {
         if (signal.aborted) return;
+        // The first snapshot hint is already covered by an in-flight board load.
+        // A second request would invalidate the result we need for sign-in.
+        const starting = initial && scopes === null && this.channelLoadStateValue() === 'loading';
+        initial = false;
         for (const cached of this.communityViews.values()) {
           if (scopes === null || scopes.includes(cached.community) || cached.centralChannels.some(channel => scopes.includes(channel.channelID))) cached.catalogDirty = true;
         }
         const community = this.prototype.activeCommunity()?.community_id;
-        if (!community) continue;
+        if (!community || starting) continue;
         if (scopes !== null && !scopes.includes(community) && !scopes.some(id => this.pendingChannelScopes.has(id))) {
           const scope = this.channelScope(), session = accountTransition;
           const current = () => !signal.aborted && this.ui.unlocked() && !this.ui.changingCommunity?.()
@@ -1256,7 +1271,7 @@ export class MessageBoardService {
     }
   }
 
-  async refreshChannels(background = false): Promise<void> {
+  async refreshChannels(background = false, firstPageReady?: () => void): Promise<void> {
     const generation = ++this.channelRefreshGeneration;
     const scope = this.channelScope(), session = accountTransition;
     const community = this.prototype.activeCommunity()?.community_id;
@@ -1320,6 +1335,21 @@ export class MessageBoardService {
         }
         if (!result.hasMore) break;
         if (result.next <= after || page === 2500) throw new Error('Channel catalog exceeded its bounded continuation.');
+        // Publish subsequent pages too so a remembered channel opens as soon
+        // as it is authorized, even if more pages are still outstanding.
+        if (this.openingCatalogGeneration === generation) {
+          this.centralChannels.set([...channels]);
+        } else if (firstPageReady && !hasCatalog() && this.selectedChannelID() === null
+          && channels.some(row => this.canOpenChannel(row))) {
+          if (groupPage) this.applyChannelGroups(scope, groupPage);
+          this.openingCatalogGeneration = generation;
+          this.cachedCatalogCommunity = community;
+          this.centralChannels.set([...channels]);
+          this.channelCatalogScope.set(scope);
+          this.retainValidSelection();
+          this.channelLoadStateValue.set('ready');
+          firstPageReady();
+        }
         after = result.next;
       }
       if (!current()) return;
@@ -1362,6 +1392,8 @@ export class MessageBoardService {
       }
       this.channelRecoveryAttempts.update(n => transient ? n + 1 : 0);
       reportError(error,'message-board.central-channels');
+    } finally {
+      if (this.openingCatalogGeneration === generation) this.openingCatalogGeneration = undefined;
     }
   }
 

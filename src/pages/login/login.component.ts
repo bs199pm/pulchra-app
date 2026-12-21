@@ -1,3 +1,4 @@
+import {deferInvitationsForLogin} from '@core/runtime/client.mjs';
 import {serverControls} from '@core/runtime/server-controls.mjs';
 import {switchServer} from '@core/runtime/client.mjs';
 import {NgTemplateOutlet} from '@angular/common';
@@ -261,11 +262,14 @@ export class LoginPage {
     if (!this.unlockSubmissionReady() || this.authenticationBusy()) return;
     this.authenticationBusy.set(true);
     this.signingInChange.emit(true);
+    const resumeInvitations = deferInvitationsForLogin();
     try {
       await this.authenticateAndOpenAccount();
     } finally {
       this.authenticationBusy.set(false);
       this.signingInChange.emit(false);
+      resumeInvitations();
+      this.prototype.finishLogin();
     }
   }
 
@@ -294,27 +298,28 @@ export class LoginPage {
     this.passphrase.set('');
     this.mfaCode.set('');
     this.mfaRequired.set(false);
+    // Resolve the authenticated landing page once. A saved community can open
+    // before the unread totals and artwork for every community are available.
+    await this.prototype.refresh(true);
     this.authenticatedUsername.set(username);
     this.setAccountAuthenticated(true);
     this.authenticationStatus.set({kind: 'ready'});
-    if (this.prototype.profile() === null || this.prototype.profile()?.state === 'missing') {
-      await this.prototype.refreshLoginProfile();
-      // Authentication can restore a community that was hidden from the
-      // locked account snapshot. Decide from the refreshed native state.
-      if (this.prototype.profile()?.state === 'missing') {
-        await this.router.navigateByUrl('/profile');
-        return;
-      }
+    if (this.prototype.profile()?.state === 'missing') {
+      await this.router.navigateByUrl('/profile');
+      return;
     }
     await this.ui.prepareForAccountUnlock();
     if (await this.ui.unlock()) {
-      await this.prototype.refresh();
       const profile = this.prototype.profile();
       const openBoards = profile?.state === 'ready' && profile.network_id !== null;
       // Load the authorized local projection before starting networking.
       // Native network startup otherwise queues ahead of the first channel reads.
-      if (openBoards) await this.boards.initialize();
-      await this.router.navigateByUrl(openBoards ? '/message-boards'
+      if (openBoards) {
+        // Load the route code alongside the first authorized channel read.
+        void import('@pages/message-boards/message-boards.component').catch(error => reportError(error, 'login.preload'));
+        await this.boards.initialize(true);
+      }
+      await this.router.navigateByUrl(openBoards ? `/a/c/${encodeURIComponent(profile.network_id!)}?tab=messages`
         : this.prototype.communities().length === 0 ? '/profile' : '/community-hub');
       this.prototype.startAutomaticConnection();
     }

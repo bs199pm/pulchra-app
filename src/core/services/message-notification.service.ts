@@ -132,6 +132,9 @@ export class MessageNotificationService {
       return;
     }
     const route = this.router.url.split(/[?#]/u)[0];
+    // Router navigation reports the landing view after authentication.
+    // Avoid scanning every channel for notifications while login is still open.
+    if (route === '/login') return;
     const direct = route === '/a/dm';
     const channelID = direct ? this.channels.selectedChannel()?.channelID
       : (/^\/a\/c\/[^/]+$/u.test(route) || ['/message-boards', '/a/home', '/content'].includes(route)) ? this.boards.selectedChannel()?.channelID : null;

@@ -20,16 +20,17 @@
         </div>
       }
     </div>
+    <div class="insight storage-chart" aria-hidden="true"><app-skeleton class="h-52 w-full" /></div>
     <div class="insights-grid" aria-hidden="true">
-      @for (panel of [0, 1, 2, 3, 4, 5]; track panel) {
+      @for (panel of [0, 1, 2, 3]; track panel) {
         <div class="insight flex flex-col gap-4">
           <app-skeleton class="h-5 w-40" shape="text" />
           <app-skeleton class="h-4 w-1/2" shape="text" />
-          <app-skeleton class="w-full" [class.h-40]="panel < 4" [class.h-20]="panel >= 4" />
+          <app-skeleton class="h-40 w-full" />
         </div>
       }
     </div>
-    @for (panel of [0, 1]; track panel) {
+    @for (panel of [0, 1, 2]; track panel) {
       <div class="insight wide flex flex-col gap-4" aria-hidden="true">
         <app-skeleton class="h-5 w-40" shape="text" />
         <app-skeleton class="h-40 w-full" />
@@ -42,7 +43,37 @@
   @if (d.coverage_start_ms == null) {<p class="availability">No activity has been recorded yet. Open a channel or send a message to begin collecting activity.</p>}
   <section class="summary-grid" aria-label="Community overview">
     @for (metric of summaries(); track metric.title) {
-      <article class="metric"><h3>{{metric.title}}</h3><strong class="metric-value" [attr.data-testid]="metric.test">{{metric.value | number}}</strong></article>
+      <article class="metric">
+        <h3>{{metric.title}}</h3>
+        @if (metric.unit) {
+          <strong class="metric-value" data-testid="storage" tabindex="0"
+            [hlmTooltip]="metric.value == null ? 'Storage data is unavailable.' : 'Estimated server space reclaimable after community deletion and cleanup, across all dates.'">
+            {{metric.value == null ? '—' : (metric.value | number:'1.0-2') + ' ' + metric.unit}}
+          </strong>
+        } @else {
+          <strong class="metric-value" [attr.data-testid]="metric.test">{{metric.value | number}}</strong>
+        }
+      </article>
+    }
+  </section>
+  <section class="insight storage-chart">
+    <h3>Storage over time</h3>
+    @if (storage(); as trend) {
+      <app-insights-chart title="Storage over time" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
+      <p class="storage-note">
+        @if (trend.estimate != null) {
+          Estimated storage in 7 days is <strong>{{formatStorage(trend.estimate)}}</strong>.
+          @if (trend.adjusted) {
+            Assumes recent activity continues and channel cleanup runs on schedule.
+          } @else {
+            Based on past totals only. Channel cleanup schedules are unavailable.
+          }
+        } @else {
+          A 7-day forecast needs today's reading and at least two earlier daily readings.
+        }
+      </p>
+    } @else {
+      <div class="empty-state">No storage readings for this period.</div>
     }
   </section>
   <div class="insights-grid">
@@ -58,15 +89,27 @@
       <div><dt>Reactions</dt><dd>{{d.reactions | number}}</dd></div>
       <div><dt>Focused viewing time</dt><dd data-testid="focused-time">{{duration(d.total_ms)}}</dd></div>
     </dl></section>
-    <section class="insight"><h3>New-member activation</h3><strong class="metric-value">{{d.activation.percent == null ? '—' : (d.activation.percent | number:'1.0-1')+'%'}}</strong>
-      <p>{{d.activation.converted}} of {{d.activation.eligible}} eligible new members sent a message, reacted, or joined voice in their first 7 UTC days.</p>
-      @if (!d.activation.eligible) {<p class="hint">No completed cohorts with full activity coverage yet.</p>}
-    </section>
-    <section class="insight"><h3>New-member retention</h3><strong class="metric-value">{{d.retention.percent == null ? '—' : (d.retention.percent | number:'1.0-1')+'%'}}</strong>
-      <p>{{d.retention.converted}} of {{d.retention.eligible}} eligible new members returned in days 8–14.</p>
-      @if (!d.retention.eligible) {<p class="hint">No completed cohorts with full activity coverage yet.</p>}
-    </section>
   </div>
+  <section class="insight wide" aria-labelledby="platform-heading">
+    <h3 id="platform-heading">Operating systems</h3>
+    @if (platforms(); as chart) {
+      <div class="platform-breakdown">
+        <div class="platform-ring" [style.background]="chart.gradient" aria-hidden="true"></div>
+        <div class="platform-center"><strong>{{chart.total | number}}</strong>Active members</div>
+        <dl class="platform-list">
+          @for (slice of chart.slices; track slice.label) {
+            <div>
+              <dt><span [style.background-color]="slice.color"></span>{{slice.label}}</dt>
+              <dd>{{slice.count | number}}</dd>
+              <dd>{{100 * slice.count / chart.total | number:'1.0-1'}}%</dd>
+            </div>
+          }
+        </dl>
+      </div>
+    } @else {
+      <div class="empty-state">No operating system data for this period.</div>
+    }
+  </section>
   <section class="insight wide"><h3>Channel activity</h3>
     <div class="table-scroll" tabindex="-1"><table><thead><tr><th>Channel</th><th>Active members</th><th>Participants</th><th>Messages</th><th>Reactions</th><th>Viewing time</th></tr></thead>
     <tbody>@for (channel of channels(); track channel.channel_id) {<tr><td>@if (channel.catalogID; as id) {<channel-name [channelID]="id" [compact]="true" [showDescription]="false" [showUnreadCount]="false" />} @else {Channel {{channel.channel_id.slice(0,8) }}}</td><td>{{channel.active_members | number}}</td><td>{{channel.participants | number}}</td><td>{{channel.messages | number}}</td><td>{{channel.reactions | number}}</td><td>{{duration(channel.total_ms)}}</td></tr>}

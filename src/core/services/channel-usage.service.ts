@@ -9,6 +9,26 @@ import {PresenceVisibilityService} from './presence-visibility.service';
 import {CallRuntimeService} from './call-runtime.service';
 import {BotCommandTimelineService} from './bot-command-timeline.service';
 export interface ChannelUsageDay {day_ms:number;unique_views:number|null;total_ms:number|null;messages:number|null;reactions:number|null}
+// Only the coarse category leaves the renderer. Browser and OS versions
+// aren't part of the activity report.
+export function usagePlatform(desktop: string | undefined, userAgent: string, touchPoints: number): string {
+  if (desktop) {
+    switch (desktop) {
+      case 'win32': return 'windows';
+      case 'darwin': return 'macos';
+      case 'linux': return 'linux';
+      default: return 'other';
+    }
+  }
+  if (/Android/i.test(userAgent)) return 'android_web';
+  if (/iPhone|iPod|iPad/i.test(userAgent) || (/Macintosh/i.test(userAgent) && touchPoints > 1)) return 'ios_web';
+  if (/CrOS/i.test(userAgent)) return 'chromeos_web';
+  if (/Windows/i.test(userAgent)) return 'windows_web';
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macos_web';
+  if (/Linux/i.test(userAgent)) return 'linux_web';
+  return 'other_web';
+}
+
 @Injectable({providedIn:'root'})
 export class ChannelUsageService {
   private readonly host=inject(ADMIN_HOST);
@@ -19,6 +39,7 @@ export class ChannelUsageService {
   private readonly commands=inject(BotCommandTimelineService);
   private readonly document=inject(DOCUMENT);
   private readonly router=inject(Router);
+  private readonly platform=usagePlatform(window.pulchraDesktop?.platform, navigator.userAgent, navigator.maxTouchPoints);
   private readonly viewing=signal<{channel:string;community:string|undefined}|null>(null);
   private previous:{community:string;channel:string;identity:string;at:number;last:number;session:number}|null=null;
   private previousVoice:{community:string;channel:string;at:number;last:number;session:number}|null=null;
@@ -76,11 +97,15 @@ export class ChannelUsageService {
       }
       if(this.destroyed||session!==accountTransition)return;
       if(Date.now()-start>120000)return;
-      try {await this.host().insights.observe(request);}
+      const observation={...request,platform:this.platform};
+      try {await this.host().insights.observe(observation);}
       catch(error) { // Union semantics make one retry safe after a lost acknowledgement, not a denial.
-        const status=(error as {status?:number}).status;
+        const {status,code}=error as {status?:number;code?:string};
         if(status===401 || status===403)return;
-        if(session===accountTransition && Date.now()-start<120000)try {await this.host().insights.observe(request);}catch {}
+        if(session===accountTransition && Date.now()-start<120000)try {
+          // Older SDKs reject the extra field locally before transmission.
+          await this.host().insights.observe(code==='invalid_request' ? request : observation);
+        }catch {}
       }
     });
   }

@@ -4,7 +4,7 @@ import {TestBed} from '@angular/core/testing';
 import {Router} from '@angular/router';
 import {EMPTY} from 'rxjs';
 import {vi} from 'vitest';
-import {ChannelUsageService} from './channel-usage.service';
+import {ChannelUsageService, usagePlatform} from './channel-usage.service';
 import {CallRuntimeService} from './call-runtime.service';
 import {ADMIN_HOST} from './community-admin-client';
 import {SDK_REQUEST} from './standard-library-bridge';
@@ -14,6 +14,16 @@ import {PresenceVisibilityService} from './presence-visibility.service';
 import {BotCommandTimelineService} from './bot-command-timeline.service';
 
 describe('focused channel usage',()=>{
+ it('separates desktop from browser reports and handles overlapping mobile user agents',()=>{
+  expect(usagePlatform('win32','Windows NT',0)).toBe('windows');
+  expect(usagePlatform('darwin','Macintosh',0)).toBe('macos');
+  expect(usagePlatform('linux','Linux',0)).toBe('linux');
+  expect(usagePlatform(undefined,'Windows NT',0)).toBe('windows_web');
+  expect(usagePlatform(undefined,'Macintosh',0)).toBe('macos_web');
+  expect(usagePlatform(undefined,'Macintosh',5)).toBe('ios_web');
+  expect(usagePlatform(undefined,'Linux; Android',0)).toBe('android_web');
+  expect(usagePlatform(undefined,'X11; Linux',0)).toBe('linux_web');
+ });
  afterEach(()=>{TestBed.resetTestingModule();vi.useRealTimers();});
  it('does not publish usage again when metadata refreshes the same viewing session',async()=>{
   vi.useFakeTimers();vi.setSystemTime(Date.UTC(2026,10,6));

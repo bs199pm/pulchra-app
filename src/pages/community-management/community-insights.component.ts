@@ -14,6 +14,60 @@ import {InsightsChartComponent} from './insights-chart.component';
 import {CommunityManagementContext} from './community-management-context';
 
 type Insights = Awaited<ReturnType<ReturnType<typeof import('@core/runtime/central-host.mjs').centralHost>['insights']['read']>>;
+const platformLabels = [
+  ['windows','Windows','#3986f6'], ['windows_web','Windows \u2013 Web','#74c5ff'],
+  ['macos','macOS','#a477ea'], ['macos_web','macOS \u2013 Web','#d7a4ff'],
+  ['linux','Linux','#e78c33'], ['linux_web','Linux \u2013 Web','#fbcc54'],
+  ['android_web','Android \u2013 Web','#51be78'], ['ios_web','iOS \u2013 Web','#eb72ae'],
+  ['chromeos_web','ChromeOS \u2013 Web','#2ac7c1'], ['other','Other','#bc956e'],
+  ['other_web','Other \u2013 Web','#d1af92'], ['multiple','Multiple platforms','#ed6464'],
+  ['unknown','Unknown','#9297a3'],
+] as const;
+
+const DAY_MS=86_400_000;
+const storageUnits=['B','KB','MB','GB','TB','PB'];
+function storageUnit(bytes:number) {
+  return bytes>0 ? Math.min(storageUnits.length-1,Math.floor(Math.log10(bytes)/3)) : 0;
+}
+
+export function storageTrend(
+  days:readonly {day_ms:number;storage_bytes?:number|null;storage_payload_bytes?:number|null}[],
+  current?:number|null, projection?:readonly number[]|null,
+) {
+  const dates=days.map(day=>day.day_ms);
+  const values=days.map(day=>day.storage_bytes??null);
+  if (values.length && current!=null) values[values.length-1]=current;
+  const payload=days.at(-1)?.storage_payload_bytes;
+  const adjusted=projection?.length===7 && payload!=null;
+  // Fit only the remaining storage. The server has already modeled arrivals
+  // and expirations, so including those bytes in the slope counts them twice.
+  const points=values.flatMap((bytes,index)=>{
+    const part=adjusted ? days[index].storage_payload_bytes : 0;
+    return bytes==null || part==null ? [] : [{index,bytes:bytes-part}];
+  });
+  if (!values.some(value=>value!=null)) return null;
+  const series=[{label:'Storage',values}];
+  const today=values.at(-1);
+  let estimate:number|null=null;
+  if (today!=null && values.filter(value=>value!=null).length>=3) {
+    const base=today-(adjusted ? payload : 0);
+    // Fit the daily change against calendar positions, preserving gaps.
+    // Anchor projections to today's reading so the lines meet.
+    const mean=points.reduce((sum,p)=>sum+p.index,0)/points.length;
+    const slope=points.length<3 ? 0 : points.reduce((sum,p)=>sum+(p.index-mean)*(p.bytes-base),0)
+      /points.reduce((sum,p)=>sum+(p.index-mean)**2,0);
+    const forecast=values.map((_,i)=>i===values.length-1 ? today : null);
+    for (let ahead=1;ahead<=7;ahead++) {
+      estimate=Math.max(0,Math.round(base+slope*ahead))+(adjusted ? projection[ahead-1] : 0);
+      dates.push(dates[dates.length-1]+DAY_MS);
+      values.push(null);
+      forecast.push(estimate);
+    }
+    series.push({label:'Forecast',values:forecast});
+  }
+  return {dates,series,estimate,adjusted};
+}
+
 @Component({
   selector: 'app-community-insights',
   imports: [DecimalPipe, HlmSelectImports, HlmButtonImports, HlmTooltipImports, ChannelName, Skeleton, InsightsChartComponent],
@@ -42,13 +96,23 @@ export class CommunityInsightsComponent {
   private generation=0;
   private refreshPending=false;
   protected readonly summaries=computed(()=>{
-    const d=this.data();
+    const d=this.data() as (Insights & {storage_bytes?:number|null}) | null;
+    const bytes=d?.storage_bytes;
+    const index=storageUnit(bytes??0);
     return [
       {title:'Total members',value:d?.total_members,test:'total-members'},
-      {title:'Participating members',value:d?.participating_members,test:'participating'},
       {title:'Net member growth',value:d?.net_growth,test:'net-growth'},
+      {title:'Storage',value:bytes==null ? null : bytes/1000**index,test:'storage',unit:storageUnits[index]},
     ];
   });
+  protected readonly storage=computed(()=>{
+    const data=this.data() as (Insights & {storage_bytes?:number|null;storage_payload_forecast?:number[]|null}) | null;
+    return data ? storageTrend(data.days,data.storage_bytes,data.storage_payload_forecast) : null;
+  });
+  protected readonly formatStorage=(bytes:number)=>{
+    const index=storageUnit(bytes);
+    return (bytes/1000**index).toLocaleString(undefined,{maximumFractionDigits:2})+' '+storageUnits[index];
+  };
   protected readonly charts=computed(()=>{
     const snapshot=this.data(),rows=snapshot?.days??[];
     const starts=snapshot?.coverage_start_ms;
@@ -60,6 +124,22 @@ export class CommunityInsightsComponent {
       series:chart.keys.map((key,index)=>({label:chart.labels[index],values:rows.map(row=>
         !snapshot?.membership_complete && (key==='joins'||key==='departures') &&
         (starts==null||row.day_ms<starts) ? null : row[key]??null)}))}));
+  });
+  protected readonly platforms=computed(()=>{
+    const data=this.data() as (Insights & {platforms?:Record<string,number>}) | null;
+    if (!data?.platforms || !data.active_members) return null;
+    const counts=data.platforms;
+    const total=data.active_members;
+    const slices=platformLabels.map(([key,label,color])=>({label,color,count:counts[key]??0}))
+      .filter(row=>row.count>0).sort((a,b)=>b.count-a.count);
+    let cumulative=0;
+    const stops=slices.map(({color,count})=>{
+      const start=cumulative;
+      cumulative+=count;
+      return `${color} ${100*start/total}% ${100*cumulative/total}%`;
+    });
+    if (cumulative!==total) return null;
+    return {slices,total,gradient:`conic-gradient(${stops.join(',')})`};
   });
   protected readonly channels=computed(()=>this.data()?.channels.slice(0,5).map(row=>({...row,
     catalogID:this.boards.boardChannels().find(channel=>channel.channelID.replace(/^channel05_/,'')===row.channel_id)?.channelID,

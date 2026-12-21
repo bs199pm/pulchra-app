@@ -16,3 +16,5 @@ export function observeAccountTransition<T>(operation:()=>Promise<T>):Promise<T>
 export function notificationDestination(id:string):{channelID:string;community?:string}|undefined;
 
 export function switchServer(url:string): Promise<void>;
+
+export function deferInvitationsForLogin(): () => void;

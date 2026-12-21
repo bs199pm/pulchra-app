@@ -62,6 +62,23 @@ describe('SdkPrototypeClient', () => {
     TestBed.configureTestingModule({providers:[...provideSdkPrototypeClient(),{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
     return {client:TestBed.inject(PROTOTYPE_CLIENT),host};
   }
+  it('checks current membership on login without waiting for community summaries or artwork', async () => {
+    const {client,host}=catalogClient();
+    const community={scopeId:scope,kind:'community',status:'accepted',name:'Current',description:'',createdAtUnixMs:1,visibility:'private'};
+    const get=vi.fn().mockResolvedValue(community);
+    const summary=vi.fn();
+    Object.assign(host.community,{
+      list:async()=>({communities:[{...community,name:'Cached'},{...community,scopeId:'other'}]}),
+      selection:async()=>({scopeId:scope}),get,summary,
+    });
+    expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true}]);
+    expect(get).toHaveBeenCalledWith(scope);
+    expect(summary).not.toHaveBeenCalled();
+    expect(host.community.appearance).not.toHaveBeenCalled();
+    get.mockRejectedValueOnce({status:403});
+    await expect(client.listCommunities(undefined,true)).rejects.toMatchObject({status:403});
+  });
+
   it('collects bounded central pages and rejects a repeated cursor',async()=>{
     const {client,host}=catalogClient();
     function page(start:number){

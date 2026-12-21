@@ -5,8 +5,36 @@ import {describe,it,expect,vi} from 'vitest';
 import {ADMIN_HOST} from '@core/services/community-admin-client';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {CommunityManagementContext} from './community-management-context';
-import {CommunityInsightsComponent} from './community-insights.component';
+import {CommunityInsightsComponent, storageTrend} from './community-insights.component';
 import {InsightsChartComponent} from './insights-chart.component';
+
+describe('Storage over time',()=>{
+  const daily=(values:(number|null)[])=>values.map((storage_bytes,i)=>({day_ms:i*86400000,storage_bytes}));
+  it('keeps missing readings blank and projects seven days from the current total',()=>{
+    const trend=storageTrend(daily([100,null,120,null]),130)!;
+    expect(trend.dates.at(-1)).toBe(10*86400000);
+    expect(trend.series[0].values.slice(0,5)).toEqual([100,null,120,130,null]);
+    expect(trend.series[1].values).toEqual([null,null,null,130,140,150,160,170,180,190,200]);
+    expect(trend.estimate).toBe(200);
+  });
+  it('levels off after 30 days of 1 GB per day, keeping permanent storage',()=>{
+    const gb=1e9;
+    const days=daily([33*gb,34*gb,35*gb]).map((d,i)=>({...d,storage_payload_bytes:(28+i)*gb}));
+    const trend=storageTrend(days,35*gb,Array(7).fill(30*gb))!;
+    expect(trend.series[1].values.slice(-7)).toEqual(Array(7).fill(35*gb));
+  });
+  it('keeps permanent growth separate from an earlier purge and upcoming drops',()=>{
+    const days=daily([200,160,170]).map((d,i)=>({...d,storage_payload_bytes:i===0 ? 100 : 50}));
+    const trend=storageTrend(days,170,[50,50,20,20,20,20,0])!;
+    expect(trend.series[1].values.slice(-7)).toEqual([180,190,170,180,190,200,190]);
+  });
+  it('waits for enough data and never forecasts negative storage',()=>{
+    expect(storageTrend(daily([null,null]))).toBeNull();
+    expect(storageTrend(daily([0,100]))?.series.length).toBe(1);
+    expect(storageTrend(daily([1,2,3,null]))?.estimate).toBeNull();
+    expect(storageTrend(daily([300,200,100]))?.estimate).toBe(0);
+  });
+});
 
 describe('Insights change notifications',()=>{
   it('shows channel activity and the ANON label without a personal unread badge', async ({onTestFinished}) => {
@@ -14,8 +42,8 @@ describe('Insights change notifications',()=>{
     onTestFinished(() => { vi.unstubAllGlobals(); });
     const channel = {channelID: 'vent', name: 'Anon Vent', anonymousEnabled: true};
     const response = {
-      period_days: 14, days: Array.from({length: 14}, (_, i) => ({day_ms: i * 86400000})),
-      heatmap_ms: Array(168).fill(0), activation: {}, retention: {},
+      period_days: 14, storage_bytes: 1250000000, days: Array.from({length: 14}, (_, i) => ({day_ms: i * 86400000})),
+      heatmap_ms: Array(168).fill(0), active_members: 4, platforms: {windows: 2, macos_web: 1, linux: 1},
       channels: [{channel_id: 'vent', active_members: 4, participants: 0, messages: 2, reactions: 0, total_ms: 6000}],
     };
     TestBed.configureTestingModule({providers: [
@@ -30,6 +58,20 @@ describe('Insights change notifications',()=>{
     });
     const fixture = TestBed.createComponent(CommunityInsightsComponent);
     await fixture.whenStable();
+    const headings = Array.from(fixture.nativeElement.querySelectorAll('h3'), (heading: HTMLHeadingElement) => heading.textContent);
+    expect(headings.slice(0, 4)).toEqual(['Total members', 'Net member growth', 'Storage', 'Storage over time']);
+    expect(fixture.nativeElement.querySelector('.storage-chart app-insights-chart')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="storage"]').textContent.trim()).toBe('1.25 GB');
+    expect(headings).not.toContain('Participating members');
+    expect(fixture.nativeElement.querySelector('[data-testid="active-members"]')).not.toBeNull();
+    expect(headings).not.toContain('New-member activation');
+    expect(headings).not.toContain('New-member retention');
+    expect(headings.slice(headings.indexOf('Activity totals'), headings.indexOf('Channel activity')+1))
+      .toEqual(['Activity totals','Operating systems','Channel activity']);
+    const legend = fixture.nativeElement.querySelector('.platform-list');
+    expect(legend.textContent).toContain('Windows250%');
+    expect(legend.textContent).toContain('macOS \u2013 Web125%');
+    expect(legend.textContent).toContain('Linux125%');
     const row = fixture.nativeElement.querySelector('tbody tr');
     expect(row.textContent).toContain('Anon Vent');
     expect(row.querySelector('.anonymous-tag')?.textContent).toContain('ANON');

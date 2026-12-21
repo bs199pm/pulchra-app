@@ -47,7 +47,7 @@ export class InsightsChartComponent {
         labels:dates.map(date=>new Date(date).toLocaleString(undefined,{month:'short',day:'numeric',...(intraday?{hour:'2-digit',minute:'2-digit'} as const:{}),timeZone:'UTC'})),
         datasets:series.map((item,index)=>({label:item.label,data:item.values,
           borderColor:color(index===0?'--primary':'--info'),backgroundColor:color(index===0?'--primary':'--info'),
-          borderWidth:2,pointRadius:dates.length>30?0:3,pointHoverRadius:5,pointHitRadius:12,
+          borderWidth:2,pointRadius:dates.length>30 ? item.values.map((_,i)=>item.values[i-1]==null && item.values[i+1]==null ? 3 : 0) : 3,pointHoverRadius:5,pointHitRadius:12,
           borderDash:index===1?[5,3]:[],tension:0.2,cubicInterpolationMode:'monotone',spanGaps:false})),
       };
       if(current){

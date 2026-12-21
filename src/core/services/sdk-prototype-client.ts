@@ -119,15 +119,28 @@ export class SdkPrototypeClient implements PrototypeClient {
       identity_id:remote.identityId,device_id:remote.deviceId};
   }
 
-  listCommunities(selectedScope?: string): Promise<CommunitySummary[]> {
-    const catalogStamp=()=>JSON.stringify([accountTransition,this.selectionRevision,selectedScope]);
+  listCommunities(selectedScope?: string, forLogin = false): Promise<CommunitySummary[]> {
+    const catalogStamp=()=>JSON.stringify([accountTransition,this.selectionRevision,selectedScope,forLogin]);
     const stamp=catalogStamp();
     if(this.catalogLoad?.stamp===stamp)return this.catalogLoad.promise;
     const promise:Promise<CommunitySummary[]>=(async()=>{
       const host=this.catalogHost();
-      const [catalog,selection]=await Promise.all([host.community.list(),selectedScope ? {scopeId:selectedScope} : savedSelection(host)]);
+      const [selection,fullCatalog]=await Promise.all([
+        selectedScope ? {scopeId:selectedScope} : savedSelection(host),
+        forLogin ? null : host.community.list(),
+      ]);
       if(selection.scopeId===undefined)throw new PrototypeBoundaryError('unavailable');
       const rows:CommunitySummary[]=[];
+      if(forLogin && selection.scopeId){
+        const selected=await host.community.get(selection.scopeId);
+        if(selected.scopeId!==selection.scopeId)throw new PrototypeBoundaryError('unavailable');
+        if(selected.kind==='community' && selected.status==='accepted' && selected.metadataState!=='pending'){
+          const card=await this.centralCommunity(selected,selection.scopeId,true);
+          if(stamp!==catalogStamp())throw new PrototypeBoundaryError('unavailable');
+          return [card];
+        }
+      }
+      const catalog=fullCatalog??await host.community.list();
       for(const community of catalog.communities){
         if(community.kind!=='community'&&community.kind!=='unknown')continue;
         const card=await this.centralCommunity(community,selection.scopeId).catch(async error=>{
@@ -150,7 +163,7 @@ export class SdkPrototypeClient implements PrototypeClient {
     this.catalogLoad={stamp,promise};return promise;
   }
 
-  private async centralCommunity(row:CentralCommunity,selected:string|null):Promise<CommunitySummary>{
+  private async centralCommunity(row:CentralCommunity,selected:string|null,deferCounts=false):Promise<CommunitySummary>{
     const host=this.catalogHost(),scope=row.scopeId;
     if(row.status==='accepted'&&row.metadataState==='pending'&&row.name===null){
       // Central membership discovery is not possession of private metadata/keys.
@@ -173,7 +186,7 @@ export class SdkPrototypeClient implements PrototypeClient {
       if(status===403 || status===429 || (status!==undefined && status>=500))return null;
       throw error;
     });
-    let summary=await readSummary();
+    let summary=deferCounts?null:await readSummary();
     if(summary && summary.brandingState!=='available'){await host.message.sync(scope);summary=await readSummary();}
     if(summary && (summary.brandingState!=='available'||summary.hasAvatar==null||summary.hasBanner==null||summary.brandingRevision==null||
       !safeUnsigned(summary.memberCount)||(summary.unreadState==='pending'?summary.unreadCount!==null:!safeUnsigned(summary.unreadCount)||summary.unreadCount!>100))){
@@ -181,7 +194,9 @@ export class SdkPrototypeClient implements PrototypeClient {
     }
     // Older hosts reject appearance after a kick rotates the community key.
     // Require a fresh authorized summary before using the catalog's metadata.
-    const appearance=await this.readAppearance(scope).catch(error=>{
+    // On login get() has just verified membership and returned the current
+    // metadata. The full catalog refresh supplies artwork and theme afterwards.
+    const appearance=deferCounts?null:await this.readAppearance(scope).catch(error=>{
       if(error?.status!==403||summary?.scopeId!==scope)throw error;
       return null;
     });

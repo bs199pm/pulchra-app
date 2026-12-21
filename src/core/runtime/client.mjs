@@ -32,7 +32,20 @@ function publish(frame) {
   }
   for (const receive of listeners) receive(frame);
 }
+// The first invitation scan competes with the landing page for the Host.
+let loginFinished;
+export function deferInvitationsForLogin() {
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  loginFinished = pending;
+  return () => {
+    if (loginFinished === pending) loginFinished = undefined;
+    finish();
+  };
+}
 async function observeInvitations(generation,signal){
+  if(loginFinished) await loginFinished;
+  if(signal.aborted)return;
   try{
     for await(const result of centralHost().conversation.watchRequests({signal})){
       if(signal.aborted)return;
