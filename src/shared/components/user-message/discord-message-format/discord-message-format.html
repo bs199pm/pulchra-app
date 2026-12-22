@@ -141,6 +141,9 @@
                         <div class="message-failure">
                             <google-icon [size]="14" [fill]="1">error</google-icon>
                             <p class="text-xs">Failed to deliver</p>
+                            @if (message()?.retryDelivery; as retry) {
+                                <button type="button" class="text-xs underline" (click)="$event.stopPropagation(); retry()">Retry</button>
+                            }
                         </div>
                     }
                 }
@@ -165,6 +168,12 @@
               </link-preview-card>
             }
             @if (message(); as row) {
+              @if (row.localGalleryCount; as count) {
+                <small class="block text-muted-foreground">View once · {{ count }} {{ count === 1 ? 'attachment' : 'attachments' }}</small>
+              }
+              @if (row.deliveryStatus === 'pending') {
+                <small role="status" class="block text-muted-foreground">Sending…</small>
+              }
               @if (row.expiresAtMs; as deadline) {
                 <small class="block text-muted-foreground">Disappears {{ deadline | date:'MMM d, h:mm a' }}</small>
               }

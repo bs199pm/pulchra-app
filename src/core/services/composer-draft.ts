@@ -38,7 +38,7 @@ export class ComposerDraft<Attachment, Reply> {
     return !this.text() && this.attachments().length === 0 && this.replyTo() === null;
   }
 
-  private matches(content: DraftContent<Attachment, Reply>): boolean {
+  matches(content: DraftContent<Attachment, Reply>): boolean {
     const attachments = this.attachments();
     return this.text() === content.text && this.replyTo() === content.replyTo
       && this.silentMentions() === content.silentMentions

@@ -569,8 +569,16 @@ export class ApiService {
         pending={requestId:newRequestId(),scopeId:scope,text:shared?sharedPostMessage(body.sharedPostOwnerID as string,body.sharedPostID as string,body.message):body.message,attachments:(body.attachmentIDs??[]) as string[],...(body.expiresInSeconds?{expiresInSeconds:body.expiresInSeconds}:{}),...(body.viewOnce?{viewOnce:body.viewOnce}:{}),...(body.linkPreview?{linkPreview:readLinkPreview(body.linkPreview,body.message,(body.attachmentIDs??[]) as string[])}:{}),...(body.parentMessageID?{replyTo:body.parentMessageID as string}:{})};this.pendingConversationMessages.set(key,pending);}
       const receipt=await host.message.send(pending,requestOptions);current();
       if(receipt.status!=='accepted'||!receipt.sequence)throw new ApiError('Message is still pending.',503,'pending',route,null);
-      await host.message.sync(scope,requestOptions);current();
-      const page=await host.message.page({scopeId:scope,after:String(Number(receipt.sequence)-1)},requestOptions);current();
+      // File operations can put the accepted message beyond the first sync window.
+      const target=this.centralSequence(receipt.sequence);
+      let synced=await host.message.sync(scope,requestOptions);current();
+      for(let i=0;i<16 && 'hasMore' in synced && synced.hasMore && this.centralSequence(synced.cursor)<target;i++){
+        const previous=this.centralSequence(synced.cursor);
+        synced=await host.message.sync(scope,{...requestOptions,catchUp:true});current();
+        if(this.centralSequence(synced.cursor)<=previous)break;
+      }
+      if(this.centralSequence(synced.cursor)<target)throw new ApiError('Sent message is still synchronizing.',503,'history_pending',route,null);
+      const page=await host.message.page({scopeId:scope,after:String(target-1)},requestOptions);current();
       const row=page.messages.find(row=>row.sequence===receipt.sequence);
       if(!row)throw new ApiError('Sent message is still synchronizing.',503,'history_pending',route,null);
       const message=await this.conversationMessage(scope,own,row);this.pendingConversationMessages.delete(key);

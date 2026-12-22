@@ -10,6 +10,7 @@ import type {UUIDv4, UUIDv7} from '../types/id.types';
 import {toUUIDv4, toUUIDv7} from '../utils/uuid.utils';
 
 export interface ConversationDraftAttachment {
+  preparation?: ReturnType<import('./media.service').MediaService['prepareConversationImage']>;
   viewOnce?: boolean;
   file: File;
   spoilered: boolean;
@@ -53,7 +54,7 @@ export class MessageDraftsService {
   private readonly boards = inject(MessageBoardService);
   private readonly boardDrafts = new ComposerDraftStore(() => new BoardMessageDraft());
   private readonly conversationDrafts = new ComposerDraftStore(() =>
-    new ComposerDraft<ConversationDraftAttachment, UUIDv7>((a, b) => a.file === b.file && a.spoilered === b.spoilered && a.viewOnce === b.viewOnce),
+    new ComposerDraft<ConversationDraftAttachment, UUIDv7>((a, b) => a.file === b.file && a.preparation === b.preparation && a.spoilered === b.spoilered && a.viewOnce === b.viewOnce),
   );
 
   constructor() {

@@ -61,7 +61,7 @@
   </span>
   <ng-container ngProjectAs="[composer-extra-actions]">
     <message-lifetime-actions [(seconds)]="expiresInSeconds" [viewOnce]="viewOnce()"
-      [showGallery]="galleryAllowed() || viewOnce()" [disabled]="sendingFirstMessage()"
+      [showGallery]="viewOnce() || (canAddAttachments() && (!attachmentPreviews().length || galleryAllowed()))" [disabled]="sendingFirstMessage()"
       (toggleGallery)="toggleGallery()" />
     @if (canUseGifPicker()) { <gif-search (gifSelected)="submitGifMessage($event)" /> }
   </ng-container>

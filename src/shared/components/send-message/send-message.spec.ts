@@ -18,6 +18,9 @@ import {PunishmentService} from '@core/services/punishment.service';
 import {RoleCatalogService} from '@core/services/role-catalog.service';
 import {UserService} from '@core/services/user.service';
 import {SendMessageComponent} from './send-message';
+import {ApiService} from '@core/services/api.service';
+import {ProtocolMediaTransferService} from '@core/services/protocol-media-transfer.service';
+import {EMPTY} from 'rxjs';
 
 describe('profile chat composer', () => {
   const channelID = '12345678-1234-4234-8234-123456789012';
@@ -41,6 +44,86 @@ describe('profile chat composer', () => {
     const element = fixture.nativeElement as HTMLElement;
     return {fixture, element, composer: fixture.componentInstance};
   }
+
+  it('prepares a JPEG locally before Send, displays the host format and cancels removed media', async () => {
+    const scopeId = 'scope_' + 'a'.repeat(52), fileId = 'blob_' + 'a'.repeat(52);
+    TestBed.overrideProvider(ChannelService, {useValue: {
+      boardChannels: signal([]), getChannelByID: () => ({kind: 'dm', currentUserPermissions: allowed}),
+    }});
+    TestBed.overrideProvider(ApiService, {useValue: {sessionToken: () => 'test', sessionChanged: EMPTY}});
+    TestBed.overrideProvider(ProtocolMediaTransferService, {useValue: {}});
+    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
+    const routes: string[] = [];
+    let requestId = '';
+    vi.stubGlobal('fetch', vi.fn(async (url: URL, init: RequestInit) => {
+      const path = url.pathname;
+      routes.push(path);
+      if (path.endsWith('/staging')) requestId = JSON.parse(String(init.body)).requestId;
+      if (path.endsWith('/finish')) return Response.json({scopeId, fileId, ciphertextBytes:42,
+        ciphertextHash:'hash', status:'prepared', availableRemotely:false});
+      if (path.endsWith('/description')) return Response.json({scopeId, fileId, filename:'photo.webp', mimeType:'image/webp', plaintextBytes:12});
+      return Response.json({requestId, receivedPieces: path.endsWith('/staging') ? 0 : 1,
+        totalPieces:1, cancelled:path.endsWith('/cancel'), finished:false});
+    }));
+    try {
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+      const fixture = TestBed.createComponent(SendMessageComponent);
+      fixture.componentRef.setInput('channelID',scopeId);
+      const composer = fixture.componentInstance;
+      composer.draftChange.subscribe(draft => fixture.componentRef.setInput('messageDraft',draft));
+      await fixture.whenStable();
+      const bytes = new TextEncoder().encode('photo');
+      const file = Object.assign(new File([bytes],'photo.jpg',{type:'image/jpeg'}), {
+        slice: () => ({arrayBuffer:async()=>bytes.buffer}),
+      });
+      await composer.addSelectedAttachments([file]);
+      expect(routes).toContain('/v1/files/staging');
+      await vi.waitFor(() => expect(composer.composerAttachments()[0].displayName).toBe('photo.webp'));
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain('photo.webp');
+      expect(routes.some(path => path.includes('upload'))).toBe(false);
+      composer.toggleGallery();
+      expect(composer.attachments()[0]).toMatchObject({viewOnce:true, preparation:{requestId}});
+      composer.removeComposerAttachment(composer.composerAttachments()[0].id);
+      await vi.waitFor(() => expect(routes).toContain('/v1/files/staging/'+requestId+'/cancel'));
+    } finally {
+      window.dispatchEvent(new Event('pagehide'));
+      delete window.pulchraDesktop;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('selects View once before adding media in a DM and sends the entire gallery once', async () => {
+    TestBed.overrideProvider(ChannelService, {useValue: {
+      boardChannels: signal([]), getChannelByID: () => ({kind: 'dm', currentUserPermissions: [...allowed, 'media.upload.video']}),
+    }});
+    const fixture = TestBed.createComponent(SendMessageComponent);
+    fixture.componentRef.setInput('channelID', 'scope_' + 'a'.repeat(52));
+    await fixture.whenStable();
+    const element: HTMLElement = fixture.nativeElement;
+    const composer = fixture.componentInstance;
+    composer.draftChange.subscribe(draft => fixture.componentRef.setInput('messageDraft', draft));
+    const sent = vi.fn();
+    composer.messageSubmit.subscribe(sent);
+    element.querySelector<HTMLButtonElement>('button[aria-label="Message privacy"]')!.click();
+    await fixture.whenStable();
+    const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]'))
+      .find(item => item.textContent?.trim() === 'View once');
+    expect(option).toBeDefined();
+    option!.click();
+    await fixture.whenStable();
+    expect(composer.viewOnce()).toBe(true);
+    composer.messageText.set('Caption');
+    expect(composer.canSend()).toBe(false);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    for (const name of ['first.mp4', 'second.mp4']) {
+      await composer.addSelectedAttachments([new File(['video'], name, {type: 'video/mp4'})]);
+      await fixture.whenStable();
+    }
+    element.querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!.click();
+    expect(sent.mock.calls[0][0].attachments.map((item: {viewOnce?: boolean}) => item.viewOnce)).toEqual([true, true]);
+    expect(composer.viewOnce()).toBe(false);
+  });
 
   it.skipIf(typeof MediaRecorder === 'undefined')('records and sends a playable voice-only DM', async () => {
     const scope = 'scope_' + 'a'.repeat(52);

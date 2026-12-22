@@ -23,20 +23,33 @@ export class ChannelMessageSubmissionService implements OnDestroy {
   private readonly localAttachmentPreviewUrls = new Set<string>();
 
   async submit(event: ConversationMessageDraft, onMessageVisible: () => void): Promise<void> {
+    return this.deliver(event, onMessageVisible);
+  }
+
+  private async deliver(event: ConversationMessageDraft, onMessageVisible: () => void, retry?: Message): Promise<void> {
     const draft = this.drafts.forConversation(event.channelID);
     const content = {text: event.messageText, attachments: event.attachments,
       replyTo: event.replyToMessageID ?? null, silentMentions: event.silentMentions ?? false};
-    const pendingMessage = this.createPendingMessage(event);
+    const pendingMessage = retry
+      ? {...retry, retryDelivery: undefined, deliveryStatus: 'pending' as const}
+      : this.createPendingMessage(event);
 
     if (pendingMessage) {
-      this.messageService.addMessage(pendingMessage);
+      if (retry) {
+        this.messageService.replaceMessage(retry, pendingMessage);
+      } else {
+        this.messageService.addMessage(pendingMessage);
+        if (draft.matches(content)) draft.clear();
+      }
       onMessageVisible();
     }
 
+    let stage = 'prepare';
     try {
-      await draft.send(content, async () => {
+      const send = async () => {
         const gallery = event.attachments.some(item => item.viewOnce);
         const viewOnce = gallery ? await Promise.all(event.attachments.map(item => mediaDuration(item.file))) : undefined;
+        stage = 'upload';
         const attachmentIDs = await this.uploadMessageAttachments(event.channelID,event.attachments,gallery || !!event.expiresInSeconds);
         let linkPreview = gallery || event.expiresInSeconds ? undefined : event.linkPreview?.preview;
         if (linkPreview && event.linkPreview?.image && attachmentIDs.length < 20) {
@@ -47,6 +60,7 @@ export class ChannelMessageSubmissionService implements OnDestroy {
           } catch { /* A thumbnail failure must not prevent the message. */ }
         }
 
+        stage = 'send';
         const deliveredMessage = await this.messageService.createMessageInApi(event.channelID, {
           message: event.messageText,
           ...(event.expiresInSeconds ? {expiresInSeconds:event.expiresInSeconds} : {}),
@@ -70,19 +84,31 @@ export class ChannelMessageSubmissionService implements OnDestroy {
           );
         }
         return true;
-      });
+      };
+      if (pendingMessage) await send();
+      else await draft.send(content, send);
       onMessageVisible();
-    } catch (error) {reportError(error,'channel-message-submission');
+    } catch (error) {
+      reportError(error, 'channel-message-submission.' + stage);
       console.error('Failed to send message.', error);
 
+      if (pendingMessage && !this.messageService.messages().includes(pendingMessage)) {
+        this.releaseLocalAttachmentPreviews(pendingMessage);
+        return;
+      }
       const storageRejected = error instanceof ApiError && error.status === 413 && error.statusText === 'rejected';
-      if (storageRejected && draft.restore(content)) {
+      if (storageRejected && !retry && !event.expiresInSeconds && !pendingMessage?.localGalleryCount && draft.restore(content)) {
         if (pendingMessage) {
           this.messageService.removeLocalMessage(pendingMessage);
           this.releaseLocalAttachmentPreviews(pendingMessage);
         }
       } else if (pendingMessage) {
-        this.messageService.setMessageDeliveryStatus(pendingMessage, 'failed');
+        const failed: Message = {...pendingMessage, deliveryStatus: 'failed', retryDelivery: async () => {
+          // Replacing the row synchronously also guards against a second click.
+          if (!this.messageService.messages().includes(failed)) return;
+          await this.deliver(event, () => {}, failed);
+        }};
+        this.messageService.replaceMessage(pendingMessage, failed);
       } else {
         draft.restore(content);
       }
@@ -90,18 +116,18 @@ export class ChannelMessageSubmissionService implements OnDestroy {
   }
 
   private createPendingMessage(event: ConversationMessageDraft): Message | undefined {
-    if (event.expiresInSeconds || event.attachments.some(item => item.viewOnce)) return undefined;
     const myUser = this.userService.myUser();
 
     if (!myUser) {
       return undefined;
     }
 
-    const localAttachmentPreviews = this.createLocalAttachmentPreviews(event.attachments);
+    const gallery = event.attachments.some(item => item.viewOnce);
+    const localAttachmentPreviews = gallery ? [] : this.createLocalAttachmentPreviews(event.attachments);
     const isAnonymous = this.channelService.getChannelByID(event.channelID)?.anonymousMode ?? false;
 
     try {
-      return this.messageService.createMessage({
+      const message = this.messageService.createMessage({
         channelID: event.channelID,
         ...(isAnonymous
           ? { isAnonymous: true, isOwnMessage: true }
@@ -112,6 +138,8 @@ export class ChannelMessageSubmissionService implements OnDestroy {
         ...(localAttachmentPreviews.length > 0 ? { localAttachmentPreviews } : {}),
         ...(event.replyToMessageID ? { parentMessageID: event.replyToMessageID } : {})
       });
+      if (gallery) message.localGalleryCount = event.attachments.length;
+      return message;
     } catch (error) {reportError(error,'channel-message-submission');
       this.releaseLocalAttachmentPreviewUrls(localAttachmentPreviews);
       throw error;
@@ -179,7 +207,11 @@ export class ChannelMessageSubmissionService implements OnDestroy {
       let scopes=this.uploadRequests.get(attachment.file);
       if(!scopes){scopes=new Map();this.uploadRequests.set(attachment.file,scopes);}
       const key=gallery ? 'gallery:'+scopeId : scopeId;
-      let requestId=scopes.get(key);if(!requestId){requestId=newRequestId();scopes.set(key,requestId);}
+      let requestId=scopes.get(key);
+      if(!requestId){
+        requestId=attachment.preparation?.scopeId===scopeId ? attachment.preparation.requestId : newRequestId();
+        scopes.set(key,requestId);
+      }
       const id = gallery
         ? await this.mediaService.uploadCentralFile(scopeId,attachment.file,requestId,undefined,true,undefined,true)
         : await this.mediaService.uploadCentralFile(scopeId,attachment.file,requestId);

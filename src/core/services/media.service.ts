@@ -172,6 +172,33 @@ export class MediaService implements OnDestroy {
   // conversion step, keeping staging and network transfers concurrent.
   private imageFinish = Promise.resolve();
 
+  prepareConversationImage(scopeId: string, file: File) {
+    const requestId = newRequestId(), session = this.apiService.sessionToken();
+    const controller = new AbortController();
+    const metadata = signal<{filename: string; mimeType: string} | null | undefined>(undefined);
+    const cleanup = async () => {
+      if (session !== this.apiService.sessionToken()) return;
+      try { await centralHost().file.cancelStage(requestId); }
+      catch (error) { reportError(error, 'dm-image.cancel'); }
+    };
+    // Keep the sealed file local until Send chooses ordinary or protected transfer.
+    const ready = this.uploadCentralFile(scopeId, file, requestId, undefined, false, controller.signal)
+      .then(async id => {
+        const info = await centralHost().file.description(id, {signal: controller.signal});
+        if (session === this.apiService.sessionToken()) metadata.set(info);
+      }).catch(error => {
+        if (controller.signal.aborted) return;
+        reportError(error, 'dm-image.prepare');
+        metadata.set(null);
+        return cleanup();
+      });
+    return {scopeId, requestId, metadata: metadata.asReadonly(), cancel: () => {
+      if (controller.signal.aborted || metadata() === null) return;
+      controller.abort();
+      void ready.then(cleanup);
+    }};
+  }
+
   /** Stage and seal on the host; retrying the same request resumes that upload. */
   async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number, phase?: 'waiting' | 'processing') => void, remote = true, signal?: AbortSignal, gallery = false): Promise<string> {
     const session = this.apiService.sessionToken(), host = centralHost();

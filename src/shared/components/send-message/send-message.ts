@@ -4,9 +4,9 @@ import {accountTransition} from '@core/services/standard-library-bridge';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import type {ConversationMessageDraft, ConversationDraftAttachment} from '@core/services/message-drafts.service';
 import {centralConversationPermissions} from '@core/services/api.service';
-import {Component, input, output, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, linkedSignal, viewChild} from '@angular/core';
+import {Component, input, output, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, Injector, OnDestroy, Output, computed, effect, inject, signal, linkedSignal, viewChild} from '@angular/core';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
-import {ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
+import {ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES, MediaService} from '@core/services/media.service';
 import {ChannelService, type Channel} from '@core/services/channel.service';
 import {MessageService} from '@core/services/message.service';
 import {UUIDv4, UUIDv7} from '@core/types/id.types';
@@ -28,7 +28,7 @@ type MessageRestrictionExpiration =
   | { readonly kind: 'timed'; readonly expiresAt: number };
 
 interface AttachmentPreview {
-  viewOnce?: boolean;
+  preparation?: ConversationDraftAttachment['preparation'];
   id: number;
   file: File;
   kind: 'image' | 'video' | 'file';
@@ -99,6 +99,7 @@ export class SendMessageComponent implements OnDestroy {
   readonly maxMessageAttachmentCount = MAX_MESSAGE_ATTACHMENT_COUNT;
   private readonly destroyRef = inject(DestroyRef);
   private readonly notifications = inject(AppNotificationService);
+  private readonly injector = inject(Injector);
   readonly acceptedAttachmentTypes = [IMAGE_INPUT_ACCEPT, ...ACCEPTED_VIDEO_MIME_TYPES].join(',');
   readonly messageText = signal('');
   readonly silentMentions = signal(false);
@@ -114,26 +115,37 @@ export class SendMessageComponent implements OnDestroy {
     this.draftRecipient();
     return undefined;
   });
-  readonly viewOnce = computed(() => this.attachmentPreviews().some(item => item.viewOnce));
+  readonly viewOnce = linkedSignal(() => {
+    this.channelIDSignal();
+    this.draftRecipient();
+    return false;
+  });
   readonly galleryAllowed = computed(() => this.attachmentPreviews().length > 0 && this.attachmentPreviews().every(item => item.kind !== 'file'));
   toggleGallery(): void {
-    const viewOnce = !this.viewOnce();
-    this.attachmentPreviews.update(items => items.map(item => ({...item, viewOnce, spoilered:false})));
+    this.viewOnce.update(enabled => !enabled);
+    this.attachmentPreviews.update(items => items.map(item => ({...item, spoilered:false})));
     this.emitDraftChange();
   }
   readonly attachmentPreviews = signal<AttachmentPreview[]>([]);
   readonly attachments = computed<ConversationDraftAttachment[]>(() =>
     this.attachmentPreviews().map(attachment => ({
       file: attachment.file,
-      ...(attachment.viewOnce ? {viewOnce:true} : {}),
+      ...(attachment.preparation ? {preparation: attachment.preparation} : {}),
+      ...(this.viewOnce() ? {viewOnce:true} : {}),
       spoilered: attachment.spoilered
     }))
   );
-  readonly composerAttachments = computed<readonly ComposerAttachment[]>(() => this.attachmentPreviews().map(attachment => ({
-    id: String(attachment.id), displayName: attachment.file.name, mediaType: attachment.file.type,
-    previewDataUrl: attachment.previewUrl, previewKind: attachment.kind === 'video' ? 'video' : 'image',
-    spoilered: attachment.spoilered,
-  })));
+  readonly composerAttachments = computed(() => this.attachmentPreviews().map<ComposerAttachment>(attachment => {
+    const info = attachment.preparation?.metadata();
+    return {
+      id: String(attachment.id), displayName: info?.filename ?? attachment.file.name,
+      mediaType: info?.mimeType ?? attachment.file.type,
+      processing: !!attachment.preparation && !info,
+      uploadStatus: info === null ? 'Preparation failed. Remove and retry.' : 'Processing…',
+      previewDataUrl: attachment.previewUrl, previewKind: attachment.kind === 'video' ? 'video' : 'image',
+      spoilered: attachment.spoilered,
+    };
+  }));
   readonly restrictionDescription = computed(() => {
     const expiration = this.messageRestrictionExpiration();
     if (expiration?.kind === 'timed') return `Messaging returns in ${this.messageRestrictionCountdown()}.`;
@@ -221,6 +233,7 @@ export class SendMessageComponent implements OnDestroy {
 
     if (
       !this.canCreateMessage()
+      || attachments.some(item => item.preparation && !item.preparation.metadata())
       || (!messageText.trim() && attachments.length === 0)
       || (!!this.replyToMessageIDSignal()
         && !this.hasEffectiveChannelPermission('message.reply.create'))
@@ -644,9 +657,16 @@ export class SendMessageComponent implements OnDestroy {
       selectedFiles = prepared.filter(file => this.canAttachFile(file));
     }
     const remainingAttachmentCount = this.maxMessageAttachmentCount - this.attachments().length;
+    const scope = this.channelIDSignal();
     const nextAttachments = selectedFiles
       .slice(0, remainingAttachmentCount)
-      .map(file => this.createAttachmentPreview(file));
+      .map(file => {
+        const preview = this.createAttachmentPreview(file);
+        if (scope && this.directConversation() && preview.kind === 'image') {
+          preview.preparation = this.injector.get(MediaService).prepareConversationImage(scope, file);
+        }
+        return preview;
+      });
 
     this.attachmentPreviews.update(attachments => [
       ...attachments,
@@ -663,6 +683,7 @@ export class SendMessageComponent implements OnDestroy {
       return;
     }
 
+    attachmentToRemove.preparation?.cancel();
     this.revokeAttachmentPreviewUrl(attachmentToRemove);
     this.attachmentPreviews.update(attachments =>
       attachments.filter(attachment => attachment.id !== attachmentID)
@@ -712,6 +733,7 @@ export class SendMessageComponent implements OnDestroy {
     }
     this.messageSubmit.emit({channelID, ...content});
     this.expiresInSeconds.set(undefined);
+    this.viewOnce.set(false);
     this.emitTypingActivity(false);
 
     this.messageText.set('');
@@ -926,9 +948,10 @@ export class SendMessageComponent implements OnDestroy {
     }
 
     this.clearAttachments();
+    this.viewOnce.set(attachments.some(attachment => attachment.viewOnce));
     this.attachmentPreviews.set(attachments.map(attachment => ({
       ...this.createAttachmentPreview(attachment.file),
-      ...(attachment.viewOnce ? {viewOnce:true} : {}),
+      preparation: attachment.preparation,
       spoilered: attachment.spoilered
     })));
   }
@@ -939,6 +962,7 @@ export class SendMessageComponent implements OnDestroy {
     return attachments.length === existingAttachments.length
       && attachments.every((attachment, index) =>
         attachment.file === existingAttachments[index].file
+        && attachment.preparation === existingAttachments[index].preparation
         && !!attachment.viewOnce === !!existingAttachments[index].viewOnce
         && attachment.spoilered === existingAttachments[index].spoilered
       );

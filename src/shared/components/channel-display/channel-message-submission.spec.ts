@@ -1,5 +1,6 @@
 import {MessageDraftsService, type ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {TestBed} from '@angular/core/testing';
+import {signal} from '@angular/core';
 import {Subject} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ApiError, ApiService} from '@core/services/api.service';
@@ -97,6 +98,49 @@ describe('channel message submission behavior', () => {
     expect(draft()).toBeUndefined();
     expect(channels.advanceChannelLatestMessageSequence).toHaveBeenCalledWith(channelID, 7);
     expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:message-preview');
+  });
+
+  it('keeps a view-once DM in chat through a 503 and retries without touching the next draft', async () => {
+    const {component, messages, event, draft, upload, post, response, delivered} = setup();
+    const preparation = {scopeId: channelID, requestId: 'a'.repeat(32), cancel: vi.fn(),
+      metadata: signal({filename: 'images.webp', mimeType: 'image/webp'})};
+    const photo = {...event, silentMentions: false, attachments: [
+      {file: new File(['photo'], 'images.jpg', {type: 'image/jpeg'}), spoilered: false, viewOnce: true, preparation},
+    ]};
+    draft.set(photo);
+    upload.mockRejectedValueOnce(Object.assign(new Error('unavailable'), {status: 503}));
+    const sending = component.submitMessage(photo);
+    expect(messages.messages()).toMatchObject([{deliveryStatus: 'pending', message: photo.messageText, localGalleryCount: 1}]);
+    expect(draft()).toBeUndefined();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    await sending;
+    expect(messages.messages()).toMatchObject([{deliveryStatus: 'failed'}]);
+    const next = {...event, messageText: 'Next draft'};
+    draft.set(next);
+    const failed = messages.messages()[0];
+    const retry = failed.retryDelivery!;
+    const retried = retry();
+    await retry();
+    expect(messages.messages()).toMatchObject([{deliveryStatus: 'pending'}]);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(upload.mock.calls[1]).toEqual(upload.mock.calls[0]);
+    expect(upload).toHaveBeenCalledWith(channelID, photo.attachments[0].file, preparation.requestId, undefined, true, undefined, true);
+    expect(preparation.cancel).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({viewOnce: [0], attachmentIDs: [mediaID]}), undefined);
+    response.resolve({message: {...delivered, attachmentIDs: undefined, galleryIDs: [mediaID], isOwnMessage: true}});
+    await retried;
+    expect(messages.messages()).toMatchObject([{deliveryStatus: 'delivered', galleryIDs: [mediaID], isOwnMessage: true}]);
+    expect(draft()).toEqual(next);
+  });
+
+  it('does not restore a failed send after the session clears its messages', async () => {
+    const {component, messages, event, response, post} = setup();
+    const sending = component.submitMessage({...event, expiresInSeconds: 1800});
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    messages.clearMessages();
+    response.reject(new Error('Offline'));
+    await sending;
+    expect(messages.messages()).toEqual([]);
   });
 
   it('keeps a newer draft when the previous send completes', async () => {

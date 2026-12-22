@@ -19,6 +19,8 @@ import type {BoardForwardSource} from '../interfaces/message-board';
 import {parseCommunityForwardSource} from './forwarded-message';
 
 export interface Message {
+  localGalleryCount?: number;
+  retryDelivery?: () => Promise<void>;
   expiresAtMs?: number;
   galleryIDs?: readonly string[];
   membership?: {action: 'added' | 'removed' | 'left'; historyDays?: number|null; batchId?: string|null; userIDs: readonly UserID[]};
@@ -1048,7 +1050,7 @@ export class MessageService implements OnDestroy {
       ...(params.pinTarget ? {pinTarget:toUUIDv7(params.pinTarget)} : {}),
       channelID: toUUIDv4(params.channelID),
       userID: params.userID !== undefined ? toUUID(params.userID) : undefined,
-      ...(isAnonymous ? { isAnonymous: true, isOwnMessage } : {}),
+      ...(isAnonymous ? { isAnonymous: true, isOwnMessage } : params.galleryIDs?.length ? {isOwnMessage} : {}),
       ...(isBlocked ? { isBlocked: true } : {}),
       parentMessageID: params.parentMessageID
         ? toUUIDv7(params.parentMessageID)

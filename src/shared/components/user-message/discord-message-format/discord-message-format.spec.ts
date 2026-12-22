@@ -69,6 +69,24 @@ describe('direct message shared presentation', () => {
     expect((await axe.run(root, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
   });
 
+  it('shows the local gallery status and retries a failed photo-only DM from its row', async () => {
+    const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
+    const pending = {...message, messageID: undefined, userID: 'b'.repeat(64), message: '',
+      deliveryStatus: 'pending', localGalleryCount: 1};
+    fixture.componentRef.setInput('message', pending);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('Sending…');
+    expect(root.textContent).toContain('View once · 1 attachment');
+    expect(root.querySelector('once-gallery, media-display')).toBeNull();
+    const retryDelivery = vi.fn();
+    fixture.componentRef.setInput('message', {...pending, deliveryStatus: 'failed', retryDelivery});
+    await fixture.whenStable();
+    expect(root.textContent).toContain('Failed to deliver');
+    root.querySelector<HTMLButtonElement>('.message-failure button')!.click();
+    expect(retryDelivery).toHaveBeenCalledTimes(1);
+  });
+
   it('never exposes actions for blocked messages', async () => {
     const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
     fixture.componentRef.setInput('message', {...message, isBlocked: true});
