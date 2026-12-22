@@ -53,7 +53,7 @@
               hlmSidebarMenuButton
               type="button"
               size="default"
-              class="channel-button"
+              #channelButton class="channel-button" [attr.data-section]="section.key"
               [attr.aria-disabled]="!boards.canOpenChannel(channel)"
               [cdkContextMenuTriggerFor]="channelMenu"
               (cdkContextMenuOpened)="prepareMenu(channel)"

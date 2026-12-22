@@ -1,9 +1,10 @@
+import {MessageLifetimeActions} from './message-lifetime-actions';
 import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {accountTransition} from '@core/services/standard-library-bridge';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import type {ConversationMessageDraft, ConversationDraftAttachment} from '@core/services/message-drafts.service';
 import {centralConversationPermissions} from '@core/services/api.service';
-import {Component, input, output, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, viewChild} from '@angular/core';
+import {Component, input, output, DestroyRef, EventEmitter, ChangeDetectionStrategy, Input, OnDestroy, Output, computed, effect, inject, signal, linkedSignal, viewChild} from '@angular/core';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
 import {ACCEPTED_MEDIA_MIME_TYPES, ACCEPTED_VIDEO_MIME_TYPES, VOICE_MESSAGE_MIME_TYPES} from '@core/services/media.service';
 import {ChannelService, type Channel} from '@core/services/channel.service';
@@ -27,6 +28,7 @@ type MessageRestrictionExpiration =
   | { readonly kind: 'timed'; readonly expiresAt: number };
 
 interface AttachmentPreview {
+  viewOnce?: boolean;
   id: number;
   file: File;
   kind: 'image' | 'video' | 'file';
@@ -54,7 +56,7 @@ export interface ChannelTypingActivityEvent {
   templateUrl: './send-message.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [':host {display: block; width: 100%; min-width: 0;}'],
-  imports: [MessageComposer, MentionChannelSearchComponent, MentionRoleSearchComponent,
+  imports: [MessageLifetimeActions, MessageComposer, MentionChannelSearchComponent, MentionRoleSearchComponent,
     MentionUserSearchComponent, UserDisplayComponent, GifSearchComponent],
 })
 export class SendMessageComponent implements OnDestroy {
@@ -107,10 +109,23 @@ export class SendMessageComponent implements OnDestroy {
   }
   readonly mentionQuery = signal<string | undefined>(undefined);
   readonly channelMentionQuery = signal<string | undefined>(undefined);
+  readonly expiresInSeconds = linkedSignal((): number | undefined => {
+    this.channelIDSignal();
+    this.draftRecipient();
+    return undefined;
+  });
+  readonly viewOnce = computed(() => this.attachmentPreviews().some(item => item.viewOnce));
+  readonly galleryAllowed = computed(() => this.attachmentPreviews().length > 0 && this.attachmentPreviews().every(item => item.kind !== 'file'));
+  toggleGallery(): void {
+    const viewOnce = !this.viewOnce();
+    this.attachmentPreviews.update(items => items.map(item => ({...item, viewOnce, spoilered:false})));
+    this.emitDraftChange();
+  }
   readonly attachmentPreviews = signal<AttachmentPreview[]>([]);
   readonly attachments = computed<ConversationDraftAttachment[]>(() =>
     this.attachmentPreviews().map(attachment => ({
       file: attachment.file,
+      ...(attachment.viewOnce ? {viewOnce:true} : {}),
       spoilered: attachment.spoilered
     }))
   );
@@ -200,7 +215,7 @@ export class SendMessageComponent implements OnDestroy {
       && this.permissions.canAny(['gif.search', 'gif.trending.list'])
   );
   readonly canSend = computed(() => {
-    if (this.checkingRecipient()) return false;
+    if (this.checkingRecipient() || (this.viewOnce() && !this.galleryAllowed())) return false;
     const messageText = this.messageText();
     const attachments = this.attachmentPreviews();
 
@@ -685,6 +700,7 @@ export class SendMessageComponent implements OnDestroy {
       messageText,
       ...(this.composer()?.previewDraft() ? {linkPreview:this.composer()!.previewDraft()!} : {}),
       attachments: [...attachments],
+      ...(this.expiresInSeconds() ? {expiresInSeconds:this.expiresInSeconds()} : {}),
       ...(this.silentMentions() ? {silentMentions: true} : {}),
       ...(this.replyToMessageIDSignal()
         ? { replyToMessageID: this.replyToMessageIDSignal() }
@@ -695,6 +711,7 @@ export class SendMessageComponent implements OnDestroy {
       return;
     }
     this.messageSubmit.emit({channelID, ...content});
+    this.expiresInSeconds.set(undefined);
     this.emitTypingActivity(false);
 
     this.messageText.set('');
@@ -911,6 +928,7 @@ export class SendMessageComponent implements OnDestroy {
     this.clearAttachments();
     this.attachmentPreviews.set(attachments.map(attachment => ({
       ...this.createAttachmentPreview(attachment.file),
+      ...(attachment.viewOnce ? {viewOnce:true} : {}),
       spoilered: attachment.spoilered
     })));
   }
@@ -921,6 +939,7 @@ export class SendMessageComponent implements OnDestroy {
     return attachments.length === existingAttachments.length
       && attachments.every((attachment, index) =>
         attachment.file === existingAttachments[index].file
+        && !!attachment.viewOnce === !!existingAttachments[index].viewOnce
         && attachment.spoilered === existingAttachments[index].spoilered
       );
   }

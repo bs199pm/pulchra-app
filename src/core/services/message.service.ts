@@ -1,3 +1,4 @@
+import {timedMessages} from '@core/utils/timed-messages';
 import {readLinkPreview, type LinkPreview} from '@core/utils/link-preview';
 import {reportError} from './report-error';
 import { Injectable, OnDestroy, Optional, type Signal, computed, signal } from '@angular/core';
@@ -18,6 +19,8 @@ import type {BoardForwardSource} from '../interfaces/message-board';
 import {parseCommunityForwardSource} from './forwarded-message';
 
 export interface Message {
+  expiresAtMs?: number;
+  galleryIDs?: readonly string[];
   membership?: {action: 'added' | 'removed' | 'left'; historyDays?: number|null; batchId?: string|null; userIDs: readonly UserID[]};
   pinTarget?: UUIDv7;
   linkPreview?: LinkPreview;
@@ -133,6 +136,8 @@ export interface BatchMessageReference {
 export type ChannelMessagePageDirection = 'older' | 'newer';
 
 export interface CreateMessageRequest {
+  expiresInSeconds?: number;
+  viewOnce?: number[];
   linkPreview?: LinkPreview;
   silentMentions?: boolean;
   communityForward?: BoardForwardSource | null;
@@ -159,6 +164,8 @@ export interface ForwardMessageRequest {
 }
 
 interface CreateMessageParams {
+  expiresAtMs?: number;
+  galleryIDs?: readonly string[];
   membership?: Message['membership'];
   pinTarget?: string;
   linkPreview?: LinkPreview;
@@ -207,7 +214,7 @@ interface LoadChannelMessagePageOptions {
   providedIn: 'root'
 })
 export class MessageService implements OnDestroy {
-  private readonly messagesSignal = signal<Message[]>([]);
+  private readonly messagesSignal = timedMessages<Message[]>();
   private readonly channelMessagePagesSignal = signal<
     Readonly<Record<string, CachedChannelMessagePage>>
   >({});
@@ -1056,6 +1063,8 @@ export class MessageService implements OnDestroy {
       editedOn: params.editedOn !== undefined
         ? toEpochSecond(params.editedOn) as EpochSecond
         : undefined,
+      expiresAtMs: params.expiresAtMs,
+      galleryIDs: isBlocked ? undefined : params.galleryIDs,
       attachmentIDs: params.attachmentIDs
         ? this.toAttachmentIDs(params.attachmentIDs)
         : undefined,
@@ -1097,6 +1106,7 @@ export class MessageService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.messagesSignal.set([]);
     this.realtimeEventSubscription.unsubscribe();
   }
 
@@ -1163,6 +1173,7 @@ export class MessageService implements OnDestroy {
       deliveryStatus === 'delivered'
       && !messageText.trim()
       && !attachmentIDs
+      && !message.galleryIDs?.length
       && !forwardedMessage
       && !sharedPostID
       && !message.isBlocked
@@ -1873,6 +1884,8 @@ export class MessageService implements OnDestroy {
 
   private toCreateMessagePayload(request: CreateMessageRequest): CreateMessageRequest {
     return {
+      ...(request.expiresInSeconds ? {expiresInSeconds:request.expiresInSeconds} : {}),
+      ...(request.viewOnce ? {viewOnce:request.viewOnce} : {}),
       ...(request.linkPreview ? {linkPreview: readLinkPreview(request.linkPreview, request.message ?? '', request.attachmentIDs ?? [])} : {}),
       ...(request.silentMentions !== undefined ? {silentMentions: this.toBoolean(request.silentMentions, 'Silent mentions')} : {}),
       ...(request.communityForward !== undefined ? {communityForward: parseCommunityForwardSource(request.communityForward)} : {}),
@@ -1934,6 +1947,8 @@ export class MessageService implements OnDestroy {
     const message = value as Partial<Message>;
 
     return this.createMessage({
+      expiresAtMs: message.expiresAtMs,
+      galleryIDs: message.galleryIDs,
       messageID: message.messageID as string,
       pinTarget: message.pinTarget,
       membership: message.membership,

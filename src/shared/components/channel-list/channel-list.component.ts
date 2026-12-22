@@ -6,7 +6,7 @@ import {PinnedChannelsService} from '@core/services/pinned-channels.service';
 import {ChannelNotificationPreferencesService, NOTIFICATION_MUTE_DURATIONS} from '@core/services/channel-notification-preferences.service';
 import {reportError} from '@core/services/report-error';
 import {formatCallDuration} from '@core/services/call-duration';
-import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, output, signal, untracked} from '@angular/core';
+import {afterRenderEffect, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, input, output, signal, untracked, viewChildren} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucidePhone, lucideTriangleAlert, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
@@ -22,6 +22,9 @@ import {CallRuntimeService} from '@core/services/call-runtime.service';
 import {MAX_CALL_PARTICIPANTS_V1, type CallActiveState} from '@core/interfaces/calls-v1';
 import {UserDisplay} from '@shared/components/user-display/user-display.component';
 
+type UnreadTarget = {count: number; button: HTMLButtonElement; distance: number};
+type OffscreenUnread = {above?: UnreadTarget; below?: UnreadTarget};
+
 @Component({
   selector: 'channel-list',
   imports: [DatePipe, CdkContextMenuTrigger, HlmDropdownMenuImports, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmEmptyImports, HlmSidebarImports, HlmTooltipImports, ChannelName, UserDisplay],
@@ -32,6 +35,23 @@ import {UserDisplay} from '@shared/components/user-display/user-display.componen
 })
 export class ChannelList {
   readonly boards = inject(MessageBoardService);
+  readonly scrollWindow = input<HTMLElement | null>(null);
+  readonly offscreen = signal<OffscreenUnread>({}, {
+    equal: (a, b) => a.above?.button === b.above?.button && a.above?.count === b.above?.count
+      && a.below?.button === b.below?.button && a.below?.count === b.below?.count,
+  });
+  private readonly channelNames = viewChildren(ChannelName);
+  private readonly channelButtons = viewChildren<ElementRef<HTMLButtonElement>>('channelButton');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  scrollToUnread(target: UnreadTarget): void {
+    target.button.scrollIntoView({
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      block: 'center', inline: 'nearest',
+    });
+    target.button.focus({preventScroll: true});
+  }
+
   readonly pins = inject(PinnedChannelsService);
   readonly notifications = inject(ChannelNotificationPreferencesService);
   readonly muteOptions = NOTIFICATION_MUTE_DURATIONS;
@@ -174,6 +194,61 @@ export class ChannelList {
   });
 
   constructor() {
+    afterRenderEffect(onCleanup => {
+      const viewport = this.scrollWindow();
+      const buttons = this.channelButtons();
+      const expanded = this.sectionExpansion();
+      const rows = viewport ? this.channelNames().flatMap((name, index) => {
+        const count = name.unreadCount();
+        const button = buttons[index].nativeElement;
+        if (!count || expanded.get(button.dataset['section']!) === false) return [];
+        return [{id: name.channelID(), count, button}];
+      }) : [];
+      if (!viewport || !rows.length) {
+        this.offscreen.set({});
+        return;
+      }
+
+      let frame = 0;
+      const measure = () => {
+        frame = 0;
+        const bounds = viewport.getBoundingClientRect();
+        const targets = new Map<string, UnreadTarget>();
+        for (const {id, count, button} of rows) {
+          const rect = button.getBoundingClientRect();
+          if (!rect.height || !rect.width) continue;
+          const distance = rect.bottom <= bounds.top ? rect.top - bounds.top
+            : rect.top >= bounds.bottom ? rect.bottom - bounds.bottom : 0;
+          // A pin and its original row represent the same messages. Prefer
+          // the visible copy, then the closest one in either direction.
+          const previous = targets.get(id);
+          if (!previous || Math.abs(distance) < Math.abs(previous.distance)) {
+            targets.set(id, {button, count, distance});
+          }
+        }
+        const next: OffscreenUnread = {};
+        for (const target of targets.values()) {
+          if (!target.distance) continue;
+          const side = target.distance < 0 ? 'above' : 'below';
+          const old = next[side];
+          const nearest = old && Math.abs(old.distance) < Math.abs(target.distance) ? old : target;
+          next[side] = {...nearest, count: (old?.count ?? 0) + target.count};
+        }
+        this.offscreen.set(next);
+      };
+      const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+      const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+      resize?.observe(viewport);
+      resize?.observe(this.host.nativeElement);
+      viewport.addEventListener('scroll', schedule, {passive: true});
+      schedule();
+      onCleanup(() => {
+        cancelAnimationFrame(frame);
+        viewport.removeEventListener('scroll', schedule);
+        resize?.disconnect();
+      });
+    });
+
     effect(() => {
       const error = this.pins.error() || this.notifications.error();
       if (error) untracked(() => this.notifyError(error));

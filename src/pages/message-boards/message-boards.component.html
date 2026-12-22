@@ -117,7 +117,7 @@
       </div>
     </div>
     <div hlmSidebarContent class="home-board-sidebar-content">
-      <div class="home-board-channel-scroll-window" [hidden]="supportVisible()">
+      <div #channelScroll class="home-board-channel-scroll-window" [hidden]="supportVisible()">
         @if (membersVisible()) {
           <section class="community-members-sidebar" aria-label="Community member sidebar">
             <div role="list" aria-label="Community members">
@@ -148,6 +148,7 @@
           </section>
         }
         <div hlmSidebarGroup class="community-channels-sidebar" [hidden]="membersVisible()"><div hlmSidebarGroupContent><channel-list
+          #channelList [scrollWindow]="membersVisible() || supportVisible() ? null : channelScroll"
           (channelSelected)="selectChannel($event)"
           (voiceChatJoined)="selectChannel($event, 'vc')"
           (channelCreateRequested)="openCreateChannelDialog($event)"
@@ -155,6 +156,24 @@
           (channelGroupEditRequested)="openEditChannelGroupDialog($event)"
         /></div></div>
       </div>
+      @if (channelList.offscreen().above; as above) {
+        <button hlmBtn type="button" variant="destructive-solid" size="sm"
+          class="home-board-unread-indicator home-board-unread-indicator--top"
+          animate.enter="unread-enter" animate.leave="unread-leave"
+          [attr.aria-label]="'Scroll to ' + above.count + ' unread ' + (above.count === 1 ? 'message' : 'messages') + ' above'"
+          (click)="channelList.scrollToUnread(above)">
+          {{ above.count }} unread {{ above.count === 1 ? 'message' : 'messages' }}
+        </button>
+      }
+      @if (channelList.offscreen().below; as below) {
+        <button hlmBtn type="button" variant="destructive-solid" size="sm"
+          class="home-board-unread-indicator home-board-unread-indicator--bottom"
+          animate.enter="unread-enter" animate.leave="unread-leave"
+          [attr.aria-label]="'Scroll to ' + below.count + ' unread ' + (below.count === 1 ? 'message' : 'messages') + ' below'"
+          (click)="channelList.scrollToUnread(below)">
+          {{ below.count }} unread {{ below.count === 1 ? 'message' : 'messages' }}
+        </button>
+      }
     </div>
     <button hlmSidebarRail type="button"></button>
   </hlm-sidebar>

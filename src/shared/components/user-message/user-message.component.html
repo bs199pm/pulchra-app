@@ -24,6 +24,12 @@
       />
     </div>
   }
+    @if (message().expiresAtMs; as deadline) {
+                <small class="block text-muted-foreground">Disappears {{ deadline | date:'MMM d, h:mm a' }}</small>
+              }
+              @if (message().galleryIDs?.length) {
+      <once-gallery [message]="message()" />
+    }
     @if (standaloneAttachments().length) {
       <div class="message-attachments" [attr.data-count]="standaloneAttachments().length">
         @for (mediaID of standaloneAttachments(); track mediaID) {

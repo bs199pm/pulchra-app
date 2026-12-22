@@ -1,10 +1,10 @@
 <message-composer [autofocus]="!!draftRecipient()" [disabled]="sendingFirstMessage()"
   [recordingContext]="canSendVoiceMessage() && attachments().length < maxMessageAttachmentCount ? channelIDSignal() ?? null : null"
-  (audioRecorded)="addSelectedAttachments([$event])" [linkPreviewsEnabled]="true"
+  (audioRecorded)="addSelectedAttachments([$event])" [linkPreviewsEnabled]="!expiresInSeconds() && !viewOnce()"
   [value]="messageText()" [canCreateMessage]="canCreateMessage()" [canSend]="canSend()"
   [restrictionDescription]="restrictionDescription()"
   [silentMentionsEnabled]="true" [silentMentions]="silentMentions()" (silentMentionsChange)="setSilentMentions($event)"
-  [canAddAttachments]="canAddAttachments()" [canSetSpoiler]="canSetSpoiler()"
+  [canAddAttachments]="canAddAttachments()" [canSetSpoiler]="canSetSpoiler() && !viewOnce()"
   [attachmentLimitReached]="attachments().length >= maxMessageAttachmentCount"
   [attachments]="composerAttachments()" [hasReply]="!!replyToMessage()"
   [mentionUsers]="userService.users()" [mentionChannels]="channelService.boardChannels()" [mentionRoles]="roleCatalog.roles()"
@@ -60,6 +60,9 @@
     }
   </span>
   <ng-container ngProjectAs="[composer-extra-actions]">
+    <message-lifetime-actions [(seconds)]="expiresInSeconds" [viewOnce]="viewOnce()"
+      [showGallery]="galleryAllowed() || viewOnce()" [disabled]="sendingFirstMessage()"
+      (toggleGallery)="toggleGallery()" />
     @if (canUseGifPicker()) { <gif-search (gifSelected)="submitGifMessage($event)" /> }
   </ng-container>
 </message-composer>

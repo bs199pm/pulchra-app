@@ -164,6 +164,12 @@
                 }
               </link-preview-card>
             }
+            @if (message(); as row) {
+              @if (row.expiresAtMs; as deadline) {
+                <small class="block text-muted-foreground">Disappears {{ deadline | date:'MMM d, h:mm a' }}</small>
+              }
+              @if (row.galleryIDs?.length) { <once-gallery [message]="row" /> }
+            }
             @if (attachmentIDs().length > 0) {
                 <div [class]="attachmentGridClass(attachmentIDs())">
                     @for (attachmentID of attachmentIDs(); track attachmentID) {

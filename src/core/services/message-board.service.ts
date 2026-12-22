@@ -1,3 +1,4 @@
+import {timedMessages} from '@core/utils/timed-messages';
 import {decodePiece, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {defaultAvatarColor} from '../utils/profile-color';
@@ -271,7 +272,7 @@ export class MessageBoardService {
   private readonly pendingMessageEdits = new Map<string,{session:string;input:Parameters<ReturnType<typeof centralHost>['message']['edit']>[0]}>();
   private readonly centralPinEvents = signal<readonly PinHistoryEntry[]>([]);
   readonly pinEvents = computed(() => this.ui.unlocked() && this.selectedChannel() ? this.centralPinEvents() : []);
-  private readonly centralMessages = signal<readonly BoardMessage[]>([]);
+  private readonly centralMessages = timedMessages<readonly BoardMessage[]>();
   private centralHistory: {scope:string;session:number;before:string|null}|null = null;
   private centralRead: AbortController | null = null;
   private openingMessages?: {session:string;channel:string|undefined;generation:number;done:Promise<void>};
@@ -526,7 +527,7 @@ export class MessageBoardService {
   canShareMedia(channelID: string): boolean {
     return this.hasChannelPermission(channelID, 128);
   }
-  private readonly centralPins = signal<readonly BoardMessage[]>([]);
+  private readonly centralPins = timedMessages<readonly BoardMessage[]>();
   readonly pinnedMessages = this.centralPins.asReadonly();
   readonly pinsLoading = signal(false);
   readonly pinsError = signal(false);
@@ -871,7 +872,7 @@ export class MessageBoardService {
             const messages=await this.channelMessages(channel.channelID,page.messages,read.signal);
             if(!current()||!this.boardChannels().some(row=>row.channelID===channel.channelID&&this.canOpenChannel(row)))continue;
             const anonymous=page.messages.filter(row=>row.anonymous);
-            this.messagePages.set(channel.channelID,{session,messages,anonymous,pinEvents:page.pinEvents??[],through:page.localThrough,before:page.nextBefore??null,
+            if (!messages.some(row=>row.expiresAtMs)) this.messagePages.set(channel.channelID,{session,messages,anonymous,pinEvents:page.pinEvents??[],through:page.localThrough,before:page.nextBefore??null,
               bytes:retainedBytes([messages,anonymous,page.pinEvents])+512,posts:[],members:[],pins:[],reactions:[],attributions:new Map(),embeds:new Map(),
               hasOlder:page.nextBefore!=null,dirty:false,metadataReady:false,pageCount:1});
             this.trimMessagePages();
@@ -885,7 +886,7 @@ export class MessageBoardService {
     const posts = this.v05PostRows();
     const ids = new Set(posts.map(post => post.post_id));
     const page: CachedMessagePage = {
-      messages:this.centralMessages(),pinEvents:this.centralPinEvents(),anonymous:this.centralAnonymous,through:this.centralThrough,before:this.centralHistory?.before??null,
+      messages:this.centralMessages().filter(row=>!row.expiresAtMs),pinEvents:this.centralPinEvents(),anonymous:this.centralAnonymous,through:this.centralThrough,before:this.centralHistory?.before??null,
       bytes:0,
       session, posts, members: this.v05MemberRows(),
       pins: this.v05PinRows().filter(row => ids.has(row.post_id)),
@@ -893,7 +894,7 @@ export class MessageBoardService {
       attributions: new Map([...this.commandAttributions()].filter(([id]) => ids.has(id as PostIdV05))),
       embeds: new Map([...this.botEmbeds()].filter(([id]) => ids.has(id as PostIdV05))),
       hasOlder: this.hasOlderMessages() || this.v05PostRows().length > posts.length,
-      dirty: this.messagesNeedRefresh, metadataReady: this.messageMetadataReady, pageCount: this.messagePageCount,
+      dirty: this.messagesNeedRefresh || this.centralMessages().some(row=>!!row.expiresAtMs), metadataReady: this.messageMetadataReady, pageCount: this.messagePageCount,
     };
     page.bytes = retainedBytes(page);
     return page;
@@ -1563,7 +1564,7 @@ export class MessageBoardService {
     const shared=readSharedPostMessage(row.text);
     return {...(shared?{contentWarning:sharedProfilePostWarning(shared.ownerID,shared.postID)}:{}),messageID:row.operationId,sequence:row.sequence,lastReactionSequence:row.lastReactionSequence??undefined,channelID,userID:row.authorIdentity,message:shared?.text??row.text,state:'ready',
       validationState:'verified',isForwarded:row.forwardReference!=null,forwardReference:row.forwardReference??undefined,revision:String(row.objectRevision),isOwnMessage:row.authorIdentity===this.actorIdentity(),
-      createdAtMs:row.acceptedAtMs??undefined,pinState:row.pinState??undefined,isEdited:row.editedSequence!=null,attachmentIDs:[...row.attachments],renderLinks:this.canRenderLinks(channelID),linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),
+      createdAtMs:row.acceptedAtMs??undefined,pinState:row.pinState??undefined,isEdited:row.editedSequence!=null,...(row.expiresAtMs ? {expiresAtMs:row.expiresAtMs} : {}),...(row.viewOnce ? {galleryIDs:row.attachments} : {attachmentIDs:[...row.attachments]}),renderLinks:this.canRenderLinks(channelID),linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),
       ...(row.replyTo ? {parentMessageID:row.replyTo} : {})};
   }
   private stopCentralMessages():void {this.centralRead?.abort();this.centralRead=null;this.centralWatch?.abort();this.centralWatch=null;this.centralWatchScope=null;this.centralTyping.set(new Set());}
@@ -1805,10 +1806,10 @@ export class MessageBoardService {
     }catch(error){if(current())reportError(error,'message-board.central-channel-order');return false;}
   }
 
-  async sendMessage(body:string,parentMessageID:PostId|null=null,attachments:readonly AttachmentId[]=[],spoilerIDs:readonly string[]=[],silentMentions=false,linkPreview?:LinkPreview,previewImage?:File):Promise<boolean> {
+  async sendMessage(body:string,parentMessageID:PostId|null=null,attachments:readonly AttachmentId[]=[],spoilerIDs:readonly string[]=[],silentMentions=false,linkPreview?:LinkPreview,previewImage?:File,viewOnce?:number[],expiresInSeconds?:number):Promise<boolean> {
     const channel=this.selectedChannel(),text=body.trim();
     if(!channel||(!text&&!attachments.length)||!this.canSendMessages())return false;
-    if(spoilerIDs.length||silentMentions)return false;
+    if(spoilerIDs.length||silentMentions||viewOnce && (!viewOnce.length||viewOnce.length!==attachments.length||linkPreview))return false;
     const requestId=newRequestId(),session=this.boardSession();
     let preview=this.canRenderLinks(channel.channelID)?readLinkPreview(linkPreview,text,attachments):undefined;
     const files=[...attachments];
@@ -1820,11 +1821,11 @@ export class MessageBoardService {
       }
       if(thumbnail){preview={...preview,image_attachment_index:files.length};files.push(thumbnail.id);}
     }
-    const input={requestId,scopeId:channel.channelID,text,attachments:files,...(preview?{linkPreview:preview}:{}),...(parentMessageID?{replyTo:parentMessageID}:{})};
+    const input={requestId,scopeId:channel.channelID,text,attachments:files,...(expiresInSeconds?{expiresInSeconds}:{}),...(viewOnce?{viewOnce}:{}),...(preview?{linkPreview:preview}:{}),...(parentMessageID?{replyTo:parentMessageID}:{})};
     this.retryableSends.set(requestId,{session,input});
     this.localSends.update(rows=>[...rows,{session,message:{messageID:requestId,channelID:channel.channelID,
       userID:this.actorIdentity()??'',message:text,createdAtMs:Date.now(),state:'pending',validationState:null,isOwnMessage:true,
-      ...(parentMessageID?{parentMessageID}:{}),attachmentIDs:files,renderLinks:this.canRenderLinks(channel.channelID),linkPreview:preview}}]);
+      ...(parentMessageID?{parentMessageID}:{}),attachmentIDs:viewOnce?[]:files,renderLinks:this.canRenderLinks(channel.channelID),linkPreview:preview}}]);
     return this.deliverLocalMessage(requestId);
   }
 
@@ -1890,7 +1891,7 @@ export class MessageBoardService {
     return {icon:image.fileId,still:still?.fileId ?? null};
   }
 
-  async importAttachment(file:string|File,declaredSize:string,displayName='attachment',mediaType='application/octet-stream',targetChannelID?:string,signal?:AbortSignal,waitForOriginalDraft?:()=>Promise<void>,onProgress?:(percent:number,status?:string)=>void):Promise<{id:AttachmentId;displayName:string;mediaType:string}|null> {
+  async importAttachment(file:string|File,declaredSize:string,displayName='attachment',mediaType='application/octet-stream',targetChannelID?:string,signal?:AbortSignal,waitForOriginalDraft?:()=>Promise<void>,onProgress?:(percent:number,status?:string)=>void,gallery=false):Promise<{id:AttachmentId;displayName:string;mediaType:string}|null> {
     const channelID=targetChannelID??this.selectedChannel()?.channelID;
     if(typeof file==='string'||!channelID||!this.canShareMedia(channelID))return null;
     let session=this.boardSession();
@@ -1961,7 +1962,7 @@ export class MessageBoardService {
       // The qualified host transfers ciphertext in 64 KiB transport chunks.
       const totalChunks=Math.ceil(asset.ciphertextBytes/65536);
       for(let step=0;step<420;step++){
-        const status=await host.file.upload(asset.fileId,{signal});current();
+        const status=await (gallery?host.file.galleryUpload:host.file.upload)(asset.fileId,{signal});current();
         if(status.availableRemotely){onProgress?.(100);return {id:asset.fileId as AttachmentId,...presentation};}
         onProgress?.(Math.min(99,Math.floor(100*status.uploadedChunks/totalChunks)));
       }
@@ -2417,7 +2418,8 @@ export class MessageBoardService {
       }
       onMediaType(content.mimeType);if(isIcon())onAspectRatio(1);
       const result={bytes,presentation:{display_name:content.filename,media_type:content.mimeType,byte_length:String(bytes.length) as DecimalU64V05}};
-      if(content.mimeType.startsWith('image/')&&size<=8*1024*1024){
+      const temporary = [...this.messages(), ...this.centralPins()].some(row => row.expiresAtMs && row.attachmentIDs?.includes(attachmentID));
+      if(!temporary&&!forwardReference&&content.mimeType.startsWith('image/')&&size<=8*1024*1024){
         const previous=this.imageCache.get(cacheKey);if(previous){this.imageCacheBytes-=previous.bytes.length;previous.bytes.fill(0);this.imageCache.delete(cacheKey);}
         this.imageCache.set(cacheKey,{...result,bytes:bytes.slice()});this.imageCacheBytes+=size;
         while(this.imageCache.size>128||this.imageCacheBytes>32*1024*1024){

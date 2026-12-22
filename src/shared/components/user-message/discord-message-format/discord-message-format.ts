@@ -1,10 +1,13 @@
+import {MediaService} from '@core/services/media.service';
+import {DatePipe} from '@angular/common';
+import {OnceGallery} from '../once-gallery';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
 import {reportError} from '@core/services/report-error';
 import {MessageActions} from '../../message-actions/message-actions.component';
 import {MessageSurface} from '../../message-surface/message-surface.component';
 import {MessageReaction} from '../../message-reaction/message-reaction.component';
 import {
-  AfterViewChecked,
+  effect, Injector, AfterViewChecked,
   Component,
   computed,
   ElementRef,
@@ -72,7 +75,7 @@ interface DisplayedReaction {
   selector: 'discord-message-format',
   templateUrl: './discord-message-format.html',
   styleUrl: './discord-message-format.css',
-  imports: [
+  imports: [DatePipe, OnceGallery,
     MessageActions, MessageSurface, EmojiPanelComponent,
     MessageReaction,
     UserDisplayComponent,
@@ -180,6 +183,15 @@ export class DiscordMessageFormatComponent
     }
 
     return this.messageService.getMessageByID(messageID);
+  });
+
+  private readonly injector = inject(Injector);
+  private readonly expireAttachments = effect(() => {
+    const message = this.message();
+    if (!message?.expiresAtMs) return;
+    for (const id of message.attachmentIDs ?? []) {
+      this.injector.get(MediaService).expireMediaAsset(id, message.expiresAtMs);
+    }
   });
 
   readonly parentMessageID = computed(() => this.message()?.parentMessageID);

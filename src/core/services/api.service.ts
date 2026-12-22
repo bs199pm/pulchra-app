@@ -217,7 +217,7 @@ export class ApiService {
     return {...(forwardedMessage?{forwardedMessage}:{}),...(!row.anonymous?{reactions:await this.namedReactions(scope,row.operationId)}:{}),messageID:row.operationId,messageSequence:this.centralSequence(row.sequence),channelID:scope,
       ...(row.anonymous?{}:{userID:row.authorIdentity}),isAnonymous:row.anonymous,isOwnMessage:row.anonymous?row.anonymousOwned:row.authorIdentity===own,
       timestamp:Math.floor(row.acceptedAtMs!/1000),message:shared?.text??row.text,...(shared?{sharedPostID:shared.postID,sharedPostOwnerID:shared.ownerID}:{}),isEdited:row.editedSequence!=null,
-      linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),attachmentIDs:row.attachments,isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
+      linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),...(row.expiresAtMs ? {expiresAtMs:row.expiresAtMs} : {}),...(row.viewOnce?{galleryIDs:row.attachments}:{attachmentIDs:row.attachments}),isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
   }
 
   private conversationChannel(scopeId:string,name:string,state:Awaited<ReturnType<ReturnType<typeof centralHost>['conversation']['state']>>,own:string,requestedPeerIdentity?:string|null){
@@ -557,8 +557,8 @@ export class ApiService {
         }));
         return {items:[...messages,...pins,...changes].sort((a,b)=>a.messageSequence-b.messageSequence),cursor:page.nextBefore??null,newerCursor:null} as T;
       }
-      const body=options.body as {message?:unknown;attachmentIDs?:unknown;parentMessageID?:unknown;sharedPostID?:unknown;sharedPostOwnerID?:unknown;linkPreview?:unknown}|null;
-      if(!body||typeof body.message!=='string'||Object.keys(body).some(key=>!['message','attachmentIDs','parentMessageID','sharedPostID','sharedPostOwnerID','linkPreview'].includes(key))
+      const body=options.body as {message?:unknown;attachmentIDs?:unknown;parentMessageID?:unknown;sharedPostID?:unknown;sharedPostOwnerID?:unknown;linkPreview?:unknown;expiresInSeconds?:number;viewOnce?:number[]}|null;
+      if(!body||typeof body.message!=='string'||Object.keys(body).some(key=>!['message','attachmentIDs','parentMessageID','sharedPostID','sharedPostOwnerID','linkPreview','viewOnce','expiresInSeconds'].includes(key))
         ||(body.attachmentIDs!==undefined&&(!Array.isArray(body.attachmentIDs)||body.attachmentIDs.some(id=>typeof id!=='string')))
         ||(body.parentMessageID!==undefined&&typeof body.parentMessageID!=='string'))throw new ApiError('Unsupported message payload.',400,'invalid_input',route,null);
       const shared=body.sharedPostID!==undefined||body.sharedPostOwnerID!==undefined;
@@ -566,7 +566,7 @@ export class ApiService {
       const key=JSON.stringify([session,scope,body]);
       let pending=this.pendingConversationMessages.get(key);
       if(!pending){if(this.pendingConversationMessages.size>=32)throw new ApiError('Too many pending messages.',429,'limit',route,null);
-        pending={requestId:newRequestId(),scopeId:scope,text:shared?sharedPostMessage(body.sharedPostOwnerID as string,body.sharedPostID as string,body.message):body.message,attachments:(body.attachmentIDs??[]) as string[],...(body.linkPreview?{linkPreview:readLinkPreview(body.linkPreview,body.message,(body.attachmentIDs??[]) as string[])}:{}),...(body.parentMessageID?{replyTo:body.parentMessageID as string}:{})};this.pendingConversationMessages.set(key,pending);}
+        pending={requestId:newRequestId(),scopeId:scope,text:shared?sharedPostMessage(body.sharedPostOwnerID as string,body.sharedPostID as string,body.message):body.message,attachments:(body.attachmentIDs??[]) as string[],...(body.expiresInSeconds?{expiresInSeconds:body.expiresInSeconds}:{}),...(body.viewOnce?{viewOnce:body.viewOnce}:{}),...(body.linkPreview?{linkPreview:readLinkPreview(body.linkPreview,body.message,(body.attachmentIDs??[]) as string[])}:{}),...(body.parentMessageID?{replyTo:body.parentMessageID as string}:{})};this.pendingConversationMessages.set(key,pending);}
       const receipt=await host.message.send(pending,requestOptions);current();
       if(receipt.status!=='accepted'||!receipt.sequence)throw new ApiError('Message is still pending.',503,'pending',route,null);
       await host.message.sync(scope,requestOptions);current();

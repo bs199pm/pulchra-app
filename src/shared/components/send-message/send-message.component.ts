@@ -1,3 +1,5 @@
+import {MessageLifetimeActions} from './message-lifetime-actions';
+import {mediaDuration} from '@core/utils/gallery-duration';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
 import {reportError} from '@core/services/report-error';
 import {BOT_COMMAND_CATALOG_CHANGES} from '@core/services/bot-command-catalog-changes';
@@ -29,7 +31,7 @@ import {UserService as AccountUserService, type UserID} from '@core/services/use
 /** Connects the shared composer to the community message-board transport. */
 @Component({
   selector: 'send-message',
-  imports: [MessageComposer, MediaDisplay, UserDisplay, GoogleIcon, HlmButtonImports, HlmInputGroupImports, HlmTooltipImports, HlmSelectImports, CommandChoicePicker],
+  imports: [MessageLifetimeActions, MessageComposer, MediaDisplay, UserDisplay, GoogleIcon, HlmButtonImports, HlmInputGroupImports, HlmTooltipImports, HlmSelectImports, CommandChoicePicker],
   templateUrl: './send-message.component.html',
   styles: [':host {display: block; width: 100%; min-width: 0;}'],
   styleUrl: './send-message.component.scss',
@@ -42,7 +44,7 @@ import {UserService as AccountUserService, type UserID} from '@core/services/use
 export class SendMessage implements OnDestroy {
   readonly recording = computed(() => this.composer()?.recorder.recording() ?? 'idle');
   readonly canRecord = computed(() => !this.editing() && !this.disabled() && !this.selectedCommand()
-    && !this.sending() && !this.attachmentLimitReached() && this.boards.ui.unlocked()
+    && !this.viewOnce() && !this.sending() && !this.attachmentLimitReached() && this.boards.ui.unlocked()
     && this.boards.canSendMessages() && this.boards.canShareMedia(this.channelID()));
 
   addRecording(file: File): void {
@@ -73,6 +75,8 @@ export class SendMessage implements OnDestroy {
   private readonly drafts = inject(MessageDraftsService);
   private readonly editDraft = new BoardMessageDraft();
   private readonly draft = computed(() => this.editing() ? this.editDraft : this.drafts.forBoard(this.channelID()));
+  get expiresInSeconds() { return this.draft().expiresInSeconds; }
+  get viewOnce() { return this.draft().viewOnce; }
   get selectedCommand() { return this.draft().command; }
   get focusedCommandOption() { return this.draft().focusedCommandOption; }
   readonly activeCommandOption = computed(() => this.selectedCommand()?.options.find(option => option.name === this.focusedCommandOption()) ?? null);
@@ -220,7 +224,7 @@ export class SendMessage implements OnDestroy {
   readonly canSend = computed(
     () =>
       this.recording() === 'idle' && this.boards.ui.unlocked() && !this.importingAttachment() && !this.sending() && !this.removingAttachments().size &&
-      this.boards.canSendMessages() &&
+      this.boards.canSendMessages() && (!this.viewOnce() || this.attachments().length > 0) &&
       (this.attachments().length === 0 || this.boards.canShareMedia(this.channelID())) &&
       (!this.selectedCommand() || (this.commandArguments() !== null && this.attachments().length === 0 && !this.replyTo())) &&
       (this.messageText().trim().length > 0 || this.attachments().length > 0) &&
@@ -377,11 +381,16 @@ export class SendMessage implements OnDestroy {
     const draft = this.draft(), attachments = this.attachments(), reply = this.replyTo(), silent = this.silentMentions();
     draft.replyTo.set(reply);
     const spoilers = attachments.filter(attachment => attachment.spoilered).map(attachment => attachment.id as AttachmentId);
-    const preview = this.boards.canRenderLinks(this.channelID()) ? this.composer()?.previewDraft() : null;
+    const preview = !draft.expiresInSeconds() && !draft.viewOnce() && this.boards.canRenderLinks(this.channelID()) ? this.composer()?.previewDraft() : null;
     // Hand the immutable payload to the timeline before clearing the editor.
+    const lifetime: [number[]?, number?] = draft.viewOnce() || draft.expiresInSeconds()
+      ? [draft.viewOnce() ? attachments.map(item => item.galleryDurationMs!) : undefined, draft.expiresInSeconds()]
+      : [];
     const sending = this.boards.sendMessage(message, (reply?.messageID as PostId | undefined) ?? null,
       attachments.map(attachment => attachment.id as AttachmentId), spoilers, silent,
-      preview?{...preview.preview,image_attachment_index:null}:undefined,preview?.image);
+      preview?{...preview.preview,image_attachment_index:null}:undefined,preview?.image, ...lifetime);
+    draft.expiresInSeconds.set(undefined);
+    draft.viewOnce.set(false);
     draft.clear();
     this.stopTyping();
     this.replyCancelled.emit();
@@ -572,14 +581,16 @@ export class SendMessage implements OnDestroy {
           signal.throwIfAborted();
           const displayName = selection.displayName ?? pending.displayName;
           const mediaType = selection.mediaType ?? 'application/octet-stream';
+          const gallery = draft.viewOnce();
+          const galleryDurationMs = gallery ? await mediaDuration(selection.sourceFile) : undefined;
           const imported = await this.boards.importAttachment(selection.sourceFile, selection.declaredSize, displayName, mediaType, channelID, signal, () => this.drafts.waitForBoard(channelID, draft), (uploadProgress, uploadStatus) => {
             if (!signal.aborted) draft.pendingAttachments.update(items => items.map(item =>
               item.id === pending.id ? {...item, uploadProgress, uploadStatus} : item));
-          });
+          }, gallery || !!draft.expiresInSeconds());
           signal.throwIfAborted();
           if (imported === null) throw new Error('Import failed');
           const spoilered = draft.pendingAttachments().find(item => item.id === pending.id)?.spoilered ?? false;
-          draft.attachments.update(items => Object.freeze([...items, {id: imported.id, displayName: imported.displayName, mediaType: imported.mediaType, previewDataUrl: selection.previewDataUrl, spoilered}]));
+          draft.attachments.update(items => Object.freeze([...items, {id: imported.id, displayName: imported.displayName, mediaType: imported.mediaType, previewDataUrl: selection.previewDataUrl, ...(gallery?{galleryDurationMs}:{}), spoilered: !gallery && spoilered}]));
         } catch (error) {
           if (!signal.aborted) {
             reportError(error, 'send-message:uploadAttachment');

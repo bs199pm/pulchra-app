@@ -65,6 +65,7 @@ import {EmojiPanelComponent, type EmojiItem} from '../emoji-panel/emoji-panel';
 import {ClickPopoverDirective, type OverlayRef} from '../../overlay';
 
 export interface ComposerAttachment {
+  readonly galleryDurationMs?: number;
   readonly id: string;
   readonly displayName: string;
   readonly mediaType: string;

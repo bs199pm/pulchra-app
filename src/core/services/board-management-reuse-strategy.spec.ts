@@ -3,6 +3,8 @@ import {TestBed} from '@angular/core/testing';
 import {provideRouter, RouteReuseStrategy} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {BoardManagementReuseStrategy} from './board-management-reuse-strategy';
+import {UserService} from './user.service';
+import {ApiService} from './api.service';
 import {MessageBoardService} from './message-board.service';
 import {CommunityAccessEvents} from './community-access-events';
 import type {PrototypeProfileState} from '@core/interfaces/prototype-api';
@@ -16,20 +18,25 @@ class BoardsPage implements OnDestroy {
 class OtherPage {}
 
 describe('boards retained during community management', () => {
+  const sessionToken = signal('one');
   const lock = signal({phase: 'unlocked'});
   const community = signal({community_id: 'one'});
   const profile = signal({identity_id: 'identity', device_id: 'device', network_id: 'network'});
   const channel = signal({channelID: 'general', internal: false});
   beforeEach(() => {
+    sessionToken.set('one');
     lock.set({phase: 'unlocked'}); community.set({community_id: 'one'});
     profile.set({identity_id: 'identity', device_id: 'device', network_id: 'network'});
     channel.set({channelID: 'general', internal: false});
     TestBed.configureTestingModule({providers: [
       provideRouter([{path: 'a/c/:communityId', component: BoardsPage},
         {path: 'profile', component: OtherPage},
-        {path: 'a/u/:userID', component: OtherPage},
+        {path: 'a/u/:username/settings', component: OtherPage},
+        {path: 'a/u/:userID', component: BoardsPage},
         {path: 'a/c/:communityId/community-management', component: OtherPage},
         {path: 'elsewhere', component: OtherPage}]),
+      {provide: ApiService, useValue: {sessionToken}},
+      {provide: UserService, useValue: {myUser: signal({username:'ada', userID:'user-1'})}},
       {provide: RouteReuseStrategy, useClass: BoardManagementReuseStrategy},
       {provide: MessageBoardService, useValue: {prototype: {profile, activeCommunity: community},
         ui: {view: {lock}}, selectedChannel: channel}},
@@ -72,6 +79,33 @@ describe('boards retained during community management', () => {
     const original = await harness.navigateByUrl('/a/c/one', BoardsPage);
     await harness.navigateByUrl('/a/c/two/community-management');
     expect(original.destroyed).toBe(true);
+  });
+
+  it.each(['session', 'elsewhere', 'other profile'] as const)(
+    'releases the retained profile on %s without reusing its posts', async reason => {
+      const harness = await RouterTestingHarness.create();
+      const original = await harness.navigateByUrl('/a/u/ada', BoardsPage);
+      await harness.navigateByUrl('/a/u/ada/settings');
+      await harness.navigateByUrl('/a/u/ada/settings?tab=theme');
+      expect(original.destroyed).toBe(false);
+      if (reason === 'session') {
+        sessionToken.set('two');
+        TestBed.tick();
+      } else {
+        await harness.navigateByUrl(reason === 'elsewhere' ? '/elsewhere' : '/a/u/other');
+      }
+      expect(original.destroyed).toBe(true);
+      expect(await harness.navigateByUrl('/a/u/ada', BoardsPage)).not.toBe(original);
+    });
+
+  it('keeps separate board and profile views through editing', async () => {
+    const harness = await RouterTestingHarness.create();
+    const board = await harness.navigateByUrl('/a/c/one', BoardsPage);
+    const posts = await harness.navigateByUrl('/a/u/ada', BoardsPage);
+    await harness.navigateByUrl('/a/u/ada/settings');
+    expect(await harness.navigateByUrl('/a/u/ada', BoardsPage)).toBe(posts);
+    expect(await harness.navigateByUrl('/a/c/one', BoardsPage)).toBe(board);
+    expect(posts.destroyed).toBe(true);
   });
 
   it('retains the decoded board through own and other profile routes', async () => {

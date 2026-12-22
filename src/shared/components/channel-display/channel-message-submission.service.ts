@@ -1,3 +1,4 @@
+import {mediaDuration} from '@core/utils/gallery-duration';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {MessageDraftsService, type ConversationMessageDraft} from '@core/services/message-drafts.service';
 import {inject, Injectable, OnDestroy} from '@angular/core';
@@ -34,8 +35,10 @@ export class ChannelMessageSubmissionService implements OnDestroy {
 
     try {
       await draft.send(content, async () => {
-        const attachmentIDs = await this.uploadMessageAttachments(event.channelID,event.attachments);
-        let linkPreview = event.linkPreview?.preview;
+        const gallery = event.attachments.some(item => item.viewOnce);
+        const viewOnce = gallery ? await Promise.all(event.attachments.map(item => mediaDuration(item.file))) : undefined;
+        const attachmentIDs = await this.uploadMessageAttachments(event.channelID,event.attachments,gallery || !!event.expiresInSeconds);
+        let linkPreview = gallery || event.expiresInSeconds ? undefined : event.linkPreview?.preview;
         if (linkPreview && event.linkPreview?.image && attachmentIDs.length < 20) {
           try {
             const [image] = await this.uploadMessageAttachments(event.channelID,[{file:event.linkPreview.image,spoilered:false}]);
@@ -46,6 +49,8 @@ export class ChannelMessageSubmissionService implements OnDestroy {
 
         const deliveredMessage = await this.messageService.createMessageInApi(event.channelID, {
           message: event.messageText,
+          ...(event.expiresInSeconds ? {expiresInSeconds:event.expiresInSeconds} : {}),
+          ...(viewOnce ? {viewOnce} : {}),
           ...(linkPreview ? {linkPreview} : {}),
           ...(event.silentMentions ? {silentMentions: true} : {}),
           ...(attachmentIDs.length > 0 ? { attachmentIDs } : {}),
@@ -85,6 +90,7 @@ export class ChannelMessageSubmissionService implements OnDestroy {
   }
 
   private createPendingMessage(event: ConversationMessageDraft): Message | undefined {
+    if (event.expiresInSeconds || event.attachments.some(item => item.viewOnce)) return undefined;
     const myUser = this.userService.myUser();
 
     if (!myUser) {
@@ -159,7 +165,7 @@ export class ChannelMessageSubmissionService implements OnDestroy {
   }
 
   private async uploadMessageAttachments(
-    scopeId: string, attachments: ConversationMessageDraft['attachments']
+    scopeId: string, attachments: ConversationMessageDraft['attachments'], gallery=false
   ): Promise<UUIDv4[]> {
     if (attachments.length === 0) {
       return [];
@@ -172,8 +178,13 @@ export class ChannelMessageSubmissionService implements OnDestroy {
       current();
       let scopes=this.uploadRequests.get(attachment.file);
       if(!scopes){scopes=new Map();this.uploadRequests.set(attachment.file,scopes);}
-      let requestId=scopes.get(scopeId);if(!requestId){requestId=newRequestId();scopes.set(scopeId,requestId);}
-      ids.push(await this.mediaService.uploadCentralFile(scopeId,attachment.file,requestId) as UUIDv4);current();
+      const key=gallery ? 'gallery:'+scopeId : scopeId;
+      let requestId=scopes.get(key);if(!requestId){requestId=newRequestId();scopes.set(key,requestId);}
+      const id = gallery
+        ? await this.mediaService.uploadCentralFile(scopeId,attachment.file,requestId,undefined,true,undefined,true)
+        : await this.mediaService.uploadCentralFile(scopeId,attachment.file,requestId);
+      ids.push(id as UUIDv4);
+      current();
     }
     return ids;
   }

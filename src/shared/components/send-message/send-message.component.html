@@ -1,4 +1,4 @@
-<message-composer [linkPreviewsEnabled]="boards.canRenderLinks(channelID())"
+<message-composer [canSetSpoiler]="!viewOnce()" [linkPreviewsEnabled]="!expiresInSeconds() && !viewOnce() && boards.canRenderLinks(channelID())"
   (keydown.escape)="selectedCommand() && cancelCommand()"
   [value]="messageText()" [editing]="editing()" [disabled]="disabled()"
   [canCreateMessage]="boards.canSendMessages()" [canSend]="canSend()"
@@ -22,6 +22,14 @@
   (attachmentRemoved)="removeAttachment($event)"
   (attachmentSpoilerChanged)="setAttachmentSpoilered($event.id, $event.spoilered)"
 >
+  <ng-container ngProjectAs="[composer-extra-actions]">
+    @if (!editing() && !selectedCommand()) {
+      <message-lifetime-actions [(seconds)]="expiresInSeconds" [viewOnce]="viewOnce()"
+        [showGallery]="boards.canShareMedia(channelID())"
+        [disabled]="disabled() || importingAttachment() || pickingAttachments() || !!composerAttachments().length"
+        (toggleGallery)="viewOnce.set(!viewOnce())" />
+    }
+  </ng-container>
   <ng-container ngProjectAs="[composer-suggestions]">
     @if (selectedCommand(); as command) {
       <section class="command-help" aria-label="Command help">

@@ -10,12 +10,14 @@ import type {UUIDv4, UUIDv7} from '../types/id.types';
 import {toUUIDv4, toUUIDv7} from '../utils/uuid.utils';
 
 export interface ConversationDraftAttachment {
+  viewOnce?: boolean;
   file: File;
   spoilered: boolean;
 }
 
 /** A snapshot of unsent composer content, also captured when submitting. */
 export interface ConversationMessageDraft {
+  expiresInSeconds?: number;
   linkPreview?: import("@core/utils/link-preview").LinkPreviewDraft;
   channelID: UUIDv4;
   messageText: string;
@@ -33,6 +35,8 @@ export interface PendingBoardAttachment extends AttachmentUpload {
 }
 
 export class BoardMessageDraft extends ComposerDraft<ComposerAttachment, BoardMessage> {
+  readonly expiresInSeconds = signal<number | undefined>(undefined);
+  readonly viewOnce = signal(false);
   readonly importingAttachment = signal(false);
   readonly pickingAttachments = signal(false);
   readonly pendingAttachments = signal<readonly PendingBoardAttachment[]>([]);
@@ -49,7 +53,7 @@ export class MessageDraftsService {
   private readonly boards = inject(MessageBoardService);
   private readonly boardDrafts = new ComposerDraftStore(() => new BoardMessageDraft());
   private readonly conversationDrafts = new ComposerDraftStore(() =>
-    new ComposerDraft<ConversationDraftAttachment, UUIDv7>((a, b) => a.file === b.file && a.spoilered === b.spoilered),
+    new ComposerDraft<ConversationDraftAttachment, UUIDv7>((a, b) => a.file === b.file && a.spoilered === b.spoilered && a.viewOnce === b.viewOnce),
   );
 
   constructor() {

@@ -29,7 +29,7 @@
   [class.settings-page--blur-backdrop]="blurContentBackdrop()"
   [style]="profileColorStyles()"
   [style.--settings-content-backdrop]="previewProfileTheme().contentBackground"
-  [style.--content-blur.px]="form.controls.contentBlurPx.value"
+  [style.--content-blur.px]="previewProfileTheme().contentBlurPx"
 >
   @if (displayedBackgroundUrl()) {
     <div
@@ -49,7 +49,7 @@
 
   <hlm-sidebar-wrapper>
     <hlm-sidebar collapsible="offcanvas" [surfaceBackground]="previewProfileTheme().contentBackground"
-      [surfaceBlurPx]="form.controls.contentBlurPx.value" [translucentBackground]="blurContentBackdrop()" aria-label="Profile settings">
+      [surfaceBlurPx]="previewProfileTheme().contentBlurPx" [translucentBackground]="blurContentBackdrop()" aria-label="Profile settings">
       <div class="settings-sidebar-theme" [style]="profileColorStyles()">
       <div hlmSidebarHeader class="settings-sidebar-heading">
         <a hlmBtn variant="ghost" size="icon-sm" [routerLink]="profileRoute()" aria-label="Back to profile" (click)="sidebar.setOpenMobile(false)">

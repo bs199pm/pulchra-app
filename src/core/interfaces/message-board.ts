@@ -41,6 +41,8 @@ export interface BoardUser {
 }
 
 export interface BoardMessage {
+  expiresAtMs?: number;
+  galleryIDs?: readonly string[];
   lastReactionSequence?:string;
   sequence?: string;
   pinState?: {revision:string;active:boolean};

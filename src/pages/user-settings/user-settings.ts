@@ -525,7 +525,10 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     const url = this.displayedBackgroundUrl();
     return url ? `url("${url.replaceAll('"', '\\"')}")` : 'none';
   });
-  readonly previewProfileTheme = computed<UserProfileTheme>(() => {
+  readonly previewProfileTheme = computed<UserProfileTheme & {contentBlurPx: number}>(() => {
+    // Preserve the profile backdrop until the form has its saved settings.
+    const saved = this.loading() && this.currentUser()?.profileTheme;
+    if (saved) return {...saved, contentBlurPx: saved.contentBlurPx ?? PROFILE_BACKDROP_BLUR.default};
     this.formValue();
     const controls = this.form.controls;
 
@@ -550,7 +553,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     };
   });
   readonly blurContentBackdrop = computed(() =>
-    this.previewProfileTheme().contentBackground !== 'none' && this.form.controls.contentBlurPx.value > 0
+    this.previewProfileTheme().contentBackground !== 'none' && this.previewProfileTheme().contentBlurPx > 0
   );
   readonly acceptedImageTypes = IMAGE_INPUT_ACCEPT;
 
@@ -606,7 +609,8 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
         const tab = this.toSettingsTab(rawTab);
         this.activeTab.set(tab);
 
-        if (rawTab !== tab) {
+        // A missing tab already means profile. Keep entry to the editor a single navigation.
+        if (rawTab !== null && rawTab !== tab) {
           void this.updateSettingsQueryParams(tab, true);
         }
       });

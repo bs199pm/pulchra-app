@@ -3,6 +3,7 @@
 @use "./bundled-fonts";
 @use "./name-fonts";
 @use "./community-theme-transitions";
+@use "./profile-edit-transition";
 @layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/preflight.css' layer(base);

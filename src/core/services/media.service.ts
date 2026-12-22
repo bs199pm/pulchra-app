@@ -173,7 +173,7 @@ export class MediaService implements OnDestroy {
   private imageFinish = Promise.resolve();
 
   /** Stage and seal on the host; retrying the same request resumes that upload. */
-  async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number, phase?: 'waiting' | 'processing') => void, remote = true, signal?: AbortSignal): Promise<string> {
+  async uploadCentralFile(scopeId: string, file: File, requestId: string, onProgress?: (percent: number, phase?: 'waiting' | 'processing') => void, remote = true, signal?: AbortSignal, gallery = false): Promise<string> {
     const session = this.apiService.sessionToken(), host = centralHost();
     const current = () => { signal?.throwIfAborted(); if (session !== this.apiService.sessionToken()) throw Error('The upload account session changed.'); };
     current();
@@ -236,7 +236,7 @@ export class MediaService implements OnDestroy {
         }
       }
       for (let step = 0; step < 420; step++) {
-        const status = await host.file.upload(asset.fileId, {signal}); current();
+        const status = await (gallery ? host.file.galleryUpload : host.file.upload)(asset.fileId, {signal}); current();
         if (status.status === 'quota') throw Error('This upload exceeds your account’s server storage limit.');
         if (status.availableRemotely) { onProgress?.(100); return asset.fileId; }
         const totalChunks = Math.ceil(asset.ciphertextBytes / 65536);
@@ -482,6 +482,16 @@ export class MediaService implements OnDestroy {
     });
   }
 
+  private readonly mediaDeadlines = new Map<UUIDv4, ReturnType<typeof setTimeout>>();
+
+  expireMediaAsset(mediaID: UUIDv4, deadline: number): void {
+    if (this.mediaDeadlines.has(mediaID)) return;
+    this.mediaDeadlines.set(mediaID, setTimeout(() => {
+      this.mediaDeadlines.delete(mediaID);
+      this.removeMediaAsset(mediaID);
+    }, Math.max(0, deadline - Date.now())));
+  }
+
   removeMediaAsset(mediaID: UUIDv4): void {
     const url=this.centralMediaUrls.get(mediaID);
     if(url)releaseMediaUrl(url);
@@ -495,6 +505,8 @@ export class MediaService implements OnDestroy {
   }
 
   clearMediaAssets(): void {
+    for (const timer of this.mediaDeadlines.values()) clearTimeout(timer);
+    this.mediaDeadlines.clear();
     for(const read of this.centralMediaReads)read.abort();
     this.centralMediaReads.clear();
     for(const url of this.centralMediaUrls.values())releaseMediaUrl(url);
@@ -738,7 +750,10 @@ export class MediaService implements OnDestroy {
   private async loadCentralMedia(mediaID:UUIDv4,session:string,avatarOwner?:UserID):Promise<MediaAsset> {
     const host=centralHost(),controller=new AbortController(),options={signal:controller.signal};
     this.centralMediaReads.add(controller);
-    const current=()=>{controller.signal.throwIfAborted();if(session!==this.apiService.sessionToken())throw Error('The media account session changed.');};
+    const deadline = this.mediaDeadlines.get(mediaID);
+    const current=()=>{
+      if (deadline !== undefined && deadline !== this.mediaDeadlines.get(mediaID)) throw Error('Attachment expired');
+      controller.signal.throwIfAborted();if(session!==this.apiService.sessionToken())throw Error('The media account session changed.');};
     let bytes:Uint8Array<ArrayBuffer>|undefined;
     try {
       const first=await host.file.contentPiece(mediaID,0,options).catch(async error=>{
@@ -1078,6 +1093,7 @@ export class MediaService implements OnDestroy {
         const history = await host.message.history({scopeId:channelID, before}, options);
         if (history.scopeId !== channelID) throw new Error('Invalid conversation history.');
         for (const row of history.messages.slice().reverse()) {
+          if (row.viewOnce || row.expiresAtMs) continue;
           const resumeBefore = String(BigInt(row.sequence) + 1n);
           const start = before === resumeBefore ? offset : 0;
           for (let i = start; i < row.attachments.length; i++) {

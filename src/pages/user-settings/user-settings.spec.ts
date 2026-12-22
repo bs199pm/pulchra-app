@@ -321,7 +321,61 @@ describe('profile settings loading', () => {
     expect(test.update).not.toHaveBeenCalled();
   });
 
+  it.runIf(typeof ResizeObserver !== 'undefined')('aligns the settings column with the profile panel', async () => {
+    const {page} = await import('vitest/browser');
+    const original = [innerWidth, innerHeight] as const;
+    try {
+      await page.viewport(1920, 900);
+      const test = setup(true);
+      const root: HTMLElement = test.fixture.nativeElement;
+      root.style.cssText = 'position:fixed;inset:0';
+      await test.fixture.whenStable();
+      test.reads[0].resolve(profile('Alice Example'));
+      await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+      const workspace = root.querySelector<HTMLElement>('.settings-workspace')!;
+      const column = root.querySelector<HTMLElement>('.settings-shell')!;
+      test.component.backgroundPreviewUrl.set('blob:preview');
+      await test.fixture.whenStable();
+      const background = root.querySelector<HTMLElement>('.settings-page-background')!;
+      const checkBackground = (headerHeight: number) => {
+        root.style.setProperty('--site-header-height', headerHeight + 'px');
+        const rect = background.getBoundingClientRect();
+        expect(rect.top).toBe(headerHeight);
+        expect(rect.bottom).toBe(innerHeight);
+        expect(rect.width).toBe(innerWidth);
+      };
+      checkBackground(40);
+      await vi.waitFor(() => {
+        const panel = getComputedStyle(workspace, '::before');
+        expect(workspace.getBoundingClientRect().left).toBeGreaterThan(0);
+        expect(panel.width).toBe('912px');
+        expect(panel.borderInlineStartWidth).toBe('1px');
+        expect(panel.borderInlineEndWidth).toBe('1px');
+        const rect = column.getBoundingClientRect();
+        expect(rect.width).toBe(912);
+        expect(rect.left).toBeCloseTo(504, 0);
+        expect(workspace.getBoundingClientRect().left + parseFloat(panel.marginInlineStart)).toBeCloseTo(rect.left, 0);
+      });
+      await page.viewport(720, 800);
+      checkBackground(36);
+      await vi.waitFor(() => {
+        expect(getComputedStyle(workspace, '::before').borderInlineWidth).toBe('0px');
+        expect(column.getBoundingClientRect().width).toBeLessThanOrEqual(720);
+        expect(column.scrollWidth).toBeLessThanOrEqual(column.clientWidth);
+      });
+    } finally {
+      await page.viewport(...original);
+    }
+  });
+
   it('previews the content backdrop on the settings sidebar before saving', async ({onTestFinished}) => {
+    // The mobile sidebar is a closed sheet and has no desktop surface to inspect.
+    if (typeof ResizeObserver !== 'undefined' && innerWidth < 1024) {
+      const {page} = await import('vitest/browser');
+      const original = [innerWidth, innerHeight] as const;
+      onTestFinished(async () => { await page.viewport(...original); });
+      await page.viewport(1280, 800);
+    }
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     onTestFinished(() => { vi.unstubAllGlobals(); });
     const test = setup(true);

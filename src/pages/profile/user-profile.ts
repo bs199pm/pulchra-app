@@ -42,7 +42,7 @@ import {
   lucideUserPlus,
   lucideX,
 } from '@ng-icons/lucide';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, NavigationStart, Router, RouterLink } from '@angular/router';
 import type { BrnDialogState } from '@spartan-ng/brain/dialog';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
@@ -450,6 +450,22 @@ export class UserProfileComponent {
         if (this.headerContent.search() === template) this.headerContent.search.set(null);
       });
     });
+    // Detaching preserves the post tiles, but the browser resets their scroll container.
+    let detached = false;
+    let scrollTop = 0;
+    this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
+      if (event instanceof NavigationStart && !detached) {
+        scrollTop = this.profileScroller()?.nativeElement.scrollTop ?? 0;
+      }
+      if (!(event instanceof NavigationEnd)) return;
+      const active = this.router.routerState.root.firstChild === this.route;
+      if (active && detached) {
+        this.headerContent.search.set(this.linkSearchTemplate());
+        const scroller = this.profileScroller()?.nativeElement;
+        if (scroller) scroller.scrollTop = scrollTop;
+      }
+      detached = !active;
+    });
     this.realtimeService.onEvent('profile.account.changed').pipe(takeUntilDestroyed()).subscribe(event => {
       if (event.channelID && event.channelID === this.profileChat()?.channelID) {
         void this.reconcileViewedProfile();
@@ -505,7 +521,8 @@ export class UserProfileComponent {
         }
 
         const normalizedQueryParams: Record<string, string | null> = {};
-        if (rawProfileTab !== profileTab) {
+        // A missing tab already means posts. Replacing the URL here cancels the incoming view transition.
+        if (rawProfileTab !== null && rawProfileTab !== profileTab) {
           normalizedQueryParams[PROFILE_TAB_QUERY_PARAM] = profileTab;
         }
         if (rawFollowTab !== null && !followTab) {

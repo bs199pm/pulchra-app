@@ -1376,6 +1376,53 @@ describe('SendMessage PM parity', () => {
     expect(fixture.nativeElement.querySelector('button[aria-label="Add files"]').disabled).toBe(false);
   });
 
+  it('sends both lifetime options from the board composer and resets them', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(true);
+    TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, sendMessage, loadMedia: async () => null}});
+    const fixture = TestBed.createComponent(SendMessage);
+    fixture.componentRef.setInput('channelID', 'channel_test');
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const composer = fixture.componentInstance;
+    const timer = root.querySelector<HTMLButtonElement>('button[aria-label="Message privacy"]')!;
+    expect(root.querySelectorAll('message-lifetime-actions button')).toHaveLength(1);
+    expect(timer.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(timer.getBoundingClientRect().width).toBeLessThanOrEqual(32);
+    const open = async () => {
+      timer.click();
+      await fixture.whenStable();
+      return Array.from(document.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Message privacy"] [role="menuitemcheckbox"]'));
+    };
+    const items = await open();
+    expect(items.map(item => item.textContent?.trim())).toEqual([
+      '30 minutes', '1 hour', '4 hours', '8 hours', '24 hours', 'View once',
+    ]);
+    expect(items.every(item => item.getAttribute('aria-checked') !== 'true')).toBe(true);
+    items[5].click();
+    await fixture.whenStable();
+    expect(items[5].getAttribute('aria-checked')).toBe('true');
+    expect(timer.classList.contains('active')).toBe(true);
+    expect(items[0].isConnected).toBe(true);
+    items[0].click();
+    await fixture.whenStable();
+    expect(composer.expiresInSeconds()).toBe(1800);
+    (await open())[0].click();
+    await fixture.whenStable();
+    expect(composer.expiresInSeconds()).toBeUndefined();
+    expect(composer.viewOnce()).toBe(true);
+    (await open())[0].click();
+    await fixture.whenStable();
+    composer.messageText.set('Caption');
+    composer.attachments.set([{id:'image' as never,displayName:'photo.png',mediaType:'image/png',galleryDurationMs:0}]);
+    await fixture.whenStable();
+    expect(timer.disabled).toBe(true);
+    await composer.submitMessage();
+    expect(sendMessage).toHaveBeenCalledWith('Caption',null,['image'],[],false,undefined,undefined,[0],1800);
+    expect(composer.viewOnce()).toBe(false);
+    expect(composer.expiresInSeconds()).toBeUndefined();
+  });
+
   it('hands each attachment spoiler choice to the outgoing message', async () => {
     const sendMessage = vi.fn().mockResolvedValue(false);
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, sendMessage}});

@@ -1,3 +1,5 @@
+import {appConfig} from '@core/providers/app.config';
+import {RouterTestingHarness} from '@angular/router/testing';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {CommunityNavigation} from '@core/services/community-navigation';
@@ -9,7 +11,7 @@ import {LoginService} from '@core/services/login.service';
 import {UserSettingsService} from '@core/services/user-settings.service';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -137,15 +139,19 @@ describe('UserProfileComponent', () => {
     TestBed.configureTestingModule({
       imports: [UserProfileComponent],
       providers: [
+        ...appConfig.providers,
         {provide: CommunityNavigation, useValue: {openCommunity: vi.fn(), previewCommunity: vi.fn()}},
         {provide: ApiService, useValue: {sessionToken, sessionChanged: new Subject<void>(), delete: vi.fn(), get: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({})}},
         {provide: LoginService, useValue: {authenticated, authStateChanges: EMPTY}},
         {provide: PrototypeCoordinator, useValue: {communityRealtime, busy: signal(false), publicSearchBusy: signal(false), previewAutomaticInvite:vi.fn().mockResolvedValue(undefined), automatic:signal({phase:'invite_preview'}), communities:signal([{community_id:'community_' + 'b'.repeat(32), avatar_url:'data:image/png;base64,aWNvbg=='}])}},
         {provide: ContributionService, useValue: {getSummary:getContributionSummary, getBreakdown:getContributionBreakdown}},
         {provide: PostDraftService, useValue: {load: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined), clear: vi.fn().mockResolvedValue(undefined)}},
-        {provide: MessageBoardService, useValue: {currentUser: signal(null)}},
+        {provide: MessageBoardService, useValue: {
+          currentUser: signal(null), selectedChannel: signal(null),
+          prototype: {profile: signal(null), activeCommunity: signal(null)},
+          ui: {view: {lock: signal({phase:'locked'})}},
+        }},
         {provide: UserSettingsService, useValue: {getOwnUserSettings: async () => ({postsPermission: 'anyone'})}},
-        provideRouter([]),
         {
           provide: ActivatedRoute,
           useValue: { paramMap: routeParams, queryParamMap: queryParams },
@@ -158,6 +164,7 @@ describe('UserProfileComponent', () => {
             getUserProfile,
             loadUserSummaries,
             myUser: currentUser,
+            loadMyUser: async () => currentUser(),
             userCreationTimestampToDisplay,
             userCreationTimestampToISO,
           },
@@ -200,6 +207,7 @@ describe('UserProfileComponent', () => {
         {
           provide: BlockService,
           useValue: {
+            blockedUsers: signal([]), listBlockedUsers: async () => ({cursor:null}),
             isInteractionBlocked: () => false,
             statusFor: vi.fn().mockReturnValue(undefined),
             getBlockStatus: vi.fn().mockResolvedValue({
@@ -258,6 +266,73 @@ describe('UserProfileComponent', () => {
 
   afterEach(() => {
     fixture.destroy();
+  });
+
+  it.runIf(typeof document.startViewTransition === 'function')('animates real profile edit and back links without a second navigation', async () => {
+    fixture.destroy();
+    vi.mocked(router.navigate).mockRestore();
+    const {page} = await import('vitest/browser');
+    const original = [innerWidth, innerHeight] as const;
+    await page.viewport(1440, 900);
+    const user = {userID:USER_ID, username:'ada', displayName:'Ada', creationTimestamp:1700000000,
+      profilePicture:{backgroundColor:'#9333ea'}} as User;
+    currentUser.set(user);
+    getUserByID.mockReturnValue(user);
+    const list = vi.mocked(TestBed.inject(PostService).list);
+    list.mockImplementation(async (_, request) => ({
+      pinnedItems: [], cursor: request?.cursor ? null : 'page-two',
+      items: Array.from({length:24}, (_, i) => ({
+        userID:USER_ID, postID:'post-' + (i + (request?.cursor ? 24 : 0)), media:[], pinned:false,
+      })),
+    } as never));
+    const harness = await RouterTestingHarness.create('/a/u/ada?tab=posts');
+    const profile = harness.routeDebugElement!.componentInstance as UserProfileComponent;
+    const root = harness.routeNativeElement!;
+    root.style.height = '700px';
+    await vi.waitFor(() => expect(root.querySelector('.post-tile')).toBeTruthy());
+    await profile.profilePosts()!.loadMore();
+    await vi.waitFor(() => expect(root.querySelectorAll('.post-tile')).toHaveLength(48));
+    const scroller = root.querySelector<HTMLElement>('.profile-page')!;
+    scroller.scrollTop = 120;
+    expect(scroller.scrollTop).toBe(120);
+    const tile = root.querySelectorAll('.post-tile')[32];
+    const search = TestBed.inject(HeaderContent).search();
+    list.mockClear();
+    const start = vi.spyOn(document, 'startViewTransition');
+    try {
+      for (const entering of [true, false]) {
+        const label = entering ? 'Edit profile and appearance' : 'Back to profile';
+        const link = await vi.waitFor(() => {
+          const element = harness.routeNativeElement?.querySelector<HTMLElement>('[aria-label="' + label + '"]');
+          expect(element).toBeTruthy();
+          return element!;
+        });
+        start.mockClear();
+        link.click();
+        await vi.waitFor(() => expect(start).toHaveBeenCalled());
+        const transition = start.mock.results[0].value as ViewTransition;
+        const ready = await transition.ready.then(() => true, () => false);
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(ready).toBe(true);
+        const names = document.getAnimations().filter((a): a is CSSAnimation => a instanceof CSSAnimation).map(a => a.animationName);
+        expect(names).toContain(entering ? 'profile-sidebar-in' : 'profile-sidebar-out');
+        expect(names).toContain('profile-content-in');
+        expect(names).toContain('profile-content-out');
+        const slide = document.getAnimations().find(a => a instanceof CSSAnimation && a.animationName.startsWith('profile-sidebar-'))!;
+        const effect = slide.effect as KeyframeEffect;
+        expect(effect.getKeyframes().map(frame => frame['translate'])).toEqual(entering
+          ? ['-100%', '0px'] : ['0px', '-100%']);
+        await transition.finished;
+        expect(start).toHaveBeenCalledTimes(1);
+      }
+      expect(list).not.toHaveBeenCalled();
+      expect(harness.routeNativeElement!.querySelectorAll('.post-tile')[32]).toBe(tile);
+      expect(scroller.scrollTop).toBe(120);
+      expect(TestBed.inject(HeaderContent).search()).toBe(search);
+    } finally {
+      start.mockRestore();
+      await page.viewport(...original);
+    }
   });
 
   it('keeps one post grid from loading through the first visible tiles', async () => {
