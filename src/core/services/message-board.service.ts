@@ -1290,22 +1290,26 @@ export class MessageBoardService {
       let retryMetadata = false, retryGroups = false;
       const readChannelPage = async (after: number) => {
         const query = {parentScopeId: community, after};
-        const page = await client.channel.list(query);
-        // A grant supplies the key. The signed creation event supplies the name.
-        const pending = page.channels.filter(row => row.keyStatus === 'metadata_pending_sync');
-        for (const row of pending) {
+        let page = await client.channel.list(query);
+        // A settings change can put the verified name several pages ahead.
+        // Catch up in bounded batches before publishing a partial catalog.
+        let pending = page.channels.filter(row => row.keyStatus === 'metadata_pending_sync');
+        for (let batch = 0; pending.length && batch < 4; batch++) {
+          const more = new Set<string>();
+          for (const row of pending) {
+            if (!current()) return page;
+            try {
+              const sync = await client.message.sync(row.scopeId,{catchUp:true});
+              if (sync.received > 0 && 'hasMore' in sync && sync.hasMore) more.add(row.scopeId);
+            } catch (error) {
+              reportError(error,'message-board.channel-metadata-sync');
+            }
+          }
           if (!current()) return page;
-          try {
-            const sync = await client.message.sync(row.scopeId,{catchUp:true});
-            if (sync.received > 0 && 'hasMore' in sync && sync.hasMore) retryMetadata = true;
-          }
-          catch (error) {
-            if (error instanceof CentralHostError && (error.code === 'transport' || error.code === 'unavailable'
-              || error.status === 429 || (error.status ?? 0) >= 500)) retryMetadata = true;
-            reportError(error,'message-board.channel-metadata-sync');
-          }
+          page = await client.channel.list(query);
+          pending = page.channels.filter(row => row.keyStatus === 'metadata_pending_sync' && more.has(row.scopeId));
         }
-        return pending.length && current() ? client.channel.list(query) : page;
+        return page;
       };
       const [access,groupPage,firstChannels]=await Promise.all([
         client.channel.capabilities(community).then(access => {
@@ -1330,7 +1334,11 @@ export class MessageBoardService {
         const result = page===0?firstChannels:await readChannelPage(after);
         if (!current()) return;
         for (const row of result.channels) {
-          if (row.keyStatus !== 'available' || !('name' in row)) {pendingChannels.add(row.scopeId); continue;}
+          if (row.keyStatus !== 'available' || !('name' in row)) {
+            pendingChannels.add(row.scopeId);
+            if (row.keyStatus === 'metadata_pending_sync') retryMetadata = true;
+            continue;
+          }
           // The authorized catalog carries the effective permissions for this channel.
           channels.push({channelID:row.scopeId,channelGroupID:row.groupId,position:row.position,kind:'board',name:row.name,description:row.description,nsfw:row.nsfw,captureProtection:row.captureProtection,nsfwMessage:row.nsfwMessage,mentionColor:row.mentionColor,slowmodeSeconds:row.slowmodeSeconds,callingEnabled:row.callingEnabled,revision:row.revision,
             permissions:row.permissions,settingsAvailable:true,mediaID:row.iconFileId as AttachmentId ?? undefined,stillMediaID:row.iconStillFileId as AttachmentId ?? undefined});
@@ -1375,7 +1383,7 @@ export class MessageBoardService {
       this.channelLoadStateValue.set(waitingForChannels ? 'unavailable' : 'ready');
       this.channelRecoveryAttempts.update(attempts => {
         if (waitingForChannels || retryGroups || (retryMetadata && pendingChannels.size > 0)) return attempts + 1;
-        // A partially usable catalog may precede the remaining grants or metadata.
+        // A partially usable catalog may precede the remaining key grants.
         // Give it a short recovery window, then rely on scope change notifications.
         return pendingChannels.size > 0 && attempts < 4 ? attempts + 1 : 0;
       });

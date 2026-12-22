@@ -201,6 +201,17 @@ export class HlmTooltipBehavior {
 		});
 	}
 
+	/** A retained route can lose its trigger without pointerleave or destruction. */
+	dismissForNavigation(): void {
+		this._triggerHovered = false;
+		this._dismiss();
+		if (this._componentRef) {
+			// Remove the overlay before the browser snapshots the outgoing page.
+			this._closeGeneration++;
+			this._detach();
+		}
+	}
+
 	private _dismiss(): void {
 		this._clearContentHoverTimeout();
 		this._tooltipHovered = false;

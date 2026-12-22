@@ -172,7 +172,7 @@
                 <once-gallery [message]="row" />
               }
               @if (row.deliveryStatus === 'pending') {
-                <small role="status" class="block text-muted-foreground" [class.sr-only]="!!row.localGalleryCount">Sending…</small>
+                <small role="status" class="sr-only">Sending…</small>
               }
             }
             @if (attachmentIDs().length > 0) {

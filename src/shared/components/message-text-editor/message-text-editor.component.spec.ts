@@ -7,6 +7,28 @@ import {markdownToHtml} from '@core/utils/markdown.utils';
 import {channelMentionPalette} from '../../utils/message-mentions';
 
 describe('rich message editor', () => {
+  it('keeps the browser text node and caret through native input and the draft echo', async () => {
+    const {root, fixture, value} = await setup('helo');
+    root.focus();
+    const text = root.firstChild!.firstChild as Text;
+    select(text, 2);
+    root.dispatchEvent(new InputEvent('beforeinput', {inputType: 'insertText'}));
+    text.insertData(2, 'l');
+    select(text, 3);
+    const selection = document.getSelection()!;
+    const range = selection.getRangeAt(0);
+    root.dispatchEvent(new InputEvent('input', {inputType: 'insertText'}));
+    expect(value()).toBe('hello');
+    fixture.componentRef.setInput('value', value());
+    await fixture.whenStable();
+    expect(root.firstChild!.firstChild).toBe(text);
+    expect(selection.getRangeAt(0)).toBe(range);
+    expect(selection.anchorOffset).toBe(3);
+    root.dispatchEvent(new KeyboardEvent('keydown', {key: 'z', ctrlKey: true}));
+    expect(value()).toBe('helo');
+    expect(selection.anchorOffset).toBe(2);
+  });
+
   it('renders Unicode as images while copying and sending the original characters', async () => {
     const source = '😍👍🏽';
     const {root, editor, value} = await setup(source);

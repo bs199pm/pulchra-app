@@ -22,7 +22,7 @@ import {EmojiShortcodeService, standardEmojiUrl} from '@core/services/emoji-shor
 import {isEmojiOnly} from '../../utils/emoji-only';
 import {MessageBoardService} from '@core/services/message-board.service';
 import type {BoardChannel} from '@core/interfaces/message-board';
-import {channelMentionPalette} from '../../utils/message-mentions';
+import {channelMentionPalette, isCommunityRoleID} from '../../utils/message-mentions';
 import {roleIconUrl} from '@core/interfaces/role-icon';
 import {MentionChannelIcons} from '../media-display/mention-channel-icons';
 import {MentionUserAvatars} from '../user-display/mention-user-avatars';
@@ -131,10 +131,10 @@ export class MarkdownRendererComponent {
         this.markdown(),
         userID => this.userMentionName(userID),
         channelID => this.accessibleBoardChannel(channelID)?.name,
-        roleID => /^[0-9a-f]{64}$/u.test(roleID)
+        roleID => isCommunityRoleID(roleID)
           ? this.communityRoles.getRole(roleID)?.name
           : this.roleCatalog.getRole(roleID)?.displayName,
-        roleID => /^[0-9a-f]{64}$/u.test(roleID)
+        roleID => isCommunityRoleID(roleID)
           ? this.communityRoles.getRole(roleID)?.color ?? undefined
           : this.roleCatalog.getRole(roleID)?.color,
         slug => this.emojis.known(slug) ? '' : undefined

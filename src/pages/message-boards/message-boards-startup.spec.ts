@@ -1,4 +1,7 @@
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
+import {EMPTY} from 'rxjs';
+import {RealtimeService} from '@core/services/realtime.service';
+import {UserService} from '@core/services/user.service';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
@@ -22,7 +25,10 @@ describe('Message boards startup ownership', () => {
     const initialize = vi.fn(async () => {});
     TestBed.configureTestingModule({imports: [MessageBoards], providers: [
       provideRouter([]),
+      {provide: RealtimeService, useValue: {onEvent: () => EMPTY}},
+      {provide: UserService, useValue: {myUser: () => null}},
       {provide: MessageBoardService, useValue: {initialize, releaseMessageView: vi.fn(), cancelNsfwChannel: vi.fn(),
+        hasCommunityPermission: () => false, communityChannels: () => [], nsfwWarningChannel: () => null,
         channelLoadState: signal('ready'), channelRecoveryAttempts: signal(0), ui: {unlocked: signal(true), changingCommunity: handoff, authenticatedTransition}, prototype: {activeCommunity: community,
           profile: () => ({identity_id: 'identity', device_id: 'device', network_id: 'network'})}}},
       ...[CommunityListPresence, AppNotificationService, CallRuntimeService, ChannelNotificationPreferencesService,
@@ -120,7 +126,7 @@ describe('last opened channel preference', () => {
     const selected=signal({channelID:'default'});
     const rows=[selected(),{channelID:'remembered'},{channelID:'linked'}];
     const selectChannel=vi.fn((channel:any)=>{selected.set(channel);return true;});
-    Object.assign(component,{requestedChannelID:signal(null),boards:{
+    Object.assign(component,{requestedChannelID:signal(null),pendingChannelRestore:signal(null),boards:{
       prototype:{profile:()=>({identity_id:identity,network_id:'restore-network'}),activeCommunity:()=>({community_id:community})},
       communityChannels:()=>rows,selectedChannel:selected,selectChannel,ensureMessages:vi.fn(),
     }});

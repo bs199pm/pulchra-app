@@ -78,31 +78,7 @@ export function mirrorChannelPanel(source: HTMLElement, doc: Document) {
   let selectionChanged = true;
   document.addEventListener('selectionchange',() => selectionChanged = true,options);
 
-  // A native child sits above the app even when CDK opens a menu. Leave the
-  // menu's rectangle clear so the original popup remains visible and usable.
-  let lastClip = '';
-  function exposePopups() {
-    const panes = document.querySelectorAll('.cdk-overlay-pane');
-    let clip = '';
-    if (panes.length) {
-      const box = source.getBoundingClientRect();
-      for (const pane of panes) {
-        const rect = pane.getBoundingClientRect();
-        const x = Math.max(0,rect.left-box.left), y = Math.max(0,rect.top-box.top);
-        const right = Math.min(box.width,rect.right-box.left), bottom = Math.min(box.height,rect.bottom-box.top);
-        if (x >= right || y >= bottom) continue;
-        if (!clip) clip = `M0 0 H${box.width} V${box.height} H0 Z`;
-        clip += ` M${x} ${y} V${bottom} H${right} V${y} Z`;
-      }
-    }
-    if (clip !== lastClip) {
-      panel.style.clipPath = clip ? `path(evenodd, "${clip}")` : 'none';
-      lastClip = clip;
-    }
-  }
-
   function update() {
-    exposePopups();
     for (const node of pendingScroll) {
       const copy = element(node);
       if (copy) { copy.scrollTop = node.scrollTop; copy.scrollLeft = node.scrollLeft; }

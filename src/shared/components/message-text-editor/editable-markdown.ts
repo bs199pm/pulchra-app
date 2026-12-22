@@ -116,14 +116,21 @@ export class EditableMarkdown {
         list!.append(block);
       } else { list = undefined; fragment.append(block); }
     }
-    this.root.replaceChildren(fragment);
+    // For ordinary typing the browser has already produced the desired DOM.
+    // Keep its text nodes and selection. Rich blocks need the new marker and
+    // attachment mappings, even when their visible text happens to match.
+    const unchangedText = fragment.childNodes.length === this.root.childNodes.length
+      && Array.from(fragment.childNodes).every((line, index) =>
+        line instanceof HTMLDivElement && !line.hasAttributes() && !line.childElementCount
+        && line.isEqualNode(this.root.childNodes[index]));
+    if (!unchangedText) this.root.replaceChildren(fragment);
     if (typeof waveStart === 'number') {
       for (const character of this.root.querySelectorAll('.markdown-effect-wave-character')) {
         for (const animation of character.getAnimations()) animation.startTime = waveStart;
       }
     }
     this.read();
-    this.root.dataset['empty'] = String(!value);
+    if (this.root.dataset['empty'] !== String(!value)) this.root.dataset['empty'] = String(!value);
   }
 
   read(): string {
@@ -235,11 +242,14 @@ export class EditableMarkdown {
       return candidates.reduce((best, point) => Math.abs(point.source - offset) < Math.abs(best.source - offset) ? point : best);
     };
     const from = pointAt(start);
-    const to = pointAt(end);
+    const to = start === end ? from : pointAt(end);
+    const selection = this.root.ownerDocument.getSelection();
+    const current = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (current?.startContainer === from.node && current.startOffset === from.offset &&
+        current.endContainer === to.node && current.endOffset === to.offset) return;
     const range = this.root.ownerDocument.createRange();
     range.setStart(from.node, from.offset);
     range.setEnd(to.node, to.offset);
-    const selection = this.root.ownerDocument.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
   }

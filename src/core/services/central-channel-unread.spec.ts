@@ -63,4 +63,24 @@ it('loads unread state for background-synced channels and renders empty ones mut
   await service.refreshChannels(true);
   await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='unread')?.anonymousEnabled).toBe(true));
   expect(host.channel.postingMode).toHaveBeenCalledExactlyOnceWith('unread');
+
+  // A protected channel's metadata change can arrive behind other events.
+  const partial = {channels:[channels[0], {scopeId:'unread',keyStatus:'metadata_pending_sync'}],hasMore:false};
+  host.channel.list.mockResolvedValueOnce(partial).mockResolvedValueOnce(partial);
+  host.message.sync.mockClear().mockResolvedValueOnce({received:16,hasMore:true})
+    .mockResolvedValueOnce({received:1,hasMore:false});
+  await service.refreshChannels(true);
+  expect(host.message.sync).toHaveBeenCalledTimes(2);
+  expect(rows().find(row=>row.channelID==='unread')?.name).toBe('unread');
+
+  // Keep recovering even if the latest event has not reached this device yet.
+  service.channelRecoveryAttempts.set(4);
+  host.channel.list.mockResolvedValueOnce(partial).mockResolvedValueOnce(partial);
+  host.message.sync.mockResolvedValueOnce({received:0,hasMore:false});
+  await service.refreshChannels(true);
+  expect(service.channelRecoveryAttempts()).toBe(5);
+  expect(rows().map(row=>row.channelID)).toEqual(['empty']);
+  await service.refreshChannels(true);
+  expect(service.channelRecoveryAttempts()).toBe(0);
+  expect(rows().find(row=>row.channelID==='unread')?.name).toBe('unread');
 });

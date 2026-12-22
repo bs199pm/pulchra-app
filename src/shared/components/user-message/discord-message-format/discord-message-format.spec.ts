@@ -79,6 +79,17 @@ describe('direct message shared presentation', () => {
     expect((await axe.run(root, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
   });
 
+  it('announces a pending text DM without adding a visible status line', async () => {
+    const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
+    fixture.componentRef.setInput('message', {...message, userID: 'b'.repeat(64), deliveryStatus: 'pending'});
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('[role="status"].sr-only')?.textContent).toContain('Sending…');
+    fixture.componentRef.setInput('message', message);
+    await fixture.whenStable();
+    expect(root.querySelector('[role="status"].sr-only')).toBeNull();
+  });
+
   it('shows the local gallery status and retries a failed photo-only DM from its row', async () => {
     const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
     const pending = {...message, messageID: undefined, userID: 'b'.repeat(64), message: '',

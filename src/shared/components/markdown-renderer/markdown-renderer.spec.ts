@@ -8,6 +8,7 @@ import {MarkdownRendererComponent} from './markdown-renderer';
 import {UserService} from '@core/services/user.service';
 import {ChannelService} from '@core/services/channel.service';
 import {RoleCatalogService} from '@core/services/role-catalog.service';
+import {CommunityRoleCatalogService} from '@core/services/community-role-catalog.service';
 import {CommunityEmojiService} from '@core/services/community-emoji.service';
 
 describe('provider GIF links', () => {
@@ -89,6 +90,26 @@ async function render(markdown: string) {
   await fixture.whenStable();
   return {element: fixture.nativeElement as HTMLElement, fixture};
 }
+
+describe('community role mentions', () => {
+  it.each(['role_' + 'a'.repeat(52), 'protected:1', 'protected:5', '1'.repeat(64)])(
+    'updates a mounted mention when the authorized catalog changes for %s', async id => {
+      const role = signal<{name:string; color:string} | undefined>(undefined);
+      TestBed.configureTestingModule({providers: [
+        {provide: CommunityRoleCatalogService, useValue: {getRole: (key:string) => key === id ? role() : undefined}},
+      ]});
+      const {element, fixture} = await render(`i gave u the <@&${id}> role`);
+      expect(element.textContent).toBe('i gave u the @Unknown role role');
+      role.set({name:'suffering', color:'#12ab34'});
+      await fixture.whenStable();
+      expect(element.textContent).toBe('i gave u the @suffering role');
+      expect(element.querySelector<HTMLElement>('.markdown-role-mention')!.style
+        .getPropertyValue('--channel-mention-color')).toBe('#12ab34');
+      role.set(undefined);
+      await fixture.whenStable();
+      expect(element.textContent).toBe('i gave u the @Unknown role role');
+    });
+});
 
 describe('emoji-only message size', () => {
   it('uses the shared skeleton until decoded without rebuilding surrounding message text', async () => {

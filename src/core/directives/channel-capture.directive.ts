@@ -41,7 +41,36 @@ function clipParents(element: HTMLElement) {
   return parents;
 }
 
-function paintRow(doc: Document, source: HTMLElement, row: Row) {
+// PM uses a viewport-sized CDK container around the actual floating panel.
+const panes = '.overlay-panel,.cdk-overlay-pane:not(.pm-profile-popover-layer)';
+
+// The excluded window sits above the app's backdrop. Mirror its blur and
+// dimming once for the underlying content, leaving the actual dialogs clear.
+export function syncChannelBackdrop(background: HTMLElement) {
+  const backdrops = document.querySelectorAll('.overlay-backdrop,.cdk-overlay-backdrop');
+  let opacity = 1;
+  const filters: string[] = [];
+  for (const backdrop of backdrops) {
+    const style = getComputedStyle(backdrop);
+    if (style.visibility === 'hidden' || style.display === 'none') continue;
+    if (style.backdropFilter && style.backdropFilter !== 'none') filters.push(style.backdropFilter);
+    // Chromium serializes the app's translucent black as rgba(r, g, b, a).
+    const alpha = style.backgroundColor.match(/^rgba\(.*?,\s*([\d.]+)\)$/)?.[1];
+    opacity *= 1 - Number(alpha ?? 1) * Number(style.opacity || 1);
+  }
+  let holes = '';
+  for (const pane of document.querySelectorAll(panes)) {
+    const {left,top,right,bottom,width,height} = pane.getBoundingClientRect();
+    if (width && height) holes += `M${left} ${top}H${right}V${bottom}H${left}Z`;
+  }
+  background.style.clipPath = holes ? `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z${holes}")` : 'none';
+  background.style.filter = filters.join(' ') || 'none';
+  background.style.opacity = String(opacity);
+  return backdrops.length > 0;
+}
+
+function paintRow(background: HTMLElement, hasBackdrop: boolean, source: HTMLElement, row: Row) {
+  const doc = background.ownerDocument;
   if (!row.visible || !source.checkVisibility({visibilityProperty:true})) {
     row.copy?.remove();
     return;
@@ -53,8 +82,9 @@ function paintRow(doc: Document, source: HTMLElement, row: Row) {
     top = Math.max(top, bounds.top);
     bottom = Math.min(bottom, bounds.bottom);
   }
-  if (top >= bottom || !source.contains(document.elementFromPoint(box.x+box.width/2, (top+bottom)/2))) {
-    // Keep the panel mounted behind modal dialogs to retain its scroll offsets.
+  const parent = source.closest(panes) ? doc.body : background;
+  const behindBackdrop = hasBackdrop && parent === background;
+  if (top >= bottom || (!behindBackdrop && !source.contains(document.elementFromPoint(box.x+box.width/2, (top+bottom)/2)))) {
     if (row.mirror) { row.mirror.panel.style.visibility = 'hidden'; return; }
     row.copy?.remove();
     return;
@@ -79,7 +109,7 @@ function paintRow(doc: Document, source: HTMLElement, row: Row) {
         `inset(${top-box.top}px 0 ${box.bottom-bottom}px 0)`,
     });
   }
-  if (!row.copy.isConnected) doc.body.append(row.copy);
+  if (row.copy.parentElement !== parent) parent.append(row.copy);
   row.mirror?.update();
 }
 
@@ -135,6 +165,9 @@ class ChannelCaptureLayer {
         const doc = child.document;
         doc.documentElement.style.cssText = 'background:transparent;overflow:hidden';
         doc.body.style.cssText = 'margin:0;background:transparent';
+        const background = doc.createElement('div');
+        background.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+        doc.body.append(background);
         let size = '';
         const paint = () => {
           if (disposed || !child || !name) return;
@@ -146,9 +179,10 @@ class ChannelCaptureLayer {
               .then(ok => { if (!ok && !disposed) void recover(); }, recover);
           }
           try {
+            const hasBackdrop = syncChannelBackdrop(background);
             for (const [source, item] of this.rows) {
               if (item.panel) styles ??= inheritCaptureStyles(doc,source);
-              paintRow(doc,source,item);
+              paintRow(background,hasBackdrop,source,item);
             }
           } catch (error) {
             reportError(error,'paint channel layer');

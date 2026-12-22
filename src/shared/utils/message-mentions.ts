@@ -1,5 +1,10 @@
 /** PM account IDs and native community IDs use the same canonical mention syntax. */
-const roleId = 'role_[a-z2-7]{51}[aq]|protected:[15]|[0-9a-f]{64}|[a-z][a-z0-9_]{2,49}';
+const communityRoleId = 'role_[a-z2-7]{51}[aq]|protected:[15]|[0-9a-f]{64}';
+const roleId = communityRoleId + '|[a-z][a-z0-9_]{2,49}';
+const communityRolePattern = new RegExp(`^(?:${communityRoleId})$`, 'i');
+export function isCommunityRoleID(id: string): boolean {
+  return communityRolePattern.test(id);
+}
 const targetId = '(?:pid|scope)_[a-z2-7]{51}[aq]|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:profile|channel)05_[0-9a-f]{64}';
 export const CANONICAL_MENTION_PATTERN = new RegExp(`<@&(${roleId})>|<([@#])(${targetId})>`, 'gi');
 export const MENTION_SPLIT_PATTERN = new RegExp(`(<@&(?:${roleId})>|<[@#](?:${targetId})>)`, 'gi');

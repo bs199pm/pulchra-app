@@ -224,7 +224,8 @@ channel-list {
 }
 
 .community-menu-trigger {
-  top: 0.5rem;
+  // Center the 1.5rem button in the 2.75rem channel header above its border.
+  top: calc((2.75rem - 1px - 1.5rem) / 2);
 }
 .management-dot { flex:none; width:.5rem; height:.5rem; border-radius:50%; background:var(--destructive); margin-inline-start:auto; }
 .community-menu-trigger .management-dot { position:absolute; inset-block-start:-2px; inset-inline-end:-2px; pointer-events:none; }

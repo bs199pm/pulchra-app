@@ -233,12 +233,14 @@ export class CommunityAccessComponent {
   }
   private async initialize(): Promise<void> {
     const scope = this.capture();
+    const epoch = this.refreshEpoch;
     await this.loadScopes();
-    if (!this.current(scope)) return;
+    // A queued refresh may already be loading a replacement list.
+    if (!this.current(scope) || epoch !== this.refreshEpoch || this.error() || !this.scopes()) return;
     const selected = this.accessEditor() ? this.routeParameters().get(this.kind() === 'channel' ? 'channelId' : 'categoryId') : null;
     if (selected && (this.kind()==='category'?/^cg_[0-9a-f]{32}$/.test(selected):channelIdentity.test(selected)) && this.scopes()?.rows.some(row => row.id === selected)) await this.select({kind: this.kind(), id: selected});
     else if (this.accessEditor()) this.error.set('invalid_input');
-    if (!this.current(scope)) return;
+    if (!this.current(scope) || epoch !== this.refreshEpoch) return;
     const member = this.parameters().get('member');
     if (member && identity.test(member) && this.page()) await this.openTarget({kind: 'member', id: member});
   }

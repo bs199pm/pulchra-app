@@ -13,6 +13,8 @@ hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; }
 .workspace-main { min-width:0; min-height:0; overflow:hidden; }
 .management-sidebar-trigger { position:absolute; top:.75rem; left:.5rem; z-index:1; }
 .workspace-content { --management-content-padding:clamp(1.25rem,3vw,3rem); flex:1; padding:var(--management-content-padding); padding-top:.75rem; padding-left:3rem; min-width:0; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; }
+/* Keep the chart and heatmap page on a separate scrolling layer. */
+.workspace-content:has(> app-community-insights) { will-change:scroll-position; }
 .workspace-content:has(> app-community-audit),
 .workspace-content:has(> .table-page) { display:flex; flex-direction:column; overflow:hidden; }
 .workspace-content:has(> app-community-display),

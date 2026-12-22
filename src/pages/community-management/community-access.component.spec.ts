@@ -50,11 +50,14 @@ describe('Channel and category access editor', () => {
     document.querySelector<HTMLElement>(selector)!.click(); await TestBed.inject(ApplicationRef).whenStable();
     document.querySelector<HTMLElement>(`#access-role-picker [data-value="${value}"]`)!.click(); await TestBed.inject(ApplicationRef).whenStable();
   }
-  async function mount(kind: 'channel' | 'category' = 'channel') {
+  function createEditor(kind: 'channel' | 'category') {
     routeParameters.next(convertToParamMap(kind === 'channel' ? {channelId: channel} : {categoryId: category}));
     TestBed.overrideProvider(ActivatedRoute, {useValue: {paramMap: routeParameters, queryParamMap: parameters,
       snapshot: {paramMap: routeParameters.value, queryParamMap: parameters.value, data: {accessKind: kind, accessEditor: true}}}});
-    const f = TestBed.createComponent(CommunityAccessComponent); await f.whenStable();
+    return TestBed.createComponent(CommunityAccessComponent);
+  }
+  async function mount(kind: 'channel' | 'category' = 'channel') {
+    const f = createEditor(kind); await f.whenStable();
     await vi.waitFor(() => { f.detectChanges(); expect(f.nativeElement.querySelector('.saved-access')).not.toBeNull(); });
     await f.whenStable();
     return f;
@@ -71,6 +74,33 @@ describe('Channel and category access editor', () => {
     document.querySelector<HTMLElement>('#access-member')!.click(); await f.whenStable();
     return document.querySelector<HTMLElement>('#access-user-picker')!;
   }
+  it('waits for the replacement scope list without flashing a validation error', async () => {
+    const read = client.access.getMockImplementation()!;
+    let resume!: () => void;
+    const wait = new Promise<void>(resolve => { resume = resolve; });
+    client.access.mockImplementationOnce(async (id, op) => {
+      resyncs.next();
+      return read(id, op);
+    }).mockImplementationOnce(async (id, op) => {
+      await wait;
+      return read(id, op);
+    });
+    const f = createEditor('channel');
+    f.detectChanges();
+    await vi.waitFor(() => expect(client.access).toHaveBeenCalledTimes(2));
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.error')).toBeNull();
+    resume();
+    await vi.waitFor(() => { f.detectChanges(); expect(f.nativeElement.querySelector('.saved-access')).not.toBeNull(); });
+  });
+  it('keeps the actual scope loading error when the list is unavailable', async () => {
+    client.access.mockResolvedValueOnce({kind: 'error', code: 'unavailable'});
+    const f = createEditor('channel');
+    await vi.waitFor(() => {
+      f.detectChanges();
+      expect(f.nativeElement.querySelector('.error')?.textContent).toContain('Access management could not be reached');
+    });
+  });
   it('keeps one toggle position selected and saves the matching permission override', async () => {
     const f = await mount(), root = f.nativeElement as HTMLElement;
     expect(root.querySelectorAll('.rule-expand')).toHaveLength(0);

@@ -17,6 +17,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -86,7 +87,7 @@ import { UserDisplayComponent } from '@shared/components/user-display/user-displ
 import { lucideUserQuestionMark } from '@shared/components/user-display/user-question-mark';
 import { Skeleton } from '@shared/components/skeleton/skeleton';
 import {ProfileSkeleton} from './profile-skeleton';
-import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
+import { HlmTooltipBehavior, HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import {
   ProfilePostsComponent,
   PROFILE_POST_PAGE_SIZE,
@@ -261,6 +262,7 @@ export class UserProfileComponent {
   readonly profileTabTransitionEnabled = signal(false);
   readonly postsHeaderCollapsed = signal(false);
   private readonly profileScroller = viewChild<ElementRef<HTMLElement>>('profileScroller');
+  private readonly profileTooltips = viewChildren(HlmTooltipBehavior);
   private readonly expandedProfileHeader = viewChild<ElementRef<HTMLElement>>('expandedProfileHeader');
   private readonly profileTabsBar = viewChild<ElementRef<HTMLElement>>('profileTabsBar');
   private expandedTabsHeight = 0;
@@ -455,6 +457,7 @@ export class UserProfileComponent {
     let scrollTop = 0;
     this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
       if (event instanceof NavigationStart && !detached) {
+        for (const tooltip of this.profileTooltips()) tooltip.dismissForNavigation();
         scrollTop = this.profileScroller()?.nativeElement.scrollTop ?? 0;
       }
       if (!(event instanceof NavigationEnd)) return;

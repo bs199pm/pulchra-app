@@ -4,7 +4,8 @@ import {AppOverlayContainer} from '@core/providers/app-overlay-container';
 import axe from 'axe-core';
 import {Component} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import {HlmTooltip} from '@spartan-ng/helm/tooltip';
+import {HlmTooltip, HlmTooltipBehavior} from '@spartan-ng/helm/tooltip';
+import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
 
 @Component({
@@ -112,6 +113,24 @@ describe('shared tooltip content hover', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(trigger.hasAttribute('aria-describedby')).toBe(false);
     // A new intentional hover still works after scrolling.
+    pointer(trigger, 'pointerenter');
+    await advance(20);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+  });
+
+  it('clears visible and delayed tooltips when navigating away from a retained page', async () => {
+    const {fixture, trigger, pointer} = await setup();
+    const tooltip = fixture.debugElement.query(By.css('button')).injector.get(HlmTooltipBehavior);
+    tooltip.dismissForNavigation();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false);
+    // Even a zero-delay hover queues the show for the next timer tick.
+    pointer(trigger, 'pointerenter');
+    tooltip.dismissForNavigation();
+    await advance(20);
+    await fixture.whenStable();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
     pointer(trigger, 'pointerenter');
     await advance(20);
     await fixture.whenStable();

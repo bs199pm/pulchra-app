@@ -1,7 +1,7 @@
 import {Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {DESKTOP_WINDOW} from '../services/desktop-window.service';
-import {ChannelCapture} from './channel-capture.directive';
+import {ChannelCapture, syncChannelBackdrop} from './channel-capture.directive';
 import {mirrorChannelPanel} from './channel-panel-mirror';
 
 @Component({
@@ -14,6 +14,39 @@ import {mirrorChannelPanel} from './channel-panel-mirror';
 class Host {
   readonly enabled = signal(true);
 }
+
+it.each(['overlay', 'cdk-overlay'])('mirrors the %s backdrop and clears it on close', prefix => {
+  const background = document.createElement('div');
+  const backdrop = document.createElement('div');
+  backdrop.className = prefix + '-backdrop';
+  backdrop.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
+  const panel = document.createElement('div');
+  panel.className = prefix === 'overlay' ? 'overlay-panel' : 'cdk-overlay-pane';
+  panel.getBoundingClientRect = () => new DOMRect(20, 10, 100, 80);
+  const container = document.createElement('div');
+  container.className = 'cdk-overlay-pane pm-profile-popover-layer';
+  container.getBoundingClientRect = () => new DOMRect(0, 0, innerWidth, innerHeight);
+  container.append(backdrop, panel);
+  document.body.append(container);
+  // jsdom omits backdrop-filter from computed styles.
+  const style = getComputedStyle(backdrop);
+  Object.defineProperty(style, 'backdropFilter', {value:'blur(4px)'});
+  const computed = vi.spyOn(window, 'getComputedStyle').mockReturnValueOnce(style);
+  try {
+    expect(syncChannelBackdrop(background)).toBe(true);
+    expect(background.style.filter).toBe('blur(4px)');
+    expect(Number(background.style.opacity)).toBeCloseTo(0.3);
+    expect(background.style.clipPath).toContain('M20 10H120V90H20Z');
+    expect(background.style.clipPath.match(/M0 0/g)).toHaveLength(1);
+  } finally {
+    computed.mockRestore();
+    container.remove();
+  }
+  expect(syncChannelBackdrop(background)).toBe(false);
+  expect(background.style.filter).toBe('none');
+  expect(background.style.opacity).toBe('1');
+  expect(background.style.clipPath).toBe('none');
+});
 
 it('never excludes the desktop when the channel layer is unavailable', async () => {
   const setCaptureProtection = vi.fn();
