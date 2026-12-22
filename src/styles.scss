@@ -160,6 +160,7 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --media-play-background: rgb(0 0 0 / 40%);
   --media-play-hover-background: rgb(0 0 0 / 60%);
   --media-play-foreground: #fff;
+  --view-once-accent: light-dark(#c32146, #ff5577);
   color-scheme: dark;
 }
 

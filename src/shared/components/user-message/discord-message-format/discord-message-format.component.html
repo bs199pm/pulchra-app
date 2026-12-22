@@ -31,7 +31,7 @@
 @if (message().commandInvocation; as invocation) {
   <bot-command-attribution [invocation]="invocation" />
 }
-<div messageRow [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation" [timestampMs]="message().createdAtMs" [avatar]="avatar" [author]="author">
+<div messageRow [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation" [timestampMs]="message().createdAtMs" [expiresAtMs]="message().expiresAtMs" [avatar]="avatar" [author]="author">
   @if (message().state !== 'ready' && !message().localCommandState) { <span message-state class="message-state">{{ message().state }}</span> }
     <div class="message-body" [class.forwarded-message-card]="message().isForwarded"
       [class.awaiting-replication]="awaitingServer()"

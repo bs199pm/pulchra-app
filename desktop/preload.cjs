@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
     setInstallOnClose:enabled=>ipcRenderer.invoke('desktop:update-on-close',enabled),
   },
   window:{
+    setCaptureProtection:enabled=>ipcRenderer.invoke('desktop:capture-protection',enabled),
     onFocusChanged:receive=>subscribe('desktop:focus',receive),
     isDecorated:async()=>(await ipcRenderer.invoke('desktop:state')).decorated,
     isMaximized:async()=>(await ipcRenderer.invoke('desktop:state')).maximized,

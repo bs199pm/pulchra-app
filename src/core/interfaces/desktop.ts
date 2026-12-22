@@ -20,6 +20,7 @@ export interface DesktopUpdateState {
   revision:number;
 }
 export interface DesktopWindow {
+  setCaptureProtection?(enabled:boolean):Promise<boolean>;
   onFocusChanged(receive:(focused:boolean)=>void):()=>void;
   isDecorated():Promise<boolean>;
   isMaximized():Promise<boolean>;

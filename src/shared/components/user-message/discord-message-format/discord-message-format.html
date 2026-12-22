@@ -68,7 +68,7 @@
     <ng-template #author>
         <user-display [userID]="message()?.userID" [showProfilePicture]="false" [showUsername]="false" />
     </ng-template>
-    <div messageRow [grouped]="shouldCollapse" [timestampMs]="messageTimestampMs()"
+    <div messageRow [grouped]="shouldCollapse" [timestampMs]="messageTimestampMs()" [expiresAtMs]="message()?.expiresAtMs"
         [authorKind]="message()?.isBlocked ? 'blocked' : message()?.isAnonymous ? 'anonymous' : 'user'"
         [own]="isOwnMessage()" [avatar]="avatar" [author]="author">
             @let automaticCaption = sharedPostID() && message()?.message === 'Shared a post';
@@ -173,9 +173,6 @@
               }
               @if (row.deliveryStatus === 'pending') {
                 <small role="status" class="block text-muted-foreground">Sending…</small>
-              }
-              @if (row.expiresAtMs; as deadline) {
-                <small class="block text-muted-foreground">Disappears {{ deadline | date:'MMM d, h:mm a' }}</small>
               }
               @if (row.galleryIDs?.length) { <once-gallery [message]="row" /> }
             }

@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, shell, dialog } from 'electron';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
-import { installationPaths, firstLaunch, installPayload, packageManaged, removePayload, shortcuts } from './install.mjs';
+import { installationPaths, firstLaunch, installPayload, packageManaged, relaunchInstalledMac, removePayload, shortcuts } from './install.mjs';
 import { browserAddress, configureBrowser, exists } from './browser.mjs';
 let current;
 export async function openSetup({ parent, beforeChange = async () => { }, recover = async () => { }, finish = () => app.quit() } = {}) {
@@ -52,7 +52,7 @@ export async function openSetup({ parent, beforeChange = async () => { }, recove
             if (!removed) {
                 const args = action === 'open-browser' ? ['--apply-setup', '--open-browser'] : ['--apply-setup'];
                 if (paths.mac)
-                    app.relaunch({ execPath: '/usr/bin/open', args: [paths.target, '--args', ...args] });
+                    relaunchInstalledMac(app, paths.target, args);
                 else
                     app.relaunch({ execPath: paths.target, args });
             }

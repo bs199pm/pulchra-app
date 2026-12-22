@@ -22,6 +22,27 @@ export function firstLaunch(paths, argv) {
     // The DMG names the installer explicitly. macOS may translocate either bundle.
     return path.basename(paths.source) === 'Pulchra Setup.app';
 }
+// Electron starts this after Setup exits. Keep the bundle path and launch
+// arguments out of the script, including when the home directory has spaces.
+export function relaunchInstalledMac(app, target, args) {
+    const launch = `
+        for attempt in 1 2 3 4; do
+            error=$(/usr/bin/open "$@" 2>&1) && exit 0
+            case "$error " in
+                *-47[!0-9]*) [ "$attempt" = 4 ] || /bin/sleep 1 ;;
+                *) break ;;
+            esac
+        done
+        detail="Open the installed app at $1"
+        case "$error " in
+            *-47[!0-9]*) detail="Eject the Pulchra Desktop installer disk. $detail. If the app is still busy, restart your Mac and try again." ;;
+            *) detail="$detail. $error" ;;
+        esac
+        /usr/bin/osascript -e 'on run argv' -e 'display alert "Pulchra Desktop is installed but could not open" message (item 1 of argv)' -e 'end run' "$detail"
+        exit 1
+    `;
+    app.relaunch({execPath:'/bin/sh', args:['-c',launch,'pulchra-setup',target,'--args',...args]});
+}
 export async function packageManaged(paths) {
     return !paths.mac && paths.source === paths.target && await exists('/usr/lib/pulchra-desktop/version') && await exists(path.join(path.dirname(paths.target), 'seed-version'));
 }
@@ -121,12 +142,17 @@ export async function shortcuts(paths, desktop, deb) {
         if (error.code !== 'ENOENT' && error.code !== 'EINVAL')
             throw error;
     }
-    if (link === paths.target) {
-        if (!desktop)
-            await unlink(paths.desktop);
+    if (link !== undefined) {
+        if (!desktop && link !== paths.target) return;
+        const managed = link === paths.target || link === '/Applications/Pulchra Desktop.app'
+            || link === path.join(homedir(), 'Applications/Pulchra Desktop.app');
+        if (!managed) {
+            if (desktop) throw Error('A different shortcut already exists at ' + paths.desktop);
+            return;
+        }
+        await unlink(paths.desktop);
     }
-    else if (desktop)
-        await symlink(paths.target, paths.desktop);
+    if (desktop) await symlink(paths.target, paths.desktop, 'junction');
 }
 export async function removePayload(paths, deb, trash) {
     if (deb)

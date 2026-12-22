@@ -760,6 +760,10 @@ describe('DiscordMessageFormat', () => {
     expect(root.querySelector('.message-timestamp')).toBeNull();
     expect(root.querySelector('.user-pfp time [aria-hidden]')?.textContent?.trim()).toBe(older.toLocaleTimeString(undefined, {timeStyle: 'short'}));
     expect(root.querySelector('time .sr-only')?.textContent).toContain('2020');
+    fixture.componentRef.setInput('message', {...message, createdAtMs: today.getTime(), expiresAtMs: Date.now()+60000});
+    await fixture.whenStable();
+    expect(root.querySelector('.user-pfp .message-expiry')?.getAttribute('aria-label')).toContain('Disappears');
+    expect(root.textContent).not.toContain('Disappears');
   });
 
   it('does not invent a post time when the source timestamp is absent or invalid', async () => {

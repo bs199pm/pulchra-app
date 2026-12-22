@@ -49,6 +49,16 @@ describe('direct message shared presentation', () => {
     });
   });
 
+  it('shows disappearing DM details on the grouped timer without a footer', async () => {
+    const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
+    fixture.componentRef.setInput('message', {...message, expiresAtMs: Date.now()+60000});
+    fixture.componentRef.setInput('sameUserAbove', true);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.user-pfp .message-expiry')?.getAttribute('aria-label')).toContain('Disappears');
+    expect(root.textContent).not.toContain('Disappears');
+  });
+
   it('renders shared rows and actions, forwards replies, and applies permission changes', async () => {
     const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
     fixture.componentRef.setInput('message', message);

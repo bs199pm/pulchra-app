@@ -1,4 +1,5 @@
-import {signal} from '@angular/core';
+import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
+import {UserService} from '@core/services/user.service';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {filter, Subject} from 'rxjs';
@@ -11,7 +12,7 @@ import {RealtimeService, type RealtimeEvent} from '@core/services/realtime.servi
 
 const owner = 'a'.repeat(64);
 const postID = '00000000-0000-7000-8000-000000000001';
-const post = {postID, userID: owner, media: []} as unknown as ProfilePost;
+const post = {postID, userID: owner, media: [{mediaID: 'image', mimeType: 'image/png'}]} as unknown as ProfilePost;
 
 function setup() {
   const events = new Subject<RealtimeEvent>();
@@ -22,12 +23,13 @@ function setup() {
   const reconcile = vi.fn();
   TestBed.configureTestingModule({imports: [PostEmbedCardComponent], providers: [provideRouter([]),
     {provide: PostService, useValue: {getEmbed}},
+    {provide: UserService, useValue: {}},
     {provide: ApiService, useValue: {sessionToken: () => session()}},
     {provide: ChannelService, useValue: {loadChannelsFromApi: vi.fn(async () => [{kind: 'profile_chat', profileUserID: owner, channelID: 'owner-channel'}])}},
     {provide: RealtimeService, useValue: {retainProfileChannel: retain, reconcileProfileOnNextRenewal: reconcile,
       onEvent: (type: string) => events.pipe(filter(event => event.type === type))}},
   ]});
-  TestBed.overrideComponent(PostEmbedCardComponent, {set: {template: '', imports: []}});
+  TestBed.overrideComponent(PostEmbedCardComponent, {set: {schemas: [NO_ERRORS_SCHEMA], imports: []}});
   const fixture = TestBed.createComponent(PostEmbedCardComponent);
   fixture.componentRef.setInput('postID', postID); fixture.componentRef.setInput('ownerID', owner);
   return {fixture, events, session, getEmbed, release, retain, reconcile};
@@ -35,6 +37,24 @@ function setup() {
 
 describe('shared post access revalidation', () => {
   afterEach(() => TestBed.resetTestingModule());
+
+  it('keeps the rendered media mounted while window focus rechecks the same post', async () => {
+    const {fixture, getEmbed} = setup();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const media = root.querySelector('media-display');
+    expect(media).toBeTruthy();
+    let finish!: (value: ProfilePost) => void;
+    getEmbed.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    window.dispatchEvent(new Event('focus'));
+    fixture.detectChanges();
+    expect(getEmbed).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.post-embed--loading')).toBeNull();
+    expect(root.querySelector('media-display')).toBe(media);
+    finish({...post, media: [...post.media]});
+    await fixture.whenStable();
+    expect(root.querySelector('media-display')).toBe(media);
+  });
 
   it('keeps embedded control keys separate from opening the post card', async () => {
     const {fixture} = setup();

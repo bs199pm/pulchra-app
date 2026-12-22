@@ -9,6 +9,7 @@ import {uiOrigin} from './origin.mjs';
 import {installDesktopPermissions} from './permissions.mjs';
 import {installScreenSharing} from './screen-share.mjs';
 import {installDesktopFocus} from './focus.mjs';
+import {installCaptureProtection} from './capture-protection.mjs';
 import {app,BrowserWindow,ipcMain,shell,nativeImage,desktopCapturer,screen,protocol,net,Tray,Menu,powerMonitor,dialog,safeStorage} from 'electron';
 // The local server installer advertises loopback media. Include that interface
 // in ICE instead of trying to reach it from a LAN-bound UDP socket on Windows.
@@ -499,6 +500,7 @@ else {
     try{return await resolveLinkPreview(url);}catch{return null;}finally{previewRequests--;}
   });
   invoke('desktop:state',()=>({decorated:false,maximized:window.isMaximized()}));
+  installCaptureProtection(window, invoke);
   invoke('desktop:minimize',()=>window.minimize());
   invoke('desktop:maximize',()=>window.isMaximized()?window.unmaximize():window.maximize());
   invoke('desktop:close',()=>window.close());

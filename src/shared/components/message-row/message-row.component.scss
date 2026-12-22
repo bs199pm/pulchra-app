@@ -38,6 +38,19 @@
   }
   .message-identity-label { font-weight: 600; }
   .message-self-label { font-size: .75rem; color: var(--muted-foreground); }
+  > .user-pfp > .message-expiry { height: 1lh; }
+  .message-expiry {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    > span { font-size: .6875rem; line-height: 1; }
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    height: 1.25rem;
+    color: var(--muted-foreground);
+    border-radius: .25rem;
+    &:hover, &:focus-visible { color: var(--foreground); }
+  }
   .message-timestamp, .hover-date { color: var(--muted-foreground); white-space: nowrap; }
   .message-timestamp { font-size: .75rem; flex: 0 0 auto; }
   .hover-date { font-size: .625rem; width: 100%; text-align: center; opacity: var(--message-time-opacity, 0); }

@@ -1,4 +1,4 @@
-@if (loading()) {
+@if (loading() && !post()) {
   <div class="post-embed post-embed--loading" role="status" aria-label="Loading shared post">
     <div class="post-embed__header">
       <app-skeleton class="size-7" shape="circle" />

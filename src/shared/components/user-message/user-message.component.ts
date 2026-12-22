@@ -1,4 +1,3 @@
-import {DatePipe} from '@angular/common';
 import {OnceGallery} from './once-gallery';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {CentralHostError} from '@pulchra/standard-library/central';
@@ -36,7 +35,7 @@ import {ReportTarget} from '@core/interfaces/community-reports-api';
 
 @Component({
   selector: 'user-message',
-  imports: [DatePipe, OnceGallery, NgTemplateOutlet, MessageActions, MessageSurface, MessageReaction, NgIcon, HlmButtonImports,
+  imports: [OnceGallery, NgTemplateOutlet, MessageActions, MessageSurface, MessageReaction, NgIcon, HlmButtonImports,
     HlmDialogImports, HlmInputImports, ForwardDestinationPickerComponent, ClickPopoverDirective, EmojiPanelComponent, EmojiDisplayComponent,
     SendMessage, DiscordMessageFormat, MediaDisplay, UserDisplay, CommunityReportFormComponent],
   providers: [provideIcons({lucideSmilePlus})],

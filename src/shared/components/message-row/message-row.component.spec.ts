@@ -13,7 +13,7 @@ class Identity {
     <ng-template #avatar><test-identity /></ng-template>
     <ng-template #author><test-identity /></ng-template>
     <div messageRow [avatar]="avatar" [author]="author" [authorKind]="kind()"
-      [own]="own()" [grouped]="grouped()" [timestampMs]="timestamp()">
+      [own]="own()" [grouped]="grouped()" [timestampMs]="timestamp()" [expiresAtMs]="expiry()">
       <span message-state>Pending</span><p>Message body</p><button type="button">Attachment</button>
     </div>
   </main>`})
@@ -21,11 +21,36 @@ class Host {
   readonly kind = signal<'user' | 'anonymous' | 'blocked'>('anonymous');
   readonly own = signal(true);
   readonly grouped = signal(false);
+  readonly expiry = signal<number | undefined>(undefined);
   readonly timestamp = signal<number | undefined>(new Date(2020, 0, 2, 9, 5).getTime());
 }
 
 describe('shared board and inbox message row', () => {
   beforeEach(() => identityCreated.mockClear());
+
+  it('keeps the expiry timer beside the timestamp or in the grouped gutter', async () => {
+    const fixture = TestBed.createComponent(Host);
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.componentInstance.expiry.set(Date.now() + 8 * 3600000);
+    await fixture.whenStable();
+    expect(root.querySelector('.content-top-row .message-expiry')?.textContent?.trim()).toBe('8h');
+    expect(root.querySelector('.content-top-row .message-expiry')?.getAttribute('aria-label')).toContain('Disappears');
+    fixture.componentInstance.grouped.set(true);
+    fixture.componentInstance.expiry.set(Date.now() + 59 * 60000);
+    await fixture.whenStable();
+    const timer = root.querySelector<HTMLElement>('.user-pfp .message-expiry')!;
+    expect(timer.textContent?.trim()).toBe('59m');
+    expect(timer.getAttribute('aria-label')).toContain('Disappears');
+    expect(timer.tabIndex).toBe(0);
+    expect(root.querySelector('.hover-date')).toBeNull();
+    fixture.componentInstance.expiry.set(Date.now() + 30000);
+    await fixture.whenStable();
+    expect(timer.textContent?.trim()).toBe('<1m');
+    fixture.componentInstance.expiry.set(undefined);
+    await fixture.whenStable();
+    expect(root.querySelector('.message-expiry')).toBeNull();
+    expect(root.querySelector('.hover-date')).toBeTruthy();
+  });
 
   it('never instantiates profile templates for anonymous or blocked authors', async () => {
     const fixture = TestBed.createComponent(Host);

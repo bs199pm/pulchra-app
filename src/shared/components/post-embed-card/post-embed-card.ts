@@ -10,6 +10,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {merge} from 'rxjs';
@@ -67,7 +68,8 @@ export class PostEmbedCardComponent {
       const postID = this.postID();
       this.ownerID();
       this.api.sessionToken();
-      void this.load(postID, ++this.loadSequence);
+      this.post.set(null);
+      untracked(() => void this.load(postID, ++this.loadSequence));
       onCleanup(() => { ++this.loadSequence; this.reloadRequested = false; });
     });
     effect((onCleanup) => {
@@ -156,7 +158,6 @@ export class PostEmbedCardComponent {
   private async load(postID: string, sequence: number): Promise<void> {
     this.loading.set(true);
     this.unavailable.set(false);
-    this.post.set(null);
     try {
       const post = await this.posts.getEmbed(postID, this.ownerID());
       if (sequence === this.loadSequence) {
@@ -164,6 +165,7 @@ export class PostEmbedCardComponent {
       }
     } catch (error) {reportError(error,'post-embed-card.ts:168');
       if (sequence === this.loadSequence) {
+        this.post.set(null);
         this.unavailable.set(true);
         const channel = this.watchedOwnerChannel();
         if (channel && (!(error instanceof ApiError) || ![403, 404].includes(error.status))) this.realtime.reconcileProfileOnNextEvent(channel);

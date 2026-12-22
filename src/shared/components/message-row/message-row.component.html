@@ -1,3 +1,12 @@
+<ng-template #timer>
+  @if (expiryHint(); as hint) {
+    <ng-template #countdown><span class="whitespace-nowrap tabular-nums">{{ hint.countdown | async }}</span></ng-template>
+    <span class="message-expiry" tabindex="0" role="img" [attr.aria-label]="hint.label" [hlmTooltip]="countdown" position="top">
+      <ng-icon name="lucideTimer" size="14px" aria-hidden="true" />
+      <span aria-hidden="true">{{ hint.compact | async }}</span>
+    </span>
+  }
+</ng-template>
 <div class="user-pfp">
   @if (!grouped()) {
     @if (authorKind() === 'user') {
@@ -11,6 +20,8 @@
         }
       </div>
     }
+  } @else if (expiryHint()) {
+    <ng-container [ngTemplateOutlet]="timer" />
   } @else if (timestamp(); as posted) {
     <time class="hover-date" [attr.datetime]="posted.iso"><span aria-hidden="true">{{ posted.time }}</span><span class="sr-only">{{ posted.full }}</span></time>
   }
@@ -27,6 +38,7 @@
       @if (timestamp(); as posted) {
         <time class="message-timestamp" [attr.datetime]="posted.iso"><span aria-hidden="true">{{ posted.label }}</span><span class="sr-only">{{ posted.full }}</span></time>
       }
+      @if (expiryHint()) { <ng-container [ngTemplateOutlet]="timer" /> }
       <ng-content select="[message-state]" />
     </div>
   }

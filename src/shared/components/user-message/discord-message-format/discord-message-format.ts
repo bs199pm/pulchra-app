@@ -1,5 +1,4 @@
 import {MediaService} from '@core/services/media.service';
-import {DatePipe} from '@angular/common';
 import {OnceGallery} from '../once-gallery';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
 import {reportError} from '@core/services/report-error';
@@ -75,7 +74,7 @@ interface DisplayedReaction {
   selector: 'discord-message-format',
   templateUrl: './discord-message-format.html',
   styleUrl: './discord-message-format.css',
-  imports: [DatePipe, OnceGallery,
+  imports: [OnceGallery,
     MessageActions, MessageSurface, EmojiPanelComponent,
     MessageReaction,
     UserDisplayComponent,
