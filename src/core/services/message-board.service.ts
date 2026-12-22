@@ -1,5 +1,5 @@
 import {timedMessages} from '@core/utils/timed-messages';
-import {decodePiece, videoUrl} from '@core/services/video-url';
+import {decodePiece, draftVideoPoster, needsVideoConversion, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {defaultAvatarColor} from '../utils/profile-color';
 import {communityChannelSections} from '../utils/community-channel-sections';
@@ -1891,7 +1891,7 @@ export class MessageBoardService {
     return {icon:image.fileId,still:still?.fileId ?? null};
   }
 
-  async importAttachment(file:string|File,declaredSize:string,displayName='attachment',mediaType='application/octet-stream',targetChannelID?:string,signal?:AbortSignal,waitForOriginalDraft?:()=>Promise<void>,onProgress?:(percent:number,status?:string)=>void,gallery=false):Promise<{id:AttachmentId;displayName:string;mediaType:string}|null> {
+  async importAttachment(file:string|File,declaredSize:string,displayName='attachment',mediaType='application/octet-stream',targetChannelID?:string,signal?:AbortSignal,waitForOriginalDraft?:()=>Promise<void>,onProgress?:(percent:number,status?:string)=>void,gallery=false):Promise<{id:AttachmentId;displayName:string;mediaType:string;poster?:Promise<string|undefined>}|null> {
     const channelID=targetChannelID??this.selectedChannel()?.channelID;
     if(typeof file==='string'||!channelID||!this.canShareMedia(channelID))return null;
     let session=this.boardSession();
@@ -1919,7 +1919,7 @@ export class MessageBoardService {
       mediaType = file.type;
     }
     const image=mediaType.startsWith('image/') || !!imageInputType(displayName, mediaType);
-    const convertVideo=mediaType.startsWith('video/')&&!['video/mp4','video/webm','video/ogg'].includes(mediaType);
+    const convertVideo=needsVideoConversion(mediaType);
     const asset=await (async()=>{
       if(file.size>4*1024*1024||convertVideo){
         const requestId=newRequestId();
@@ -1938,7 +1938,7 @@ export class MessageBoardService {
             if(!(error instanceof CentralHostError)||!error.uncertain||session!==this.boardSession()||!this.ui.unlocked())throw error;
             return host.file.finishStage(requestId);
           });
-          const normalized=(image||convertVideo)?await host.file.contentPiece(value.fileId,0):null;
+          const normalized=(image||convertVideo)?await host.file.description(value.fileId):null;
           return {fileId:value.fileId,ciphertextBytes:value.ciphertextBytes,displayName:normalized?.filename??displayName,mediaType:normalized?.mimeType??mediaType};
         }catch(error){
           if(await cleanupReady())await host.file.cancelStage(requestId).catch(cleanup=>reportError(cleanup,'message-board.source-cleanup'));
@@ -1959,11 +1959,12 @@ export class MessageBoardService {
     try{
       current();
       onProgress?.(0);
+      const poster = asset.mediaType.startsWith('video/') ? draftVideoPoster(host,asset.fileId,signal) : undefined;
       // The qualified host transfers ciphertext in 64 KiB transport chunks.
       const totalChunks=Math.ceil(asset.ciphertextBytes/65536);
       for(let step=0;step<420;step++){
         const status=await (gallery?host.file.galleryUpload:host.file.upload)(asset.fileId,{signal});current();
-        if(status.availableRemotely){onProgress?.(100);return {id:asset.fileId as AttachmentId,...presentation};}
+        if(status.availableRemotely){onProgress?.(100);return {id:asset.fileId as AttachmentId,...presentation,poster};}
         onProgress?.(Math.min(99,Math.floor(100*status.uploadedChunks/totalChunks)));
       }
       throw Error('Attachment upload remains incomplete');

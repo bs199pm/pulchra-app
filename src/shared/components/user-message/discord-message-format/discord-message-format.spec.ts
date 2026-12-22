@@ -82,19 +82,25 @@ describe('direct message shared presentation', () => {
   it('shows the local gallery status and retries a failed photo-only DM from its row', async () => {
     const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
     const pending = {...message, messageID: undefined, userID: 'b'.repeat(64), message: '',
-      deliveryStatus: 'pending', localGalleryCount: 1};
+      deliveryStatus: 'pending', localGalleryCount: 5};
     fixture.componentRef.setInput('message', pending);
     await fixture.whenStable();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.textContent).toContain('Sending…');
-    expect(root.textContent).toContain('View once · 1 attachment');
-    expect(root.querySelector('once-gallery, media-display')).toBeNull();
+    expect(root.querySelector('[role="status"].sr-only')?.textContent).toContain('Sending…');
+    const button = root.querySelector<HTMLButtonElement>('once-gallery .open')!;
+    expect(button.textContent).toContain('View 5 attachments');
+    expect(button.querySelector('.mark')).not.toBeNull();
+    expect(button.disabled).toBe(true);
+    expect(root.querySelector('media-display')).toBeNull();
     const retryDelivery = vi.fn();
     fixture.componentRef.setInput('message', {...pending, deliveryStatus: 'failed', retryDelivery});
     await fixture.whenStable();
     expect(root.textContent).toContain('Failed to deliver');
     root.querySelector<HTMLButtonElement>('.message-failure button')!.click();
     expect(retryDelivery).toHaveBeenCalledTimes(1);
+    fixture.componentRef.setInput('message', {...message, galleryIDs: ['a','b','c','d','e']});
+    await fixture.whenStable();
+    expect(root.querySelector('once-gallery .open:enabled')?.textContent).toContain('View 5 attachments');
   });
 
   it('never exposes actions for blocked messages', async () => {

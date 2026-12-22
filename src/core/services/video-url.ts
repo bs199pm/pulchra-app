@@ -2,6 +2,57 @@ import type {centralHost} from '@core/runtime/central-host.mjs';
 
 type Piece = Awaited<ReturnType<ReturnType<typeof centralHost>['file']['contentPiece']>>;
 const pieceSize = 1024 * 1024;
+
+export function needsVideoConversion(type: string): boolean {
+  return type.startsWith('video/') && !['video/mp4', 'video/webm', 'video/ogg'].includes(type);
+}
+
+/** Read the locally prepared video so even a MOV the browser cannot decode has a cover. */
+export async function draftVideoPoster(host: ReturnType<typeof centralHost>, id: string, signal?: AbortSignal): Promise<string | undefined> {
+  const video = document.createElement('video');
+  let url: string | undefined;
+  try {
+    const first = await host.file.contentPiece(id, 0, {signal});
+    if (!first.mimeType.startsWith('video/') || first.fileId !== id) return;
+    url = await videoUrl(first, (index, request) => host.file.contentPiece(id, index, {signal: request ?? signal}),
+      () => !signal?.aborted && !host.signal.aborted);
+    signal?.throwIfAborted();
+    video.muted = true;
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => finish(false);
+      const timeout = setTimeout(cancel, 8000);
+      const finish = (ok: boolean) => {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', cancel);
+        if (ok) resolve(); else reject(Error('Video preview unavailable'));
+      };
+      signal?.addEventListener('abort', cancel, {once:true});
+      // Fragmented MP4 can start with an empty presentation interval.
+      video.onloadeddata = () => {
+        video.currentTime = video.duration > 0 ? Math.min(0.2, video.duration / 2) : 0.2;
+      };
+      video.onseeked = () => finish(true);
+      video.onerror = cancel;
+      video.src = url!;
+    });
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 160 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/webp', 0.8);
+  } catch {
+    // A missing preview must not prevent sending a prepared file.
+    return undefined;
+  } finally {
+    video.onloadeddata = video.onseeked = video.onerror = null;
+    if (url) {
+      video.removeAttribute('src');
+      video.load();
+      releaseMediaUrl(url);
+    }
+  }
+}
 const sources = new Map<string, {
   read(offset: number | null, port: MessagePort): Promise<void>;
   lifetime: AbortController;

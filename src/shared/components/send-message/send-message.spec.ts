@@ -45,10 +45,13 @@ describe('profile chat composer', () => {
     return {fixture, element, composer: fixture.componentInstance};
   }
 
-  it('prepares a JPEG locally before Send, displays the host format and cancels removed media', async () => {
+  it.each([
+    ['photo.jpg', 'image/jpeg', 'photo.webp', 'image/webp'],
+    ['IMG_0253.MOV', 'video/quicktime', 'IMG_0253.mp4', 'video/mp4'],
+  ])('prepares %s locally before Send, displays the host format and cancels removed media', async (name, type, filename, mimeType) => {
     const scopeId = 'scope_' + 'a'.repeat(52), fileId = 'blob_' + 'a'.repeat(52);
     TestBed.overrideProvider(ChannelService, {useValue: {
-      boardChannels: signal([]), getChannelByID: () => ({kind: 'dm', currentUserPermissions: allowed}),
+      boardChannels: signal([]), getChannelByID: () => ({kind: 'dm', currentUserPermissions: [...allowed,'media.upload.video']}),
     }});
     TestBed.overrideProvider(ApiService, {useValue: {sessionToken: () => 'test', sessionChanged: EMPTY}});
     TestBed.overrideProvider(ProtocolMediaTransferService, {useValue: {}});
@@ -61,7 +64,8 @@ describe('profile chat composer', () => {
       if (path.endsWith('/staging')) requestId = JSON.parse(String(init.body)).requestId;
       if (path.endsWith('/finish')) return Response.json({scopeId, fileId, ciphertextBytes:42,
         ciphertextHash:'hash', status:'prepared', availableRemotely:false});
-      if (path.endsWith('/description')) return Response.json({scopeId, fileId, filename:'photo.webp', mimeType:'image/webp', plaintextBytes:12});
+      if (path.endsWith('/description')) return Response.json({scopeId, fileId, filename, mimeType, plaintextBytes:12});
+      if (path.endsWith('/content/0')) return new Response(null, {status:404});
       return Response.json({requestId, receivedPieces: path.endsWith('/staging') ? 0 : 1,
         totalPieces:1, cancelled:path.endsWith('/cancel'), finished:false});
     }));
@@ -73,14 +77,14 @@ describe('profile chat composer', () => {
       composer.draftChange.subscribe(draft => fixture.componentRef.setInput('messageDraft',draft));
       await fixture.whenStable();
       const bytes = new TextEncoder().encode('photo');
-      const file = Object.assign(new File([bytes],'photo.jpg',{type:'image/jpeg'}), {
+      const file = Object.assign(new File([bytes],name,{type}), {
         slice: () => ({arrayBuffer:async()=>bytes.buffer}),
       });
       await composer.addSelectedAttachments([file]);
       expect(routes).toContain('/v1/files/staging');
-      await vi.waitFor(() => expect(composer.composerAttachments()[0].displayName).toBe('photo.webp'));
+      await vi.waitFor(() => expect(composer.composerAttachments()[0]).toMatchObject({displayName:filename, mediaType:mimeType}));
       await fixture.whenStable();
-      expect(fixture.nativeElement.textContent).toContain('photo.webp');
+      expect(fixture.nativeElement.textContent).toContain(filename);
       expect(routes.some(path => path.includes('upload'))).toBe(false);
       composer.toggleGallery();
       expect(composer.attachments()[0]).toMatchObject({viewOnce:true, preparation:{requestId}});

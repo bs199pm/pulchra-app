@@ -386,7 +386,7 @@ else {
   });
   const invoke=(name,handler)=>ipcMain.handle(name,async(event,...args)=>{
     if(!trusted(event)) throw new Error('Unavailable desktop operation');
-    if(!['desktop:state','desktop:update-state'].includes(name))log.event('desktop_action',{action:name});
+    if(!['desktop:state','desktop:update-state','desktop:region-bounds'].includes(name))log.event('desktop_action',{action:name});
     try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
   });
   invoke('desktop:error-reporting',enabled=>enabled===undefined ? reports.state() : reports.set(enabled));
@@ -500,7 +500,7 @@ else {
     try{return await resolveLinkPreview(url);}catch{return null;}finally{previewRequests--;}
   });
   invoke('desktop:state',()=>({decorated:false,maximized:window.isMaximized()}));
-  installCaptureProtection(window, invoke);
+  const openProtectedRegion = installCaptureProtection(window, invoke);
   invoke('desktop:minimize',()=>window.minimize());
   invoke('desktop:maximize',()=>window.isMaximized()?window.unmaximize():window.maximize());
   invoke('desktop:close',()=>window.close());
@@ -577,7 +577,8 @@ else {
   window.webContents.on('did-fail-load',(_event,code,description)=>log.error('renderer_load',Object.assign(new Error(description),{code})));
   window.webContents.on('render-process-gone',(_event,details)=>log.event('renderer_stopped',{reason:details.reason,exitCode:details.exitCode}));
   window.webContents.on('will-navigate',(event,url)=>{if(uiOrigin(url)!==origin) event.preventDefault();});
-  window.webContents.setWindowOpenHandler(({url})=>{
+  window.webContents.setWindowOpenHandler(({url,frameName})=>{
+    if (url === 'about:blank') return openProtectedRegion(frameName);
     if(/^https?:\/\//.test(url)) void shell.openExternal(url).catch(error=>log.error('open_external',error));
     return {action:'deny'};
   });

@@ -132,8 +132,10 @@
       variant="ghost"
       class="media-open-button"
       data-message-long-press-target
-      [attr.aria-label]="'View ' + alt + ' full size'"
+      [attr.aria-label]="(isVideo() ? 'View video: ' : 'View ') + alt + ' full size'"
       (click)="openFullSize($event)"
-    ></button>
+    >
+      @if (isVideo()) { <app-video-indicator /> }
+    </button>
   }
 </div>

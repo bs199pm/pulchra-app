@@ -10,7 +10,7 @@ import type {UUIDv4, UUIDv7} from '../types/id.types';
 import {toUUIDv4, toUUIDv7} from '../utils/uuid.utils';
 
 export interface ConversationDraftAttachment {
-  preparation?: ReturnType<import('./media.service').MediaService['prepareConversationImage']>;
+  preparation?: ReturnType<import('./media.service').MediaService['prepareConversationMedia']>;
   viewOnce?: boolean;
   file: File;
   spoilered: boolean;

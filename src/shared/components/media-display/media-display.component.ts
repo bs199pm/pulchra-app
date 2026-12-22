@@ -11,6 +11,7 @@ import {lucideEyeOff, lucidePlay, lucidePause, lucideHash, lucideDownload} from 
 import {SpoilerCoverComponent} from '../spoiler-cover/spoiler-cover.component';
 import {FileTypeIcon, fileAppearance} from './file-type-icon';
 import {Skeleton} from '../skeleton/skeleton';
+import {VideoIndicator} from './video-indicator';
 import {imageAspectRatio} from './media-aspect-ratio';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {MessageBoardService} from '@core/services/message-board.service';
@@ -51,7 +52,7 @@ const mountedIcons = new WeakMap<MessageBoardService, Map<string, MountedIcon>>(
     '[style.--media-aspect-ratio]': 'mediaAspectRatio()',
     '[attr.data-media-id]': 'mediaID()',
   },
-  imports: [HlmButtonImports, HlmTooltipImports, NgIcon, SpoilerCoverComponent, Skeleton, FileTypeIcon],
+  imports: [HlmButtonImports, HlmTooltipImports, NgIcon, SpoilerCoverComponent, Skeleton, FileTypeIcon, VideoIndicator],
   providers: [provideIcons({lucideEyeOff, lucidePlay, lucidePause, lucideHash, lucideDownload})],
   template: `
     @if (!visualOnly() || !nonVisual()) {
@@ -114,7 +115,7 @@ const mountedIcons = new WeakMap<MessageBoardService, Map<string, MountedIcon>>(
             @if (imageReady()) {
               <button type="button" class="media-open-button" [attr.aria-label]="(media.kind === 'video' ? 'View video: ' : 'View ') + (alt() || media.displayName) + ' full size'" (click)="openFullSize($event)">
                 @if (media.kind === 'video') {
-                  <span class="media-video-indicator" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" focusable="false"><path d="M7 4.5a1 1 0 0 1 1.5-.86l12 7.5a1 1 0 0 1 0 1.72l-12 7.5A1 1 0 0 1 7 19.5z" /></svg></span>
+                  <app-video-indicator />
                 }
               </button>
             } @else {

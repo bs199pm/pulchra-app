@@ -1,4 +1,5 @@
 import {MessageLifetimeActions} from './message-lifetime-actions';
+import {needsVideoConversion} from '@core/services/video-url';
 import {IMAGE_INPUT_ACCEPT, imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {accountTransition} from '@core/services/standard-library-bridge';
 import {AppNotificationService} from '@core/services/app-notification.service';
@@ -142,7 +143,7 @@ export class SendMessageComponent implements OnDestroy {
       mediaType: info?.mimeType ?? attachment.file.type,
       processing: !!attachment.preparation && !info,
       uploadStatus: info === null ? 'Preparation failed. Remove and retry.' : 'Processing…',
-      previewDataUrl: attachment.previewUrl, previewKind: attachment.kind === 'video' ? 'video' : 'image',
+      previewDataUrl: info?.poster ?? attachment.previewUrl, previewKind: !info?.poster && attachment.kind === 'video' ? 'video' : 'image',
       spoilered: attachment.spoilered,
     };
   }));
@@ -662,8 +663,8 @@ export class SendMessageComponent implements OnDestroy {
       .slice(0, remainingAttachmentCount)
       .map(file => {
         const preview = this.createAttachmentPreview(file);
-        if (scope && this.directConversation() && preview.kind === 'image') {
-          preview.preparation = this.injector.get(MediaService).prepareConversationImage(scope, file);
+        if (scope && this.directConversation() && (preview.kind === 'image' || needsVideoConversion(file.type))) {
+          preview.preparation = this.injector.get(MediaService).prepareConversationMedia(scope, file);
         }
         return preview;
       });

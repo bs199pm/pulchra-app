@@ -20,6 +20,11 @@ export interface DesktopUpdateState {
   revision:number;
 }
 export interface DesktopWindow {
+  captureRegion?: {
+    create():Promise<string | null>;
+    bounds(name:string, rect:Pick<DOMRect, 'x' | 'y' | 'width' | 'height'> | null):Promise<boolean>;
+    close(name:string):Promise<void>;
+  };
   setCaptureProtection?(enabled:boolean):Promise<boolean>;
   onFocusChanged(receive:(focused:boolean)=>void):()=>void;
   isDecorated():Promise<boolean>;

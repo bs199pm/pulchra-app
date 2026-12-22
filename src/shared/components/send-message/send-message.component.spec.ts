@@ -43,6 +43,26 @@ class MentionUserStub {
 }
 
 describe('SendMessage PM parity', () => {
+  it('shows the converted video cover when the board picker has no preview', async () => {
+    const sourceFile = new File(['video'], 'clip.MOV', {type:'video/quicktime'});
+    const cover = 'data:image/webp;base64,UklGRg==';
+    const importAttachment = vi.fn(async () => ({
+      id:'video', displayName:'clip.mp4', mediaType:'video/mp4', poster:Promise.resolve(cover)
+    }));
+    TestBed.overrideProvider(MESSAGE_BOARD_NATIVE_CHANGES, {useValue: EMPTY});
+    TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, importAttachment}});
+    TestBed.overrideProvider(TRUSTED_OPAQUE_HANDLE_PICKER, {useValue: {pickAttachments: async () => [{
+      displayName: sourceFile.name, upload: async () => ({kind:'selected', sourceFile, declaredSize:'5', mediaType:sourceFile.type})
+    }]}});
+    const fixture = TestBed.createComponent(SendMessage);
+    fixture.componentRef.setInput('channelID', 'general');
+    await fixture.whenStable();
+    await fixture.componentInstance.addAttachment();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.attachment img')?.getAttribute('src')).toBe(cover);
+    expect(fixture.nativeElement.querySelector('.attachment')?.textContent).toContain('clip.mp4');
+  });
+
   it.each(['files', 'items'])('attaches a pasted clipboard image from %s to the message draft', async source => {
     const file = new File(['picture'], 'screenshot.png', {type: 'image/png'});
     const imported = {id: 'image', displayName: file.name, mediaType: file.type};

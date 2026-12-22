@@ -1,4 +1,4 @@
-import {decodePiece, releaseMediaUrl, videoUrl} from '@core/services/video-url';
+import {decodePiece, draftVideoPoster, needsVideoConversion, releaseMediaUrl, videoUrl} from '@core/services/video-url';
 import {ACCEPTED_IMAGE_MIME_TYPES, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
@@ -168,27 +168,33 @@ interface MediaAssetBatchResponse {
   providedIn: 'root'
 })
 export class MediaService implements OnDestroy {
-  // The host image decoder has one non-blocking slot. Queue only that
-  // conversion step, keeping staging and network transfers concurrent.
-  private imageFinish = Promise.resolve();
+  // Images and video transcodes share one non-blocking host decoder.
+  // Queue only conversion, keeping staging and network transfers concurrent.
+  private mediaFinish = Promise.resolve();
 
-  prepareConversationImage(scopeId: string, file: File) {
+  prepareConversationMedia(scopeId: string, file: File) {
     const requestId = newRequestId(), session = this.apiService.sessionToken();
     const controller = new AbortController();
-    const metadata = signal<{filename: string; mimeType: string} | null | undefined>(undefined);
+    const metadata = signal<{filename: string; mimeType: string; poster?: string} | null | undefined>(undefined);
     const cleanup = async () => {
       if (session !== this.apiService.sessionToken()) return;
       try { await centralHost().file.cancelStage(requestId); }
-      catch (error) { reportError(error, 'dm-image.cancel'); }
+      catch (error) { reportError(error, 'dm-media.cancel'); }
     };
     // Keep the sealed file local until Send chooses ordinary or protected transfer.
     const ready = this.uploadCentralFile(scopeId, file, requestId, undefined, false, controller.signal)
       .then(async id => {
         const info = await centralHost().file.description(id, {signal: controller.signal});
-        if (session === this.apiService.sessionToken()) metadata.set(info);
+        if (controller.signal.aborted || session !== this.apiService.sessionToken()) return;
+        metadata.set(info);
+        if (info.mimeType.startsWith('video/')) {
+          void draftVideoPoster(centralHost(), id, controller.signal).then(poster => {
+            if (poster && !controller.signal.aborted && session === this.apiService.sessionToken()) metadata.set({...info, poster});
+          });
+        }
       }).catch(error => {
         if (controller.signal.aborted) return;
-        reportError(error, 'dm-image.prepare');
+        reportError(error, 'dm-media.prepare');
         metadata.set(null);
         return cleanup();
       });
@@ -243,15 +249,16 @@ export class MediaService implements OnDestroy {
       current();
       if (!remote && index + 1 < stage.totalPieces) onProgress?.(Math.floor(100 * (index + 1) / stage.totalPieces));
     }
-    const image = file.type.startsWith('image/');
-    if (!remote && image && !stage.finished) onProgress?.(99, 'waiting');
+    const needsDecoder = !stage.finished && (file.type.startsWith('image/') || needsVideoConversion(file.type)
+      || (file.type.startsWith('video/') && file.size > MAX_MEDIA_FILE_SIZE_BYTES));
+    if (!remote && needsDecoder) onProgress?.(99, 'waiting');
     const finish = () => {
       current();
-      if (!remote && image && !stage.finished) onProgress?.(99, 'processing');
+      if (!remote && needsDecoder) onProgress?.(99, 'processing');
       return stageRequest(() => host.file.finishStage(requestId, {signal}));
     };
-    const pending = image ? this.imageFinish.then(finish) : finish();
-    if (image) this.imageFinish = pending.then(() => {}, () => {});
+    const pending = needsDecoder ? this.mediaFinish.then(finish) : finish();
+    if (needsDecoder) this.mediaFinish = pending.then(() => {}, () => {});
     const asset = await pending; current();
     if (remote) {
       if (stage.finished) {

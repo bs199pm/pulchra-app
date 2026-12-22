@@ -168,13 +168,12 @@
               </link-preview-card>
             }
             @if (message(); as row) {
-              @if (row.localGalleryCount; as count) {
-                <small class="block text-muted-foreground">View once · {{ count }} {{ count === 1 ? 'attachment' : 'attachments' }}</small>
+              @if (row.localGalleryCount || row.galleryIDs?.length) {
+                <once-gallery [message]="row" />
               }
               @if (row.deliveryStatus === 'pending') {
-                <small role="status" class="block text-muted-foreground">Sending…</small>
+                <small role="status" class="block text-muted-foreground" [class.sr-only]="!!row.localGalleryCount">Sending…</small>
               }
-              @if (row.galleryIDs?.length) { <once-gallery [message]="row" /> }
             }
             @if (attachmentIDs().length > 0) {
                 <div [class]="attachmentGridClass(attachmentIDs())">

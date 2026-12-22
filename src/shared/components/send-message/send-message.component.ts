@@ -591,6 +591,10 @@ export class SendMessage implements OnDestroy {
           if (imported === null) throw new Error('Import failed');
           const spoilered = draft.pendingAttachments().find(item => item.id === pending.id)?.spoilered ?? false;
           draft.attachments.update(items => Object.freeze([...items, {id: imported.id, displayName: imported.displayName, mediaType: imported.mediaType, previewDataUrl: selection.previewDataUrl, ...(gallery?{galleryDurationMs}:{}), spoilered: !gallery && spoilered}]));
+          if (!selection.previewDataUrl) void imported.poster?.then(previewDataUrl => {
+            if (previewDataUrl && !signal.aborted) draft.attachments.update(items => Object.freeze(items.map(item =>
+              item.id === imported.id ? {...item, previewDataUrl} : item)));
+          });
         } catch (error) {
           if (!signal.aborted) {
             reportError(error, 'send-message:uploadAttachment');

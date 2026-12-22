@@ -5,7 +5,7 @@ import {OnceGallery} from './once-gallery';
 
 function mockCapture(ready = Promise.resolve(true)) {
   const release = vi.fn();
-  const acquire = vi.spyOn(TestBed.inject(CaptureProtectionService), 'acquire')
+  const acquire = vi.spyOn(TestBed.inject(CaptureProtectionService), 'protectElement')
     .mockImplementation(() => ({ready, release}));
   return {acquire, release};
 }
@@ -62,7 +62,7 @@ it.each([true, false])('lets the sender browse and reopen until expiry with capt
   const gallery = fixture.componentInstance;
   const transition = vi.fn();
   const galleryPiece = vi.fn(async (fileId:string) => ({
-    fileId, index:0, totalPieces:1, mimeType:'image/png', contentBase64:'AQ=='
+    fileId, index:0, totalPieces:1, mimeType:fileId === 'one' ? 'video/mp4' : 'image/png', contentBase64:'AQ=='
   }));
   Object.assign(gallery, {host:()=>({file:{galleryPiece}, message:{gallery:transition}})});
   const expiresAtMs = Date.now()+60000;
@@ -78,15 +78,40 @@ it.each([true, false])('lets the sender browse and reopen until expiry with capt
   });
   try {
     await gallery.open();
-    await gallery.start();
+    expect(gallery.progress()).toBeNull();
+    await gallery.start(2);
     expect(gallery.seconds()).toBeNull();
-    gallery.move(1);
+    const clock = gallery.progress();
+    expect(clock?.duration).toBe(30_000);
+    // A looping video can emit playing more than once in the same slot.
+    await gallery.start(2);
+    expect(gallery.progress()).toBe(clock);
+    const now = vi.spyOn(performance, 'now').mockReturnValue(clock!.until - 1);
+    try {
+      gallery.tick();
+      expect(gallery.index()).toBe(0);
+      now.mockReturnValue(clock!.until);
+      gallery.tick();
+      expect(gallery.index()).toBe(1);
+    } finally { now.mockRestore(); }
+    expect(gallery.progress()).toBeNull();
     await vi.waitFor(()=>expect(gallery.busy()).toBe(false));
+    await gallery.start();
+    expect(gallery.progress()).not.toBe(clock);
+    expect(gallery.progress()?.duration).toBe(30_000);
     expect(acquire).toHaveBeenCalledOnce();
     expect(release).not.toHaveBeenCalled();
-    gallery.close();
+    fixture.detectChanges();
+    dialog.querySelector('img')!.click();
+    expect(dialog.open).toBe(true);
+    dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    expect(gallery.progress()).toBeNull();
     expect(release).toHaveBeenCalledOnce();
     expect(gallery.spent()).toBe(false);
+    await gallery.open();
+    gallery.region().nativeElement.click();
+    expect(dialog.open).toBe(false);
+    expect(release).toHaveBeenCalledTimes(2);
     await gallery.open();
     expect(dialog.open).toBe(true);
     const time = vi.spyOn(Date,'now').mockReturnValue(expiresAtMs);
@@ -95,9 +120,9 @@ it.each([true, false])('lets the sender browse and reopen until expiry with capt
       await gallery.open();
     } finally { time.mockRestore(); }
     expect(dialog.open).toBe(false);
-    expect(release).toHaveBeenCalledTimes(2);
+    expect(release).toHaveBeenCalledTimes(3);
     expect(gallery.media()).toBeNull();
-    expect(galleryPiece.mock.calls.map(([id])=>id)).toEqual(['one','two','one']);
+    expect(galleryPiece.mock.calls.map(([id])=>id)).toEqual(['one','two','one','one']);
     expect(transition).not.toHaveBeenCalled();
   } finally {
     fixture.destroy();
@@ -142,6 +167,9 @@ it.runIf(typeof HTMLDialogElement !== 'undefined')('hides media, retries first l
   fixture.detectChanges();
   if (simulated) root.querySelector('img')!.dispatchEvent(new Event('load'));
   await vi.waitFor(()=>expect(gallery.seconds()).toBeGreaterThan(0));
+  expect(gallery.progress()?.duration).toBe(30_000);
+  fixture.detectChanges();
+  expect(root.querySelector<HTMLElement>('.view-progress span')?.style.animationIterationCount).toBe('1');
   gallery.move(1);
   await vi.waitFor(()=>expect(gallery.busy()).toBe(false));
   expect(galleryPiece.mock.calls.at(-1)?.[0]).toBe('two');
@@ -150,6 +178,7 @@ it.runIf(typeof HTMLDialogElement !== 'undefined')('hides media, retries first l
   const time=vi.spyOn(Date,'now').mockReturnValue(Date.now()+31000);
   try { gallery.tick(); } finally { time.mockRestore(); }
   expect(root.querySelector('dialog')?.open).toBe(false);
+  expect(gallery.progress()).toBeNull();
   expect(gallery.media()).toBeNull();
   expect(calls.at(-1)).toBe('close');
   expect(release).toHaveBeenCalledTimes(2);

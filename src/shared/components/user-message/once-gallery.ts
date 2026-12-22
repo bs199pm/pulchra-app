@@ -3,53 +3,75 @@ import {AppNotificationService} from '@core/services/app-notification.service';
 import {CaptureProtectionService} from '@core/services/capture-protection.service';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
+import {Skeleton} from '../skeleton/skeleton';
+import {imageAspectRatio} from '../media-display/media-aspect-ratio';
+import {VideoControls} from '../media-display/video-controls';
 
 interface GalleryMessage {
   messageID?: string;
   channelID: string;
   galleryIDs?: readonly string[];
+  localGalleryCount?: number;
   expiresAtMs?: number;
   isOwnMessage?: boolean;
 }
 
 @Component({
   selector: 'once-gallery',
+  imports: [Skeleton, VideoControls],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {'(window:pageshow)': 'tick()', '(document:visibilitychange)': 'tick()', '(window:pagehide)': 'close()'},
   template: `
     <button type="button" class="open" [class.opened]="spent()"
-      [attr.aria-label]="description()" [disabled]="spent() || busy()"
+      [attr.aria-label]="description()" [disabled]="!message().galleryIDs?.length || spent() || busy()"
       (click)="$event.stopPropagation(); open()">
       <svg class="mark" viewBox="0 0 22 22" aria-hidden="true">
         <rect x="1" y="1" width="20" height="20" rx="4" stroke="currentColor" stroke-width="2" />
       </svg>
       {{ label() }}
     </button>
-    <dialog #viewer aria-label="View once" (cancel)="$event.preventDefault(); close()"
+    <dialog #viewer aria-label="View once"
+      (click)="$event.stopPropagation(); ($event.target === viewer || $event.target === region) && close()" (cancel)="$event.preventDefault(); close()"
       (keydown.arrowleft)="move(-1)" (keydown.arrowright)="move(1)" (contextmenu)="$event.preventDefault()">
-      <header>
-        <strong>{{ index() + 1 }} / {{ message().galleryIDs?.length }}</strong>
-        @if (!message().isOwnMessage) {
-          <span>{{ seconds() === null ? 'View once' : seconds() + 's remaining' }}</span>
-        }
-        <button type="button" (click)="close()">Close</button>
-      </header>
-      <section>
-        @if (media(); as item) {
-          @if (item.video) {
-            <video [src]="item.url" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture
-              (playing)="start()" (error)="failed()"></video>
-          } @else {
-            <img [src]="item.url" alt="View-once attachment" draggable="false" (load)="start()" (error)="failed()" />
+      @if (media() || busy()) {
+        <div class="view-progress" aria-hidden="true">
+          @for (id of message().galleryIDs; track $index) {
+            <div [class.complete]="$index < index()">
+              @if ($index === index() && progress(); as clock) {
+                <span [style.animation-duration.ms]="clock.duration" [style.animation-delay.ms]="-clock.elapsed"
+                  [style.animation-iteration-count]="message().isOwnMessage && count() === 1 ? 'infinite' : '1'"></span>
+              }
+            </div>
           }
-        } @else { <span role="status">Loading attachment…</span> }
-      </section>
-      @if ((message().galleryIDs?.length ?? 0) > 1) {
-        <footer>
-          <button type="button" [disabled]="!canNavigate() || !index()" (click)="move(-1)">Previous</button>
-          <button type="button" [disabled]="!canNavigate() || index()+1 === count()" (click)="move(1)">Next</button>
-        </footer>
+        </div>
       }
+      <button type="button" class="dismiss glass" aria-label="Close" (click)="close()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+      <div #region class="media-slot">
+        <div class="media-surface" [style.--ratio]="ratio()" (contextmenu)="$event.preventDefault()">
+          @if (media(); as item) {
+            @if (item.video) {
+              <video #video [src]="item.url" autoplay playsinline controlsList="nodownload" disablePictureInPicture
+                aria-label="View-once video" (click)="controls.toggle()"
+                (loadedmetadata)="sizeMedia(video.videoWidth, video.videoHeight); video.loop = video.duration < 30"
+                (playing)="start(video.duration)" (error)="failed()"></video>
+              <app-video-controls #controls [video]="video" />
+            } @else {
+              <img #photo [src]="item.url" alt="View-once attachment" draggable="false" [class.ready]="loadedPhoto() === photo"
+                (click)="move($event.offsetX < photo.clientWidth / 2 ? -1 : 1)"
+                (load)="photoLoaded(photo)" (error)="failed()" />
+            }
+          } @else {
+            <div class="media-loading" role="status" aria-label="Loading attachment" [style.visibility]="ratio() ? null : 'hidden'">
+              <app-skeleton />
+            </div>
+          }
+          @if (seconds(); as remaining) {
+            <span class="remaining glass">{{ remaining }}s remaining</span>
+          }
+        </div>
+      </div>
     </dialog>
   `,
   styles: [`
@@ -75,33 +97,81 @@ interface GalleryMessage {
       .open:enabled:hover .mark { transform:scale(1.1); }
       .open:enabled:active .mark { transform:scale(.94); }
     }
-    dialog button { border-radius:.6rem; padding:.45rem .8rem; background:var(--secondary); color:var(--foreground); font-weight:600; }
-    dialog button:not(:disabled):hover { background:var(--accent); }
-    dialog button:disabled { color:var(--muted-foreground); }
-    dialog { width:min(90vw,64rem); margin:auto; padding:1rem; border-radius:1rem; background:var(--background); color:var(--foreground); }
-    dialog::backdrop { background:var(--shadow-deep); backdrop-filter:blur(6px); }
-    header, footer { display:flex; align-items:center; justify-content:space-between; font-variant-numeric:tabular-nums; }
-    section { display:grid; place-items:center; margin-block:.75rem; min-height:8rem; }
-    video,img { max-width:100%; max-height:70dvh; border-radius:.5rem; }
+    dialog {
+      /* Keep the protected media window below the fixed close button. */
+      inset:calc(var(--desktop-titlebar-height, 0px) + 30px) 0 0; margin:auto; padding:0; border:0;
+      width:min(calc(100vw - 34px), 90rem); max-width:none; max-height:none; background:transparent;
+      color:var(--foreground); overflow:visible; outline:none;
+    }
+    dialog::backdrop {
+      background:rgb(0 0 0 / 70%); backdrop-filter:blur(4px);
+      clip-path:inset(var(--desktop-titlebar-height, 0px) 0 0);
+    }
+    .media-slot { width:100%; }
+    .view-progress {
+      position:fixed; inset:var(--desktop-titlebar-height, 0px) 0 auto; height:3px; overflow:hidden;
+      display:flex; gap:4px; pointer-events:none;
+    }
+    .view-progress > div { flex:1; background:rgb(255 255 255 / 25%); }
+    .view-progress > .complete { background:white; }
+    .view-progress span {
+      display:block; height:100%; border-radius:inherit; background:white; transform-origin:left;
+      animation:gallery-progress linear both;
+    }
+    @keyframes gallery-progress { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+    .media-surface {
+      --available:calc(var(--capture-viewport, 100dvh) - var(--desktop-titlebar-height, 0px) - 64px);
+      width:min(var(--capture-width, 100%), calc(var(--available) * var(--ratio, 1)));
+      margin:auto;
+      position:relative; display:grid; place-items:center;
+      aspect-ratio:var(--ratio, 1); border-radius:var(--radius, .625rem); overflow:hidden;
+      color:var(--foreground, white); font-size:.8125rem; font-variant-numeric:tabular-nums;
+    }
+    .media-loading { position:absolute; inset:0; border-radius:inherit; }
+    .media-loading app-skeleton { width:100%; height:100%; border-radius:inherit; }
+    video,img { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:contain; }
+    @media (prefers-reduced-motion:no-preference) {
+      img { opacity:0; }
+      img.ready { opacity:1; transition:opacity 180ms ease-out 32ms; }
+      .media-loading { animation:reveal-placeholder 120ms ease-out 100ms backwards; }
+    }
+    @keyframes reveal-placeholder { from { opacity:0; } to { opacity:1; } }
+    .glass {
+      position:absolute; display:flex; align-items:center; justify-content:center;
+      background:color-mix(in srgb, var(--background, black) 62%, transparent);
+      border:1px solid color-mix(in srgb, currentColor 18%, transparent);
+      border-radius:var(--radius-md, .5rem); backdrop-filter:blur(16px) saturate(55%) brightness(.78);
+    }
+    .dismiss {
+      position:fixed; top:calc(var(--desktop-titlebar-height, 0px) + 11px); right:1rem;
+      width:1.75rem; height:1.75rem; padding:0; color:inherit; cursor:pointer;
+    }
+    .dismiss:hover { background:var(--accent, #333); }
+    .dismiss svg { width:1rem; height:1rem; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+    .remaining { top:.5rem; left:.5rem; padding:.25rem .5rem; }
   `]
 })
 export class OnceGallery implements OnDestroy {
   private readonly host = centralHost;
   readonly message = input.required<GalleryMessage>();
   readonly viewer = viewChild.required<ElementRef<HTMLDialogElement>>('viewer');
+  readonly region = viewChild.required<ElementRef<HTMLElement>>('region');
   readonly index = signal(0);
+  readonly ratio = signal<number|null>(null);
   readonly seconds = signal<number|null>(null);
+  readonly progress = signal<{duration:number; elapsed:number; until:number}|null>(null);
   readonly busy = signal(false);
   readonly canNavigate = computed(() => !this.busy() && (!!this.message().isOwnMessage || this.seconds() !== null));
   readonly spent = signal(false);
-  readonly count = computed(() => this.message().galleryIDs?.length ?? 0);
+  readonly count = computed(() => this.message().galleryIDs?.length || this.message().localGalleryCount || 0);
   readonly label = computed(() => this.spent() ? 'Opened' : this.busy() ? 'Opening…'
     : this.count() === 1 ? 'View 1 attachment' : `View ${this.count()} attachments`);
   readonly description = computed(() => this.spent() || this.busy() ? this.label() : this.label() + ' · View once');
   private readonly notifications = inject(AppNotificationService);
   private readonly protection = inject(CaptureProtectionService);
-  private capture?: ReturnType<CaptureProtectionService['acquire']>;
+  private capture?: ReturnType<CaptureProtectionService['protectElement']>;
   readonly media = signal<{url:string; video:boolean}|null>(null);
+  readonly loadedPhoto = signal<HTMLImageElement|null>(null);
   private session?: {attempt:string; scopeId:string; operationId:string};
   private controller?: AbortController;
   private timer?: ReturnType<typeof setInterval>;
@@ -119,7 +189,7 @@ export class OnceGallery implements OnDestroy {
     this.busy.set(true);
     this.index.set(0);
     // Wait for native exclusion where available. Unsupported clients can still view.
-    const capture = this.capture = this.protection.acquire();
+    const capture = this.capture = this.protection.protectElement(this.region().nativeElement);
     await capture.ready;
     if (capture !== this.capture) return;
     if (this.message().messageID !== row.messageID || (row.expiresAtMs ?? Infinity) <= Date.now()) {
@@ -129,7 +199,7 @@ export class OnceGallery implements OnDestroy {
     this.session = session;
     try {
       if (this.sender) {
-        if (row.expiresAtMs != null) this.timer = setInterval(()=>this.tick(), 200);
+        this.timer = setInterval(()=>this.tick(), 100);
       } else {
         await this.host().message.gallery({...session,action:'reserve'});
         if (session !== this.session) {
@@ -151,9 +221,10 @@ export class OnceGallery implements OnDestroy {
     const id = this.message().galleryIDs?.[this.index()];
     const session = this.session;
     if (!session || !id) return;
-    this.releaseMedia();
+    this.controller?.abort();
     const {signal} = this.controller = new AbortController();
     this.busy.set(true);
+    const leaving = this.fadeOutPhoto(signal);
     try {
       const parts: BlobPart[] = [];
       let mime = '', total = 1;
@@ -164,9 +235,19 @@ export class OnceGallery implements OnDestroy {
             (i && (piece.totalPieces!==total || piece.mimeType!==mime))) throw Error('Invalid gallery piece');
         mime = piece.mimeType;
         total = piece.totalPieces;
-        parts.push(Uint8Array.from(atob(piece.contentBase64), c=>c.charCodeAt(0)));
+        const bytes = Uint8Array.from(atob(piece.contentBase64), c=>c.charCodeAt(0));
+        parts.push(bytes);
+        if (i === 0 && mime.startsWith('image/')) {
+          const ratio = imageAspectRatio(bytes);
+          // Never resize the outgoing photo while it is still fading out.
+          void leaving.then(() => {
+            if (!signal.aborted) this.ratio.set(ratio);
+          });
+        }
       }
       if (!/^(image\/(jpeg|webp|avif|gif|png)|video\/(mp4|webm|ogg|quicktime))$/.test(mime)) throw Error('Unsupported media');
+      await leaving;
+      if (signal.aborted) return;
       this.tick();
       if (!signal.aborted) this.media.set({url:URL.createObjectURL(new Blob(parts,{type:mime})),video:mime.startsWith('video/')});
     } catch {
@@ -176,22 +257,52 @@ export class OnceGallery implements OnDestroy {
     }
   }
 
-  async start(): Promise<void> {
-    const session = this.session;
-    if (!session || this.sender || this.starting || this.deadline) return;
-    this.starting = true;
-    const now = performance.now(), wall = Date.now();
-    try {
-      const clock = await this.host().message.gallery({...session,action:'start'});
-      if (this.session !== session) return;
-      if (!clock.started || clock.untilMs <= clock.serverMs) throw Error('Expired');
-      this.deadline = now + clock.untilMs - clock.serverMs;
-      this.wallDeadline = wall + clock.untilMs - clock.serverMs;
-      this.timer = setInterval(()=>this.tick(), 200);
-      this.tick();
-    } catch {
-      if (this.session === session) this.failed();
+  private async fadeOutPhoto(signal: AbortSignal): Promise<void> {
+    const photo = this.loadedPhoto();
+    if (photo && window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches) {
+      const fade = photo.animate([{opacity:getComputedStyle(photo).opacity}, {opacity:0}], {duration:110, easing:'ease-in'});
+      this.loadedPhoto.set(null);
+      await fade.finished.catch(() => {});
     }
+    if (!signal.aborted) this.releaseMedia();
+  }
+
+  photoLoaded(photo: HTMLImageElement): void {
+    if (this.busy() || !this.session) return;
+    this.sizeMedia(photo.naturalWidth, photo.naturalHeight);
+    this.loadedPhoto.set(photo);
+    void this.start();
+  }
+
+  sizeMedia(width: number, height: number): void {
+    if (width > 0 && height > 0) this.ratio.set(width / height);
+  }
+
+  async start(videoSeconds = 0): Promise<void> {
+    const session = this.session;
+    if (!session || this.progress()) return;
+    const now = performance.now(), wall = Date.now();
+    if (!this.sender && !this.deadline) {
+      if (this.starting) return;
+      this.starting = true;
+      try {
+        const clock = await this.host().message.gallery({...session,action:'start'});
+        if (this.session !== session) return;
+        if (!clock.started || clock.untilMs <= clock.serverMs) throw Error('Expired');
+        const duration = clock.untilMs - clock.serverMs;
+        this.deadline = now + duration;
+        this.wallDeadline = wall + duration;
+        this.timer = setInterval(()=>this.tick(), 100);
+      } catch {
+        if (this.session === session) this.failed();
+        return;
+      }
+    }
+    const videoMs = Number.isFinite(videoSeconds) ? Math.ceil(videoSeconds * 1000) : 0;
+    const itemMs = Math.max(30_000, videoMs + 5000);
+    const duration = this.sender ? itemMs : Math.min(itemMs, this.deadline - now, this.wallDeadline - wall);
+    this.progress.set({duration, elapsed:performance.now() - now, until:now + duration});
+    this.tick();
   }
 
   tick(): void {
@@ -199,16 +310,28 @@ export class OnceGallery implements OnDestroy {
       this.close();
       return;
     }
-    if (!this.deadline) return;
-    const left = Math.min(this.deadline-performance.now(), this.wallDeadline-Date.now());
-    if (left<=0) this.close();
-    else this.seconds.set(Math.ceil(left/1000));
+    if (this.deadline) {
+      const left = Math.min(this.deadline-performance.now(), this.wallDeadline-Date.now());
+      if (left<=0) return this.close();
+      this.seconds.set(Math.ceil(left/1000));
+    }
+    const clock = this.progress();
+    if (!clock || performance.now() < clock.until || (this.sender && this.count() === 1)) return;
+    const next = this.index() + 1;
+    if (next === this.count() && !this.sender) return this.close();
+    this.showItem(next % this.count());
   }
 
-  move(delta:number): void {
+  move(delta:-1 | 1): void {
     this.tick();
+    if (delta < 0 && !this.sender) return;
     const next = this.index()+delta;
     if (!this.session || !this.canNavigate() || next<0 || next>=this.count()) return;
+    this.showItem(next);
+  }
+
+  private showItem(next:number): void {
+    this.progress.set(null);
     this.index.set(next);
     void this.load();
   }
@@ -222,7 +345,8 @@ export class OnceGallery implements OnDestroy {
   }
 
   private releaseMedia(): void {
-    this.controller?.abort();
+    this.ratio.set(null);
+    this.loadedPhoto.set(null);
     const item = this.media();
     this.media.set(null);
     if (item) URL.revokeObjectURL(item.url);
@@ -238,8 +362,10 @@ export class OnceGallery implements OnDestroy {
     this.starting = false;
     clearInterval(this.timer);
     this.deadline = 0;
+    this.progress.set(null);
     this.seconds.set(null);
     if (session && this.viewer().nativeElement.open) this.viewer().nativeElement.close();
+    this.controller?.abort();
     this.releaseMedia();
     capture.release();
     this.busy.set(false);

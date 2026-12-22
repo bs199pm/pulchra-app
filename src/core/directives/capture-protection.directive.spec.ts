@@ -3,6 +3,13 @@ import {TestBed} from '@angular/core/testing';
 import {DESKTOP_WINDOW} from '../services/desktop-window.service';
 import {CaptureProtectionService} from '../services/capture-protection.service';
 import {CaptureProtectionDirective} from './capture-protection.directive';
+import {CaptureRegion} from '../../shared/components/capture-region/capture-region';
+
+@Component({
+  imports: [CaptureRegion],
+  template: '<span>Public</span><capture-region><strong>Private</strong></capture-region>',
+})
+class RegionHost {}
 
 @Component({
   imports: [CaptureProtectionDirective],
@@ -22,6 +29,32 @@ describe('capture protection', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
     vi.useRealTimers();
+  });
+
+  it('moves only the selected content and closes its child window on teardown', async () => {
+    const doc = document.implementation.createHTMLDocument();
+    const child = {document:doc, closed:false};
+    const popup = vi.spyOn(window, 'open').mockReturnValue(child as unknown as Window);
+    const captureRegion = {create: async () => 'test', bounds: async () => true, close: vi.fn(async () => {})};
+    const setCaptureProtection = vi.fn();
+    TestBed.configureTestingModule({providers: [{provide: DESKTOP_WINDOW, useValue: {captureRegion, setCaptureProtection}}]});
+    try {
+      const fixture = TestBed.createComponent(RegionHost);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fixture.nativeElement.textContent).toBe('Public');
+      expect(doc.body.textContent).toBe('Private');
+      expect(setCaptureProtection).not.toHaveBeenCalled();
+      fixture.destroy();
+      expect(captureRegion.close).toHaveBeenCalledWith('test');
+    } finally { popup.mockRestore(); }
+  });
+
+  it('keeps region content inline on unsupported platforms', async () => {
+    TestBed.configureTestingModule({providers: [{provide: DESKTOP_WINDOW, useValue: null}]});
+    const fixture = TestBed.createComponent(RegionHost);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toBe('PublicPrivate');
   });
 
   it('reveals both sections after activation and restores capture after the last removal', async () => {

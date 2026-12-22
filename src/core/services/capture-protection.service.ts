@@ -1,6 +1,7 @@
 import {Injectable, inject} from '@angular/core';
 import {DESKTOP_WINDOW} from './desktop-window.service';
 import {reportError} from './report-error';
+import {protectRegion} from './capture-region';
 
 // Native capture exclusion takes effect on a subsequent desktop composition.
 // Give the renderer a paint between changing protection and revealing content,
@@ -15,6 +16,10 @@ export class CaptureProtectionService {
   private count = 0;
   private activation?: Promise<boolean>;
   private generation = 0;
+
+  protectElement(slot: HTMLElement) {
+    return protectRegion(slot, this.desktop?.captureRegion);
+  }
 
   /** Await ready before showing private content. Remove it before calling release. */
   acquire() {
