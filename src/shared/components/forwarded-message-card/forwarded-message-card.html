@@ -1,5 +1,5 @@
 @if (message(); as forwarded) {
-  <article class="forwarded-message-card">
+  <article class="forwarded-message-card" [channelCapture]="forwarded.source.captureProtection">
     @if (forwarded.communitySource !== undefined) {
       <community-forward-attribution [source]="forwarded.communitySource" />
     } @else {

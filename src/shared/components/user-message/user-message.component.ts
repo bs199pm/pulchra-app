@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {OnceGallery} from './once-gallery';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {CentralHostError} from '@pulchra/standard-library/central';
@@ -35,7 +36,7 @@ import {ReportTarget} from '@core/interfaces/community-reports-api';
 
 @Component({
   selector: 'user-message',
-  imports: [OnceGallery, NgTemplateOutlet, MessageActions, MessageSurface, MessageReaction, NgIcon, HlmButtonImports,
+  imports: [ChannelCapture, OnceGallery, NgTemplateOutlet, MessageActions, MessageSurface, MessageReaction, NgIcon, HlmButtonImports,
     HlmDialogImports, HlmInputImports, ForwardDestinationPickerComponent, ClickPopoverDirective, EmojiPanelComponent, EmojiDisplayComponent,
     SendMessage, DiscordMessageFormat, MediaDisplay, UserDisplay, CommunityReportFormComponent],
   providers: [provideIcons({lucideSmilePlus})],
@@ -70,6 +71,12 @@ export class UserMessage {
   readonly presentation = computed(() => {
     const source=this.message(),resolved=this.forwardView();
     return !this.forwardShielded()&&resolved?.source===source?resolved.view:source;
+  });
+  readonly protectedForward = computed(() => {
+    const origin = this.presentation().forwardSource;
+    if (!origin) return false;
+    return this.boards.boardChannels().find(row => row.channelID === origin.channelID)?.captureProtection
+      ?? origin.captureProtection;
   });
   readonly standaloneAttachments = computed(() => {
     const message = this.presentation(), managed = new Set<string>();
@@ -183,7 +190,7 @@ export class UserMessage {
       const message=resolved.message;
       if(!resolved.verified||message.operationId!==resolved.operationId||message.anonymous||message.forwardReference)throw Error('Invalid forward presentation.');
       this.forwardView.set({source,view:{...source,message:message.text,attachmentIDs:[...message.attachments],isForwarded:true,
-        forwardSource:{userID:message.authorIdentity,channelID:resolved.scopeId,messageID:message.operationId,
+        forwardSource:{captureProtection:resolved.captureProtection,userID:message.authorIdentity,channelID:resolved.scopeId,messageID:message.operationId,
           ...(resolved.acceptedAtMs==null?{}:{createdAtMs:resolved.acceptedAtMs}),
           displayName:this.boards.userByID(message.authorIdentity)?.displayName||'Unknown user'}}});
     }catch(error){

@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {UserService} from '@core/services/user.service';
 import {LinkPreviewCard} from '../link-preview/link-preview.component';
 import {reportError} from '@core/services/report-error';
@@ -23,6 +24,7 @@ import {lucideForward} from '@ng-icons/lucide';
   styleUrl: './forwarded-message-card.css',
   providers: [provideIcons({lucideForward})],
   imports: [
+    ChannelCapture,
     NgIcon,
     CommunityForwardAttribution,
     LinkPreviewCard,

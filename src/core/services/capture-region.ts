@@ -2,10 +2,11 @@ import type {DesktopWindow} from '../interfaces/desktop';
 import {reportError} from './report-error';
 
 /** Keep the layout slot in the app and move its live content into a protected child. */
-export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureRegion']) {
-  const element = slot.firstElementChild;
+export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureRegion'], fittedSurface?: HTMLElement) {
+  const element = fittedSurface ?? slot.firstElementChild;
   if (!(element instanceof HTMLElement)) throw new Error('A capture region requires a content wrapper');
   const surface = element;
+  const nextSibling = surface.nextSibling;
   const originalHeight = slot.style.height;
   const visibility = surface.style.visibility;
   let name: string | null = null;
@@ -25,7 +26,7 @@ export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureR
     disposed = true;
     cancelAnimationFrame(frame);
     styles?.disconnect();
-    if (surface.parentElement !== slot) slot.append(surface);
+    if (surface.parentElement !== slot) slot.insertBefore(surface, nextSibling?.parentNode === slot ? nextSibling : null);
     slot.style.height = originalHeight;
     surface.style.visibility = visibility;
     closeChild();
@@ -41,34 +42,13 @@ export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureR
       child = window.open('about:blank', name);
       if (!child || !await bridge.bounds(name, null) || disposed) { restore(); return false; }
       const doc = child.document;
-      // Angular can mount components (such as video controls) after the
-      // protected window opens. Their styles are added to the main document.
-      const selector = 'style,link[rel="stylesheet"]';
-      const copies = new WeakMap<Node, Element>();
-      const copyStyle = (sheet: Node) => {
-        if (!(sheet instanceof Element) || !sheet.matches(selector)) return;
-        const copy = sheet.cloneNode(true) as Element;
-        copies.set(sheet, copy);
-        doc.head.append(copy);
-      };
-      document.querySelectorAll(selector).forEach(copyStyle);
-      styles = new MutationObserver(records => {
-        for (const record of records) {
-          record.removedNodes.forEach(sheet => copies.get(sheet)?.remove());
-          record.addedNodes.forEach(copyStyle);
-        }
-      });
-      styles.observe(document.head, {childList:true});
-      const inherited = getComputedStyle(slot);
-      doc.documentElement.className = document.documentElement.className;
-      doc.documentElement.style.fontSize = getComputedStyle(document.documentElement).fontSize;
-      for (const key of Array.from(inherited)) {
-        if (key.startsWith('--')) doc.body.style.setProperty(key, inherited.getPropertyValue(key));
-      }
+      styles = inheritCaptureStyles(doc, slot);
       Object.assign(doc.documentElement.style, {background:'transparent',overflow:'hidden'});
       Object.assign(doc.body.style, {margin:'0',padding:'0',background:'transparent',overflow:'hidden',width:'max-content',height:'auto'});
-      doc.body.style.font = inherited.font;
-      doc.body.style.color = inherited.color;
+      if (fittedSurface) {
+        doc.documentElement.style.height = '100%';
+        Object.assign(doc.body.style, {width:'100%', height:'100%', borderRadius:getComputedStyle(slot).borderRadius});
+      }
       doc.addEventListener('contextmenu', event => event.preventDefault());
       doc.body.append(surface);
       surface.style.visibility = visibility;
@@ -87,11 +67,13 @@ export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureR
         if (doc.body.style.getPropertyValue('--capture-viewport') !== viewport) {
           doc.body.style.setProperty('--capture-viewport', viewport);
         }
-        const content = surface.getBoundingClientRect();
-        const height = Math.ceil(content.height) + 'px';
-        if (slot.style.height !== height) slot.style.height = height;
+        // The standard gallery already reserves its own aspect ratio. Follow
+        // its animated panel bounds without feeding the child size back into layout.
         const rect = slot.getBoundingClientRect();
-        const x = Math.round(rect.left + (width - content.width) / 2);
+        const content = fittedSurface ? rect : surface.getBoundingClientRect();
+        const height = Math.ceil(content.height) + 'px';
+        if (!fittedSurface && slot.style.height !== height) slot.style.height = height;
+        const x = Math.round(rect.left + (fittedSurface ? 0 : (width - content.width) / 2));
         const y = Math.round(rect.top);
         const w = Math.ceil(content.width), h = Math.ceil(content.height);
         const visible = w && h && width && slot.checkVisibility({visibilityProperty:true,opacityProperty:true})
@@ -114,4 +96,34 @@ export function protectRegion(slot: HTMLElement, bridge: DesktopWindow['captureR
     }
   }
   return {ready: open(), release: restore};
+}
+
+export function inheritCaptureStyles(doc: Document, slot: HTMLElement) {
+  // Angular can mount components (such as video controls) after the
+  // protected window opens. Their styles are added to the main document.
+  const selector = 'style,link[rel="stylesheet"]';
+  const copies = new WeakMap<Node, Element>();
+  const copyStyle = (sheet: Node) => {
+    if (!(sheet instanceof Element) || !sheet.matches(selector)) return;
+    const copy = sheet.cloneNode(true) as Element;
+    copies.set(sheet, copy);
+    doc.head.append(copy);
+  };
+  document.querySelectorAll(selector).forEach(copyStyle);
+  const styles = new MutationObserver(records => {
+    for (const record of records) {
+      record.removedNodes.forEach(sheet => copies.get(sheet)?.remove());
+      record.addedNodes.forEach(copyStyle);
+    }
+  });
+  styles.observe(document.head, {childList:true});
+  const inherited = getComputedStyle(slot);
+  doc.documentElement.className = document.documentElement.className;
+  doc.documentElement.style.fontSize = getComputedStyle(document.documentElement).fontSize;
+  for (const key of Array.from(inherited)) {
+    if (key.startsWith('--')) doc.body.style.setProperty(key, inherited.getPropertyValue(key));
+  }
+  doc.body.style.font = inherited.font;
+  doc.body.style.color = inherited.color;
+  return styles;
 }

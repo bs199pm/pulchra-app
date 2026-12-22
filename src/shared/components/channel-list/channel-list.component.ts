@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {DatePipe} from '@angular/common';
 import {CdkContextMenuTrigger} from '@angular/cdk/menu';
@@ -22,12 +23,12 @@ import {CallRuntimeService} from '@core/services/call-runtime.service';
 import {MAX_CALL_PARTICIPANTS_V1, type CallActiveState} from '@core/interfaces/calls-v1';
 import {UserDisplay} from '@shared/components/user-display/user-display.component';
 
-type UnreadTarget = {count: number; button: HTMLButtonElement; distance: number};
+type UnreadTarget = {protected?: boolean; count: number; button: HTMLButtonElement; distance: number};
 type OffscreenUnread = {above?: UnreadTarget; below?: UnreadTarget};
 
 @Component({
   selector: 'channel-list',
-  imports: [DatePipe, CdkContextMenuTrigger, HlmDropdownMenuImports, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmEmptyImports, HlmSidebarImports, HlmTooltipImports, ChannelName, UserDisplay],
+  imports: [ChannelCapture, DatePipe, CdkContextMenuTrigger, HlmDropdownMenuImports, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmEmptyImports, HlmSidebarImports, HlmTooltipImports, ChannelName, UserDisplay],
   providers: [provideIcons({lucidePhone, lucideTriangleAlert, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare})],
   templateUrl: './channel-list.component.html',
   styleUrl: './channel-list.component.scss',
@@ -37,7 +38,8 @@ export class ChannelList {
   readonly boards = inject(MessageBoardService);
   readonly scrollWindow = input<HTMLElement | null>(null);
   readonly offscreen = signal<OffscreenUnread>({}, {
-    equal: (a, b) => a.above?.button === b.above?.button && a.above?.count === b.above?.count
+    equal: (a, b) => a.above?.protected === b.above?.protected && a.below?.protected === b.below?.protected
+      && a.above?.button === b.above?.button && a.above?.count === b.above?.count
       && a.below?.button === b.below?.button && a.below?.count === b.below?.count,
   });
   private readonly channelNames = viewChildren(ChannelName);
@@ -202,7 +204,7 @@ export class ChannelList {
         const count = name.unreadCount();
         const button = buttons[index].nativeElement;
         if (!count || expanded.get(button.dataset['section']!) === false) return [];
-        return [{id: name.channelID(), count, button}];
+        return [{id: name.channelID(), count, button, protectedRow: name.channel()?.captureProtection}];
       }) : [];
       if (!viewport || !rows.length) {
         this.offscreen.set({});
@@ -214,7 +216,7 @@ export class ChannelList {
         frame = 0;
         const bounds = viewport.getBoundingClientRect();
         const targets = new Map<string, UnreadTarget>();
-        for (const {id, count, button} of rows) {
+        for (const {id, count, button, protectedRow} of rows) {
           const rect = button.getBoundingClientRect();
           if (!rect.height || !rect.width) continue;
           const distance = rect.bottom <= bounds.top ? rect.top - bounds.top
@@ -223,7 +225,7 @@ export class ChannelList {
           // the visible copy, then the closest one in either direction.
           const previous = targets.get(id);
           if (!previous || Math.abs(distance) < Math.abs(previous.distance)) {
-            targets.set(id, {button, count, distance});
+            targets.set(id, {button, count, distance, protected: protectedRow});
           }
         }
         const next: OffscreenUnread = {};
@@ -232,7 +234,7 @@ export class ChannelList {
           const side = target.distance < 0 ? 'above' : 'below';
           const old = next[side];
           const nearest = old && Math.abs(old.distance) < Math.abs(target.distance) ? old : target;
-          next[side] = {...nearest, count: (old?.count ?? 0) + target.count};
+          next[side] = {...nearest, protected: old?.protected || target.protected, count: (old?.count ?? 0) + target.count};
         }
         this.offscreen.set(next);
       };

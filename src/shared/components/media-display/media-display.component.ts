@@ -1,6 +1,7 @@
 import {releaseMediaUrl} from '@core/services/video-url';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {mediaUrl} from '@core/runtime/client.mjs';
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {mediaTransitionOrigin} from './media-transition-origin';
 import {reportError} from '@core/services/report-error';
 import {ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, signal} from '@angular/core';
@@ -150,6 +151,7 @@ export class MediaDisplay {
   private readonly appNotifications = inject(AppNotificationService);
   private readonly boards = inject(MessageBoardService);
   private readonly overlays = inject(OverlayService);
+  private readonly capture = inject(ChannelCapture, {optional:true});
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly destroyRef = inject(DestroyRef);
   readonly mediaID = input<string | null>(null);
@@ -353,7 +355,9 @@ export class MediaDisplay {
         spoilered: this.gallerySpoilerIDs().includes(id),
         load: () => loadItem(id, false), loadPreview: () => loadItem(id, true),
       });
-      const data: FullSizeMediaData = {items, initialIndex: items.findIndex(item => item.mediaID === mediaID),
+      const data: FullSizeMediaData = {
+        ...(this.capture?.protectedContent() ? {captureProtection:true} : {}),
+        items, initialIndex: items.findIndex(item => item.mediaID === mediaID),
         spoilerVisibilityChanged: (id, revealed) => {
           if (active && id === mediaID) {
             if (revealed) this.revealSpoiler();

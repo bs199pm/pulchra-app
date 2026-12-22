@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('pulchraDesktop',{
   window:{
     captureRegion:{
       create:()=>ipcRenderer.invoke('desktop:region-create'),
+      createLayer:()=>ipcRenderer.invoke('desktop:region-create',true),
       bounds:(name,rect)=>ipcRenderer.invoke('desktop:region-bounds',name,rect),
       close:name=>ipcRenderer.invoke('desktop:region-close',name),
     },

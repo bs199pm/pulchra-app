@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {notificationArtwork} from '@core/runtime/client.mjs';
 import {NgStyle} from '@angular/common';
 import {CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition} from '@angular/cdk/overlay';
@@ -9,6 +10,7 @@ import {MarkdownRendererComponent, type MarkdownPreviewContext} from '../markdow
 import {NOTIFICATION_MUTE_DURATIONS} from '@core/services/channel-notification-preferences.service';
 
 export interface MessageNotificationToastData {
+  captureProtection?: boolean;
   displayName: string;
   channelName: string;
   communityName?: string;
@@ -28,9 +30,9 @@ export interface MessageNotificationToastData {
 
 @Component({
   selector: 'app-message-notification-toast',
-  imports: [NgStyle, MarkdownRendererComponent, CdkConnectedOverlay, CdkOverlayOrigin, CdkTrapFocus],
+  imports: [ChannelCapture, NgStyle, MarkdownRendererComponent, CdkConnectedOverlay, CdkOverlayOrigin, CdkTrapFocus],
   template: `
-    <article class="message-notification" [attr.aria-label]="headerName() + ' notification'">
+    <article [channelCapture]="data().captureProtection" class="message-notification" [attr.aria-label]="headerName() + ' notification'">
       <header class="notification-brand">
         @if (!data().communityName && artwork(); as channelImage) {
           <img class="channel-artwork" [src]="channelImage" alt="" width="20" height="20" (error)="imageFailed.set(true)" />

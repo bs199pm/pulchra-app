@@ -80,6 +80,21 @@ describe('ChannelSettingsTab', () => {
     expect(fixture.componentInstance.draft().name).toBe('Newer name');
   });
 
+  it('defaults capture protection off and saves it with the current channel revision', async () => {
+    boards.boardChannels.set([{...channel, revision:'2', settingsAvailable:true, captureProtection:false}]);
+    const fixture = TestBed.createComponent(ChannelSettingsTab);
+    fixture.componentRef.setInput('channelID', channel.channelID);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(fixture.componentInstance.draft().captureProtection).toBe(false);
+    root.querySelector<HTMLLabelElement>('label[for="channel-settings-capture"]')!.click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.draft().captureProtection).toBe(true);
+    await fixture.componentInstance.save();
+    expect(boards.updateChannel).toHaveBeenCalledWith(channel.channelID, channel.name, channel.description, true,
+      expect.objectContaining({captureProtection:true, expectedRevision:'2'}));
+  });
+
   it('saves and discards slowmode through the channel settings footer', async () => {
     boards.boardChannels.set([{...channel, revision: '2', settingsAvailable: true, slowmodeSeconds: 0}]);
     const fixture = TestBed.createComponent(ChannelSettingsTab);

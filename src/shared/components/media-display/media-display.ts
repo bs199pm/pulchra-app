@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {mediaTransitionOrigin} from './media-transition-origin';
 import {reportError} from '@core/services/report-error';
 import {
@@ -66,6 +67,7 @@ export function isIOSBrowser(
   providers: [provideIcons({lucidePause, lucidePlay})],
 })
 export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
+  private readonly capture = inject(ChannelCapture, {optional:true});
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly mediaService = inject(MediaService);
   private readonly overlayService = inject(OverlayService);
@@ -388,6 +390,7 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
 
     const details = this.fullSizeDetails();
     const data: FullSizeMediaData = {
+      ...(this.capture?.protectedContent() ? {captureProtection:true} : {}),
       items,
       initialIndex,
       ...(details ? { details } : {})

@@ -1,5 +1,5 @@
 <article
-  messageSurface
+  messageSurface [channelCapture]="protectedForward()"
   (click)="openPinnedMessage($event)"
   [grouped]="sameUserAbove() && !message().parentMessageID && !message().commandInvocation"
   [class.same-user-below]="sameUserBelow()"
@@ -145,7 +145,7 @@
         <h2 hlmDialogTitle>Forward message</h2>
         <p hlmDialogDescription>Choose a channel or direct message for this copy.</p>
       </hlm-dialog-header>
-      <div class="forward-message-preview">
+      <div class="forward-message-preview" [channelCapture]="protectedForward()" captureScope="portal">
         <discord-message-format class="compact-message-preview" [message]="presentation()" inert>
           @if (standaloneAttachments().length) {
             <ng-container [ngTemplateOutlet]="attachmentPreview" [ngTemplateOutletContext]="{mediaIDs: standaloneAttachments(), forwarding: true}" />
@@ -171,7 +171,7 @@
     <hlm-dialog state="open" autoFocus="#report-offence" [disableClose]="reportPending()" (stateChanged)="reportOpen.set($event === 'open')">
       <hlm-dialog-content *hlmDialogPortal class="report-dialog" [showCloseButton]="!reportPending()">
         <hlm-dialog-header><h2 hlmDialogTitle>Report message</h2><p hlmDialogDescription class="sr-only">Choose an offence and add any information or images that may help moderators review this message.</p></hlm-dialog-header>
-        <div class="report-message-preview" role="region" aria-label="Message being reported" tabindex="0">
+        <div class="report-message-preview" [channelCapture]="protectedForward()" captureScope="portal" role="region" aria-label="Message being reported" tabindex="0">
           <discord-message-format [message]="presentation()">
             @if (standaloneAttachments().length) {
               <ng-container [ngTemplateOutlet]="attachmentPreview" [ngTemplateOutletContext]="{mediaIDs: standaloneAttachments(), forwarding: false}" />

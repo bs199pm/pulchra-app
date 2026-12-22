@@ -209,7 +209,7 @@ export class ApiService {
         if(source&&!resolved.historyPending){
           if(!resolved.verified||source.operationId!==resolved.operationId||source.anonymous||source.forwardReference||source.acceptedAtMs==null)throw new ApiError('Invalid forward source.',502,'invalid_response','',null);
           forwardedMessage={originalUserID:source.authorIdentity,originalIsOwnMessage:source.authorIdentity===own,originalTimestamp:Math.floor(source.acceptedAtMs/1000),message:source.text,attachmentIDs:source.attachments,linkPreview:readLinkPreview(source.linkPreview,source.text,source.attachments),
-            source:{restricted:false,privateSource:true,channelID:resolved.scopeId,messageID:resolved.operationId}};
+            source:{restricted:false,privateSource:true,captureProtection:resolved.captureProtection,channelID:resolved.scopeId,messageID:resolved.operationId}};
         }
       }catch(error){if(!(error&&typeof error==='object'&&'status' in error&&[403,404,410].includes(Number(error.status))))throw error;}
       if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();

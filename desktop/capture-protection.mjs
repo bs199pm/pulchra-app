@@ -25,10 +25,10 @@ export function installCaptureProtection(window, invoke) {
     return window.isContentProtected();
   });
   // Only a one-use name issued to the trusted main frame can open a blank child.
-  invoke('desktop:region-create', () => {
+  invoke('desktop:region-create', (passThrough = false) => {
     if (!supported || regions.size >= 16) return null;
     const name = randomUUID();
-    regions.set(name, {});
+    regions.set(name, {passThrough: passThrough === true});
     return name;
   });
   window.webContents.on('did-create-window', (child, {frameName}) => {
@@ -40,6 +40,7 @@ export function installCaptureProtection(window, invoke) {
     child.webContents.on('render-process-gone', () => child.destroy());
     child.once('closed', () => regions.delete(frameName));
     child.setContentProtection(true);
+    if (region.passThrough) child.setIgnoreMouseEvents(true, {forward:true});
   });
   function place({child, rect}) {
     if (!child || child.isDestroyed()) return;

@@ -1,3 +1,4 @@
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {imageInputType} from '@core/utils/image-input';
 import {DatePipe} from '@angular/common';
 import {CommunityListPresence} from '@core/services/community-list-presence.service';
@@ -63,7 +64,7 @@ const VIEW_QUERY_PARAM = 'view';
 
 @Component({
   selector: 'app-message-boards',
-  imports: [DatePipe, SkeletonLayout, CommunityStandingComponent, CommunityRulesGateComponent,
+  imports: [ChannelCapture, DatePipe, SkeletonLayout, CommunityStandingComponent, CommunityRulesGateComponent,
     ReactiveFormsModule,
     RouterLink,
     CdkDrag,

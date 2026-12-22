@@ -119,6 +119,21 @@
         </fieldset>
       }
       <fieldset hlmFieldSet class="settings-field toggle-setting">
+        <legend hlmFieldLegend class="sr-only">Screen capture</legend>
+        <div hlmField orientation="horizontal">
+          <hlm-switch inputId="channel-settings-capture" [checked]="draft().captureProtection"
+            (checkedChange)="change({captureProtection: $event})"
+            [disabled]="busy() || channel()?.captureProtection === undefined" />
+          <label hlmFieldLabel for="channel-settings-capture" class="flex flex-col items-start gap-1">
+            <span>Capture protection</span>
+            <span class="text-sm text-muted-foreground">
+              Hide this channel, its forwards and in-app notifications from supported screenshots and recordings.
+              Some devices and capture tools can still record them.
+            </span>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset hlmFieldSet class="settings-field toggle-setting">
         <legend hlmFieldLegend class="sr-only">Sensitive content</legend>
         <div hlmField orientation="horizontal">
           <hlm-switch

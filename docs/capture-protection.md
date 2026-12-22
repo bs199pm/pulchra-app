@@ -52,6 +52,28 @@ try {
 
 Release is idempotent. Releasing while activation is pending cancels that request. Use the directive for ordinary Angular views so destruction automatically releases protection.
 
+## Channel settings
+
+Channel managers can enable **Capture protection** in channel settings. The
+setting defaults to off. It travels with the encrypted channel metadata and
+requires a host that supports the field. Older hosts leave the switch disabled.
+
+The active channel panel, protected sidebar rows, unread indicators,
+in-app message toasts and forwarded messages share one click-through
+protected child. The original panel handles input and scrolling. The app
+header and unrelated sidebar entries remain visible in supported captures.
+Channel protection never requests whole-window exclusion. If the native
+layer is unavailable, content remains visible without capture protection.
+
+Opening a protected forward's attachment gives the full-size gallery its
+own interactive protected child. The gallery slot in the main window sets
+the size and position. Closing the gallery releases that child.
+
+The host reports the original channel's policy when resolving an authorized
+forward. The notification client refreshes the policy after message sync.
+Native desktop notifications are unchanged. This setting does not restrict
+copying, downloading or access to messages.
+
 ## Limits
 
 This is best effort. A successful request means Electron reported the native setting enabled. Windows applies capture exclusion during desktop composition. Modern macOS capture tools using ScreenCaptureKit can still record protected windows. Web browsers, Linux and older desktop builds without the bridge report protection unavailable. Separate native windows and external cameras are outside this window's protection.

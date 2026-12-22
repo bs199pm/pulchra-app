@@ -1,3 +1,4 @@
+import {CaptureProtectionService} from '@core/services/capture-protection.service';
 import {VideoControls} from './video-controls';
 import {reportError} from '@core/services/report-error';
 import {
@@ -71,6 +72,7 @@ export interface FullSizeMediaItem {
 }
 
 export interface FullSizeMediaData {
+  captureProtection?: boolean;
   items: readonly FullSizeMediaItem[];
   initialIndex: number;
   details?: FullSizeMediaDetails;
@@ -186,6 +188,15 @@ export class FullSizeMediaViewerComponent implements AfterViewInit {
   });
 
   constructor() {
+    if (this.data.captureProtection) {
+      const protection = inject(CaptureProtectionService);
+      afterNextRender({write: () => {
+        const slot = this.elementRef.nativeElement;
+        const surface = slot.querySelector<HTMLElement>('.full-size-viewer')!;
+        const region = protection.protectElement(slot, surface);
+        this.destroyRef.onDestroy(region.release);
+      }});
+    }
     // Embla positions the initial slide in its afterNextRender write phase.
     // Measure only afterwards, otherwise later slides still have their offscreen positions.
     afterNextRender({read: () => this.animateFromThumbnail()});

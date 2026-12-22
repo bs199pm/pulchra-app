@@ -37,6 +37,7 @@ interface SettingsDraft {
   revision: string;
   name: string;
   description: string;
+  captureProtection: boolean;
   nsfw: boolean;
   nsfwMessage: string;
   mentionColor: string | null;
@@ -51,6 +52,7 @@ interface SettingsDraft {
 function draftFor(channel: BoardChannel | null): SettingsDraft {
   return {channelID: channel?.channelID ?? '', revision: channel?.revision ?? '',
     name: channel?.name ?? '', description: channel?.description ?? '', nsfw: channel?.nsfw === true,
+    captureProtection: channel?.captureProtection === true,
     nsfwMessage: channel?.nsfwMessage ?? '',
     mentionColor: channelMentionColor(channel?.mentionColor) ?? null,
     icon: channel?.mediaID ?? null, iconStill: channel?.stillMediaID ?? null, callingEnabled: channel?.callingEnabled ?? true, slowmodeSeconds: channel?.slowmodeSeconds ?? 0, dirty: false,
@@ -234,7 +236,7 @@ export class ChannelSettingsTab {
         const saved = settingsAvailable || this.presentationAvailable()
           ? await this.boards.updateChannel(...args, {icon: draft.icon,
               iconStill: draft.icon ? draft.iconStill : null,
-              callingEnabled: draft.callingEnabled, ...(this.channel()?.slowmodeSeconds !== undefined ? {slowmodeSeconds: draft.slowmodeSeconds} : {}), expectedRevision: draft.revision, nsfwMessage: draft.nsfwMessage.trim(), mentionColor: draft.mentionColor})
+              callingEnabled: draft.callingEnabled, ...(this.channel()?.captureProtection !== undefined ? {captureProtection: draft.captureProtection} : {}), ...(this.channel()?.slowmodeSeconds !== undefined ? {slowmodeSeconds: draft.slowmodeSeconds} : {}), expectedRevision: draft.revision, nsfwMessage: draft.nsfwMessage.trim(), mentionColor: draft.mentionColor})
           : await this.boards.updateChannel(...args, undefined, draft.revision);
         if (this.destroyRef.destroyed || this.channelID() !== draft.channelID) return;
         if (!saved) {

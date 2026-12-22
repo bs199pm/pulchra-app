@@ -74,6 +74,7 @@ export interface LocalMessageAttachmentPreview {
 }
 
 export interface ForwardedMessageSource {
+  captureProtection?: boolean;
   restricted: boolean;
   channelID?: UUIDv4;
   messageID?: UUIDv7;
@@ -2190,6 +2191,7 @@ export class MessageService implements OnDestroy {
       restricted: false,
       channelID: toUUIDv4(source['channelID'] as string),
       messageID: toUUIDv7(source['messageID'] as string),
+      ...(source['captureProtection'] === true ? {captureProtection: true} : {}),
       ...(source['privateSource'] === true ? { privateSource: true as const } : {}),
       ...(source['profileUserID'] !== undefined ? { profileUserID: toUUID(source['profileUserID'] as string) } : {}),
       ...(channelName !== undefined ? { channelName } : {})

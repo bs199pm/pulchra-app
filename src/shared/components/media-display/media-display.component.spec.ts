@@ -1,4 +1,6 @@
 import {Subject} from 'rxjs';
+import {ChannelCapture} from '@core/directives/channel-capture.directive';
+import {CaptureProtectionService} from '@core/services/capture-protection.service';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
@@ -190,6 +192,25 @@ describe('message attachment viewer', () => {
     fixture.destroy();
   });
 
+  it('protects the expanded forwarded gallery without acquiring window protection', async () => {
+    const release = vi.fn(), acquire = vi.fn();
+    const protectElement = vi.fn(() => ({ready:Promise.resolve(true), release}));
+    TestBed.configureTestingModule({providers: [
+      {provide:ChannelCapture, useValue:{protectedContent:signal(true)}},
+      {provide:CaptureProtectionService, useValue:{protectElement, acquire}},
+    ]});
+    const {host, root, overlays} = await setup();
+    root.querySelector<HTMLButtonElement>('.media-open-button')!.click();
+    await vi.waitFor(() => expect(overlays.entries()).toHaveLength(1));
+    await host.whenStable();
+    expect(protectElement).toHaveBeenCalledWith(viewerRoot().querySelector('full-size-media-viewer'),
+      viewerRoot().querySelector('.full-size-viewer'));
+    expect(acquire).not.toHaveBeenCalled();
+    viewerRoot().querySelector<HTMLButtonElement>('.close-button')!.click();
+    await host.whenStable();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the migrated viewer without refetching, keeps spoilers concealed, closes with Escape and releases URLs', async () => {
     const {host, fixture, root, overlays} = await setup();
     const trigger = root.querySelector<HTMLButtonElement>('.media-open-button')!;
@@ -280,7 +301,7 @@ describe('message attachment viewer', () => {
       image.style.objectFit = 'cover';
       let sourceTop = 120;
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
-        const box = this.classList.contains('overlay-panel')
+        const box = this.matches('.overlay-panel, .media-viewport')
           ? {left: 300, top: 50, width: 480, height: 800}
           : {left: 20, top: sourceTop, width: 200, height: 160};
         return {...box, x: box.left, y: box.top, right: box.left + box.width,
@@ -323,6 +344,11 @@ describe('message attachment viewer', () => {
     const {host, fixture, root, overlays} = await setup('video');
     expect(root.querySelector('video')).toBeNull();
     expect(root.querySelector('img')?.src).toMatch(/^data:image\/webp/);
+    // The full-size load resolves a playable source separately from the poster.
+    loadMedia.mockResolvedValueOnce({
+      bytes: new Uint8Array([1, 2, 3]),
+      presentation: {media_type:'video/webm', display_name:'video.webm'},
+    });
     expect(loadMedia).toHaveBeenCalledTimes(1);
     root.querySelector<HTMLButtonElement>('.media-open-button')!.click();
     await vi.waitFor(() => expect(overlays.entries()).toHaveLength(1));
@@ -500,7 +526,7 @@ describe('MediaDisplay connection recovery', () => {
     expect(root.querySelector('img, video, audio, a')).toBeNull();
     root.querySelector<HTMLButtonElement>('button[aria-label="Reveal spoiler attachment"]')!.click();
     await fixture.whenStable();
-    expect(loadMedia).toHaveBeenCalledWith('channel_test', 'first', false, undefined, true, expect.any(Function));
+    expect(loadMedia).toHaveBeenCalledWith('channel_test', 'first', false, undefined, true, expect.any(Function), undefined);
     fixture.componentRef.setInput('mediaID', 'second');
     await fixture.whenStable();
     expect(root.querySelector('button[aria-label="Reveal spoiler attachment"]')).not.toBeNull();

@@ -22,6 +22,7 @@ export interface DesktopUpdateState {
 export interface DesktopWindow {
   captureRegion?: {
     create():Promise<string | null>;
+    createLayer?():Promise<string | null>;
     bounds(name:string, rect:Pick<DOMRect, 'x' | 'y' | 'width' | 'height'> | null):Promise<boolean>;
     close(name:string):Promise<void>;
   };

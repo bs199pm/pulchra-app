@@ -158,7 +158,7 @@
       </div>
       @if (channelList.offscreen().above; as above) {
         <button hlmBtn type="button" variant="destructive-solid" size="sm"
-          class="home-board-unread-indicator home-board-unread-indicator--top"
+          [channelCapture]="above.protected" class="home-board-unread-indicator home-board-unread-indicator--top"
           animate.enter="unread-enter" animate.leave="unread-leave"
           [attr.aria-label]="'Scroll to ' + above.count + ' unread ' + (above.count === 1 ? 'message' : 'messages') + ' above'"
           (click)="channelList.scrollToUnread(above)">
@@ -167,7 +167,7 @@
       }
       @if (channelList.offscreen().below; as below) {
         <button hlmBtn type="button" variant="destructive-solid" size="sm"
-          class="home-board-unread-indicator home-board-unread-indicator--bottom"
+          [channelCapture]="below.protected" class="home-board-unread-indicator home-board-unread-indicator--bottom"
           animate.enter="unread-enter" animate.leave="unread-leave"
           [attr.aria-label]="'Scroll to ' + below.count + ' unread ' + (below.count === 1 ? 'message' : 'messages') + ' below'"
           (click)="channelList.scrollToUnread(below)">
@@ -191,7 +191,7 @@
       @if (boards.selectedChannel(); as selectedChannel) {
         <!-- Reset viewport geometry per community while retaining the routed page. -->
         @for (communityID of [boards.prototype.activeCommunity()?.community_id]; track communityID) {
-        <channel-display
+        <channel-display [channelCapture]="selectedChannel.captureProtection" captureScope="panel"
           [channelID]="selectedChannel.channelID"
           [channelTab]="channelTab()"
           [selectedMessageID]="selectedMessageID()"
@@ -455,7 +455,7 @@
           @for (channel of orderedGroupChannels(); track channel.channelID) {
             <li cdkDrag class="organization-row">
               <ng-icon name="lucideGripVertical" aria-hidden="true" />
-              <channel-name [channelID]="channel.channelID" [compact]="true" [showDescription]="false" />
+              <channel-name [channelCapture]="channel.captureProtection" [channelID]="channel.channelID" [compact]="true" [showDescription]="false" />
             </li>
           } @empty {
             <li class="organization-empty">No message boards in this group.</li>

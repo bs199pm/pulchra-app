@@ -273,6 +273,19 @@ export async function updateNotificationPresence(view) {
   notificationWatch=signal;
   void observeNotifications(centralHost(),signal);
 }
+// The notification catalog outlives individual channel edits. Read the current
+// policy after syncing new messages and before acknowledging the batch.
+async function notificationProtection(host,scope,options){
+  if(scope.direct || scope.id===scope.community || !scope.community)return false;
+  let after=0;
+  for(;;){
+    const page=await host.channel.list({parentScopeId:scope.community,after},options);
+    const row=page.channels.find(item=>item.scopeId===scope.id);
+    if(row)return row.keyStatus!=='available' || row.captureProtection===true;
+    if(!page.hasMore || page.next<=after)return true;
+    after=page.next;
+  }
+}
 async function deliverScopeNotifications(host,scope,view,options){
   const scopeId=scope.id;
   const result=await host.message.sync(scopeId,options);
@@ -301,6 +314,8 @@ async function deliverScopeNotifications(host,scope,view,options){
       messages.push({item,profile,anonymous:message.anonymous,preview,acceptedAtMs:message.acceptedAtMs});
     }
   }
+  const protect=messages.length && (view.focused || !window.pulchraDesktop?.notifications)
+    && await notificationProtection(host,scope,options);
   const session=await host.account.session(options);
   if(session.phase!=='authenticated'||session.generation!==view.generation)return;
   if(!view.isCurrent() || view!==notificationView)return view!==notificationView;
@@ -313,7 +328,7 @@ async function deliverScopeNotifications(host,scope,view,options){
     targets.set(id,{direct:scope.direct,channelID:scopeId,messageID:item.id,community:scope.community,icon:scope.icon,avatar:profile?.appearance?.profilePicture?.imageMediaID});
     if(targets.size>128)targets.delete(targets.keys().next().value);
     if(!view.focused && window.pulchraDesktop?.notifications)window.pulchraDesktop.notifications.show({id,data});
-    else publish({event:'notification',notification:{id,data,generation:view.generation}});
+    else publish({event:'notification',notification:{id,data:protect?{...data,captureProtection:true}:data,generation:view.generation}});
   }
   return more;
 }

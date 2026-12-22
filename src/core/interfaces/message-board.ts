@@ -11,6 +11,7 @@ export interface BoardChannel {
   description: string | null;
   nsfw: boolean | null;
   nsfwMessage?: string;
+  captureProtection?: boolean;
   mentionColor?: string | null;
   channelGroupID?: string | null;
   position?: number;
@@ -80,6 +81,7 @@ export interface BoardMessage {
 
 /** Attribution recorded by the forwarder, not an independent author proof. */
 export interface BoardForwardSource {
+  captureProtection?: boolean;
   userID: string;
   channelID: string;
   messageID: string;

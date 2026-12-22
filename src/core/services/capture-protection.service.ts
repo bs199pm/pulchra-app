@@ -17,8 +17,8 @@ export class CaptureProtectionService {
   private activation?: Promise<boolean>;
   private generation = 0;
 
-  protectElement(slot: HTMLElement) {
-    return protectRegion(slot, this.desktop?.captureRegion);
+  protectElement(slot: HTMLElement, fittedSurface?: HTMLElement) {
+    return protectRegion(slot, this.desktop?.captureRegion, fittedSurface);
   }
 
   /** Await ready before showing private content. Remove it before calling release. */

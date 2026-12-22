@@ -47,7 +47,7 @@
     <div hlmCollapsibleContent class="channel-category-content">
       <ul hlmSidebarMenu [attr.aria-label]="section.key === 'pinned' ? section.label : section.label + ' channels'">
         @for (channel of section.channels; track channel.channelID) {
-          <li hlmSidebarMenuItem animate.enter="channel-row-enter">
+          <li hlmSidebarMenuItem [channelCapture]="channel.captureProtection" animate.enter="channel-row-enter">
             <div class="channel-row">
             <button
               hlmSidebarMenuButton

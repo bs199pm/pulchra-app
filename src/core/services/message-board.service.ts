@@ -1332,7 +1332,7 @@ export class MessageBoardService {
         for (const row of result.channels) {
           if (row.keyStatus !== 'available' || !('name' in row)) {pendingChannels.add(row.scopeId); continue;}
           // The authorized catalog carries the effective permissions for this channel.
-          channels.push({channelID:row.scopeId,channelGroupID:row.groupId,position:row.position,kind:'board',name:row.name,description:row.description,nsfw:row.nsfw,nsfwMessage:row.nsfwMessage,mentionColor:row.mentionColor,slowmodeSeconds:row.slowmodeSeconds,callingEnabled:row.callingEnabled,revision:row.revision,
+          channels.push({channelID:row.scopeId,channelGroupID:row.groupId,position:row.position,kind:'board',name:row.name,description:row.description,nsfw:row.nsfw,captureProtection:row.captureProtection,nsfwMessage:row.nsfwMessage,mentionColor:row.mentionColor,slowmodeSeconds:row.slowmodeSeconds,callingEnabled:row.callingEnabled,revision:row.revision,
             permissions:row.permissions,settingsAvailable:true,mediaID:row.iconFileId as AttachmentId ?? undefined,stillMediaID:row.iconStillFileId as AttachmentId ?? undefined});
         }
         if (!result.hasMore) break;
@@ -2080,12 +2080,12 @@ export class MessageBoardService {
   }
 
   async updateChannel(channelID: string, name: string, description: string, nsfw: boolean,
-    settings?: {icon: string | null; iconStill?: string | null; callingEnabled: boolean; slowmodeSeconds?: number; expectedRevision: string; nsfwMessage?: string; mentionColor?: string | null}, expectedRevision?: string): Promise<boolean> {
+    settings?: {icon: string | null; iconStill?: string | null; callingEnabled: boolean; slowmodeSeconds?: number; expectedRevision: string; nsfwMessage?: string; captureProtection?: boolean; mentionColor?: string | null}, expectedRevision?: string): Promise<boolean> {
     const row=this.centralChannels().find(candidate=>candidate.channelID===channelID);
     if(!row||!this.canManageChannel(channelID)||!name.trim())return false;
     const revision=Number(settings?.expectedRevision??expectedRevision??row.revision);
     if(!Number.isSafeInteger(revision)||revision<1)return false;
-    const session=`${accountTransition}:${this.boardSession()}`,details={name:name.trim(),description:description.trim(),nsfw,nsfwMessage:settings?.nsfwMessage??row.nsfwMessage??'',mentionColor:settings?.mentionColor===undefined?row.mentionColor??null:settings.mentionColor,iconFileId:settings?settings.icon:row.mediaID??null,iconStillFileId:settings?(settings.icon?settings.iconStill??null:null):row.stillMediaID??null,slowmodeSeconds:settings?.slowmodeSeconds??row.slowmodeSeconds??0,callingEnabled:settings?.callingEnabled??row.callingEnabled??true};
+    const session=`${accountTransition}:${this.boardSession()}`,details={name:name.trim(),description:description.trim(),nsfw,...(row.captureProtection !== undefined ? {captureProtection:settings?.captureProtection ?? row.captureProtection} : {}),nsfwMessage:settings?.nsfwMessage??row.nsfwMessage??'',mentionColor:settings?.mentionColor===undefined?row.mentionColor??null:settings.mentionColor,iconFileId:settings?settings.icon:row.mediaID??null,iconStillFileId:settings?(settings.icon?settings.iconStill??null:null):row.stillMediaID??null,slowmodeSeconds:settings?.slowmodeSeconds??row.slowmodeSeconds??0,callingEnabled:settings?.callingEnabled??row.callingEnabled??true};
     const fingerprint=JSON.stringify({revision,details});
     for(const [key,pending] of this.pendingChannelEdits)if(pending.session!==session)this.pendingChannelEdits.delete(key);
     let pending=this.pendingChannelEdits.get(channelID);

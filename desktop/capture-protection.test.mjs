@@ -13,6 +13,7 @@ function fakeWindow() {
     isVisible() { return this.visible; },
     showInactive() { this.visible = true; },
     hide() { this.visible = false; },
+    setIgnoreMouseEvents(value) { this.clickThrough = value; },
     setContentProtection(value) { this.protected = value; },
     isContentProtected() { return this.protected; },
     getContentBounds() { return this.bounds; },
@@ -50,4 +51,23 @@ test('a protected child follows the owner without excluding it from capture', ()
   owner.webContents.emit('did-navigate');
   assert.equal(child.destroyed, true);
   assert.equal(bounds(frameName, null), false);
+});
+
+test('the shared channel layer passes input through to the original controls', () => {
+  const owner = fakeWindow(), handlers = new Map();
+  const open = installCaptureProtection(owner, (name, handler) => handlers.set(name, handler));
+  for (const passThrough of [true, false]) {
+    const frameName = handlers.get('desktop:region-create')(passThrough);
+    if (!['win32', 'darwin'].includes(process.platform)) {
+      assert.equal(frameName, null);
+      continue;
+    }
+    const child = fakeWindow();
+    open(frameName);
+    owner.webContents.emit('did-create-window', child, {frameName});
+    assert.equal(child.protected, true);
+    assert.equal(!!child.clickThrough, passThrough);
+    handlers.get('desktop:region-close')(frameName);
+    assert.equal(child.destroyed, true);
+  }
 });
