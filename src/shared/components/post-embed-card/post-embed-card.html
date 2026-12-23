@@ -43,6 +43,7 @@
             [attr.aria-label]="(isVideo ? 'Video ' : 'Media ') + (index + 1) + ' of ' + sharedPost.media.length"
           >
             <media-display
+              class="post-preview"
               [mediaID]="media.mediaID"
               [postPoster]="sharedPost.posters?.[index]"
               [showProcessingMessage]="false"

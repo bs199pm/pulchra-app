@@ -7,6 +7,7 @@ import {CommunityRulesService} from '@core/services/community-rules.service';
 import {canOpenManagementSection} from '@core/services/community-management-access';
 import {CommunityRulesGateComponent} from '@shared/components/community-rules-gate.component';
 import {CommunityCard} from '@shared/components/community-card/community-card.component';
+import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
 import {HlmSidebarImports, HlmSidebarService} from '@spartan-ng/helm/sidebar';
 import {SidebarSwipe} from '@core/directives/sidebar-swipe.directive';
 import {ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, linkedSignal, signal, untracked, viewChild, ElementRef} from '@angular/core';
@@ -18,16 +19,16 @@ import {filter} from 'rxjs';
 import {CommunityCapabilitiesClient} from '@core/services/community-capabilities-client';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
-import {CommunityManagementContext, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
+import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
+import {CommunityManagementContext, ManagementSidebarMemory, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
 
 @Component({
   selector: 'app-community-management',
-  imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
+  imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmCollapsibleImports, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
   providers: [CommunityManagementContext, PendingJoinRequests],
-  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronDown, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
+  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
   templateUrl: './community-management.component.html',
-  styleUrl: './community-management.component.css',
+  styleUrls: ['../../shared/styles/sidebar-category.scss', './community-management.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CommunityManagementComponent {
@@ -48,11 +49,28 @@ export class CommunityManagementComponent {
   private readonly navigation = toSignal(this.router.events.pipe(filter(event => event instanceof NavigationEnd)));
   protected readonly capabilities = this.context.capabilities;
   protected readonly accessBusy = signal(false);
-  protected readonly reportSettingsOpen = signal(false);
-  protected readonly roleSettingsOpen = signal(false);
+  private readonly accessEvents = inject(CommunityAccessEvents);
+  private readonly memory = inject(ManagementSidebarMemory);
+  private readonly sidebarState = computed(() => this.memory.forScope(this.context.scope()));
+  private readonly sidebarPermissions = computed(() => {
+    const access = this.capabilities();
+    return access === null ? this.sidebarState().permissions :
+      access.kind === 'capabilities' ? access.effective_permissions : null;
+  });
+  protected expanded(key: string): boolean {
+    return !this.sidebarState().collapsed().has(key);
+  }
+  protected setExpanded(key: string, open: boolean): void {
+    const collapsed = this.sidebarState().collapsed;
+    if (collapsed().has(key) === !open) return;
+    const next = new Set(collapsed());
+    if (open) next.delete(key);
+    else next.add(key);
+    collapsed.set(next);
+  }
   protected readonly roleSubmenu = computed(() => {
-    const value = this.capabilities();
-    return value?.kind === 'capabilities' && (BigInt(value.effective_permissions) & (1n << 21n)) !== 0n ? [
+    const permissions = this.sidebarPermissions();
+    return permissions !== null && (BigInt(permissions) & (1n << 21n)) !== 0n ? [
       {path: 'channels', label: 'Channel access', icon: 'lucideHash'},
       {path: 'categories', label: 'Category access', icon: 'lucideFolder'},
     ] : [];
@@ -63,9 +81,9 @@ export class CommunityManagementComponent {
     return path === 'roles/channels' || path.startsWith('roles/channels/') || path === 'roles/categories' || path.startsWith('roles/categories/');
   });
   protected readonly reportSubmenu = computed(() => {
-    const value = this.capabilities();
-    if (value?.kind !== 'capabilities') return [];
-    const bits = BigInt(value.effective_permissions), has = (bit: number) => (bits & (1n << BigInt(bit))) !== 0n;
+    const permissions = this.sidebarPermissions();
+    if (permissions === null) return [];
+    const bits = BigInt(permissions), has = (bit: number) => (bits & (1n << BigInt(bit))) !== 0n;
     return [
       {path: 'definitions', label: 'Punishment configurations', icon: 'lucideSlidersHorizontal', allowed: has(33)},
       {path: 'types', label: 'Report Types', icon: 'lucideListChecks', allowed: has(27)},
@@ -96,8 +114,9 @@ export class CommunityManagementComponent {
     {path: 'insights', label: 'Community Insights', icon: 'lucideChartNoAxesCombined'},
   ];
   protected readonly sections = computed(() => {
-    const value=this.capabilities();if(value?.kind!=='capabilities')return [];
-    const bits=BigInt(value.effective_permissions);
+    const permissions = this.sidebarPermissions();
+    if (permissions === null) return [];
+    const bits = BigInt(permissions);
     const has=(position:number)=>(bits&(1n<<BigInt(position)))!==0n;
     return this.allSections.filter(section => canOpenManagementSection(section.path, has)).map(section => {
       let destination=section.path;
@@ -108,6 +127,17 @@ export class CommunityManagementComponent {
       }
       return {...section,destination,commands:['/a/c', this.context.scope()?.id, 'community-management',...destination.split('/')]};
     });
+  });
+  protected readonly categories = computed(() => {
+    // Keep the existing route fallback order independent of sidebar grouping.
+    const visible = new Map(this.sections().map(section => [section.path, section]));
+    return [
+      {label: 'Community', paths: ['invites', 'rules', 'display', 'emojis']},
+      {label: 'Administration', paths: ['members', 'roles', 'reports']},
+      {label: 'Activity', paths: ['audit', 'insights']},
+    ].map(({label, paths}) => ({
+      label, sections: paths.flatMap(path => visible.get(path) ?? []),
+    })).filter(category => category.sections.length > 0);
   });
   protected readonly contentAllowed = computed(() => {
     this.navigation();
@@ -126,8 +156,8 @@ export class CommunityManagementComponent {
   });
   constructor() {
     effect(() => {
-      if (this.reportSettingsActive()) this.reportSettingsOpen.set(true);
-      if (this.roleSettingsActive()) this.roleSettingsOpen.set(true);
+      if (this.reportSettingsActive()) untracked(() => this.setExpanded('reports', true));
+      if (this.roleSettingsActive()) untracked(() => this.setExpanded('roles', true));
     });
     effect(onCleanup => {
       if (this.context.scope()) untracked(() => onCleanup(this.boards.watchManagementAccess()));
@@ -136,7 +166,7 @@ export class CommunityManagementComponent {
       ++this.accessEpoch;
       void this.refreshAccess();
     });
-    inject(CommunityAccessEvents).changes.pipe(takeUntilDestroyed()).subscribe(change => {
+    this.accessEvents.changes.pipe(takeUntilDestroyed()).subscribe(change => {
       const scope = this.context.scope();
       const profile = this.context.prototype.profile();
       if (!scope || !profile || profile.identity_id !== change.identity ||
@@ -179,6 +209,9 @@ export class CommunityManagementComponent {
     // A hint received during this read may represent newer native state.
     if(epoch===this.accessEpoch){
       const previous = this.capabilities();
+      const sidebar = this.sidebarState();
+      sidebar.permissions = value.kind === 'capabilities' ? value.effective_permissions : null;
+      sidebar.revision = this.accessEvents.revision;
       this.capabilities.set(value);
       if (value.kind === 'error' && value.code === 'unavailable') {
         this.accessRetry.schedule(() => {
@@ -218,9 +251,6 @@ export class CommunityManagementComponent {
   protected sectionOpened(): void {
     this.sidebar.setOpenMobile(false);
     this.content()?.nativeElement.focus();
-  }
-  protected toggleReportSettings(): void {
-    this.reportSettingsOpen.update(open => !open);
   }
   protected skipToContent(event: Event): void {
     event.preventDefault();

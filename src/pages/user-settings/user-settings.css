@@ -24,7 +24,7 @@ hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; --sidebar-bord
   --settings-sidebar-space: var(--sidebar-width);
 }
 .settings-workspace--sidebar-hidden { --settings-sidebar-space: 0px; }
-.settings-sidebar-heading { display:flex; flex-direction:row; align-items:center; gap:.5rem; min-height:4rem; }
+.settings-sidebar-heading { display:flex; flex-direction:row; align-items:center; gap:.5rem; min-height:2.75rem; padding-block:0; border-bottom:1px solid var(--sidebar-border); }
 .settings-sidebar-heading h1 { flex:1; font-size:1rem; font-weight:700; }
 .settings-sidebar-theme {
   display: contents;
@@ -35,15 +35,36 @@ hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; --sidebar-bord
   --accent-foreground: var(--profile-field-text);
   --sidebar-accent: var(--accent);
   --sidebar-accent-foreground: var(--profile-field-text);
+  --muted-foreground: color-mix(in srgb, var(--profile-field-text) 70%, transparent);
   color: var(--profile-field-text);
 }
-.settings-sidebar-open { color: var(--profile-field-text); }
-[hlmSidebarMenuButton][aria-current='page'] {
-  background: var(--profile-accent);
-  color: var(--profile-button-text);
+.settings-sidebar-heading :is(a, button), button.settings-sidebar-open {
+  width:1.75rem;
+  height:1.75rem;
+  border-radius:.5rem;
 }
-.settings-sidebar-heading h1 {
-  color: var(--profile-accent);
+.settings-sidebar-theme [hlmSidebarMenuButton] { font-weight:600; border-radius:.375rem; }
+.settings-sidebar-theme [hlmSidebarMenuButton], .settings-sidebar-heading :is(a, button), button.settings-sidebar-open {
+  background:transparent;
+  color:var(--muted-foreground);
+  transition:color 120ms ease-out, background-color 150ms ease-out;
+}
+.settings-sidebar-theme [hlmSidebarMenuButton]:is(:hover, :focus-visible) {
+  color:var(--sidebar-accent-foreground);
+}
+.settings-sidebar-theme [hlmSidebarMenuButton]:focus-visible {
+  background:var(--sidebar-accent);
+}
+.settings-sidebar-theme [hlmSidebarMenuButton][aria-current="page"] {
+  background:var(--profile-accent);
+  color:var(--profile-button-text);
+}
+.settings-sidebar-heading :is(a, button):is(:hover, :focus-visible), button.settings-sidebar-open:is(:hover, :focus-visible) {
+  color:var(--accent-foreground);
+  background:var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-sidebar-theme [hlmSidebarMenuButton], .settings-sidebar-heading :is(a, button), button.settings-sidebar-open { transition:none; }
 }
 .settings-scroll { position:relative; min-height:0; flex:1; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable both-edges; container-type:inline-size; }
 .settings-scroll:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
@@ -748,7 +769,7 @@ hlm-slider {
 }
 
 .settings-sidebar-footer { flex-shrink:0; border-top:1px solid var(--border); }
-.settings-sidebar-open { position:absolute; top:.5rem; left:.5rem; z-index:2; background:var(--background); }
+.settings-sidebar-open { position:absolute; top:.5rem; left:.5rem; z-index:2; }
 .settings-workspace--sidebar-hidden .settings-shell { padding-top:3rem; }
 
 .theme-panel .color-pair { display: grid; gap: 1.5rem; }

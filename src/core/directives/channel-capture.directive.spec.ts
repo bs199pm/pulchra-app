@@ -4,6 +4,24 @@ import {DESKTOP_WINDOW} from '../services/desktop-window.service';
 import {ChannelCapture, syncChannelBackdrop} from './channel-capture.directive';
 import {mirrorChannelPanel} from './channel-panel-mirror';
 
+it('mirrors message hover across toolbar descendants without marking the input document', () => {
+  const source = document.createElement('section');
+  source.innerHTML = '<div class="message-container"><message-actions><button>Reply</button></message-actions></div>';
+  const row = source.firstElementChild!;
+  const mirror = mirrorChannelPanel(source, document.implementation.createHTMLDocument());
+  const copy = mirror.panel.firstElementChild!;
+  try {
+    row.dispatchEvent(new Event('pointerenter'));
+    row.querySelector('button')!.dispatchEvent(new Event('pointerleave'));
+    expect(copy.hasAttribute('data-mirror-hover')).toBe(true);
+    expect(row.hasAttribute('data-mirror-hover')).toBe(false);
+    row.dispatchEvent(new Event('pointerleave'));
+    expect(copy.hasAttribute('data-mirror-hover')).toBe(false);
+  } finally {
+    mirror.destroy();
+  }
+});
+
 @Component({
   imports:[ChannelCapture],
   template:`<header>Public</header>
@@ -58,6 +76,31 @@ it('never excludes the desktop when the channel layer is unavailable', async () 
   await fixture.whenStable();
   fixture.destroy();
   expect(setCaptureProtection).not.toHaveBeenCalled();
+});
+
+it('keeps older messages and day dividers in order across separate insertions in one render', async () => {
+  const source = document.createElement('section');
+  source.innerHTML = '<!--anchor--><user-message>Dec 15 09:14</user-message>';
+  const anchor = source.firstChild!;
+  const mirror = mirrorChannelPanel(source, document.implementation.createHTMLDocument());
+  const latest = mirror.panel.lastChild;
+  try {
+    for (const label of ['Dec 14 18:08', 'Dec 14 18:38', 'Dec 15', 'Dec 15 09:12']) {
+      const row = document.createElement(label === 'Dec 15' ? 'channel-event' : 'user-message');
+      row.textContent = label;
+      source.insertBefore(row, anchor);
+    }
+    await Promise.resolve();
+    expect(mirror.panel.innerHTML).toBe(source.innerHTML);
+    expect(mirror.panel.lastChild).toBe(latest);
+    source.firstChild!.remove();
+    source.insertBefore(source.lastChild!, anchor);
+    await Promise.resolve();
+    expect(mirror.panel.innerHTML).toBe(source.innerHTML);
+    expect(mirror.panel.lastElementChild).toBe(latest);
+  } finally {
+    mirror.destroy();
+  }
 });
 
 it('keeps the same panel while messages scroll and the draft changes', async () => {

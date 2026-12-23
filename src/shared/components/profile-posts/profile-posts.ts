@@ -232,6 +232,9 @@ export class ProfilePostsComponent {
   readonly selectedPostID = signal<string | null>(null);
   private readonly postViewer = viewChild<unknown, ElementRef<HTMLElement>>('postViewer', {read: ElementRef});
   private openingTile?: PostActionTransitionOrigin & {postID: string; ratio: number};
+  private readonly postGrid = viewChild<ElementRef<HTMLElement>>('postGrid');
+  private readonly viewerFeed = viewChild(PostFeed);
+  private returnTile?: HTMLElement;
   readonly postPendingDeletion = signal<ProfilePost | null>(null);
   readonly deleteDialogState = signal<BrnDialogState>('closed');
   private readonly uploadRequested = signal(false);
@@ -366,18 +369,9 @@ export class ProfilePostsComponent {
       const destination = photo.getBoundingClientRect();
       if (!origin.width || !origin.height || !destination.width || !destination.height) return;
 
-      // The grid fills a cropped tile, while the viewer contains the entire photo.
-      // Scale both axes equally and reveal the cropped edges as the photo expands.
-      const scale = Math.max(origin.width / origin.ratio, origin.height)
-        / Math.min(destination.width / origin.ratio, destination.height);
-      const x = origin.left + origin.width / 2 - destination.left - destination.width / 2;
-      const y = origin.top + origin.height / 2 - destination.top - destination.height / 2;
-      const insetX = (destination.width - origin.width / scale) / 2;
-      const insetY = (destination.height - origin.height / scale) / 2;
-      const radius = (parseFloat(origin.borderRadius) || 0) / scale;
+      const tileFrame = this.postTileFrame(origin, destination);
       const animation = photo.animate([
-        {transform: `translate(${x}px, ${y}px) scale(${scale})`,
-          clipPath: `inset(${insetY}px ${insetX}px round ${radius}px)`},
+        tileFrame,
         {transform: 'none', clipPath: 'inset(0px 0px round 0px)'},
       ], {duration: 300, easing: 'cubic-bezier(0.22, 0.8, 0.25, 1)'});
       // Reveal the controls and their contrast gradient as the photo settles.
@@ -385,6 +379,9 @@ export class ProfilePostsComponent {
       const opacity = [{opacity: 0}, {opacity: 1}];
       const controls = card.querySelectorAll('.post-stats, .post-media-actions, .post-media-dots, .post-card__body');
       const reveals = Array.from(controls, element => element.animate(opacity, fade));
+      // Crossfade the profile into the viewer backdrop without dimming the moving photo.
+      const backdrop = panel.querySelector('.post-viewer-backdrop');
+      if (backdrop) reveals.push(backdrop.animate(opacity, {duration: 280, easing: 'ease-in-out'}));
       reveals.push(card.animate(opacity, {...fade, pseudoElement: '::after'}));
       onCleanup(() => {
         animation.cancel();
@@ -707,6 +704,59 @@ export class ProfilePostsComponent {
     this.cancelReordering();
   }
 
+  private postTileFrame(origin: PostActionTransitionOrigin & {ratio: number}, destination: DOMRect) {
+    // The grid fills a cropped tile, while the viewer contains the entire photo.
+    // Scale both axes equally and reveal the cropped edges as the photo expands.
+    const scale = Math.max(origin.width / origin.ratio, origin.height)
+      / Math.min(destination.width / origin.ratio, destination.height);
+    const x = origin.left + origin.width / 2 - destination.left - destination.width / 2;
+    const y = origin.top + origin.height / 2 - destination.top - destination.height / 2;
+    const insetX = (destination.width - origin.width / scale) / 2;
+    const insetY = (destination.height - origin.height / scale) / 2;
+    const radius = (parseFloat(origin.borderRadius) || 0) / scale;
+    return {
+      transform: `translate(${x}px, ${y}px) scale(${scale})`,
+      clipPath: `inset(${insetY}px ${insetX}px round ${radius}px)`,
+    };
+  }
+
+  private animateViewerExit(): void {
+    const postID = this.viewerFeed()?.visiblePostID();
+    const panel = this.postViewer()?.nativeElement;
+    if (!postID || !panel) return;
+    const id = CSS.escape(postID);
+    const tile = this.postGrid()?.nativeElement.querySelector<HTMLElement>(`[data-grid-post-id="${id}"]`);
+    if (!tile) return;
+    this.returnTile = tile;
+    tile.scrollIntoView?.({block:'nearest', inline:'nearest', behavior:'instant'});
+    if (this.prefersReducedMotion()) return;
+
+    const card = panel.querySelector<HTMLElement>(`[data-post-id="${id}"]`);
+    const slide = card?.querySelector<HTMLElement>('.post-media-slide');
+    const photo = slide?.querySelector<HTMLElement>('media-display');
+    const image = tile.querySelector('img');
+    if (!card || !slide || !photo?.animate || !image?.naturalWidth || !image.naturalHeight) return;
+    const origin = this.transitionOrigin(tile);
+    const destination = slide.getBoundingClientRect();
+    // A later carousel slide doesn't match the grid cover.
+    if (!origin.width || !origin.height || !destination.width || !destination.height ||
+        Math.abs(destination.left - card.getBoundingClientRect().left) > 1) return;
+    const tileFrame = this.postTileFrame({...origin, ratio:image.naturalWidth / image.naturalHeight}, destination);
+    const style = getComputedStyle(photo);
+    photo.animate([{transform:style.transform, clipPath:style.clipPath === 'none' ? 'inset(0px round 0px)' : style.clipPath}, tileFrame],
+      {duration:260, easing:'cubic-bezier(0.4, 0, 0.2, 1)', fill:'forwards'});
+    const hide = [{opacity:1}, {opacity:0}];
+    const timing: KeyframeAnimationOptions = {duration:110, easing:'ease-out', fill:'forwards'};
+    card.querySelectorAll('.post-stats, .post-media-actions, .post-media-dots, .post-card__body')
+      .forEach(control => control.animate(hide, timing));
+    card.animate(hide, {...timing, pseudoElement:'::after'});
+  }
+
+  restoreViewerFocus(): void {
+    this.returnTile?.focus({preventScroll:true});
+    this.returnTile = undefined;
+  }
+
   closePost(): void {
     this.openingTile = undefined;
     this.selectedPostID.set(null);
@@ -720,6 +770,7 @@ export class ProfilePostsComponent {
     if (state === 'open') {
       this.scrollSelectedPostIntoView();
     } else if (state === 'closed') {
+      this.animateViewerExit();
       this.closePost();
     }
   }

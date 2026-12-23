@@ -14,27 +14,59 @@
   <div role="status" aria-label="Loading community insights" aria-busy="true">
     <div class="summary-grid" aria-hidden="true">
       @for (metric of summaries(); track metric.title) {
-        <div class="metric flex flex-col gap-4">
-          <app-skeleton class="h-4 w-3/4" shape="text" />
-          <app-skeleton class="h-10 w-16" />
+        <div class="metric">
+          <h3>{{metric.title}}</h3>
+          <app-skeleton class="metric-value" [class]="metric.unit ? 'w-36' : 'w-16'" />
         </div>
       }
     </div>
     <div class="insights-grid" aria-hidden="true">
-      @for (panel of [0, 1, 2, 3, 4, 5]; track panel) {
-        <div class="insight flex flex-col gap-4">
-          <app-skeleton class="h-5 w-40" shape="text" />
-          <app-skeleton class="h-4 w-1/2" shape="text" />
-          <app-skeleton class="h-40 w-full" />
+      @for (chart of charts(); track chart.title) {
+        <div class="insight">
+          <h3>{{chart.title}}</h3>
+          <app-skeleton class="legend-placeholder" shape="text" />
+          <app-skeleton class="plot-placeholder" />
         </div>
       }
-    </div>
-    @for (panel of [0, 1]; track panel) {
-      <div class="insight wide flex flex-col gap-4" aria-hidden="true">
-        <app-skeleton class="h-5 w-40" shape="text" />
-        <app-skeleton class="h-40 w-full" />
+      <div class="insight">
+        <h3>Activity totals</h3>
+        <dl class="totals">
+          @for (label of ['Active members', 'Messages', 'Voice time', 'Reactions', 'Focused viewing time']; track label) {
+            <div><dt>{{label}}</dt><dd><app-skeleton class="w-16" /></dd></div>
+          }
+        </dl>
       </div>
-    }
+      <div class="insight storage-chart">
+        <h3>Storage over time</h3>
+        <app-skeleton class="legend-placeholder" shape="text" />
+        <app-skeleton class="plot-placeholder" />
+      </div>
+      <div class="insight platform-card">
+        <h3>Operating systems</h3>
+        <div class="platform-breakdown">
+          <app-skeleton class="platform-ring" shape="circle" />
+          <div class="platform-list">
+            @for (row of [0, 1, 2]; track row) {
+              <div class="items-center">
+                <app-skeleton class="h-4 w-3/4" shape="text" />
+                <app-skeleton class="h-4 w-6" />
+                <app-skeleton class="h-4 w-12 justify-self-end" />
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="insight wide" aria-hidden="true">
+      <h3>Channel activity</h3>
+      @for (row of [0, 1, 2, 3]; track row) {
+        <app-skeleton class="my-4 h-8" />
+      }
+    </div>
+    <div class="insight wide" aria-hidden="true">
+      <h3>Peak activity times</h3>
+      <app-skeleton class="h-56" />
+    </div>
   </div>
 }
 @if (data(); as d) {
@@ -72,16 +104,6 @@
       <h3>Storage over time</h3>
       @if (storage(); as trend) {
         <app-insights-chart title="Storage over time" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
-        @if (trend.estimate != null) {
-          <p class="storage-note">
-            Estimated storage in 7 days is <strong>{{formatStorage(trend.estimate)}}</strong>.
-            @if (trend.adjusted) {
-              Assumes recent activity continues and channel cleanup runs on schedule.
-            } @else {
-              Based on past totals only. Channel cleanup schedules are unavailable.
-            }
-          </p>
-        }
       } @else {
         <div class="empty-state">No storage readings for this period.</div>
       }

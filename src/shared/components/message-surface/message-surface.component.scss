@@ -1,5 +1,6 @@
 :host { --pfp-size: 40px; padding: .25rem 1rem; position: relative; }
-:host:hover {
+:host:hover, :host([data-mirror-hover]) {
+  --message-time-opacity: 1;
   --message-hover-background: color-mix(in oklch, var(--card) 35%, transparent);
   background: var(--message-hover-background);
 }
@@ -23,4 +24,4 @@
 }
 :host.same-user-above { padding-block-start: .0625rem; }
 
-:host:hover, :host:focus-within { --message-time-opacity: 1; }
+:host:focus-within { --message-time-opacity: 1; }

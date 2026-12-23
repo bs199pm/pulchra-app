@@ -7,8 +7,8 @@
 // Restored dialog focus must not compete with a different hovered message.
 // An active menu owns its bar; otherwise hover takes precedence over focus.
 :host-context(:where(.message-container:focus-within)), :host(:where(:focus-within)) { opacity: 1; pointer-events: auto; }
-:host-context(:where(body:has(.message-container:hover))) { opacity: 0; pointer-events: none; }
-:host-context(:where(.message-container:hover)) { opacity: 1; pointer-events: auto; }
+:host-context(:where(body:has(.message-container:is(:hover, [data-mirror-hover])))) { opacity: 0; pointer-events: none; }
+:host-context(:where(.message-container:is(:hover, [data-mirror-hover]))) { opacity: 1; pointer-events: auto; }
 :host-context(:where(body:has(message-actions.actions-open, message-actions.floating))) { opacity: 0; pointer-events: none; }
 :host.actions-open { opacity: 1; pointer-events: auto; }
 :host-context(user-message:first-child), :host-context(.anonymous-posts > :first-child) { top: .125rem; }

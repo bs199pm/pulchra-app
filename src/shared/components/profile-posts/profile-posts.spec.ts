@@ -1054,11 +1054,11 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(component.posts()).toEqual([pinned, second]);
   });
 
-  it.runIf(typeof Element.prototype.animate === 'function')('expands a cropped post tile into the unchanged viewer', async () => {
+  it.runIf(typeof Element.prototype.animate === 'function').each([false, true])('expands a cropped post tile and returns to the visible post after scrolling: %s', async scroll => {
     const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="teal"/></svg>');
     const photo = {mediaID: 'blob_' + 'a'.repeat(52), mimeType: 'image/png', url: poster, uploadStatus:'ready'} as ProfilePost['media'][number];
     Object.assign(TestBed.inject(MediaService), {getMediaAssetByID: () => photo, APILoadMediaAssetByID: async () => photo});
-    const first = {...POST, postID:'00000000-0000-7000-8000-000000000003'} as ProfilePost;
+    const first: ProfilePost = {...POST, postID:'00000000-0000-7000-8000-000000000003' as ProfilePost['postID'], media:[photo], posters:[poster]};
     fixture.componentInstance.posts.set([first, {...POST, media:[photo], posters:[poster]}]);
     await fixture.whenStable();
     const tile = fixture.nativeElement.querySelectorAll('.post-tile')[1] as HTMLButtonElement;
@@ -1081,7 +1081,9 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(panel.getAnimations()).toHaveLength(0);
     const motion = media.getAnimations().find(animation => animation.effect?.getTiming().duration === 300);
     expect(motion).toBeDefined();
-    const reveals = controls.map(element => element.getAnimations()[0]);
+    const backdrop = panel.querySelector<HTMLElement>('.post-viewer-backdrop')!;
+    expect(getComputedStyle(panel).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    const reveals = [...controls, backdrop].map(element => element.getAnimations()[0]);
     const seek = (time: number) => {
       for (const animation of [motion!, ...reveals]) {
         animation.pause();
@@ -1090,6 +1092,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     };
     const opacity = () => controls.map(element => Number(getComputedStyle(element).opacity));
     seek(0);
+    expect(getComputedStyle(backdrop).opacity).toBe('0');
     expect(opacity()).toEqual([0, 0, 0]);
     const start = media.getBoundingClientRect();
     expect(bounds()).toEqual(layout);
@@ -1097,6 +1100,8 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(start.top + start.height / 2).toBeCloseTo(origin.top + origin.height / 2, 0);
     expect(getComputedStyle(media).clipPath).toContain('inset');
     seek(150);
+    expect(Number(getComputedStyle(backdrop).opacity)).toBeGreaterThan(0);
+    expect(Number(getComputedStyle(backdrop).opacity)).toBeLessThan(1);
     expect(opacity()).toEqual([0, 0, 0]);
     expect(bounds()).toEqual(layout);
     expect(media.getBoundingClientRect().toJSON()).not.toEqual(start.toJSON());
@@ -1106,11 +1111,46 @@ describe('ProfilePostsComponent mobile post actions', () => {
     for (const animation of [motion!, ...reveals]) animation.finish();
     await Promise.all([motion!, ...reveals].map(animation => animation.finished));
     expect(opacity()).toEqual([1, 1, 1]);
+    expect(getComputedStyle(backdrop).opacity).toBe('1');
     expect(getComputedStyle(panel).transform).toBe('none');
     expect(getComputedStyle(panel).clipPath).toBe('none');
     expect(bounds()).toEqual(layout);
     expect(getComputedStyle(media).transform).toBe('none');
     expect(getComputedStyle(media).clipPath).toBe('none');
+
+    const target = scroll ? fixture.nativeElement.querySelector('.post-tile') as HTMLButtonElement : tile;
+    const targetCard = scroll ? panel.querySelector<HTMLElement>(`[data-post-id="${first.postID}"]`)! : card;
+    const targetMedia = targetCard.querySelector<HTMLElement>('.post-media-slide media-display')!;
+    if (scroll) {
+      await target.querySelector('img')!.decode();
+      const feed = panel.querySelector<HTMLElement>('.post-feed')!;
+      expect(feed.scrollTop).toBeGreaterThan(0);
+      const moved = new Promise(resolve => feed.addEventListener('scroll', resolve, {once:true}));
+      feed.scrollTop = 0;
+      await moved;
+      await fixture.whenStable();
+    }
+    const targetBounds = target.getBoundingClientRect();
+    targetCard.querySelector<HTMLButtonElement>('[aria-label="Close posts"]')!.click();
+    await fixture.whenStable();
+    const exit = targetMedia.getAnimations().find(animation => animation.effect?.getTiming().duration === 260);
+    expect(exit).toBeDefined();
+    const closing = panel.getAnimations({subtree:true}).filter(animation =>
+      animation.effect?.getTiming().duration === 260);
+    for (const animation of closing) {
+      animation.pause();
+      animation.currentTime = 130;
+    }
+    expect(getComputedStyle(panel).transform).toBe('none');
+    expect(Number(getComputedStyle(backdrop).opacity)).toBeGreaterThan(0);
+    expect(Number(getComputedStyle(backdrop).opacity)).toBeLessThan(1);
+    expect(targetMedia.getBoundingClientRect().width).toBeLessThan(layout[0].width);
+    exit!.currentTime = 260;
+    const end = targetMedia.getBoundingClientRect();
+    expect(end.left + end.width / 2).toBeCloseTo(targetBounds.left + targetBounds.width / 2, 0);
+    expect(end.top + end.height / 2).toBeCloseTo(targetBounds.top + targetBounds.height / 2, 0);
+    for (const animation of closing) animation.finish();
+    await vi.waitFor(() => expect(panel.isConnected).toBe(false));
   });
 
   it('carries the profile colors into the post viewer and clears them for an unthemed profile', async () => {

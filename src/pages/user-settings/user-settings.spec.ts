@@ -368,6 +368,32 @@ describe('profile settings loading', () => {
     }
   });
 
+  it('shows compact settings links in independently collapsible groups', async ({onTestFinished}) => {
+    if (typeof ResizeObserver !== 'undefined' && innerWidth < 1024) {
+      const {page} = await import('vitest/browser');
+      const original = [innerWidth, innerHeight] as const;
+      onTestFinished(async () => { await page.viewport(...original); });
+      await page.viewport(1280, 800);
+    }
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const {fixture, component} = setup(true);
+    await fixture.whenStable();
+    const nav: HTMLElement = fixture.nativeElement.querySelector('nav[aria-label="Settings sections"]');
+    const links = Array.from(nav.querySelectorAll('a'));
+    expect(links.map(link => link.textContent.trim())).toEqual(component.sections.map(section => section.label));
+    expect(links.every(link => link.dataset['size'] === 'default')).toBe(true);
+    const headings = Array.from(nav.querySelectorAll('button'));
+    const expanded = () => headings.map(button => button.getAttribute('aria-expanded'));
+    expect(expanded()).toEqual(['true', 'true']);
+    headings[0].click();
+    await fixture.whenStable();
+    expect(expanded()).toEqual(['false', 'true']);
+    headings[0].click();
+    await fixture.whenStable();
+    expect(expanded()).toEqual(['true', 'true']);
+  });
+
   it('previews the content backdrop on the settings sidebar before saving', async ({onTestFinished}) => {
     // The mobile sidebar is a closed sheet and has no desktop surface to inspect.
     if (typeof ResizeObserver !== 'undefined' && innerWidth < 1024) {

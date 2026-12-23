@@ -36,6 +36,11 @@ video {
   opacity: 1;
 }
 
+:host(.post-preview) .media-stage:not(.spoiler-concealed) .thumbnail {
+  filter: none;
+  transform: none;
+}
+
 .full-resolution,
 video {
   z-index: 2;

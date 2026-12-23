@@ -33,6 +33,7 @@
               [attr.aria-label]="'Media ' + (mediaIndex + 1) + ' of ' + post.media.length"
             >
               <media-display
+                class="post-preview"
                 [customVideoControls]="true"
                 [playbackActive]="mediaIndex === mediaCarousel.currentSlide()
                   && post.postID === (visiblePostID() ?? selectedPostID() ?? posts()[0]?.postID)"

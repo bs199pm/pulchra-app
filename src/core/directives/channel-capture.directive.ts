@@ -84,7 +84,11 @@ function paintRow(background: HTMLElement, hasBackdrop: boolean, source: HTMLEle
   }
   const parent = source.closest(panes) ? doc.body : background;
   const behindBackdrop = hasBackdrop && parent === background;
-  if (top >= bottom || (!behindBackdrop && !source.contains(document.elementFromPoint(box.x+box.width/2, (top+bottom)/2)))) {
+  const hit = behindBackdrop || top >= bottom ? null : document.elementFromPoint(box.x+box.width/2, (top+bottom)/2);
+  // Context menus have no backdrop. Their pane is already cut out of the
+  // background, so a hit inside it must not hide the rest of the row.
+  const behindPane = parent === background && hit?.closest(panes);
+  if (top >= bottom || (!behindBackdrop && !behindPane && !source.contains(hit))) {
     if (row.mirror) { row.mirror.panel.style.visibility = 'hidden'; return; }
     row.copy?.remove();
     return;

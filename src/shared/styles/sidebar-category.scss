@@ -1,0 +1,70 @@
+.channel-row-enter {
+  animation: channel-row-in 180ms ease-out;
+}
+
+@keyframes channel-row-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.channel-category-content {
+  display: grid;
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 180ms ease, visibility 0s;
+
+  > ul {
+    min-height: 0;
+    overflow: clip;
+    // Keep collapse clipping while allowing the Spartan focus halo to paint.
+    overflow-clip-margin: 3px;
+  }
+
+  &[data-state='closed'] {
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows 180ms ease, visibility 0s 180ms;
+  }
+}
+
+.channel-section:focus-within,
+.channel-category-content > ul > li:focus-within {
+  position: relative;
+  z-index: 1;
+}
+
+.channel-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.channel-group-label {
+  color: var(--muted-foreground);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.channel-group-label::after {
+  content: '';
+  flex: 1 0 1rem;
+  height: 1px;
+  margin-inline-start: 0.5rem;
+  background-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent);
+}
+
+.channel-group-label > ng-icon {
+  transition: transform 150ms ease;
+}
+
+.channel-group-label[data-state='open'] > ng-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .channel-row-enter { animation: none; }
+  .channel-category-content,
+  .channel-category-content[data-state='closed'],
+  .channel-section .channel-group-label > ng-icon { transition: none; }
+}

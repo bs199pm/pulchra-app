@@ -20,7 +20,7 @@
           [attr.aria-label]="page.label"
           (click)="pageChange.emit(page.id)"
         >
-          <ng-icon [name]="page.icon" size="20px" strokeWidth="2" aria-hidden="true" />
+          <ng-icon [name]="page.icon" size="16px" strokeWidth="2.5" aria-hidden="true" />
         </button>
       }
     </div>
@@ -29,14 +29,14 @@
       hlmBtn
       type="button"
       variant="ghost"
-      size="icon"
+      size="icon-sm"
       class="channel-actions-menu-trigger"
       [disabled]="loading()"
       aria-label="Open channel views menu"
       [hlmDropdownMenuTrigger]="channelViewsMenu"
       align="end"
     >
-      <ng-icon name="lucideMenu" aria-hidden="true" />
+      <ng-icon name="lucideMenu" size="16px" aria-hidden="true" />
     </button>
     <ng-content select="[channelTrailingAction]" />
     </div>

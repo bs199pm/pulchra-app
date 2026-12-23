@@ -4,4 +4,4 @@
 .legend span.secondary { color:var(--info); }
 .legend i { width:1.1rem; border-top:2px solid currentColor; }
 .legend .secondary i { border-top-style:dashed; }
-.plot { position:relative; height:14rem; width:100%; }
+.plot { position:relative; height:var(--insights-plot-height, 14rem); width:100%; }

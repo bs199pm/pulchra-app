@@ -31,7 +31,7 @@ type OffscreenUnread = {above?: UnreadTarget; below?: UnreadTarget};
   imports: [ChannelCapture, DatePipe, CdkContextMenuTrigger, HlmDropdownMenuImports, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmEmptyImports, HlmSidebarImports, HlmTooltipImports, ChannelName, UserDisplay],
   providers: [provideIcons({lucidePhone, lucideTriangleAlert, lucideBell, lucideBellOff, lucideCheckCheck, lucideClock, lucidePin, lucidePinOff, lucideChevronRight, lucidePencil, lucidePlus, lucideCircleHelp, lucideMic, lucideMicOff, lucideVideo, lucideVideoOff, lucideScreenShare})],
   templateUrl: './channel-list.component.html',
-  styleUrl: './channel-list.component.scss',
+  styleUrls: ['../../styles/sidebar-category.scss', './channel-list.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ChannelList {

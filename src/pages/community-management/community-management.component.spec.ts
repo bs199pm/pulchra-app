@@ -109,6 +109,88 @@ describe('Community management workspace', () => {
     expect(h.routeNativeElement!.querySelector('app-community-storage')).toBeNull();
   });
 
+  it('groups permitted pages and collapses categories independently without navigating', async () => {
+    capabilities.read.mockResolvedValue({kind:'capabilities', effective_permissions:((1n << 37n) - 1n).toString(), policy_revision:'1'});
+    const h = await RouterTestingHarness.create('/a/c/alpha/community-management/audit');
+    await settle(h);
+    const nav = h.routeNativeElement!.querySelector('#management-navigation')!;
+    const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>('.channel-group-label'));
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Community', 'Administration', 'Activity']);
+    for (const id of ['role-settings-menu', 'report-settings-menu']) {
+      const toggle = nav.querySelector<HTMLButtonElement>(`button[aria-controls="${id}"]`)!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      const menu = nav.querySelector<HTMLElement>(`#${id}`)!;
+      const link = menu.querySelector('a');
+      expect(link).not.toBeNull();
+      toggle.click();
+      await settle(h);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(menu.dataset['state']).toBe('closed');
+      expect(menu.inert).toBe(true);
+      expect(menu.querySelector('a')).toBe(link);
+      toggle.click();
+      await settle(h);
+      expect(menu.dataset['state']).toBe('open');
+      expect(menu.inert).toBe(false);
+      expect(menu.querySelector('a')).toBe(link);
+    }
+    expect(Array.from(nav.querySelectorAll('ul[aria-label="Administration"] > li > a'), a => a.textContent?.trim()))
+      .toEqual(['User Management', 'Roles & Access', 'Reports & Punishments']);
+    buttons[1].click();
+    await settle(h);
+    expect(buttons.map(button => button.getAttribute('aria-expanded'))).toEqual(['true', 'false', 'true']);
+    buttons[1].click();
+    await settle(h);
+    expect(buttons[1].getAttribute('aria-expanded')).toBe('true');
+    expect(TestBed.inject(Router).url).toBe('/a/c/alpha/community-management/audit');
+  });
+
+  it('restores only the sidebar during a return visit and reconciles changed permissions', async () => {
+    const path = '/a/c/alpha/community-management/audit';
+    const h = await RouterTestingHarness.create(path);
+    await settle(h);
+    const nav = () => h.routeNativeElement!.querySelector('#management-navigation')!;
+    const category = () => nav().querySelector<HTMLButtonElement>('.channel-group-label')!;
+    const roles = () => nav().querySelector<HTMLButtonElement>('[aria-controls="role-settings-menu"]')!;
+    category().click();
+    roles().click();
+    await settle(h);
+    await h.navigateByUrl('/message-boards');
+    let finish!: (value: ManagementCapabilities) => void;
+    capabilities.read.mockImplementation(() => new Promise(resolve => finish = resolve));
+    await h.navigateByUrl(path);
+    await settle(h);
+    expect(nav().textContent).toContain('Community History');
+    expect(category().getAttribute('aria-expanded')).toBe('false');
+    expect(roles().getAttribute('aria-expanded')).toBe('false');
+    expect(h.routeNativeElement!.querySelector('app-community-audit')).toBeNull();
+    const history = nav().querySelector('a[aria-current="page"]');
+    finish({kind:'capabilities',effective_permissions:String(1n << 35n),policy_revision:'2'});
+    await settle(h);
+    expect(nav().textContent).not.toContain('Roles & Access');
+    expect(nav().querySelector('a[aria-current="page"]')).toBe(history);
+    expect(h.routeNativeElement!.querySelector('app-community-audit')).not.toBeNull();
+  });
+
+  it.each(['lock', 'access change'])('does not restore sidebar permissions after %s while away', async reason => {
+    const path = '/a/c/alpha/community-management/audit';
+    const h = await RouterTestingHarness.create(path);
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('#management-navigation a')).not.toBeNull();
+    await h.navigateByUrl('/message-boards');
+    if (reason === 'lock') {
+      unlocked.set(false);
+      await settle(h);
+      unlocked.set(true);
+    } else {
+      TestBed.inject(CommunityAccessEvents).publish(prototype.profile(), 'unauthorized');
+    }
+    capabilities.read.mockImplementation(() => new Promise(() => {}));
+    await h.navigateByUrl(path);
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('#management-navigation a')).toBeNull();
+  });
+
   it('opens insights and displays native activity', async () => {
     TestBed.overrideProvider(ADMIN_HOST,{useValue:()=>({insights:{changes:async function*(){},read:vi.fn(async()=>({
       period_days:14,observed_at_ms:Date.now(),coverage_start_ms:null,membership_complete:false,
@@ -150,9 +232,8 @@ describe('Community management workspace', () => {
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/roles'); await settle(h);
     const root = h.routeNativeElement!;
     const toggle = root.querySelector<HTMLButtonElement>('[aria-controls="role-settings-menu"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(root.textContent).not.toContain('Channel & category access');
-    toggle.click(); await settle(h);
     const links = () => [...root.querySelectorAll<HTMLAnchorElement>('#role-settings-menu a')];
     expect(links().map(link => link.textContent?.trim())).toEqual(['Channel access', 'Category access']);
     links()[1].click(); await settle(h);
@@ -170,7 +251,7 @@ describe('Community management workspace', () => {
     expect(access).toHaveBeenLastCalledWith('alpha', expect.objectContaining({kind: 'list_scopes', scope_kind: 'channel'}));
     expect(links()[0].getAttribute('aria-current')).toBe('page');
     expect((await axe.run(root, {rules: {'color-contrast': {enabled: false}}})).violations.map(v => v.id)).toEqual([]);
-    toggle.click(); await settle(h); expect(links()).toHaveLength(0);
+    toggle.click(); await settle(h); expect(root.querySelector<HTMLElement>('#role-settings-menu')!.inert).toBe(true);
     await h.navigateByUrl('/a/c/alpha/community-management/roles'); await settle(h);
     await h.navigateByUrl('/a/c/alpha/community-management/roles/categories'); await settle(h);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -247,10 +328,8 @@ describe('Community management workspace', () => {
     const root = h.routeNativeElement!;
     const toggle = root.querySelector<HTMLButtonElement>('button[aria-controls="report-settings-menu"]');
     expect(toggle).not.toBeNull();
-    expect(toggle!.getAttribute('aria-expanded')).toBe('false');
-    expect(root.querySelector('app-community-reports a[href$="/definitions"]')).toBeNull();
-    toggle!.click(); await settle(h);
     expect(toggle!.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('app-community-reports a[href$="/definitions"]')).toBeNull();
     const link = root.querySelector<HTMLAnchorElement>('#report-settings-menu a')!;
     expect(link.textContent).toContain('Punishment configurations');
     link.click(); await settle(h);
@@ -271,7 +350,7 @@ describe('Community management workspace', () => {
     expect(results.violations.map(v => v.id)).toEqual([]);
     toggle!.click(); await settle(h);
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
-    expect(root.querySelector('#report-settings-menu a')).toBeNull();
+    expect(root.querySelector<HTMLElement>('#report-settings-menu')!.inert).toBe(true);
     await h.navigateByUrl('/a/c/alpha/community-management/reports'); await settle(h);
     await h.navigateByUrl('/a/c/alpha/community-management/reports/definitions'); await settle(h);
     expect(toggle!.getAttribute('aria-expanded')).toBe('true');
@@ -694,6 +773,7 @@ describe('Community management workspace', () => {
     capabilities.read.mockResolvedValue({kind:'capabilities',effective_permissions:(1n<<35n).toString(),policy_revision:'1'});
     const h=await RouterTestingHarness.create('/a/c/alpha/community-management');await settle(h);
     expect(TestBed.inject(Router).url).toContain('/alpha/community-management/audit');
+    expect(Array.from(h.routeNativeElement!.querySelectorAll('#management-navigation .channel-group-label'), button => button.textContent?.trim())).toEqual(['Activity']);
     const links=h.routeNativeElement!.querySelector('nav')!.textContent!;expect(links).toContain('Community History');expect(links).not.toContain('Roles & Access');expect(links).not.toContain('Invite Management');expect(links).not.toContain('User Management');expect(h.routeNativeElement!.querySelector('nav a[aria-current="page"]')?.textContent).toContain('Community History');
     expect([...h.routeNativeElement!.querySelectorAll('nav a')].map(link => link.textContent?.trim())).toEqual(['Community History']);
     for (const section of ['roles', 'members', 'reports', 'storage']) {

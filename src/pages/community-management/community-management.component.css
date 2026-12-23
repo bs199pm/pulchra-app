@@ -2,17 +2,47 @@
 hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; }
 .community-sidebar-header { padding:0; gap:0; }
 .community-banner { position:relative; min-height:3rem; --community-identity-inset:2rem; }
-.back-to-channels { position:absolute; top:.5rem; right:.5rem; color:var(--pm-color-018fa96a44); border-radius:.375rem; background:color-mix(in srgb,var(--pm-color-c006c7e3ab) 35%,transparent); }
+/* Center both controls in the channel header's 2.75rem height above its border. */
+.back-to-channels, .management-sidebar-trigger { position:absolute; top:calc((2.75rem - 1px - 1.75rem) / 2); border-radius:.5rem; }
+.back-to-channels { right:.5rem; color:var(--pm-color-018fa96a44); background:color-mix(in srgb,var(--pm-color-c006c7e3ab) 35%,transparent); }
 .back-to-channels:hover { color:var(--pm-color-018fa96a44); background:color-mix(in srgb,var(--pm-color-c006c7e3ab) 65%,transparent); }
-.report-settings-toggle { width:1.75rem; height:1.75rem; }
+#management-navigation a { font-weight:600; border-radius:.375rem; }
+#management-navigation .report-settings-toggle { top:.125rem; width:1.75rem; height:1.75rem; }
+#management-navigation :is(a, .report-settings-toggle) {
+  background:transparent;
+  color:var(--muted-foreground);
+  transition: color 120ms ease-out, background-color 150ms ease-out;
+}
+#management-navigation a:is(:hover, :focus-visible, [aria-current="page"], :has(+ .report-settings-toggle:hover)),
+#management-navigation .report-settings-toggle:is(:hover, :focus-visible),
+#management-navigation a:is(:hover, :focus-visible, [aria-current="page"]) + .report-settings-toggle {
+  color:var(--sidebar-accent-foreground);
+}
+#management-navigation a:is([aria-current="page"], :focus-visible) {
+  background:var(--sidebar-accent);
+}
+.report-settings-toggle ng-icon { transition: transform 150ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  #management-navigation :is(a, .report-settings-toggle, .report-settings-toggle ng-icon) { transition: none; }
+}
 .pending-count { display:grid; place-items:center; flex:none; margin-inline-start:auto; min-width:1.375rem; height:1.375rem; padding-inline:.375rem; border-radius:999px; background:color-mix(in srgb,var(--destructive) 70%,var(--background)); color:var(--foreground); font-size:.6875rem; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
-.report-settings-toggle[aria-expanded="true"] ng-icon { transform:rotate(180deg); }
-.report-settings-menu { margin-inline-end:0; padding-inline-end:0; translate:none; }
-.report-settings-link { width:100%; min-width:0; height:2.25rem; white-space:nowrap; translate:none; }
+.report-settings-toggle[aria-expanded="true"] ng-icon { transform:rotate(90deg); }
+.report-settings-menu {
+  /* Center the 1px line under the 18px icon, keeping the submenu text in place. */
+  margin-inline:calc(.5rem + 9.5px) 0;
+  padding-inline:calc(1rem - 9.5px) 0;
+  padding-block:0;
+  gap:0;
+  translate:none;
+}
+/* Keep spacing inside the collapsible rows so the grid can shrink to zero. */
+.report-settings-menu > li:first-child { margin-block-start:.125rem; }
+.report-settings-menu > li:last-child { margin-block-end:.125rem; }
+.report-settings-link { width:100%; min-width:0; height:2rem; white-space:nowrap; translate:none; }
 .report-settings-link span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-main { min-width:0; min-height:0; overflow:hidden; }
-.management-sidebar-trigger { position:absolute; top:.75rem; left:.5rem; z-index:1; }
-.workspace-content { --management-content-padding:clamp(1.25rem,3vw,3rem); flex:1; padding:var(--management-content-padding); padding-top:.75rem; padding-left:3rem; min-width:0; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; }
+.management-sidebar-trigger { left:.75rem; z-index:1; }
+.workspace-content { --management-content-padding:clamp(1.25rem,3vw,3rem); flex:1; padding:var(--management-content-padding); padding-top:calc((2.75rem - 1px - 2rem) / 2); padding-left:3rem; min-width:0; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; }
 /* Keep the chart and heatmap page on a separate scrolling layer. */
 .workspace-content:has(> app-community-insights) { will-change:scroll-position; }
 .workspace-content:has(> app-community-audit),

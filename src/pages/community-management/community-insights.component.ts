@@ -34,6 +34,8 @@ export function storageTrend(
   days:readonly {day_ms:number;storage_bytes?:number|null;storage_payload_bytes?:number|null}[],
   current?:number|null, projection?:readonly number[]|null,
 ) {
+  // Seven daily intervals on either side of today share the center reading.
+  if (days.length===14) days=days.slice(-8);
   const dates=days.map(day=>day.day_ms);
   const values=days.map(day=>day.storage_bytes??null);
   if (values.length && current!=null) values[values.length-1]=current;

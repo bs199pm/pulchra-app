@@ -21,6 +21,7 @@
   }
   @if (loading() || hasDraftTile() || pendingUpload() || (galleryReady && posts().length > 0)) {
     <div
+      #postGrid
       cdkDropList
       cdkDropListOrientation="mixed"
       class="post-grid"
@@ -63,6 +64,7 @@
           [cdkDragDisabled]="!reordering() || post.pinned"
           type="button"
           class="post-tile"
+          [attr.data-grid-post-id]="post.postID"
           [class.post-tile--locked]="reordering() && post.pinned"
           (click)="onPostTileClick($event, post)"
           (pointerdown)="onPostPointerDown($event, post)"
@@ -81,6 +83,7 @@
           } @else if (post.media[0]; as cover) {
             <media-display
               #coverDisplay
+              class="post-preview"
               [class.cover-loading]="coverDisplay.isLoading()"
               [showProcessingMessage]="false"
               [mediaID]="cover.mediaID"
@@ -228,6 +231,7 @@
             <img class="post-poster" [src]="poster" alt="" />
           } @else if (post.media[0]; as cover) {
             <media-display
+              class="post-preview"
               [mediaID]="cover.mediaID"
               alt=""
               [showVideoControls]="false"
@@ -580,6 +584,8 @@
 
 <hlm-dialog
   [state]="selectedPostID() ? 'open' : 'closed'"
+  [restoreFocus]="false"
+  (closed)="restoreViewerFocus()"
   autoFocus="dialog"
   (stateChanged)="onViewerDialogStateChanged($event)"
 >

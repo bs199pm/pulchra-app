@@ -23,19 +23,35 @@ export function mirrorChannelPanel(source: HTMLElement, doc: Document) {
     }
     // Never instantiate a second embedded browsing context or media player.
     if (node instanceof HTMLIFrameElement || node instanceof HTMLAudioElement || node instanceof HTMLScriptElement) {
-      return doc.createComment('embedded content');
+      const placeholder = doc.createComment('embedded content');
+      nodes.set(node, placeholder);
+      return placeholder;
     }
     const copy = doc.importNode(node,false);
     nodes.set(node,copy);
+    if (node instanceof Element && node.matches('.message-container:hover')) {
+      (copy as Element).setAttribute('data-mirror-hover','');
+    }
     for (const child of Array.from(node.childNodes)) copy.appendChild(clone(child));
     if (node instanceof Element && (node.scrollTop || node.scrollLeft)) pendingScroll.add(node);
     return copy;
   }
 
   const panel = clone(source) as HTMLElement;
+  // The click-through document never receives CSS hover. Mirror row boundaries
+  // only, including when the pointer moves between a message and its toolbar.
+  const syncHover = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Element && target.matches('.message-container')) {
+      element(target)?.toggleAttribute('data-mirror-hover', event.type === 'pointerenter');
+    }
+  };
+  source.addEventListener('pointerenter',syncHover,options);
+  source.addEventListener('pointerleave',syncHover,options);
   Object.assign(panel.style,{position:'absolute',margin:'0',zIndex:'0'});
   panel.style.setProperty('opacity','1','important');
   const observer = new MutationObserver(records => {
+    const insertions = new Map<Node, Set<Node>>();
     for (const record of records) {
       const origin = record.target;
       const copy = nodes.get(origin);
@@ -45,11 +61,11 @@ export function mirrorChannelPanel(source: HTMLElement, doc: Document) {
           const child = nodes.get(removed);
           if (child?.parentNode === copy) copy.removeChild(child);
         }
-        for (const added of Array.from(record.addedNodes).reverse()) {
-          if (added.parentNode === origin) {
-            const next = added.nextSibling && nodes.get(added.nextSibling);
-            copy.insertBefore(nodes.get(added) ?? clone(added), next?.parentNode === copy ? next : null);
-          }
+        for (const added of Array.from(record.addedNodes)) {
+          if (added.parentNode !== origin) continue;
+          let pending = insertions.get(origin);
+          if (!pending) insertions.set(origin, pending = new Set());
+          pending.add(added);
         }
       } else if (record.type === 'characterData') {
         copy.nodeValue = origin.nodeValue;
@@ -59,6 +75,16 @@ export function mirrorChannelPanel(source: HTMLElement, doc: Document) {
         const value = origin.getAttribute(key);
         if (value === null) (copy as Element).removeAttribute(key);
         else (copy as Element).setAttribute(key,value);
+      }
+    }
+    // Angular can insert a page one row per record. Walk the final sibling
+    // order backwards so each new row has its insertion anchor in the copy.
+    for (const [origin, pending] of insertions) {
+      const copy = nodes.get(origin)!;
+      for (let child = origin.lastChild; child && pending.size; child = child.previousSibling) {
+        if (!pending.delete(child)) continue;
+        const next = child.nextSibling && nodes.get(child.nextSibling);
+        copy.insertBefore(nodes.get(child) ?? clone(child), next?.parentNode === copy ? next : null);
       }
     }
   });

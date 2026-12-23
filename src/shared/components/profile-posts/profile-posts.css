@@ -154,6 +154,7 @@
 }
 
 .post-tile {
+  scroll-margin-block-start: 3rem; /* Keep the return target below the sticky profile tabs. */
   position: relative;
   isolation: isolate;
   aspect-ratio: 3 / 4;
@@ -272,6 +273,7 @@
 
 .post-viewer-dialog {
   isolation: isolate;
+  background-color: transparent;
   box-sizing: border-box;
   grid-template-rows: minmax(0, 1fr);
   inline-size: var(--profile-panel-max-width) !important;
@@ -285,8 +287,22 @@
 }
 
 /* Keep the frame and controls stationary while the selected photo expands. */
-.post-viewer-dialog[data-state="open"] {
+.post-viewer-dialog[data-state="open"],
+.post-viewer-dialog[data-state="closed"] {
   animation: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .post-viewer-dialog[data-state="closed"] .post-viewer-backdrop {
+    animation: post-viewer-fade-out 260ms ease-in-out forwards;
+  }
+  .post-viewer-dialog[data-state="closed"] post-feed {
+    animation: post-viewer-fade-out 260ms ease-in forwards;
+  }
+}
+
+@keyframes post-viewer-fade-out {
+  to { opacity: 0; }
 }
 
 .post-viewer-dialog:focus-visible {
@@ -297,6 +313,7 @@
 .post-viewer-backdrop {
   position: absolute;
   inset: 0;
+  background-color: var(--popover);
   contain: paint;
   pointer-events: none;
   z-index: -1;

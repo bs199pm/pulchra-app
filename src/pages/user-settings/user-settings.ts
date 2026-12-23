@@ -26,6 +26,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideSearch,
   lucideArrowLeft,
+  lucideChevronRight,
   lucideBan,
   lucideCamera,
   lucideImage,
@@ -56,6 +57,7 @@ import { HlmSeparatorImports } from '@spartan-ng/helm/separator';
 import { HlmSliderImports } from '@spartan-ng/helm/slider';
 import { HlmSpinnerImports } from '@spartan-ng/helm/spinner';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
+import { HlmCollapsibleImports } from '@spartan-ng/helm/collapsible';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { SidebarSwipe } from '@core/directives/sidebar-swipe.directive';
 import { HlmTextareaImports } from '@spartan-ng/helm/textarea';
@@ -136,7 +138,7 @@ function themeColorValidator(optional = false): ValidatorFn {
 @Component({
   selector: 'user-settings',
   templateUrl: './user-settings.html',
-  styleUrls: ['./user-settings.css', './user-settings.desktop.css'],
+  styleUrls: ['../../shared/styles/sidebar-category.scss', './user-settings.css', './user-settings.desktop.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     NotificationPreviewSetting,
@@ -164,6 +166,7 @@ function themeColorValidator(optional = false): ValidatorFn {
     HlmSliderImports,
     HlmSpinnerImports,
     HlmSwitchImports,
+    HlmCollapsibleImports,
     HlmSidebarImports,
     SidebarSwipe,
     HlmTextareaImports,
@@ -174,7 +177,8 @@ function themeColorValidator(optional = false): ValidatorFn {
   providers: [
     provideIcons({
       lucideSearch,
-  lucideArrowLeft,
+      lucideArrowLeft,
+      lucideChevronRight,
       lucideBan,
       lucideCamera,
       lucideImage,
@@ -324,15 +328,20 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
 
   readonly activeTab = signal<SettingsTab>('profile');
   readonly sidebar = inject(HlmSidebarService);
-  readonly sections: readonly {id: SettingsTab; label: string; icon: string}[] = [
-    {id:'profile', label:'Profile', icon:'lucideUserRound'},
-    {id:'name-style', label:'Name style', icon:'lucidePaintbrush'},
-    {id:'theme', label:'Profile theme', icon:'lucidePalette'},
-    {id:'privacy', label:'Privacy', icon:'lucideLockKeyhole'},
-    {id:'security', label:'Security', icon:'lucideShieldCheck'},
-    {id:'content-warnings', label:'Content warnings', icon:'lucideShieldCheck'},
-    ...(this.installationAvailable ? [{id:'installation' as const, label:'Manage installation', icon:'lucideHardDrive'}] : []),
+  readonly categories: readonly {label: string; sections: {id: SettingsTab; label: string; icon: string}[]}[] = [
+    {label: 'Appearance', sections: [
+      {id:'profile', label:'Profile', icon:'lucideUserRound'},
+      {id:'name-style', label:'Name style', icon:'lucidePaintbrush'},
+      {id:'theme', label:'Profile theme', icon:'lucidePalette'},
+    ]},
+    {label: 'Account', sections: [
+      {id:'privacy', label:'Privacy', icon:'lucideLockKeyhole'},
+      {id:'security', label:'Security', icon:'lucideShieldCheck'},
+      {id:'content-warnings', label:'Content warnings', icon:'lucideShieldCheck'},
+      ...(this.installationAvailable ? [{id:'installation' as const, label:'Manage installation', icon:'lucideHardDrive'}] : []),
+    ]},
   ];
+  readonly sections = this.categories.flatMap(category => category.sections);
   readonly sectionTitle = computed(() => this.sections.find(section => section.id === this.activeTab())!.label);
   readonly loading = signal(true);
   readonly saving = signal(false);

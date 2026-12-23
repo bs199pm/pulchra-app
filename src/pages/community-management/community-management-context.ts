@@ -1,6 +1,8 @@
 import {MessageBoardService} from '@core/services/message-board.service';
 import {Subject} from 'rxjs';
-import {computed, inject, Injectable, signal} from '@angular/core';
+import {computed, effect, inject, Injectable, signal} from '@angular/core';
+import {CommunityAccessEvents} from '@core/services/community-access-events';
+import {accountTransition} from '@core/services/standard-library-bridge';
 import type {ManagementCapabilities} from '@core/services/community-capabilities-client';
 import {ActivatedRoute} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
@@ -9,6 +11,36 @@ import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 
 /** Internal navigation hint: an inaccessible editor cannot retain its draft. */
 export const MANAGEMENT_ACCESS_REDIRECT = Symbol('management-access-redirect');
+
+/** Only the sidebar may use this hint while the new route checks access. */
+@Injectable({providedIn: 'root'})
+export class ManagementSidebarMemory {
+  private readonly ui = inject(UiCoordinator);
+  private readonly events = inject(CommunityAccessEvents);
+  private last?: ReturnType<ManagementSidebarMemory['create']>;
+
+  constructor() {
+    effect(() => {
+      if (!this.ui.unlocked() || this.ui.changingCommunity?.()) this.last = undefined;
+    });
+  }
+
+  private create(key: string) {
+    return {
+      key, revision: this.events.revision,
+      permissions: null as string | null,
+      collapsed: signal<ReadonlySet<string>>(new Set()),
+    };
+  }
+
+  forScope(scope: ReturnType<CommunityManagementContext['scope']>) {
+    if (!scope) return this.create('');
+    const key = JSON.stringify([accountTransition, scope.id, scope.profile, scope.session]);
+    if (this.last?.key !== key) this.last = this.create(key);
+    if (this.last.revision !== this.events.revision) this.last.permissions = null;
+    return this.last;
+  }
+}
 
 /** Route-local state. Native operations retain their own authorization checks. */
 @Injectable()

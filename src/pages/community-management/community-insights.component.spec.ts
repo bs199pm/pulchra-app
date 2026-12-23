@@ -21,6 +21,12 @@ vi.mock('chart.js',async importOriginal=>({
 
 describe('Storage over time',()=>{
   const daily=(values:(number|null)[])=>values.map((storage_bytes,i)=>({day_ms:i*86400000,storage_bytes}));
+  it('centers today between seven historical and seven forecast days for the 14-day period',()=>{
+    const trend=storageTrend(daily([...Array(11).fill(null),100,110,120]))!;
+    expect(trend.dates).toEqual(Array.from({length:15},(_,i)=>(6+i)*86400000));
+    expect(trend.series[0].values.slice(0,8)).toEqual([null,null,null,null,null,100,110,120]);
+    expect(trend.series[1].values.slice(7)).toEqual([120,130,140,150,160,170,180,190]);
+  });
   it('keeps missing readings blank and projects seven days from the current total',()=>{
     const trend=storageTrend(daily([100,null,120,null]),130)!;
     expect(trend.dates.at(-1)).toBe(10*86400000);

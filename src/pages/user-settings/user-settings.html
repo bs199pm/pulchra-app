@@ -53,7 +53,7 @@
       <div class="settings-sidebar-theme" [style]="profileColorStyles()">
       <div hlmSidebarHeader class="settings-sidebar-heading">
         <a hlmBtn variant="ghost" size="icon-sm" [routerLink]="profileRoute()" aria-label="Back to profile" (click)="sidebar.setOpenMobile(false)">
-          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+          <ng-icon name="lucideArrowLeft" size="16" aria-hidden="true" />
         </a>
         <h1>Profile settings</h1>
         @if (!sidebar.isMobile()) {
@@ -62,16 +62,28 @@
       </div>
       <div hlmSidebarContent>
         <nav hlmSidebarGroup aria-label="Settings sections">
-          <ul hlmSidebarMenu>
-            @for (section of sections; track section.id) {
-              <li hlmSidebarMenuItem>
-                <a hlmSidebarMenuButton size="lg" [routerLink]="[]" [queryParams]="{tab: section.id}"
-                  queryParamsHandling="merge" [isActive]="activeTab() === section.id"
-                  [attr.aria-current]="activeTab() === section.id ? 'page' : null"
-                  (click)="sidebar.setOpenMobile(false)"><ng-icon [name]="section.icon" aria-hidden="true" /><span>{{ section.label }}</span></a>
-              </li>
-            }
-          </ul>
+          @for (category of categories; track category.label) {
+            <section hlmCollapsible class="channel-section" [expanded]="true" animate.enter="channel-row-enter">
+              <div class="channel-group-heading">
+                <button hlmSidebarGroupLabel hlmCollapsibleTrigger class="channel-group-label" type="button">
+                  <ng-icon name="lucideChevronRight" aria-hidden="true" />
+                  <span class="truncate uppercase">{{ category.label }}</span>
+                </button>
+              </div>
+              <div hlmCollapsibleContent class="channel-category-content">
+                <ul hlmSidebarMenu [attr.aria-label]="category.label">
+                  @for (section of category.sections; track section.id) {
+                    <li hlmSidebarMenuItem>
+                      <a hlmSidebarMenuButton size="default" [routerLink]="[]" [queryParams]="{tab: section.id}"
+                        queryParamsHandling="merge" [isActive]="activeTab() === section.id"
+                        [attr.aria-current]="activeTab() === section.id ? 'page' : null"
+                        (click)="sidebar.setOpenMobile(false)"><ng-icon [name]="section.icon" size="18" aria-hidden="true" /><span>{{ section.label }}</span></a>
+                    </li>
+                  }
+                </ul>
+              </div>
+            </section>
+          }
         </nav>
       </div>
       <div hlmSidebarFooter class="settings-sidebar-footer">
