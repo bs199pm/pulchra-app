@@ -164,7 +164,8 @@
       {{ percent === 100 ? 'Publishing' : percent + '%' }}
     </button>
   }
-  <hlm-sheet class="account-menu" side="right" #accountSheet="hlmSheet" [restoreFocus]="accountTrigger">
+  <hlm-sheet class="account-menu" side="right" #accountSheet="hlmSheet" [restoreFocus]="accountTrigger"
+    (stateChanged)="$event === 'open' && preloadMessages()">
     <button #accountTrigger hlmBtn hlmSheetTrigger type="button" variant="ghost" size="icon-sm"
       class="current-account" aria-label="Open account menu" hlmTooltip="Your account" position="bottom">
       @if (accountUser(); as currentUser) {

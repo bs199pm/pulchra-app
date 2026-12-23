@@ -158,6 +158,13 @@ export class AttachmentImportError extends Error {
   }
 }
 
+export function channelPreferenceKey(prototype: PrototypeCoordinator): string | null {
+  const profile = prototype.profile();
+  const community = prototype.activeCommunity()?.community_id;
+  return profile?.identity_id && profile.network_id && community
+    ? `pulchra:last-channel:${JSON.stringify([profile.network_id, profile.identity_id, community])}` : null;
+}
+
 @Injectable({providedIn: 'root'})
 export class MessageBoardService {
   readonly lastWriteError = signal<string | null>(null);
@@ -951,7 +958,6 @@ export class MessageBoardService {
     const current=()=>generation===this.unreadRefreshGeneration&&scope===this.channelScope()&&session===this.boardSession()&&this.ui.unlocked();
     const markers=new Map(this.pendingReadMarkers),request=Symbol();
     for(const id of channelIDs)this.unreadRequests.set(id,request);
-    // Reuse existing catalog/message refreshes; no independent polling scheduler.
     for(const id of channelIDs){
       if(!current())return;
       try {
@@ -1112,7 +1118,7 @@ export class MessageBoardService {
     this.stopCentralMessages();
   }
 
-  async initialize(forLogin = false): Promise<void> {
+  async initialize(forLogin = false, routeReady?: Promise<void>): Promise<void> {
     this.boardProjectionObserved = true;
     // Clear an internal discussion synchronously, before startup hydration can
     // suspend this method and allow the ordinary boards route to render it.
@@ -1175,10 +1181,10 @@ export class MessageBoardService {
     this.pendingNsfwID.set(null);
     this.dismissedNsfwID.set(null);
     if (this.openingCatalogGeneration !== this.channelRefreshGeneration) this.channelRefreshGeneration++;
-    await this.refreshBoardSession(session, forLogin);
+    await this.refreshBoardSession(session, forLogin, routeReady);
   }
 
-  private async refreshBoardSession(session: string, forLogin = false): Promise<void> {
+  private async refreshBoardSession(session: string, forLogin = false, routeReady?: Promise<void>): Promise<void> {
     const generation = ++this.boardRefreshGeneration;
     const current = () => generation === this.boardRefreshGeneration && session === this.boardSession()
       && this.activeBoardSession === session && this.ui.unlocked() && this.ui.view.lock().phase === 'unlocked';
@@ -1188,14 +1194,16 @@ export class MessageBoardService {
     if (this.unreadScope() !== this.channelScope()) this.unreadCounts.set(new Map());
     this.unreadScope.set(this.channelScope());
     this.pendingReadMarkers.clear();this.pendingReadWrites.clear();this.readWritesActive.clear();
+    const key = forLogin ? channelPreferenceKey(this.prototype) : null;
+    const preferred = key ? window.pulchraDesktop?.channelSelection?.read(key) : null;
     const loadChannels = () => {
       if (this.openingCatalogGeneration === this.channelRefreshGeneration && this.channelCatalogScope() === this.channelScope()) return;
       if (!forLogin) return this.refreshChannels();
-      // Login only needs the first authorized, usable page. Keep reading the
-      // remaining pages under the same account, scope and generation checks.
+      // Start history as soon as the preferred channel is authorized, or
+      // use the normal default once the catalog rules out a saved channel.
       let ready!: () => void;
       const firstPage = new Promise<void>(resolve => { ready = resolve; });
-      return Promise.race([this.refreshChannels(false, ready), firstPage]);
+      return Promise.race([this.refreshChannels(false, ready, preferred, routeReady), firstPage]);
     };
     // The community coordinator owns the live member and presence projection.
     const [, enabled] = await Promise.all([
@@ -1205,6 +1213,8 @@ export class MessageBoardService {
         ? loadChannels() : Promise.resolve(),
     ]);
     if (!current()) return;
+    const remembered = preferred && this.communityChannels().find(row => row.channelID === preferred);
+    if (remembered) this.selectChannel(remembered);
     await this.ensureMessages();
     if (enabled && session === this.boardSession()) this.initializedBoardSession = session;
   }
@@ -1273,7 +1283,7 @@ export class MessageBoardService {
     }
   }
 
-  async refreshChannels(background = false, firstPageReady?: () => void): Promise<void> {
+  async refreshChannels(background = false, firstPageReady?: () => void, preferred?: string | null, routeReady?: Promise<void>): Promise<void> {
     const generation = ++this.channelRefreshGeneration;
     const scope = this.channelScope(), session = accountTransition;
     const community = this.prototype.activeCommunity()?.community_id;
@@ -1288,22 +1298,29 @@ export class MessageBoardService {
     try {
       const client = this.readHost();
       let retryMetadata = false, retryGroups = false;
+      const loginCounts = new Set<string>();
+      const initialRequests = firstPageReady ? new Map(this.unreadRequests) : null;
       const readChannelPage = async (after: number) => {
-        const query = {parentScopeId: community, after};
+        const query = {parentScopeId: community, after, ...(firstPageReady ? {unread: true} : {})};
         let page = await client.channel.list(query);
+        // Let the existing metadata recovery pass catch up behind the usable
+        // login catalog. Never project a pending channel as available.
+        if (firstPageReady && (page.hasMore || page.channels.some(row => row.keyStatus === 'available'))) return page;
         // A settings change can put the verified name several pages ahead.
         // Catch up in bounded batches before publishing a partial catalog.
         let pending = page.channels.filter(row => row.keyStatus === 'metadata_pending_sync');
         for (let batch = 0; pending.length && batch < 4; batch++) {
           const more = new Set<string>();
-          for (const row of pending) {
+          for (let index = 0; index < pending.length; index += 4) {
             if (!current()) return page;
-            try {
-              const sync = await client.message.sync(row.scopeId,{catchUp:true});
-              if (sync.received > 0 && 'hasMore' in sync && sync.hasMore) more.add(row.scopeId);
-            } catch (error) {
-              reportError(error,'message-board.channel-metadata-sync');
-            }
+            await Promise.all(pending.slice(index,index+4).map(async row => {
+              try {
+                const sync = await client.message.sync(row.scopeId,{catchUp:true});
+                if (sync.received > 0 && 'hasMore' in sync && sync.hasMore) more.add(row.scopeId);
+              } catch (error) {
+                reportError(error,'message-board.channel-metadata-sync');
+              }
+            }));
           }
           if (!current()) return page;
           page = await client.channel.list(query);
@@ -1333,6 +1350,7 @@ export class MessageBoardService {
       for (let page = 0; page < 2501 && current(); page++) {
         const result = page===0?firstChannels:await readChannelPage(after);
         if (!current()) return;
+        const counts = initialRequests ? new Map(this.unreadCounts()) : null;
         for (const row of result.channels) {
           if (row.keyStatus !== 'available' || !('name' in row)) {
             pendingChannels.add(row.scopeId);
@@ -1340,9 +1358,16 @@ export class MessageBoardService {
             continue;
           }
           // The authorized catalog carries the effective permissions for this channel.
+          if (counts && row.unreadCount != null && (row.permissions & 1) === 1 &&
+              !this.pendingReadMarkers.has(row.scopeId) && initialRequests?.get(row.scopeId) === this.unreadRequests.get(row.scopeId)) {
+            counts.set(row.scopeId, row.unreadCount);
+            loginCounts.add(row.scopeId);
+          }
           channels.push({channelID:row.scopeId,channelGroupID:row.groupId,position:row.position,kind:'board',name:row.name,description:row.description,nsfw:row.nsfw,captureProtection:row.captureProtection,nsfwMessage:row.nsfwMessage,mentionColor:row.mentionColor,slowmodeSeconds:row.slowmodeSeconds,callingEnabled:row.callingEnabled,revision:row.revision,
             permissions:row.permissions,settingsAvailable:true,mediaID:row.iconFileId as AttachmentId ?? undefined,stillMediaID:row.iconStillFileId as AttachmentId ?? undefined});
         }
+        // Publish verified counts with their page, before the first icon fetch.
+        if (counts && this.unreadScope() === scope) this.unreadCounts.set(counts);
         if (!result.hasMore) break;
         if (result.next <= after || page === 2500) throw new Error('Channel catalog exceeded its bounded continuation.');
         // Publish subsequent pages too so a remembered channel opens as soon
@@ -1350,7 +1375,7 @@ export class MessageBoardService {
         if (this.openingCatalogGeneration === generation) {
           this.centralChannels.set([...channels]);
         } else if (firstPageReady && !hasCatalog() && this.selectedChannelID() === null
-          && channels.some(row => this.canOpenChannel(row))) {
+          && channels.some(row => (!preferred || row.channelID === preferred) && this.canOpenChannel(row))) {
           if (groupPage) this.applyChannelGroups(scope, groupPage);
           this.openingCatalogGeneration = generation;
           this.cachedCatalogCommunity = community;
@@ -1373,7 +1398,6 @@ export class MessageBoardService {
       this.centralChannels.set(channels);
       this.cachedCatalogCommunity = community;
       this.catalogDirty = false;
-      void this.refreshChannelPostingBadges(channels.filter(channel => channel.anonymousEnabled === undefined), current);
       const visible=new Set(channels.filter(row=>this.canOpenChannel(row)).map(row=>row.channelID));
       for(const [id,page] of this.messagePages)if(page.session===this.boardSession()&&!visible.has(id))this.messagePages.delete(id);
       this.channelCatalogScope.set(scope);
@@ -1390,8 +1414,17 @@ export class MessageBoardService {
       // Newly discovered channels need a read state even when the catalog was
       // refreshed in the background (for example, a bot creating channels).
       // Preserve known counts on unrelated category/role changes.
-      const unreadChannels = [...visible].filter(id=>!background || this.unreadScope() !== scope || !this.unreadCounts().has(id));
-      if (unreadChannels.length) void this.refreshUnreadCounts(unreadChannels);
+      const unreadChannels = [...visible].filter(id=>!loginCounts.has(id) && (!background || this.unreadScope() !== scope || !this.unreadCounts().has(id)));
+      // Counts missing from the signed snapshot still need history sync.
+      // Give those reads priority over posting badges and viewer subscriptions.
+      const loadBadges = () => {
+        if (!current()) return;
+        const ids = routeReady ? unreadChannels.filter(id => id !== this.loadedMessagesChannelID) : unreadChannels;
+        if (ids.length) void this.refreshUnreadCounts(ids);
+        void this.refreshChannelPostingBadges(channels.filter(channel => channel.anonymousEnabled === undefined), current);
+      };
+      if (routeReady) void routeReady.then(loadBadges);
+      else loadBadges();
     } catch(error) {
       if (!current()) return;
       const transient = error instanceof CentralHostError &&

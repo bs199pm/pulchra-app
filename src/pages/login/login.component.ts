@@ -1,3 +1,4 @@
+import {ChannelService} from '@core/services/channel.service';
 import {deferInvitationsForLogin} from '@core/runtime/client.mjs';
 import {serverControls} from '@core/runtime/server-controls.mjs';
 import {switchServer} from '@core/runtime/client.mjs';
@@ -162,6 +163,7 @@ export class LoginPage {
   readonly signingInChange = output<boolean>();
   protected readonly ui = inject(UiCoordinator);
   protected readonly prototype = inject(PrototypeCoordinator);
+  private readonly channels = inject(ChannelService);
   private readonly boards = inject(MessageBoardService);
   private readonly authentication = inject(PULCHRA_AUTHENTICATION_CLIENT);
   private readonly readAppVersion = inject(PULCHRA_APP_VERSION_READER);
@@ -310,6 +312,9 @@ export class LoginPage {
     }
     await this.ui.prepareForAccountUnlock();
     if (await this.ui.unlock()) {
+      // Start the inbox before channel icons and presence requests fill the host queue.
+      void this.channels.refreshDirectChannels({backgroundReadStates: true})
+        .catch(error => reportError(error, 'login.direct-messages'));
       const profile = this.prototype.profile();
       const openBoards = profile?.state === 'ready' && profile.network_id !== null;
       // Load the authorized local projection before starting networking.
@@ -317,10 +322,17 @@ export class LoginPage {
       if (openBoards) {
         // Load the route code alongside the first authorized channel read.
         void import('@pages/message-boards/message-boards.component').catch(error => reportError(error, 'login.preload'));
-        await this.boards.initialize(true);
+        let rendered!: () => void;
+        const routeReady = new Promise<void>(resolve => { rendered = resolve; });
+        try {
+          await this.boards.initialize(true, routeReady);
+          await this.router.navigateByUrl(`/a/c/${encodeURIComponent(profile.network_id!)}?tab=messages`);
+        } finally {
+          requestAnimationFrame(rendered);
+        }
+      } else {
+        await this.router.navigateByUrl(this.prototype.communities().length === 0 ? '/profile' : '/community-hub');
       }
-      await this.router.navigateByUrl(openBoards ? `/a/c/${encodeURIComponent(profile.network_id!)}?tab=messages`
-        : this.prototype.communities().length === 0 ? '/profile' : '/community-hub');
       this.prototype.startAutomaticConnection();
     }
   }

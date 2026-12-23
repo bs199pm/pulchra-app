@@ -7,10 +7,12 @@ const listeners = new Set();
 let observation, latest, refresh;
 let revision = 0;
 let sessionWork = new AbortController();
+const conversationPages = new Map();
 const targets = new Map();
 let observedState, notificationView, notificationWatch;
 let presenceAudience, viewingLease;
 function invalidate() {
+  conversationPages.clear();
   observedState=undefined;
   presenceAudience=undefined; viewingLease=undefined;
   sessionWork.abort(); sessionWork = new AbortController(); notificationView=undefined; notificationWatch=undefined;
@@ -167,6 +169,26 @@ export async function updateCommunityPresence({generation,channelID,presence}) {
   return Math.min(presenceAudience.until,viewingLease?.renewAt??Infinity);
 }
 
+// Notification discovery and the inbox often request the same page during
+// login. Share only pending reads in this account, never a completed catalog.
+export async function conversationPage(host,identityId,after,signal) {
+  signal?.throwIfAborted();
+  const key=JSON.stringify([identityId,after]);
+  let entry=conversationPages.get(key);
+  if(entry?.host!==host){
+    const pending=host.conversation.list({after,includeRequestedPeer:true},{signal:sessionWork.signal});
+    entry={host,pending};
+    conversationPages.set(key,entry);
+  }
+  try{
+    const page=await entry.pending;
+    signal?.throwIfAborted();
+    return page;
+  }finally{
+    if(conversationPages.get(key)===entry)conversationPages.delete(key);
+  }
+}
+
 async function* notificationScopes(host,options) {
   const catalog=await host.community.list(options);
   for(const community of catalog.communities){
@@ -194,7 +216,7 @@ async function* notificationScopes(host,options) {
   }while(true);
   let after='';
   do{
-    const page=await host.conversation.list({after},options);
+    const page=await conversationPage(host,identityId,after,options.signal);
     for(const item of page.items)if(item.state.members.some(m=>m.identityId===identityId&&m.accepted))yield {id:item.scopeId,name:item.name??'Direct message',direct:true};
     if(!page.next)break;
     if(page.next===after)throw Error('Repeated conversation cursor');

@@ -132,12 +132,16 @@ export class SdkPrototypeClient implements PrototypeClient {
       if(selection.scopeId===undefined)throw new PrototypeBoundaryError('unavailable');
       const rows:CommunitySummary[]=[];
       if(forLogin && selection.scopeId){
-        const selected=await host.community.get(selection.scopeId);
+        // Fetch the selected theme alongside membership. Artwork and counts can wait.
+        const [selected,appearance]=await Promise.all([
+          host.community.get(selection.scopeId),
+          this.readAppearance(selection.scopeId).catch(()=>null),
+        ]);
         if(selected.scopeId!==selection.scopeId)throw new PrototypeBoundaryError('unavailable');
         if(selected.kind==='community' && selected.status==='accepted' && selected.metadataState!=='pending'){
           const card=await this.centralCommunity(selected,selection.scopeId,true);
           if(stamp!==catalogStamp())throw new PrototypeBoundaryError('unavailable');
-          return [card];
+          return [appearance?.scopeId===selected.scopeId ? {...card,theme_color:appearance.details.themeColor} : card];
         }
       }
       const catalog=fullCatalog??await host.community.list();
@@ -195,7 +199,7 @@ export class SdkPrototypeClient implements PrototypeClient {
     // Older hosts reject appearance after a kick rotates the community key.
     // Require a fresh authorized summary before using the catalog's metadata.
     // On login get() has just verified membership and returned the current
-    // metadata. The full catalog refresh supplies artwork and theme afterwards.
+    // metadata. The full catalog refresh supplies artwork afterwards.
     const appearance=deferCounts?null:await this.readAppearance(scope).catch(error=>{
       if(error?.status!==403||summary?.scopeId!==scope)throw error;
       return null;

@@ -11,7 +11,7 @@ const legacy = /^0\.2\.28[0-6]$/.test(expectedVersion);
 // Native qualification can advance the SDK patch without changing the browser bindings.
 const previousBindings = /^0\.2\.(?:28[7-9]|29[0-2])$/.test(expectedVersion);
 const currentBindings = Number(/^0\.2\.(\d+)$/.exec(expectedVersion)?.[1]) >= 301;
-const expectedContract=Number(expectedVersion.split('.')[2]) >= 305 ? '90ef3bcd7c8d786406d4ea7973d7dbbc3d7555d816fd2a9de88c84fd883b40f0' : currentBindings ? '8804fa47ddf1ccc7897bf653009be69146bfde7ff217cdc9841de2de5a130866' : ['0.2.280','0.2.281'].includes(expectedVersion)
+const expectedContract=Number(expectedVersion.split('.')[2]) >= 308 ? 'ce95e3ff744501c13336f0758029541bdebf7fdbe2a15b43b464c5e40a688668' : Number(expectedVersion.split('.')[2]) >= 305 ? '90ef3bcd7c8d786406d4ea7973d7dbbc3d7555d816fd2a9de88c84fd883b40f0' : currentBindings ? '8804fa47ddf1ccc7897bf653009be69146bfde7ff217cdc9841de2de5a130866' : ['0.2.280','0.2.281'].includes(expectedVersion)
   ? 'f12f661a357f310839e25c30b7ce927da65dd78ae20aa515ce47fa2f798b5564'
   : ['0.2.282','0.2.283'].includes(expectedVersion) ? '00e124a393ed7f4c888d87e17452cd994647124419552afa0342a01964c7f847'
   : legacy ? 'd47ad37fe4be77a253d0404ee774e41714e8774fe3112fd72840570dac75de63'

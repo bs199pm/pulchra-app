@@ -21,6 +21,26 @@ function fixture() {
 }
 
 describe('Independent conversation list reconciliation', () => {
+  it('publishes the first cold page and reuses the login scan and its IDs for unread counts', async () => {
+    const {service,get}=fixture();
+    const second={...channel,channelID:'00000000-0000-4000-8000-000000000002'};
+    let complete!: () => void;
+    get.mockResolvedValueOnce({items:[channel],cursor:'next'})
+      .mockImplementationOnce(() => new Promise(resolve => {
+        complete=()=>resolve({items:[second],cursor:null});
+      }))
+      .mockResolvedValue({items:[],cursor:null});
+    const login=service.refreshDirectChannels({backgroundReadStates:true});
+    const inbox=service.refreshDirectChannels({backgroundReadStates:true});
+    await vi.waitFor(()=>expect(service.dmChannels().map(row=>row.channelID)).toEqual([channel.channelID]));
+    complete();
+    await Promise.all([login,inbox]);
+    expect(service.dmChannels()).toHaveLength(2);
+    expect(get.mock.calls.map(([path])=>path)).toEqual(['/channels','/channels','/channel-read-states']);
+    expect(get.mock.calls[2][1].directScopeIds).toEqual(expect.arrayContaining([channel.channelID,second.channelID]));
+    service.ngOnDestroy();
+  });
+
   it('opens the DM catalog before sidebar read states finish and marks through the verified cursor', async () => {
     const {service, get} = fixture();
     const channelID = 'scope_' + 'a'.repeat(52);

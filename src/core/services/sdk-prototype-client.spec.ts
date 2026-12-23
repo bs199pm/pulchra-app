@@ -71,10 +71,13 @@ describe('SdkPrototypeClient', () => {
       list:async()=>({communities:[{...community,name:'Cached'},{...community,scopeId:'other'}]}),
       selection:async()=>({scopeId:scope}),get,summary,
     });
-    expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true}]);
+    host.community.appearance.mockResolvedValue({scopeId:scope,details:{themeColor:'#ea3434'}});
+    expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true,theme_color:'#ea3434'}]);
     expect(get).toHaveBeenCalledWith(scope);
     expect(summary).not.toHaveBeenCalled();
-    expect(host.community.appearance).not.toHaveBeenCalled();
+    expect(host.community.appearance).toHaveBeenCalledWith(scope);
+    host.community.appearance.mockRejectedValueOnce({status:503});
+    expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true}]);
     get.mockRejectedValueOnce({status:403});
     await expect(client.listCommunities(undefined,true)).rejects.toMatchObject({status:403});
   });

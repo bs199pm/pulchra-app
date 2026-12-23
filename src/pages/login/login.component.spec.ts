@@ -17,6 +17,7 @@ import {
   PULCHRA_AUTHENTICATION_CLIENT,
 } from '@core/services/authentication-client';
 import {PULCHRA_APP_VERSION_READER} from '@core/services/app-version';
+import {ChannelService} from '@core/services/channel.service';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {CommunityRulesService} from '@core/services/community-rules.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
@@ -235,6 +236,7 @@ describe('LoginPage', () => {
           {path: 'a/c/:communityId', component: CommunitySetupStub},
         ]),
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: authentication},
+        {provide: ChannelService, useValue: {dmChannels: () => [], refreshDirectChannels: vi.fn().mockResolvedValue(undefined)}},
         {provide: CommunityRulesService, useValue: {}},
         {provide: PULCHRA_APP_VERSION_READER, useValue: () => Promise.resolve('9.8.7')},
         {
@@ -517,6 +519,7 @@ describe('LoginPage', () => {
     await fixture.whenStable();
     expect(ui.prepareForAccountUnlockCalls).toBe(1);
     expect(TestBed.inject(Router).url).toBe('/a/c/network_existing?tab=messages');
+    expect(TestBed.inject(ChannelService).refreshDirectChannels).toHaveBeenCalledWith({backgroundReadStates: true});
     expect(TestBed.inject(MessageBoardService).initialize).toHaveBeenCalled();
     expect(vi.mocked(TestBed.inject(MessageBoardService).initialize).mock.invocationCallOrder[0])
       .toBeLessThan(startNetwork.mock.invocationCallOrder[0]);

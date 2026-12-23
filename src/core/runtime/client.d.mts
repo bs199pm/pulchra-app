@@ -18,3 +18,5 @@ export function notificationDestination(id:string):{channelID:string;community?:
 export function switchServer(url:string): Promise<void>;
 
 export function deferInvitationsForLogin(): () => void;
+type ConversationHost = ReturnType<typeof import('./central-host.mjs').centralHost>;
+export function conversationPage(host:ConversationHost,identityId:string,after:string,signal?:AbortSignal):ReturnType<ConversationHost['conversation']['list']>;

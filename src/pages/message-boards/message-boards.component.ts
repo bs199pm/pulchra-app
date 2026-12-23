@@ -43,7 +43,7 @@ import {HlmTextareaImports} from '@spartan-ng/helm/textarea';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import type {BoardChannel, BoardChannelGroup} from '@core/interfaces/message-board';
 import {CallRuntimeService} from '@core/services/call-runtime.service';
-import {MessageBoardService, type ChannelCreationOptions, type ChannelCreationProgress} from '@core/services/message-board.service';
+import {channelPreferenceKey, MessageBoardService, type ChannelCreationOptions, type ChannelCreationProgress} from '@core/services/message-board.service';
 import {TRUSTED_OPAQUE_HANDLE_PICKER} from '@core/services/file-access/opaque-handle-picker';
 import {SidebarSwipe} from '@core/directives/sidebar-swipe.directive';
 import {
@@ -675,21 +675,14 @@ export class MessageBoards implements OnDestroy {
     void this.boards.ensureMessages();
   }
 
-  private channelPreferenceKey(): string | null {
-    const profile = this.boards.prototype.profile();
-    const community = this.boards.prototype.activeCommunity()?.community_id;
-    return profile?.identity_id && profile.network_id && community
-      ? `pulchra:last-channel:${JSON.stringify([profile.network_id, profile.identity_id, community])}` : null;
-  }
-
   private rememberedChannel(): string | null {
-    const key = this.channelPreferenceKey();
+    const key = channelPreferenceKey(this.boards.prototype);
     return key ? window.pulchraDesktop?.channelSelection?.read(key) ?? null : null;
   }
 
   private rememberChannel(channel: BoardChannel): void {
     if (channel.internal) return;
-    const key = this.channelPreferenceKey();
+    const key = channelPreferenceKey(this.boards.prototype);
     // A local presentation preference; access and content warnings still come
     // from the current catalog and the normal channel-selection path.
     if (key) window.pulchraDesktop?.channelSelection?.save(key, channel.channelID);

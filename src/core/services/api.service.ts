@@ -7,6 +7,7 @@ import {reportError} from './report-error';
 import {DestroyRef, effect, inject, Injectable, InjectionToken, signal, untracked} from '@angular/core';
 import {Subject} from 'rxjs';
 import {centralHost} from '@core/runtime/central-host.mjs';
+import {conversationPage} from '@core/runtime/client.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {missingStandardLibraryIntegration} from './standard-library-bridge';
 
@@ -25,6 +26,7 @@ export interface ApiRequestOptions {
   query?: ApiQueryParams;
   existingProfilePosts?: ReadonlyMap<string, ProfilePost>;
   profilePostListing?: Promise<ProfilePostListing>;
+  directScopeIds?: readonly string[];
   signal?: AbortSignal;
 }
 export class ApiError extends Error {
@@ -684,10 +686,18 @@ export class ApiService {
     }
     if(route==='/channel-read-states'&&method==='GET'&&query.get('kind')==='dm'){
       const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions);
-      const page=await host.conversation.list({after:query.get('cursor')??''},requestOptions),items=[];
-      for(const item of page.items)items.push(this.centralReadState(item.scopeId,own,await host.readState.get({scopeId:item.scopeId},requestOptions)));
+      // Reuse the inbox scan. Each read still checks current access at the host.
+      const page=options.directScopeIds ? null : await host.conversation.list({after:query.get('cursor')??''},requestOptions);
+      const ids=options.directScopeIds ?? page!.items.map(item=>item.scopeId);
+      const items=[];
+      for(let index=0;index<ids.length;index+=4){
+        options.signal?.throwIfAborted();
+        if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
+        items.push(...await Promise.all(ids.slice(index,index+4).map(async scopeId=>
+          this.centralReadState(scopeId,own,await host.readState.get({scopeId},requestOptions)))));
+      }
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      return {items,cursor:page.next} as T;
+      return {items,cursor:page?.next??null} as T;
     }
     const conversationRead=route.match(/^\/channels\/(scope_[a-z2-7]{51}[aq])\/read-state$/);
     if(conversationRead&&method==='PATCH'){
@@ -769,7 +779,7 @@ export class ApiService {
     if(route==='/channels'&&method==='GET'&&query.get('kind')==='dm'){
       const host=centralHost(),requestOptions={signal:options.signal};
       const own=await this.ownIdentity(requestOptions);
-      const page=await host.conversation.list({after:query.get('cursor')??'',includeRequestedPeer:true},requestOptions);
+      const page=await conversationPage(host,own,query.get('cursor')??'',options.signal);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const items=[];
       for(const item of page.items){

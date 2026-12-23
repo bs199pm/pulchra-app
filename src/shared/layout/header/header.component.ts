@@ -141,6 +141,11 @@ export class SiteHeader {
     inject(DestroyRef).onDestroy(() => this.communitySheetStateChanged('closed'));
   }
 
+  preloadMessages(): void {
+    // Fetch the lazy route during the sheet animation. Navigation can retry a failed import.
+    void import('@pages/messages/messages').catch(() => undefined);
+  }
+
   communitySheetStateChanged(state: 'open' | 'closed'): void {
     if (state !== 'open') return;
     void this.communityOrder.load();

@@ -33,6 +33,21 @@ type MediaView =
       readonly blob: Blob;
     };
 
+// Leave room for foreground requests when a large sidebar mounts at login.
+const pendingIcons: Array<() => void> = [];
+let activeIcons = 0;
+async function readChannelIcon<T>(read: () => Promise<T>): Promise<T> {
+  if (activeIcons < 4) activeIcons++;
+  else await new Promise<void>(resolve => pendingIcons.push(resolve));
+  try {
+    return await read();
+  } finally {
+    const next = pendingIcons.shift();
+    if (next) next();
+    else activeIcons--;
+  }
+}
+
 // Share presentation URLs only while their channel icons remain mounted. Ordinary
 // attachments still reauthorize each read; account transitions cannot reuse icons.
 type MountedIcon = {view: Extract<MediaView, {state: 'ready'}>; owners: number};
@@ -477,9 +492,10 @@ export class MediaDisplay {
         return;
       }
       const naturalSize = this.naturalSize(), preview = this.interactive();
-      const read = () => this.boards.loadMedia(channelID, mediaID, false,
+      const load = () => this.boards.loadMedia(channelID, mediaID, false,
         naturalSize ? ratio => { if (!cancelled) this.setAspectRatio(ratio); } : undefined, true,
         mediaType => { if (!cancelled) this.loadingKind.set(mediaKind(mediaType)); }, forwardReference);
+      const read = shareIcon ? () => readChannelIcon(() => cancelled ? Promise.resolve(null) : load()) : load;
       const reading = retryDelays.length ? (async () => {
         for (let attempt = 0; !cancelled; attempt++) {
           const loaded = await read().catch(error => { reportError(error, 'media-display:read'); return null; });
@@ -512,7 +528,11 @@ export class MediaDisplay {
         });
         // Older icons predate the persisted still asset. Decode only their first
         // frame without mounting an animated image while they are inactive.
-        if (!animate && mediaKind(loaded.presentation.media_type) === 'image') {
+        // Simple WebP files contain one VP8/VP8L frame. Only extended WebP
+        // (VP8X) can animate, so static channel icons need no canvas round trip.
+        const stillWebp = shareIcon && blob.type === 'image/webp' &&
+          /^RIFF[\s\S]{4}WEBPVP8[ L]$/.test(String.fromCharCode(...ownedBytes.subarray(0, 16)));
+        if (!animate && !stillWebp && mediaKind(loaded.presentation.media_type) === 'image') {
           const bitmap = await createImageBitmap(blob);
           try {
             if (cancelled) return;

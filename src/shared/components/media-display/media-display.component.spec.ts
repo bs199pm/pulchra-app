@@ -93,6 +93,32 @@ describe('message attachment viewer', () => {
     return {host, fixture, root, overlays: TestBed.inject(OverlayService)};
   }
 
+  it('limits simultaneous icon reads and skips unmounted queued icons', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; })
+      .then(() => ({bytes: new Uint8Array([1]), presentation: {media_type: 'image/png', display_name: 'icon.png'}}));
+    for (let i = 0; i < 4; i++) loadMedia.mockReturnValueOnce(pending);
+    const fixtures = Array.from({length: 6}, (_, index) => {
+      const fixture = TestBed.createComponent(MediaDisplay);
+      fixture.componentRef.setInput('channelID', 'channel');
+      fixture.componentRef.setInput('mediaID', 'icon' + index);
+      fixture.componentRef.setInput('interactive', false);
+      fixture.componentRef.setInput('channelIcon', true);
+      fixture.detectChanges();
+      return fixture;
+    });
+    fixtures[4].destroy();
+    try {
+      expect(loadMedia).toHaveBeenCalledTimes(4);
+    } finally {
+      release();
+      for (const fixture of fixtures.slice(0, 4)) fixture.destroy();
+    }
+    await vi.waitFor(() => expect(loadMedia).toHaveBeenCalledTimes(5));
+    expect(loadMedia.mock.calls[4][1]).toBe('icon5');
+    fixtures[5].destroy();
+  });
+
   it('recovers a failed channel icon without an event and stays quiet after success', async () => {
     vi.useFakeTimers();
     const loaded = {bytes:new Uint8Array([1]), presentation:{media_type:'image/png', display_name:'icon.png'}};
@@ -484,6 +510,31 @@ describe('message attachment viewer', () => {
 });
 
 describe('MediaDisplay connection recovery', () => {
+  it('uses static WebP channel icons directly without generating another still', async () => {
+    const decode = vi.fn();
+    const create = vi.fn(() => 'blob:icon');
+    vi.stubGlobal('createImageBitmap', decode);
+    vi.stubGlobal('URL', class extends URL { static override createObjectURL = create; static override revokeObjectURL = vi.fn(); });
+    try {
+      const loadMedia = async () => ({
+        bytes: new TextEncoder().encode('RIFF....WEBPVP8L'),
+        presentation: {media_type: 'image/webp', display_name: 'icon.webp'},
+      });
+      TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {
+        prototype: {activeCommunity: () => ({community_id: 'community'})}, connected: signal(true), loadMedia,
+      }}]});
+      const fixture = TestBed.createComponent(MediaDisplay);
+      fixture.componentRef.setInput('channelID', 'channel');
+      fixture.componentRef.setInput('mediaID', 'icon');
+      fixture.componentRef.setInput('channelIcon', true);
+      fixture.componentRef.setInput('interactive', false);
+      fixture.componentRef.setInput('animate', false);
+      await fixture.whenStable();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({type: 'image/webp'})));
+      expect(decode).not.toHaveBeenCalled();
+      fixture.destroy();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('freezes older icons without mounting an animated image and releases the bitmap', async () => {
     const close = vi.fn();
     const decode = vi.fn(async () => ({width: 32, height: 32, close}));

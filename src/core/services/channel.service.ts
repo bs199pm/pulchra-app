@@ -686,6 +686,7 @@ export class ChannelService implements OnDestroy {
     const readRevision = this.channelEventRevision;
     const session = this.apiService.sessionToken();
     const channels: Channel[] = [];
+    const openingInbox = request.kind === 'dm' && !request.cursor && !this.channelsSignal().some(row => row.kind === 'dm');
     let cursor: string | undefined = request.cursor;
 
     do {
@@ -699,6 +700,16 @@ export class ChannelService implements OnDestroy {
 
       channels.push(...response.items);
       cursor = response.cursor ?? undefined;
+      // Show authorized pages as they arrive. Only the complete scan can
+      // establish removals, and newer realtime changes always take precedence.
+      if (openingInbox && cursor) {
+        this.channelsSignal.update(existing => {
+          const known = new Set(existing.map(row => row.channelID));
+          const additions = response.items.filter(row => !known.has(row.channelID)
+            && (this.channelEventRevisions.get(row.channelID) ?? 0) <= readRevision);
+          return additions.length ? this.sortChannels([...existing, ...additions]) : existing;
+        });
+      }
     } while (cursor);
 
     const requestedKind = request.kind ?? 'board';
@@ -728,6 +739,7 @@ export class ChannelService implements OnDestroy {
   }
 
   async refreshDirectChannels(options: {backgroundReadStates?: boolean} = {}): Promise<void> {
+    if (options.backgroundReadStates && this.directRefreshPromise) return this.directRefreshPromise;
     this.directRefreshNeeded = true;
     if (this.directRefreshPromise) return this.directRefreshPromise;
     const generation = this.cacheGeneration;
@@ -745,7 +757,7 @@ export class ChannelService implements OnDestroy {
         }
         for (const channel of channels) this.channelMembersLoadedAt.delete(channel.channelID);
         if (channels.length && !this.directRefreshNeeded) {
-          const states = this.loadChannelReadStatesFromApi({kind: 'dm'});
+          const states = this.loadChannelReadStatesFromApi({kind: 'dm'}, channels.map(row => row.channelID));
           if (options.backgroundReadStates) {
             void states.catch(error => reportError(error, 'channel.dm-read-states'));
           } else {
@@ -896,11 +908,12 @@ export class ChannelService implements OnDestroy {
   }
 
   async listChannelReadStates(
-    request: ListChannelsRequest = {}
+    request: ListChannelsRequest = {},
+    directScopeIds?: readonly string[]
   ): Promise<ListChannelReadStatesResponse> {
     const payload = await this.apiService.get<{ items: unknown[]; cursor: string | null }>(
       '/channel-read-states',
-      { query: this.toPaginationQuery(request) }
+      { query: this.toPaginationQuery(request), directScopeIds }
     );
 
     return {
@@ -910,7 +923,8 @@ export class ChannelService implements OnDestroy {
   }
 
   async loadChannelReadStatesFromApi(
-    request: ListChannelsRequest = {}
+    request: ListChannelsRequest = {},
+    directScopeIds?: readonly string[]
   ): Promise<ChannelReadState[]> {
     const generation = this.cacheGeneration;
     const session = this.apiService.sessionToken();
@@ -918,7 +932,7 @@ export class ChannelService implements OnDestroy {
     let cursor: string | undefined = request.cursor;
 
     do {
-      const response = await this.listChannelReadStates({ ...request, cursor });
+      const response = await this.listChannelReadStates({ ...request, cursor }, directScopeIds);
       if (generation !== this.cacheGeneration || session !== this.apiService.sessionToken()) {
         throw new ApiError('The account session changed.', 401, 'locked', '', null);
       }

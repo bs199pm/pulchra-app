@@ -34,7 +34,19 @@ it('loads unread state for background-synced channels and renders empty ones mut
   await service.refreshChannels(true);
   expect(service.channelLoadStateValue()).toBe('unavailable');
   expect(service.channelRecoveryAttempts()).toBe(1);
-  await service.refreshChannels(true);
+  let rendered!: () => void;
+  const routeReady = new Promise<void>(resolve => { rendered = resolve; });
+  host.channel.list.mockResolvedValueOnce({channels:[{...channels[0],unreadCount:0},channels[1]],hasMore:false});
+  await service.refreshChannels(false, vi.fn(), undefined, routeReady);
+  expect(host.channel.list).toHaveBeenLastCalledWith({parentScopeId:'community',after:0,unread:true});
+  expect(service.isChannelRead('empty')).toBe(true);
+  expect(rows()).toHaveLength(2);
+  expect(host.channel.postingMode).not.toHaveBeenCalled();
+  expect(host.readState.get).not.toHaveBeenCalled();
+  rendered();
+  await routeReady;
+  expect(host.readState.get.mock.calls.map(([input]) => input.scopeId)).toEqual(['unread']);
+  expect(host.readState.get.mock.invocationCallOrder[0]).toBeLessThan(host.channel.postingMode.mock.invocationCallOrder[0]);
   expect(service.channelRecoveryAttempts()).toBe(0);
   await vi.waitFor(()=>expect(service.isChannelRead('empty')).toBe(true));
   await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='empty')?.anonymousEnabled).toBe(true));
@@ -66,6 +78,14 @@ it('loads unread state for background-synced channels and renders empty ones mut
 
   // A protected channel's metadata change can arrive behind other events.
   const partial = {channels:[channels[0], {scopeId:'unread',keyStatus:'metadata_pending_sync'}],hasMore:false};
+  // Login can show the authorized channel while normal recovery handles the other.
+  host.message.sync.mockClear();
+  host.channel.list.mockResolvedValueOnce(partial);
+  await service.refreshChannels(false, vi.fn());
+  expect(host.message.sync).not.toHaveBeenCalled();
+  expect(rows().map(row=>row.channelID)).toEqual(['empty']);
+  expect(service.channelRecoveryAttempts()).toBe(1);
+
   host.channel.list.mockResolvedValueOnce(partial).mockResolvedValueOnce(partial);
   host.message.sync.mockClear().mockResolvedValueOnce({received:16,hasMore:true})
     .mockResolvedValueOnce({received:1,hasMore:false});
