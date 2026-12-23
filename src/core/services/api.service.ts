@@ -257,21 +257,25 @@ export class ApiService {
       const current=()=>{options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();};
       const permissions=['anyone','followers','nobody'] as const;
       const body=method==='PATCH'?options.body as Record<string,unknown>:{};
-      const kinds={dmPermission:'dm.policy',postsPermission:'posts.policy',postSharingEnabled:'posts.sharing',postViewCountsPublic:'posts.views',followApprovalRequired:'follow.policy'} as const;
+      const kinds={dmPermission:'dm.policy',postsPermission:'posts.policy',storiesPermission:'stories.policy',postSharingEnabled:'posts.sharing',postViewCountsPublic:'posts.views',followApprovalRequired:'follow.policy'} as const;
       if(!body||typeof body!=='object'||Array.isArray(body)||Object.entries(body).some(([key,value])=>
-        !(Object.hasOwn(kinds,key)||key==='profileChatPermission')||(['dmPermission','postsPermission','profileChatPermission'].includes(key)?!permissions.some(p=>p===value):typeof value!=='boolean')))
+        !(Object.hasOwn(kinds,key)||key==='profileChatPermission')||(['dmPermission','postsPermission','storiesPermission','profileChatPermission'].includes(key)?!permissions.some(p=>p===value):typeof value!=='boolean')))
         throw new ApiError('Invalid social settings.',400,'invalid_input',route,null);
       const own=(await host.account.profile(requestOptions)).identityId;current();
       if(!own)throw new ApiError('Connect your account to the server.',409,'not_enrolled',route,null);
-      let policy=await host.social.policy(requestOptions);current();
+      const readPolicy=async()=>{
+        const policy=await host.social.policy(requestOptions);
+        return {...policy,storiesPermission:'storiesPermission' in policy && typeof policy.storiesPermission==='number'?policy.storiesPermission:0};
+      };
+      let policy=await readPolicy();current();
       for(const key of Object.keys(kinds) as (keyof typeof kinds)[]){
         if(!(key in body))continue;
-        const value=key==='dmPermission'||key==='postsPermission'?permissions.indexOf(body[key] as typeof permissions[number]):body[key] as boolean;
+        const value=key==='dmPermission'||key==='postsPermission'||key==='storiesPermission'?permissions.indexOf(body[key] as typeof permissions[number]):body[key] as boolean;
         if(policy[key]===value){this.pendingSettings.delete(key);continue;}
         const binding=JSON.stringify([session,key,value]);let pending=this.pendingSettings.get(key);
         if(pending?.key!==binding){const revision=Number(policy.revision);if(!Number.isSafeInteger(revision))throw Error('Invalid policy revision.');pending={key:binding,input:{requestId:newRequestId(),kind:kinds[key],targetIdentity:own,revision,value}};this.pendingSettings.set(key,pending);}
         await host.social.change(pending.input,requestOptions);current();this.pendingSettings.delete(key);
-        policy=await host.social.policy(requestOptions);current();
+        policy=await readPolicy();current();
       }
       let chat=await host.profileChat.get(own,requestOptions);current();
       if('profileChatPermission' in body){
@@ -286,6 +290,7 @@ export class ApiService {
         }
       }
       return {settings:{dmPermission:permissions[policy.dmPermission],postsPermission:permissions[policy.postsPermission],
+        storiesPermission:permissions[policy.storiesPermission],
         profileChatPermission:permissions[chat?.postingPolicy??2],postSharingEnabled:policy.postSharingEnabled,
         postViewCountsPublic:policy.postViewCountsPublic,followApprovalRequired:policy.followApprovalRequired}} as T;
     }

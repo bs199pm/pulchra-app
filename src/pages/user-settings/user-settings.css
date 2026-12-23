@@ -157,7 +157,37 @@ hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; --sidebar-bord
   border-radius: 999px;
   color: var(--pm-color-018fa96a44);
   font-weight: 800;
-  box-shadow: 0 0 0 0.3rem color-mix(in oklch, var(--background) 36%, transparent);
+}
+
+.story-ring-preview {
+  position: relative;
+  padding: .625rem;
+}
+
+.story-ring-preview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: .25rem;
+  border-radius: 50%;
+  background: var(--story-ring);
+  mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.story-ring-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .5rem;
+  align-items: start;
+}
+
+.story-ring-settings {
+  display: grid;
+  gap: .75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
 }
 
 .avatar-editor__preview img {

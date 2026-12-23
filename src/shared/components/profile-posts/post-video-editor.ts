@@ -1,4 +1,5 @@
-import {DecimalPipe} from '@angular/common';
+import {VideoBuffering} from '../media-display/video-buffering';
+import {DecimalPipe, NgTemplateOutlet} from '@angular/common';
 import {Component, computed, effect, inject, DestroyRef, input, output, signal, WritableSignal} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
@@ -6,7 +7,7 @@ import {HlmSliderImports} from '@spartan-ng/helm/slider';
 import {HlmSwitchImports} from '@spartan-ng/helm/switch';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideGauge, lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2} from '@ng-icons/lucide';
+import {lucideGauge, lucideGem, lucidePause, lucidePlay, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2} from '@ng-icons/lucide';
 import {MAX_MEDIA_FILE_SIZE_BYTES} from '@core/services/media.service';
 import {AUDIO_BITRATE, encodePostVideo, estimateVideoEdit, VideoMeasurement, hasPostVideoAudio, videoSettings, VideoEdit, VideoTooLarge} from '@core/services/posts/post-video';
 
@@ -14,21 +15,46 @@ type TrimSide = 'start' | 'end';
 
 @Component({
   selector: 'post-video-editor',
-  imports: [DecimalPipe, HlmButtonImports, HlmDialogImports, HlmSliderImports, HlmSwitchImports, HlmTooltipImports, NgIcon],
-  providers: [provideIcons({lucideGauge, lucideGem, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2})],
+  imports: [VideoBuffering, NgTemplateOutlet, DecimalPipe, HlmButtonImports, HlmDialogImports, HlmSliderImports, HlmSwitchImports, HlmTooltipImports, NgIcon],
+  providers: [provideIcons({lucideGauge, lucideGem, lucidePause, lucidePlay, lucideRotateCcw, lucideScaling, lucideScissors, lucideTriangleAlert, lucideVolume2})],
   template: `
-    <hlm-dialog state="open" (stateChanged)="$event === 'closed' && cancelled.emit()">
-      <hlm-dialog-content *hlmDialogPortal class="video-editor">
-        <hlm-dialog-header class="min-w-0 pe-8">
-          <h2 hlmDialogTitle class="truncate" [title]="file().name">Edit {{ file().name }}</h2>
-        </hlm-dialog-header>
+    @if (inlineTrim()) {
+      <ng-container [ngTemplateOutlet]="editor" />
+    } @else {
+      <hlm-dialog state="open" (stateChanged)="$event === 'closed' && cancelled.emit()">
+        <hlm-dialog-content *hlmDialogPortal class="video-editor">
+          <hlm-dialog-header class="min-w-0 pe-8">
+            <h2 hlmDialogTitle class="truncate" [title]="file().name">Edit {{ file().name }}</h2>
+          </hlm-dialog-header>
+          <ng-container [ngTemplateOutlet]="editor" />
+        </hlm-dialog-content>
+      </hlm-dialog>
+    }
+    <ng-template #editor>
         <div class="preview">
+          <app-video-buffering #buffer [video]="preview" [active]="inlineTrim()" />
           <button type="button" [hidden]="!!previewError()" [attr.aria-label]="playing() ? 'Pause video' : 'Play video'"
             [disabled]="!valid() || locked()" (click)="togglePlayback(preview)">
             <video #preview [src]="url" [muted]="removeAudio()" [defaultPlaybackRate]="speed()"
               [playbackRate]="speed()" [preservesPitch]="false" playsinline preload="auto"
               (loadedmetadata)="loaded(preview, strip)" (error)="previewError.set('This video cannot be previewed on this device.')"
-              (play)="trackPlayback(preview)" (pause)="trackPlayback(preview)"></video>
+              (play)="trackPlayback(preview)" (pause)="trackPlayback(preview)"
+              (ended)="inlineTrim() && preview.ended && playSelection(preview, false)"></video>
+            @if (inlineTrim() && valid()) {
+              <span class="post-video-toggle" [style.visibility]="buffer.buffering() ? 'hidden' : null" aria-hidden="true">
+                @switch (feedback()) {
+                  @case ('play') {
+                    <ng-icon name="lucidePlay" (animationend)="feedback.set(null)" />
+                  }
+                  @case ('pause') {
+                    <ng-icon name="lucidePause" (animationend)="feedback.set(null)" />
+                  }
+                  @default {
+                    @if (!playing()) { <ng-icon class="paused" name="lucidePlay" /> }
+                  }
+                }
+              </span>
+            }
           </button>
           @if (previewError()) { <p role="alert">{{ previewError() }}</p> }
         </div>
@@ -94,41 +120,43 @@ type TrimSide = 'start' | 'end';
         @if (error()) { <p role="alert">{{ error() }}</p> }
         @else if (tooLarge()) { <p role="alert">Over 100 MB. Shorten the clip or lower the resolution.</p> }
         @else if (atRisk()) { <p role="alert">Likely to exceed 100 MB. Adjust the edits to restart compression.</p> }
-        <div class="video-tools -my-2" role="group" aria-label="Video editing tools">
-          @for (tool of tools; track tool.name) {
-            <button hlmBtn type="button" variant="ghost" class="h-11 flex-col gap-0.5 px-1 text-xs"
-              [attr.aria-label]="edited()[tool.name] ? tool.name + ', edited' : null"
-              [attr.aria-pressed]="activeTool() === tool.name" [disabled]="!duration() || locked()"
-              (click)="activeTool.set(tool.name)">
-              <span class="relative flex" aria-hidden="true">
-                <ng-icon [name]="tool.icon" class="text-xl" />
-                @if (edited()[tool.name]) { <span class="edit-dot"></span> }
-              </span>
-              {{ tool.name }}
-            </button>
-          }
-        </div>
-        <hlm-dialog-footer class="flex-row flex-wrap items-center justify-end">
-          @if (valid()) {
-            <output class="estimate" [attr.aria-label]="prepared() ? 'File size' : tooLarge() ? 'Over limit' : 'Estimated size'"
-              [attr.data-bytes]="prepared()?.size" [attr.data-status]="sizeStatus()">
-              @if (tooLarge()) { &gt; 100 MB }
-              @else { {{ estimate().value | number:estimate().digits }} {{ estimate().unit }} }
-              @if (tooLarge() || bytes() > limit) {
-                <span role="img" tabindex="0" [aria-label]="limitWarning" [hlmTooltip]="limitWarning">
-                  <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
+        @if (!inlineTrim()) {
+          <div class="video-tools -my-2" role="group" aria-label="Video editing tools">
+            @for (tool of tools; track tool.name) {
+              <button hlmBtn type="button" variant="ghost" class="h-11 flex-col gap-0.5 px-1 text-xs"
+                [attr.aria-label]="edited()[tool.name] ? tool.name + ', edited' : null"
+                [attr.aria-pressed]="activeTool() === tool.name" [disabled]="!duration() || locked()"
+                (click)="activeTool.set(tool.name)">
+                <span class="relative flex" aria-hidden="true">
+                  <ng-icon [name]="tool.icon" class="text-xl" />
+                  @if (edited()[tool.name]) { <span class="edit-dot"></span> }
                 </span>
-              }
-            </output>
-          }
-          <button hlmBtn type="button" variant="outline" (click)="cancelled.emit()">Cancel</button>
-          <button hlmBtn type="button" [disabled]="!valid() || applying() || tooLarge()" (click)="apply(preview)">
-            {{ !applying() ? 'Apply edits' : 'Compressing · ' + progress() + '%' }}
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+                {{ tool.name }}
+              </button>
+            }
+          </div>
+          <hlm-dialog-footer class="flex-row flex-wrap items-center justify-end">
+            @if (valid()) {
+              <output class="estimate" [attr.aria-label]="prepared() ? 'File size' : tooLarge() ? 'Over limit' : 'Estimated size'"
+                [attr.data-bytes]="prepared()?.size" [attr.data-status]="sizeStatus()">
+                @if (tooLarge()) { &gt; 100 MB }
+                @else { {{ estimate().value | number:estimate().digits }} {{ estimate().unit }} }
+                @if (tooLarge() || bytes() > limit) {
+                  <span role="img" tabindex="0" [aria-label]="limitWarning" [hlmTooltip]="limitWarning">
+                    <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
+                  </span>
+                }
+              </output>
+            }
+            <button hlmBtn type="button" variant="outline" (click)="cancelled.emit()">Cancel</button>
+            <button hlmBtn type="button" [disabled]="!valid() || applying() || tooLarge()" (click)="apply(preview)">
+              {{ !applying() ? 'Apply edits' : 'Compressing · ' + progress() + '%' }}
+            </button>
+          </hlm-dialog-footer>
+        }
+    </ng-template>
   `,
+  styleUrl: '../media-display/playback-feedback.css',
   styles: `
     :host { display: contents; }
     .video-editor {
@@ -137,8 +165,9 @@ type TrimSide = 'start' | 'end';
       grid-template-rows: auto minmax(6rem, 1fr);
     }
     p { overflow-wrap: anywhere; }
-    .preview { min-width: 0; min-height: 0; border-radius: var(--radius); }
-    .preview button { width: 100%; height: 100%; cursor: pointer; border-radius: inherit; }
+    .preview { position: relative; min-width: 0; min-height: 0; border-radius: var(--radius); }
+    .post-video-toggle { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+    .preview button { position: relative; width: 100%; height: 100%; cursor: pointer; border-radius: inherit; }
     .preview p { display: grid; place-items: center; height: 100%; padding: 1rem; text-align: center; color: var(--foreground); }
     video { display: block; width: auto; max-width: 100%; height: 100%; margin-inline: auto; object-fit: contain; border-radius: inherit; }
     .trim:not([hidden]), .setting {
@@ -188,6 +217,8 @@ type TrimSide = 'start' | 'end';
 })
 export class PostVideoEditor {
   readonly file = input.required<File>();
+  readonly inlineTrim = input(false);
+  readonly maxSeconds = input<number>();
   readonly applied = output<File>();
   readonly cancelled = output<void>();
   readonly limit = MAX_MEDIA_FILE_SIZE_BYTES;
@@ -205,6 +236,7 @@ export class PostVideoEditor {
   readonly end = signal(0);
   readonly position = signal(0);
   readonly playing = signal(false);
+  readonly feedback = signal<'play' | 'pause' | null>(null);
   private frame = 0;
   readonly sides = ['start', 'end'] as const;
   readonly minimum = computed(() => Math.min(.1, this.duration()));
@@ -278,6 +310,7 @@ export class PostVideoEditor {
 
   constructor() {
     effect(onCleanup => {
+      if (this.inlineTrim()) return;
       const edit = this.edit();
       if (!this.valid() || this.previewError()) return;
       const timer = setTimeout(() => this.prepare(edit), 180);
@@ -301,6 +334,7 @@ export class PostVideoEditor {
 
   ngOnInit(): void {
     this.url = URL.createObjectURL(this.file());
+    if (this.inlineTrim()) return;
     // If probing fails, keep the audio controls available and let the encoder validate the file.
     void hasPostVideoAudio(this.file()).then(present => this.hasAudio.set(present)).catch(() => {});
   }
@@ -337,7 +371,7 @@ export class PostVideoEditor {
     this.dimensions.set({width: video.videoWidth, height: video.videoHeight});
     this.edge.set(this.maxEdge());
     this.duration.set(video.duration);
-    this.end.set(video.duration);
+    this.end.set(Math.min(video.duration, this.maxSeconds() ?? Infinity));
     if (video.readyState >= 1) this.paintFrames(strip);
   }
 
@@ -398,6 +432,11 @@ export class PostVideoEditor {
     const low = side === 'start' ? 0 : this.start() + this.minimum();
     const high = side === 'start' ? this.end() - this.minimum() : this.duration();
     this[side].set(Math.max(low, Math.min(value, high)));
+    const limit = this.maxSeconds();
+    if (limit !== undefined && this.end() - this.start() > limit) {
+      if (side === 'end') this.start.set(this.end() - limit);
+      else this.end.set(this.start() + limit);
+    }
     this.seek(video, this[side]());
   }
 
@@ -416,14 +455,20 @@ export class PostVideoEditor {
   async togglePlayback(video: HTMLVideoElement): Promise<void> {
     if (!video.paused) {
       video.pause();
+      if (this.inlineTrim()) this.feedback.set('pause');
       return;
     }
+    await this.playSelection(video, true);
+  }
+
+  async playSelection(video: HTMLVideoElement, showFeedback: boolean): Promise<void> {
     // Chromium truncates fractional seeks to microseconds, including the end handle.
     if (video.currentTime < this.start() || this.end() - video.currentTime <= .000001) {
       video.currentTime = this.start();
     }
     try {
       await video.play();
+      if (showFeedback && this.inlineTrim() && !video.paused) this.feedback.set('play');
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         this.error.set('Could not play this video.');
@@ -436,8 +481,11 @@ export class PostVideoEditor {
     this.playing.set(!video.paused);
     const update = () => {
       if (video.currentTime >= this.end()) {
-        this.seek(video, this.end());
-        return;
+        if (!this.inlineTrim()) {
+          this.seek(video, this.end());
+          return;
+        }
+        if (!video.paused) video.currentTime = this.start();
       }
       this.position.set(video.currentTime);
       if (!video.paused) this.frame = requestAnimationFrame(update);

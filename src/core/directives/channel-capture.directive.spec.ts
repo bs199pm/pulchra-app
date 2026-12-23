@@ -1,5 +1,6 @@
 import {Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {HlmSheetImports} from '@spartan-ng/helm/sheet';
 import {DESKTOP_WINDOW} from '../services/desktop-window.service';
 import {ChannelCapture, syncChannelBackdrop} from './channel-capture.directive';
 import {mirrorChannelPanel} from './channel-panel-mirror';
@@ -65,6 +66,35 @@ it.each(['overlay', 'cdk-overlay'])('mirrors the %s backdrop and clears it on cl
   expect(background.style.opacity).toBe('1');
   expect(background.style.clipPath).toBe('none');
 });
+
+@Component({
+  imports:[HlmSheetImports],
+  template:`<hlm-sheet [side]="side">
+    <button hlmSheetTrigger>Open</button>
+    <hlm-sheet-content *hlmSheetPortal><h2 hlmSheetTitle>Navigation</h2></hlm-sheet-content>
+  </hlm-sheet>`,
+})
+class NavigationHost {
+  side: 'left' | 'right' = 'left';
+}
+
+it.runIf(typeof Element.prototype.getAnimations === 'function').each(['left', 'right'] as const)(
+  'keeps protected content visible outside the %s navigation sheet', async side => {
+    const fixture = TestBed.createComponent(NavigationHost);
+    fixture.componentInstance.side = side;
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('button').click();
+    await fixture.whenStable();
+    const sheet = document.querySelector('[data-slot="sheet-content"]')!;
+    const backdrop = document.querySelector('.cdk-overlay-backdrop')!;
+    await Promise.all([...sheet.getAnimations(), ...backdrop.getAnimations()].map(a => a.finished));
+    const background = document.createElement('div');
+    expect(syncChannelBackdrop(background)).toBe(true);
+    expect(Number(background.style.opacity)).toBeCloseTo(0.9);
+    const {left,right,top,bottom} = sheet.getBoundingClientRect();
+    expect(background.style.clipPath.replaceAll(' ', '')).toContain(`M${left}${top}H${right}V${bottom}H${left}Z`);
+    fixture.destroy();
+  });
 
 it('never excludes the desktop when the channel layer is unavailable', async () => {
   const setCaptureProtection = vi.fn();

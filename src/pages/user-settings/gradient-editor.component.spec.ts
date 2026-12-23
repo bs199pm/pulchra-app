@@ -100,6 +100,22 @@ describe('GradientEditorComponent', () => {
     expect(bar.getAttribute('aria-disabled')).toBe('false');
   });
 
+  it.runIf(typeof ResizeObserver !== 'undefined')('insets the dial in the angle field and matches its text color', async () => {
+    const {root} = await setup();
+    root.style.setProperty('--profile-field-text', '#ffeedd');
+    const group = root.querySelector<HTMLElement>('.gradient-angle [data-slot="input-group"]')!;
+    const dial = group.querySelector<HTMLElement>('.gradient-angle-dial')!;
+    const input = group.querySelector('input')!;
+    const box = group.getBoundingClientRect();
+    const circle = dial.getBoundingClientRect();
+    expect(circle.left - box.left).toBeCloseTo(4);
+    expect(circle.top - box.top).toBeCloseTo(box.bottom - circle.bottom);
+    expect(circle.right).toBeLessThanOrEqual(input.getBoundingClientRect().left);
+    expect(getComputedStyle(input).color).toBe('rgb(255, 238, 221)');
+    expect(getComputedStyle(dial).borderTopColor).toBe(getComputedStyle(input).color);
+    expect(getComputedStyle(dial.firstElementChild!, '::after').backgroundColor).toBe(getComputedStyle(input).color);
+  });
+
   it('maps the dial to CSS angles, updates the preview, and supports keyboard and numeric entry', async () => {
     const {fixture, layers, root} = await setup();
     const dial = root.querySelector<HTMLElement>('.gradient-angle-dial')!;

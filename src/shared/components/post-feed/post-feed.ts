@@ -169,6 +169,7 @@ export class PostFeed {
   readonly loadingMore = input(false);
   readonly showCloseButton = input(false);
   readonly ownProfile = input(false);
+  readonly viewerID = input<string>();
   readonly sharingAllowed = input(true);
   readonly shareRequested = output<ProfilePost>();
   readonly postActionsMenu = input.required<TemplateRef<{post: ProfilePost}>>();
@@ -196,7 +197,7 @@ export class PostFeed {
     this.destroyRef.onDestroy(() => this.cancelSnapSettle());
     afterNextRender(() => {
       const feed = this.feed()?.nativeElement;
-      const dialog = feed?.closest<HTMLElement>('[role="dialog"]');
+      const dialog = feed?.closest<HTMLElement>('[role="dialog"]') ?? feed;
       if (!feed || !dialog) return;
       // Capture before the previously focused carousel handles the key.
       const navigate = (event: KeyboardEvent) => this.navigateByArrow(event, feed);
@@ -343,7 +344,7 @@ export class PostFeed {
   }
 
   async recordView(post: ProfilePost): Promise<void> {
-    if (this.warningHidden(post) || this.ownProfile() || this.viewRequests.has(post.postID)) return;
+    if (this.warningHidden(post) || this.ownProfile() || post.userID === this.viewerID() || this.viewRequests.has(post.postID)) return;
 
     this.viewRequests.add(post.postID);
     try {

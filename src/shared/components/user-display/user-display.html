@@ -10,12 +10,17 @@
 >
   @if (showProfilePicture) {
     <ng-template #picture>
+      @let withPresence = showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked;
+      @if (withPresence && storyGradient(); as gradient) {
+        <span class="story-ring" aria-hidden="true" [style.background]="gradient"
+          [style.clip-path]="profilePictureClipPath()"></span>
+      }
       @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
       <div
         class="pfp"
         [class.pfp--blocked]="concealIdentity"
         [class.pfp--unknown]="unknown && !concealIdentity"
-        [style.clip-path]="showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked ? profilePictureClipPath() : null"
+        [style.clip-path]="withPresence ? profilePictureClipPath() : null"
         [style.background-color]="concealIdentity || unknown
           ? null
           : (profilePicturePreviewUrl() || displayUser?.profilePicture?.imageMediaID ? 'transparent'
@@ -51,7 +56,7 @@
         }
       </div>
 
-      @if (showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked) {
+      @if (withPresence) {
         <div 
           class="status-indicator"
           role="img"

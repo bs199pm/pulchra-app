@@ -61,6 +61,7 @@ export class UserDisplay {
   readonly animateDisplayName = input(false);
   readonly showUsername = input(true);
   readonly showActivityStatus = input(true);
+  readonly showStoryRing = input(true);
   readonly profilePictureSize = input(36);
   readonly clickable = input(true);
   readonly displayNameSize = input('text-base');

@@ -16,7 +16,6 @@ import {distinctUntilChanged, filter, map, of, switchMap, timer} from 'rxjs';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideCloudOff, lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
-import {HlmBadgeImports} from '@spartan-ng/helm/badge';
 import {HlmCollapsibleImports} from '@spartan-ng/helm/collapsible';
 import {HlmSheet, HlmSheetImports} from '@spartan-ng/helm/sheet';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
@@ -32,7 +31,7 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
 
 @Component({
   selector: 'site-header',
-  imports: [CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmBadgeImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
+  imports: [CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
   providers: [provideIcons({lucideCloudOff, lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer})],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',

@@ -1,6 +1,4 @@
-@if (buffering() && active()) {
-  <span class="video-buffering" role="status" aria-label="Buffering video"></span>
-}
+<app-video-buffering [video]="video()" [active]="active()" />
 <div class="video-controls" (pointerdown)="$event.stopPropagation()" (mousedown)="$event.stopPropagation()" (touchstart)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
                 @if (!postMode()) {
                 <button type="button" class="video-play" [attr.aria-label]="playback().playing ? 'Pause video' : 'Play video'"

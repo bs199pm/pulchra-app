@@ -96,6 +96,8 @@ import {SecuritySettingsComponent} from './security-settings.component';
 import {ContentWarningSettingsComponent} from './content-warning-settings.component';
 import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.directive';
 import {parseProfileColor, PROFILE_COLOR_ERROR} from '@core/utils/profile-color';
+import {DEFAULT_STORY_RING, storyRingGradient} from '@core/utils/story-ring';
+import {AngleInputComponent} from './angle-input.component';
 import {ColorInputComponent} from '@shared/components/color-input/color-input.component';
 import {SurfaceEditorComponent} from './surface-editor.component';
 import {GradientEditorComponent, gradientLayersForm, type GradientLayerForm} from './gradient-editor.component';
@@ -120,6 +122,7 @@ const DEFAULT_USER_SETTINGS: UserSettings = {
   dmPermission: 'anyone',
   profileChatPermission: 'followers',
   postsPermission: 'anyone',
+  storiesPermission: 'anyone',
   postSharingEnabled: true,
   postViewCountsPublic: true,
   followApprovalRequired: false,
@@ -144,6 +147,7 @@ function themeColorValidator(optional = false): ValidatorFn {
     NotificationPreviewSetting,
     HlmInputGroupImports,
     GradientEditorComponent,
+    AngleInputComponent,
     SurfaceEditorComponent,
     ColorInputComponent,
     NativeFileDialogDirective,
@@ -413,6 +417,9 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     typingIndicator: ['typing', [Validators.required, Validators.pattern(/^[a-z]{1,20}$/)]],
     description: ['', [optionalMaxLength(500)]],
     avatarBackgroundColor: ['#64748b', [themeColorValidator()]],
+    storyRingStart: [DEFAULT_STORY_RING.start, [themeColorValidator()]],
+    storyRingEnd: [DEFAULT_STORY_RING.end, [themeColorValidator()]],
+    storyRingAngle: [DEFAULT_STORY_RING.angle, [Validators.required, Validators.min(0), Validators.max(360)]],
     nameFont: ['default' as NameFont],
     displayNameFill: ['default' as DisplayNameFillChoice],
     gradientLayers: gradientLayersForm(),
@@ -479,6 +486,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     presenceVisible: [true],
     profileChatPermission: [DEFAULT_USER_SETTINGS.profileChatPermission],
     postsPermission: [DEFAULT_USER_SETTINGS.postsPermission],
+    storiesPermission: [DEFAULT_USER_SETTINGS.storiesPermission],
     postSharingEnabled: [DEFAULT_USER_SETTINGS.postSharingEnabled],
     postViewCountsPublic: [DEFAULT_USER_SETTINGS.postViewCountsPublic],
     followApprovalRequired: [false],
@@ -488,6 +496,22 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   });
 
   readonly currentUser = this.userService.myUser;
+  readonly storyRing = computed(() => {
+    this.formValue();
+    return {
+      start: parseProfileColor(this.form.controls.storyRingStart.value) ?? DEFAULT_STORY_RING.start,
+      end: parseProfileColor(this.form.controls.storyRingEnd.value) ?? DEFAULT_STORY_RING.end,
+      angle: this.form.controls.storyRingAngle.value ?? DEFAULT_STORY_RING.angle,
+    };
+  });
+  readonly ringPreview = computed(() => storyRingGradient(this.storyRing()));
+
+  resetStoryRing(): void {
+    this.form.patchValue({
+      storyRingStart: DEFAULT_STORY_RING.start, storyRingEnd: DEFAULT_STORY_RING.end, storyRingAngle: DEFAULT_STORY_RING.angle,
+    });
+    this.form.markAsDirty();
+  }
   readonly profileRoute = computed(() => {
     const username = this.currentUser()?.username;
     return username ? ['/a/u', username] : ['/a/home'];
@@ -896,6 +920,9 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       typingIndicator: user.typingIndicator ?? 'typing',
       description: user.description ?? '',
       avatarBackgroundColor: user.profilePicture.backgroundColor,
+      storyRingStart: theme.storyRing?.start ?? DEFAULT_STORY_RING.start,
+      storyRingEnd: theme.storyRing?.end ?? DEFAULT_STORY_RING.end,
+      storyRingAngle: theme.storyRing?.angle ?? DEFAULT_STORY_RING.angle,
       ...this.nameStyleValues(style),
       accentColor: theme.accentColor,
       secondaryAccentColor: theme.secondaryAccentColor,
@@ -910,6 +937,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       presenceVisible: user.presenceVisible !== false,
       profileChatPermission: settings.profileChatPermission,
       postsPermission: settings.postsPermission,
+      storiesPermission: settings.storiesPermission,
       postSharingEnabled: settings.postSharingEnabled ?? true,
       postViewCountsPublic: settings.postViewCountsPublic ?? true,
       followApprovalRequired: settings.followApprovalRequired ?? false,
@@ -1001,6 +1029,9 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       typingIndicator: controls.typingIndicator.value,
       description: description || null,
       profileTheme: {
+        ...(this.storyRing().start !== DEFAULT_STORY_RING.start || this.storyRing().end !== DEFAULT_STORY_RING.end ||
+          this.storyRing().angle !== DEFAULT_STORY_RING.angle
+          ? {storyRing: this.storyRing()} : {}),
         accentColor: this.colorValue(controls.accentColor.value),
         secondaryAccentColor: this.colorValue(controls.secondaryAccentColor.value),
         ...(controls.controlTextColor.value.trim() ? {controlTextColor: this.colorValue(controls.controlTextColor.value)} : {}),
@@ -1079,6 +1110,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
       dmPermission: controls.dmPermission.value,
       profileChatPermission: controls.profileChatPermission.value,
       postsPermission: controls.postsPermission.value,
+      storiesPermission: controls.storiesPermission.value,
       postSharingEnabled: controls.postSharingEnabled.value,
       postViewCountsPublic: controls.postViewCountsPublic.value,
       followApprovalRequired: controls.followApprovalRequired.value,

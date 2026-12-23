@@ -207,6 +207,7 @@
       <div class="account-sheet-body">
         <nav class="account-sheet-links" aria-label="Account navigation">
           <a hlmBtn variant="ghost" [routerLink]="accountProfileRoute()" routerLinkActive="account-link-active"
+            [routerLinkActiveOptions]="{paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored'}"
             ariaCurrentWhenActive="page" (click)="accountSheet.close()">
             <ng-icon name="lucideUserRound" /> View profile
           </a>
@@ -230,10 +231,10 @@
               <span class="visually-hidden">{{ notifications.unread() }} unread notifications</span>
             }
           </a>
-          <button hlmBtn type="button" variant="ghost" disabled>
+          <a hlmBtn variant="ghost" routerLink="/my-feed" routerLinkActive="account-link-active"
+            ariaCurrentWhenActive="page" (click)="accountSheet.close()">
             <ng-icon name="lucideNewspaper" /> My Feed
-            <span hlmBadge variant="secondary" class="feed-coming-soon">Coming soon</span>
-          </button>
+          </a>
         </nav>
       </div>
       <div hlmSheetFooter class="account-sheet-footer">

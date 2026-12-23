@@ -1,4 +1,11 @@
 import {PostNotificationService} from '@core/services/posts/post-notification.service';
+import {PostService} from '@core/services/posts/post.service';
+import {ApiService} from '@core/services/api.service';
+import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
+import {CommunityNavigation} from '@core/services/community-navigation';
+import {ContentSharingService} from '@core/services/content-sharing.service';
+import {PostShareDestinations} from '@core/services/posts/post-share-destinations';
+import {MessageForwardingService} from '@core/services/message-forwarding';
 import {PostComposerState} from '@core/services/posts/post-composer-state';
 import {DesktopUpdates} from '@core/services/desktop-updates';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
@@ -313,13 +320,44 @@ describe('SiteHeader shared user presentation', () => {
     expect(document.querySelector('.account-sheet nav a')?.getAttribute('href')).toBe('/a/u/alice');
   });
 
-  it('opens the account sheet and closes it when navigating to messages', async () => {
+  it.each(['/a/u/alice', '/a/u/alice/settings'])('highlights only the current profile link on %s', async path => {
+    TestBed.configureTestingModule({providers: [
+      provideRouter([{path: 'a/u/:username/settings', children: []}, {path: 'a/u/:userID', children: []}]),
+      {provide: AccountUserService, useValue: {myUser: signal({username: 'alice', userID: 'a'.repeat(64),
+        displayName: 'Alice', profilePicture: {backgroundColor: '#9333ea'}})}},
+      {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
+      {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: () => null, userByID: () => null}},
+      {provide: PresenceService, useValue: {statusForUser: () => 'online'}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    ]});
+    await TestBed.inject(Router).navigateByUrl(path + '?tab=posts');
+    const fixture = TestBed.createComponent(SiteHeader);
+    fixture.componentRef.setInput('accountLabel', 'alice');
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('.current-account').click();
+    await fixture.whenStable();
+    const active = document.querySelectorAll('.account-sheet nav a.account-link-active');
+    expect(Array.from(active, link => link.getAttribute('href'))).toEqual([path]);
+  });
+
+  it.each(['/a/dm', '/my-feed'])('closes the account sheet when navigating to %s', async destination => {
     const messages = signal(3), requests = signal(2);
+    const account = signal<User | null>(null);
     TestBed.configureTestingModule({providers: [
       {provide: ChannelService, useValue: {dmChannels: () => [{channelID:'chat'}], unreadCountForChannel: messages}},
       {provide: NotificationCountService, useValue: {unreadDirectRequests: requests, unread: signal(2)}},
-      provideRouter([{path: 'a/dm', children: []}]),
-      {provide: AccountUserService, useValue: {myUser: () => null}},
+      provideRouter([{path: 'a/dm', children: []}, routes.find(route => route.path === 'my-feed')!]),
+      {provide: PostService, useValue: {listFeed: vi.fn().mockResolvedValue({items: [], cursor: null})}},
+      {provide: ApiService, useValue: {sessionToken: signal('test')}},
+      {provide: PROTOTYPE_CLIENT, useValue: {}},
+      {provide: PrototypeCoordinator, useValue: {communities: () => [], busy: () => false, publicSearchBusy: () => false}},
+      {provide: CommunityNavigation, useValue: {}},
+      {provide: ContentSharingService, useValue: {}},
+      {provide: PostShareDestinations, useValue: {}},
+      {provide: MessageForwardingService, useValue: {}},
+      {provide: AccountUserService, useValue: {myUser: account, loadUserSummaries: async () => []}},
+      {provide: PresenceService, useValue: {statusForUser: () => 'online'}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},
       {provide: MessageBoardService, useValue: {prototype: {profile: () => null, communities: () => []}, currentUser: () => null, userByID: () => null}},
     ]});
@@ -339,7 +377,7 @@ describe('SiteHeader shared user presentation', () => {
     expect(document.getElementById(trigger.getAttribute('aria-controls')!)).not.toBeNull();
     expect(sheet.textContent).toContain('alice');
     expect([...sheet.querySelectorAll('nav a')].map(link => link.getAttribute('href')))
-      .toEqual(['/profile', '/a/u/alice/settings', '/a/dm', '/notifications']);
+      .toEqual(['/profile', '/a/u/alice/settings', '/a/dm', '/notifications', '/my-feed']);
     expect(sheet.querySelector('.account-sheet-footer')?.textContent).toContain('Log out');
     expect(sheet.querySelector('.switch-account')?.classList.contains('text-destructive')).toBe(true);
     expect(sheet.querySelector('.switch-account')?.classList.contains('bg-destructive/10')).toBe(true);
@@ -357,9 +395,45 @@ describe('SiteHeader shared user presentation', () => {
     requests.set(0);
     await fixture.whenStable();
     expect(dmBadge()).toBeNull();
-    sheet.querySelector<HTMLAnchorElement>('a[href="/a/dm"]')!.click();
-    await fixture.whenStable();
-    expect(TestBed.inject(Router).url).toBe('/a/dm');
+    const harness = await RouterTestingHarness.create();
+    if (destination === '/my-feed') {
+      // Creating the router harness detaches the header fixture from the document.
+      document.body.prepend(root);
+      account.set({userID: 'a'.repeat(64), username: 'alice', displayName: 'Alice',
+        profilePicture: {backgroundColor: '#9333ea'}} as User);
+    }
+    sheet.querySelector<HTMLAnchorElement>(`a[href="${destination}"]`)!.click();
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(destination));
+    if (destination === '/my-feed') {
+      expect(harness.routeNativeElement?.matches('app-my-feed')).toBe(true);
+      await vi.waitFor(() => expect(root.querySelector('.header-search input')?.getAttribute('placeholder'))
+        .toBe('Search people, communities, or a Pulchra link'));
+      expect(root.querySelector('.header-search .feed-tools')).toBeNull();
+      const sort = () => harness.routeNativeElement!.querySelector<HTMLButtonElement>('.feed-tools button[aria-label^="Sort posts"]')!;
+      const source = () => harness.routeNativeElement!.querySelector<HTMLButtonElement>('.feed-tools button[aria-label^="Feed source"]')!;
+      await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenCalledWith({scope:'global', cursor:null}));
+      expect(sort().ariaLabel).toBe('Sort posts: Newest');
+      expect(source().ariaLabel).toBe('Feed source: Global');
+      for (const [control, label, scope] of [
+        [sort, 'Oldest', 'global-oldest'],
+        [source, 'Following', 'following-oldest'],
+        [sort, 'Most Reactions', 'following-most-reactions'],
+        [source, 'Global', 'global-most-reactions'],
+        [sort, 'Newest', 'global'],
+        [source, 'Following', 'following'],
+        [sort, 'Oldest', 'following-oldest'],
+      ] as const) {
+        control().click();
+        await fixture.whenStable();
+        await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenLastCalledWith({scope, cursor:null}));
+        expect(control().textContent?.trim()).toBe(label);
+        expect(control().ariaLabel).toBe((control === sort ? 'Sort posts: ' : 'Feed source: ') + label);
+      }
+      await harness.navigateByUrl('/a/dm');
+      await harness.navigateByUrl('/my-feed');
+      await vi.waitFor(() => expect(source()?.ariaLabel).toBe('Feed source: Following'));
+      expect(sort().ariaLabel).toBe('Sort posts: Oldest');
+    }
     await vi.waitFor(() => expect(document.querySelector('.account-sheet')).toBeNull());
     expect(trigger.hasAttribute('aria-controls')).toBe(false);
   });

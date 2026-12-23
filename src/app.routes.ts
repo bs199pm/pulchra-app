@@ -18,7 +18,11 @@ export const routes: Routes = [
     title: 'Notifications - Pulchra',
     loadComponent: () => import('@pages/notifications/notifications.component').then(module => module.NotificationsComponent),
   },
-  {path: 'my-feed', pathMatch: 'full', redirectTo: 'profile'},
+  {
+    path: 'my-feed',
+    title: 'My Feed - Pulchra',
+    loadComponent: () => import('@pages/my-feed/my-feed.component').then(module => module.MyFeedComponent),
+  },
   {
     path: 'a/dm',
     title: 'Messages - Pulchra',

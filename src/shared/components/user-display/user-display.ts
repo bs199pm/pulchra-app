@@ -1,3 +1,5 @@
+import {ActiveStories} from '@core/services/posts/active-stories';
+import {storyRingGradient} from '@core/utils/story-ring';
 import { NgClass, NgStyle, NgTemplateOutlet } from '@angular/common';
 import {OverlayModule, type ConnectedPosition} from '@angular/cdk/overlay';
 import {
@@ -145,6 +147,15 @@ export class UserDisplayComponent {
   @Input({ transform: booleanAttribute }) showDisplayName: boolean = true;
   @Input({ transform: booleanAttribute }) showUsername: boolean = true;
   @Input({ transform: booleanAttribute }) showActivityStatus: boolean = true;
+  readonly showStoryRing = input(true, {transform:booleanAttribute});
+  private readonly stories = inject(ActiveStories, {optional:true});
+  readonly storyGradient = computed(() => {
+    if (!this.showStoryRing() || this.isBot()) return null;
+    const user = this.user();
+    const id = user?.userID ?? this.userIDSignal();
+    if (!id || !this.stories?.authorIDs().has(id) || this.blockService.isInteractionBlocked(id)) return null;
+    return storyRingGradient(user?.profileTheme?.storyRing ?? this.userService.getUserByID(id)?.profileTheme?.storyRing);
+  });
   readonly showDisplayNameStyles = input(true, { transform: booleanAttribute });
   readonly animateDisplayName = input(false, { transform: booleanAttribute });
   readonly isBot = input(false);

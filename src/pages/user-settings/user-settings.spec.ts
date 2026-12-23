@@ -85,13 +85,15 @@ describe('profile settings session isolation', () => {
   it('saves only supported profile preferences from the copied editor', async () => {
     const test = setup();
     test.component.avatarFile.set(null);
+    expect(test.component.form.controls.storiesPermission.value).toBe('anyone');
     test.component.form.controls.postsPermission.setValue('followers');
+    test.component.form.controls.storiesPermission.setValue('nobody');
     test.component.form.controls.postSharingEnabled.setValue(false);
     test.component.form.controls.followApprovalRequired.setValue(true);
     test.component.form.controls.presenceVisible.setValue(false);
     await test.component.save();
     expect(test.updateSettings).toHaveBeenCalledExactlyOnceWith({
-      dmPermission: 'anyone', profileChatPermission: 'followers', postsPermission: 'followers',
+      dmPermission: 'anyone', profileChatPermission: 'followers', postsPermission: 'followers', storiesPermission: 'nobody',
       postSharingEnabled: false, postViewCountsPublic: true, followApprovalRequired: true,
     });
     expect(test.component.saveSuccess()).toBe(true);
@@ -178,7 +180,7 @@ describe('profile settings loading', () => {
   const profile = (displayName: string) => ({userID: 'a'.repeat(64), username: 'alice',
     displayName, creationTimestamp: 1700000000, profilePicture: {backgroundColor: '#9333ea'}} as User);
   const settings = {dmPermission: 'anyone', profileChatPermission: 'followers',
-    postsPermission: 'anyone', postSharingEnabled: true, postViewCountsPublic: true};
+    postsPermission: 'anyone', storiesPermission: 'anyone', postSharingEnabled: true, postViewCountsPublic: true};
 
   function setup(fullTemplate = false) {
     const session = signal('restoring:1');
@@ -442,7 +444,72 @@ describe('profile settings loading', () => {
     }));
   });
 
+  it('saves a story ring angle with the default colors', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.form.controls.storyRingAngle.setValue(0);
+    await test.component.save();
+    expect(test.update).toHaveBeenCalledWith({
+      profileTheme: expect.objectContaining({storyRing: expect.objectContaining({angle: 0})}),
+    });
+  });
+
+  it.runIf(typeof ResizeObserver !== 'undefined')('previews, resets and saves the active story ring around the avatar', async ({onTestFinished}) => {
+    if (typeof ResizeObserver !== 'undefined' && innerWidth < 1024) {
+      const {page} = await import('vitest/browser');
+      const original = [innerWidth, innerHeight] as const;
+      onTestFinished(async () => { await page.viewport(...original); });
+      await page.viewport(1280, 800);
+    }
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    await test.fixture.whenStable();
+    const root: HTMLElement = test.fixture.nativeElement;
+    const ring = root.querySelector<HTMLElement>('.story-ring-preview')!;
+    test.component.avatarPreviewUrl.set('data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
+    await test.fixture.whenStable();
+    expect(ring.querySelector('.avatar-editor__preview img')).toBeTruthy();
+    const gradient = () => getComputedStyle(ring, '::before').backgroundImage;
+    const initial = gradient();
+    const change = (side: string, value: string) => {
+      const input = root.querySelector<HTMLInputElement>('#story-ring-' + side)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    change('start', '#112233');
+    change('angle', '135');
+    await test.fixture.whenStable();
+    expect(gradient()).toContain('135deg');
+    const angle = root.querySelector<HTMLInputElement>('#story-ring-angle')!;
+    const description = root.querySelector('.story-ring-settings p')!;
+    expect(description.getBoundingClientRect().top).toBeGreaterThan(angle.getBoundingClientRect().bottom);
+    expect(gradient()).toContain('rgb(17, 34, 51)');
+    root.querySelector<HTMLButtonElement>('.story-ring-settings button')!.click();
+    await test.fixture.whenStable();
+    expect(gradient()).toBe(initial);
+    expect(angle.value).toBe('40');
+    change('start', '#112233');
+    change('end', '#445566');
+    change('angle', '72');
+    await test.fixture.whenStable();
+    expect(gradient()).toContain('rgb(68, 85, 102)');
+    root.querySelector<HTMLButtonElement>('.settings-save')!.click();
+    await vi.waitFor(() => expect(test.update).toHaveBeenCalledWith({
+      profileTheme: expect.objectContaining({storyRing: {start: '#112233', end: '#445566', angle: 72}}),
+    }));
+  });
+
   it('saves a profile theme even when the privacy settings service cannot write', async ({onTestFinished}) => {
+    if (typeof ResizeObserver !== 'undefined' && innerWidth < 1024) {
+      const {page} = await import('vitest/browser');
+      const original = [innerWidth, innerHeight] as const;
+      onTestFinished(async () => { await page.viewport(...original); });
+      await page.viewport(1280, 800);
+    }
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     onTestFinished(() => { vi.unstubAllGlobals(); });
     const test = setup(true);
@@ -466,6 +533,27 @@ describe('profile settings loading', () => {
     }));
     expect(privacy).not.toHaveBeenCalled();
     expect(test.component.saveSuccess()).toBe(true);
+  });
+
+  it('shows Stories below Posts and saves the selected audience independently', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('privacy');
+    await test.fixture.whenStable();
+    const page: HTMLElement = test.fixture.nativeElement;
+    const headings = Array.from(page.querySelectorAll('.permission-copy h3'), item => item.textContent?.trim());
+    expect(headings[headings.indexOf('Posts') + 1]).toBe('Stories');
+    const options = page.querySelectorAll<HTMLButtonElement>('[aria-labelledby="stories-permission-label"] button');
+    expect(Array.from(options, option => option.textContent?.trim())).toEqual(['Anyone', 'Followers', 'Nobody']);
+    expect(test.component.form.controls.storiesPermission.value).toBe('anyone');
+    options[1].click();
+    await test.fixture.whenStable();
+    await test.component.save();
+    expect(TestBed.inject(UserSettingsService).updateOwnUserSettings).toHaveBeenCalledWith(
+      {storiesPermission:'followers'});
+    expect(test.component.form.controls.postsPermission.value).toBe('anyone');
   });
 
   it('every profile, name, theme and privacy search result resolves to a mounted control', async () => {

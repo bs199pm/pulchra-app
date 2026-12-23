@@ -10,6 +10,8 @@ import {lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff} f
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmCheckboxImports} from '@spartan-ng/helm/checkbox';
 import {HlmInputImports} from '@spartan-ng/helm/input';
+import {AngleInputComponent} from './angle-input.component';
+import {GradientDrag} from './gradient-drag';
 import {HlmSliderImports} from '@spartan-ng/helm/slider';
 import {HlmSelectImports} from '@spartan-ng/helm/select';
 import {ColorInputComponent} from '@shared/components/color-input/color-input.component';
@@ -44,13 +46,13 @@ type GradientStopForm = ReturnType<typeof gradientStopForm>;
 
 @Component({
   selector: 'app-gradient-editor',
-  imports: [ReactiveFormsModule, ColorInputComponent, HlmButtonImports, HlmCheckboxImports, HlmSliderImports, HlmInputImports, HlmSelectImports, NgIcon],
+  imports: [ReactiveFormsModule, ColorInputComponent, HlmButtonImports, HlmCheckboxImports, HlmSliderImports, HlmInputImports, AngleInputComponent, HlmSelectImports, NgIcon],
   providers: [provideIcons({lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff})],
   templateUrl: './gradient-editor.component.html',
   styleUrl: './gradient-editor.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class GradientEditorComponent {
+export class GradientEditorComponent extends GradientDrag {
   readonly layers = input.required<GradientLayersForm>();
   readonly compact = input(false);
   // Debug state lives outside the form and is never serialized.
@@ -83,7 +85,6 @@ export class GradientEditorComponent {
   readonly colorError = PROFILE_COLOR_ERROR;
   readonly typeLabel = (value: unknown) => value === 'radial' ? 'Radial' : value === 'conic' ? 'Conic' : 'Linear';
   readonly selectedStop = signal<GradientStopForm | null>(null);
-  private drag: {pointerId: number; update: (event: PointerEvent) => void} | null = null;
   private readonly changes = toSignal(toObservable(this.layers).pipe(switchMap(layers =>
     layers.valueChanges.pipe(startWith(null), map(() => layers.getRawValue())))));
   protected readonly synchronizeDisplayNameAnimation = synchronizeDisplayNameAnimation;
@@ -137,48 +138,6 @@ export class GradientEditorComponent {
     if (!selected) return;
     this.selectedStop.set(selected);
     this.capturePointer(event, pointer => this.setNumber(selected.controls.position, position(pointer)));
-  }
-  startAngleDrag(event: PointerEvent, angle: FormControl<number>): void {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.preventDefault();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const update = (pointer: PointerEvent) => {
-      const x = pointer.clientX - rect.left - rect.width / 2;
-      const y = pointer.clientY - rect.top - rect.height / 2;
-      if (Math.hypot(x, y) < 3) return;
-      this.setNumber(angle, (Math.round(Math.atan2(x, -y) * 180 / Math.PI) + 360) % 360);
-    };
-    update(event);
-    this.capturePointer(event, update);
-  }
-  movePointer(event: PointerEvent): void {
-    if (this.drag?.pointerId === event.pointerId) this.drag.update(event);
-  }
-  endPointer(event: PointerEvent): void {
-    if (this.drag?.pointerId !== event.pointerId) return;
-    this.drag = null;
-    const target = event.currentTarget as HTMLElement;
-    if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
-  }
-  adjustNumber(event: KeyboardEvent, control: FormControl<number>, max: number): void {
-    const step = event.shiftKey ? 10 : 1;
-    const current = Number(control.value) || 0;
-    const value = ({ArrowLeft: current - step, ArrowDown: current - step, ArrowRight: current + step,
-      ArrowUp: current + step, Home: 0, End: max} as Record<string, number>)[event.key];
-    if (value === undefined) return;
-    event.preventDefault();
-    this.setNumber(control, Math.max(0, Math.min(max, value)));
-  }
-  private capturePointer(event: PointerEvent, update: (event: PointerEvent) => void): void {
-    const target = event.currentTarget as HTMLElement;
-    target.focus({preventScroll: true});
-    target.setPointerCapture(event.pointerId);
-    this.drag = {pointerId: event.pointerId, update};
-  }
-  private setNumber(control: FormControl<number>, value: number): void {
-    control.setValue(value);
-    control.markAsDirty();
-    control.markAsTouched();
   }
   removeStop(layer: number, stop: number): void {
     const stops = this.layers().at(layer).controls.stops;

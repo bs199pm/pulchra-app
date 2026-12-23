@@ -902,9 +902,9 @@ describe('App shell', () => {
     expect(fixture.nativeElement.querySelector('site-header')).not.toBeNull();
   });
 
-  it('keeps notifications open when a signed-in account loses its last community', async () => {
+  it.each(['notifications', 'my-feed'])('keeps %s open when a signed-in account loses its last community', async path => {
     TestBed.configureTestingModule({imports: [AppShell], providers: [
-      provideRouter([{path: 'notifications', component: TestCommunityHub}]),
+      provideRouter([{path, component: TestCommunityHub}]),
       {provide: PULCHRA_APP_CLIENT, useClass: FixturePresentationClient},
       {provide: PROTOTYPE_CLIENT, useClass: MissingProfilePrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useClass: RequiredAuthenticationClient},
@@ -914,9 +914,9 @@ describe('App shell', () => {
     const router = TestBed.inject(Router);
     TestBed.inject(MessageBoardService).accountUsername.set('alice');
     await fixture.whenStable();
-    await router.navigateByUrl('/notifications');
+    await router.navigateByUrl('/' + path);
     await fixture.whenStable();
-    expect(router.url).toBe('/notifications');
+    expect(router.url).toBe('/' + path);
     expect(fixture.nativeElement.querySelector('app-login')).toBeNull();
     expect(fixture.nativeElement.querySelector('router-outlet')).not.toBeNull();
     TestBed.inject(MessageBoardService).accountUsername.set(null);

@@ -7,30 +7,6 @@
   justify-content: flex-end;
   pointer-events: none;
 }
-.video-buffering {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 2.75rem;
-  height: 2.75rem;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--media-play-hover-background);
-}
-.video-buffering::before {
-  content: '';
-  width: 1.375rem;
-  height: 1.375rem;
-  border: 2px solid color-mix(in srgb, var(--media-play-foreground) 30%, transparent);
-  border-top-color: var(--media-play-foreground);
-  border-radius: 50%;
-  animation: video-buffer-spin 850ms linear infinite;
-}
-@keyframes video-buffer-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) {
-  .video-buffering::before { animation: none; }
-}
 .video-controls {
   pointer-events: auto;
   position: relative;

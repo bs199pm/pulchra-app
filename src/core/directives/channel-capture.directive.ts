@@ -54,13 +54,15 @@ export function syncChannelBackdrop(background: HTMLElement) {
     const style = getComputedStyle(backdrop);
     if (style.visibility === 'hidden' || style.display === 'none') continue;
     if (style.backdropFilter && style.backdropFilter !== 'none') filters.push(style.backdropFilter);
-    // Chromium serializes the app's translucent black as rgba(r, g, b, a).
-    const alpha = style.backgroundColor.match(/^rgba\(.*?,\s*([\d.]+)\)$/)?.[1];
+    // Color-mix backdrops use slash alpha (oklab, color, etc.), unlike legacy rgba.
+    const alpha = style.backgroundColor.match(/(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/)?.[1];
     opacity *= 1 - Number(alpha ?? 1) * Number(style.opacity || 1);
   }
   let holes = '';
   for (const pane of document.querySelectorAll(panes)) {
-    const {left,top,right,bottom,width,height} = pane.getBoundingClientRect();
+    // Fixed-position Spartan sheets slide independently of their CDK pane.
+    const surface = pane.querySelector('[data-slot="sheet-content"]') ?? pane;
+    const {left,top,right,bottom,width,height} = surface.getBoundingClientRect();
     if (width && height) holes += `M${left} ${top}H${right}V${bottom}H${left}Z`;
   }
   background.style.clipPath = holes ? `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z${holes}")` : 'none';

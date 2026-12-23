@@ -263,15 +263,15 @@
             <div class="settings-grid settings-grid--profile">
               <div class="avatar-editor">
                 <span class="field-heading">Profile picture</span>
-                <div
-                  class="avatar-editor__preview"
-                  [style.background-color]="displayedAvatarUrl() ? 'transparent' : colorValue(form.controls.avatarBackgroundColor.value)"
-                >
-                  @if (displayedAvatarUrl(); as avatarUrl) {
-                    <img [src]="avatarUrl" alt="Selected profile picture" />
-                  } @else {
-                    <span>{{ previewInitials() }}</span>
-                  }
+                <div class="story-ring-preview" [style.--story-ring]="ringPreview()">
+                  <div class="avatar-editor__preview"
+                    [style.background-color]="displayedAvatarUrl() ? 'transparent' : colorValue(form.controls.avatarBackgroundColor.value)">
+                    @if (displayedAvatarUrl(); as avatarUrl) {
+                      <img [src]="avatarUrl" alt="Selected profile picture" />
+                    } @else {
+                      <span>{{ previewInitials() }}</span>
+                    }
+                  </div>
                 </div>
                 <input
                   #avatarInput
@@ -331,6 +331,36 @@
                   }
                   <p hlmFieldDescription>Used behind your initials when no profile picture is selected.</p>
                 </div>
+                <section class="story-ring-settings" aria-labelledby="story-ring-heading">
+                  <div class="theme-section-heading">
+                    <h2 id="story-ring-heading">Story ring</h2>
+                    <button hlmBtn type="button" variant="ghost" size="sm" (click)="resetStoryRing()">
+                      <ng-icon name="lucideRotateCcw" /> Reset ring
+                    </button>
+                  </div>
+                  <div class="story-ring-controls">
+                    @for (side of ['start', 'end']; track side) {
+                      @let color = side === 'start' ? form.controls.storyRingStart : form.controls.storyRingEnd;
+                      @let id = 'story-ring-' + side;
+                      <div hlmField [forceInvalid]="colorInvalid(color)">
+                        <label hlmFieldLabel [for]="id">{{ side === 'start' ? 'Start color' : 'End color' }}</label>
+                        <app-color-input [inputId]="id" [pickerLabel]="'Choose story ring ' + side + ' color'"
+                          [control]="color" [describedBy]="colorInvalid(color) ? id + '-error' : null" />
+                        @if (colorInvalid(color)) {
+                          <hlm-field-error [id]="id + '-error'" forceShow>{{ colorError }}</hlm-field-error>
+                        }
+                      </div>
+                    }
+                    <div hlmField>
+                      <label hlmFieldLabel for="story-ring-angle">Angle (°)</label>
+                      <app-angle-input inputId="story-ring-angle" dialLabel="Story ring angle" [control]="form.controls.storyRingAngle" />
+                      @if (form.controls.storyRingAngle.invalid && form.controls.storyRingAngle.touched) {
+                        <hlm-field-error forceShow>Enter an angle from 0° to 360°.</hlm-field-error>
+                      }
+                    </div>
+                  </div>
+                  <p hlmFieldDescription>Shown around your profile picture while you have an active story.</p>
+                </section>
               </div>
             </div>
           </div>
@@ -659,6 +689,17 @@
                 <p hlmFieldDescription>Choose the widest audience allowed for your posts. Individual posts can be followers-only.</p>
               </div>
               <hlm-toggle-group type="single" variant="outline" [value]="form.controls.postsPermission.value" (valueChange)="setChoice(form.controls.postsPermission, $event)" class="choice-group">
+                <button hlmToggleGroupItem type="button" value="anyone">Anyone</button><button hlmToggleGroupItem type="button" value="followers">Followers</button><button hlmToggleGroupItem type="button" value="nobody">Nobody</button>
+              </hlm-toggle-group>
+            </div>
+            <hlm-separator />
+
+            <div class="permission-group permission-group--audience" role="group" aria-labelledby="stories-permission-label">
+              <div class="permission-copy">
+                <h3 id="stories-permission-label">Stories</h3>
+                <p hlmFieldDescription>Who can see your stories?</p>
+              </div>
+              <hlm-toggle-group type="single" variant="outline" [value]="form.controls.storiesPermission.value" (valueChange)="setChoice(form.controls.storiesPermission, $event)" class="choice-group">
                 <button hlmToggleGroupItem type="button" value="anyone">Anyone</button><button hlmToggleGroupItem type="button" value="followers">Followers</button><button hlmToggleGroupItem type="button" value="nobody">Nobody</button>
               </hlm-toggle-group>
             </div>

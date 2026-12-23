@@ -61,7 +61,7 @@ export function isIOSBrowser(
 @Component({
   selector: 'media-display',
   templateUrl: './media-display.html',
-  styleUrl: './media-display.css',
+  styleUrls: ['./media-display.css', './playback-feedback.css'],
   host: {'[attr.data-media-id]': 'mediaIDSignal()'},
   imports: [HlmButtonImports, Skeleton, NgTemplateOutlet, VideoControls, VideoIndicator, NgIcon],
   providers: [provideIcons({lucidePause, lucidePlay})],

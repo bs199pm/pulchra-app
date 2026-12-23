@@ -39,17 +39,8 @@
         @if (layer.controls.type.value !== 'radial') {
           <div class="gradient-angle">
             <label [for]="idPrefix() + '-angle-' + i">Angle (°)</label>
-            <div class="gradient-angle-controls">
-              <div class="gradient-angle-dial" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="360"
-                [attr.aria-label]="'Layer ' + (i + 1) + ' angle'" [attr.aria-valuenow]="layer.controls.angle.value"
-                [attr.aria-valuetext]="layer.controls.angle.value + ' degrees'"
-                (pointerdown)="startAngleDrag($event, layer.controls.angle)" (pointermove)="movePointer($event)"
-                (pointerup)="endPointer($event)" (pointercancel)="endPointer($event)" (lostpointercapture)="endPointer($event)"
-                (keydown)="adjustNumber($event, layer.controls.angle, 360)">
-                <span class="gradient-angle-needle" [style.transform]="'rotate(' + layer.controls.angle.value + 'deg)'" aria-hidden="true"></span>
-              </div>
-              <input hlmInput type="number" min="0" max="360" step="any" [id]="idPrefix() + '-angle-' + i" [formControl]="layer.controls.angle" />
-            </div>
+            <app-angle-input [control]="layer.controls.angle" [inputId]="idPrefix() + '-angle-' + i"
+              [dialLabel]="'Layer ' + (i + 1) + ' angle'" />
           </div>
         }
         @if (!compact()) {

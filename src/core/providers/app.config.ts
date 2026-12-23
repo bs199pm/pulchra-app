@@ -1,3 +1,4 @@
+import {ActiveStories} from '@core/services/posts/active-stories';
 import {reportError} from '@core/services/report-error';
 import {OverlayContainer} from '@angular/cdk/overlay';
 import {AppOverlayContainer} from './app-overlay-container';
@@ -13,6 +14,7 @@ import {provideUnavailableOpaqueHandlePicker} from '@core/services/file-access/o
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    ActiveStories,
     {provide: OverlayContainer, useClass: AppOverlayContainer},
     provideBrowserGlobalErrorListeners(),
     {provide:ErrorHandler,useValue:{handleError:(error:unknown)=>reportError(error,'angular_unhandled')}},

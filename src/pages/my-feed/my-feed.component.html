@@ -1,0 +1,43 @@
+<ng-template #feedSearch>
+  <app-discovery-search (publicSearch)="openPublicSearch($event)" />
+</ng-template>
+<h1 class="visually-hidden">My Feed</h1>
+<section class="feed-panel" aria-label="My Feed">
+  <app-story-preview />
+  <div class="feed-tools" role="group" aria-label="Feed controls">
+    <button type="button" [attr.aria-label]="'Feed source: ' + source().label"
+      (click)="cycleSource()">
+      <ng-icon [name]="source().icon" size="16" />
+      {{ source().label }}
+    </button>
+    <button type="button" [attr.aria-label]="'Sort posts: ' + order().label"
+      (click)="cycleOrder()">
+      <ng-icon [name]="order().icon" size="16" />
+      {{ order().label }}
+    </button>
+  </div>
+  @if (posts().length || loading()) {
+    <post-feed [posts]="posts()" [postActionsMenu]="actions" [viewerID]="users.myUser()?.userID"
+      [loadingMore]="loading()" [hasMore]="!!cursor() && !failed()" (loadMore)="load()"
+      (postsChange)="posts.set($event)" (shareRequested)="share($event)" />
+  }
+  @if (failed()) {
+    <div class="feed-status" [class.more]="posts().length" role="alert">
+      <button hlmBtn type="button" (click)="load()">Retry loading posts</button>
+    </div>
+  } @else if (!loading() && !posts().length) {
+    <p class="feed-status" role="status">No posts to show yet.</p>
+  }
+</section>
+<ng-template #actions let-post="post">
+  <div hlmDropdownMenu aria-label="Post actions">
+    @if (users.getUserByID(post.userID)?.username; as username) {
+      <a hlmDropdownMenuItem [routerLink]="['/a/u', username]">View profile</a>
+    }
+    @if (post.userID !== users.myUser()?.userID && post.media[0]; as media) {
+      <button hlmDropdownMenuItem type="button"
+        (triggered)="reports.open({contentType:'image', contentID:media.mediaID, subjectLabel:'this post'})">Report</button>
+    }
+  </div>
+</ng-template>
+<mobile-forward-message-drawer (shareCompleted)="$event.kind === 'post' && shared($event.post.postID)" />

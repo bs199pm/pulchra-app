@@ -11,6 +11,7 @@ export interface UserSettings {
   dmPermission: CommunicationPermission;
   profileChatPermission: CommunicationPermission;
   postsPermission: PostsPermission;
+  storiesPermission: CommunicationPermission;
   postSharingEnabled: boolean;
   postViewCountsPublic: boolean;
   followApprovalRequired?: boolean;
@@ -113,6 +114,10 @@ export class UserSettingsService {
       postsPermission: this.toCommunicationPermission(
         settings.postsPermission,
         'Posts permission'
+      ),
+      storiesPermission: this.toCommunicationPermission(
+        settings.storiesPermission ?? 'anyone',
+        'Stories permission'
       ),
       postSharingEnabled: this.toBoolean(
         settings.postSharingEnabled ?? true,

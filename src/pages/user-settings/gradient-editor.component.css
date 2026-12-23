@@ -14,12 +14,7 @@
 .gradient-stop-handle--invalid { border-color: var(--destructive); }
 .gradient-ramp-scale { display: flex; justify-content: space-between; padding-top: 1rem; color: var(--muted-foreground); font-size: 0.75rem; }
 .gradient-angle, .gradient-type, .gradient-blend, .gradient-motion { display: grid; gap: 0.3rem; }
-.gradient-angle-controls { display: flex; gap: 0.5rem; align-items: center; }
-.gradient-angle-controls input { min-width: 0; flex: 1; }
-.gradient-angle-dial { position: relative; flex: 0 0 2rem; height: 2rem; border: 2px solid var(--foreground); border-radius: 50%; cursor: crosshair; touch-action: none; }
-.gradient-angle-needle { position: absolute; inset: 3px; pointer-events: none; }
-.gradient-angle-needle::after { content: ''; position: absolute; width: 0.5rem; height: 0.5rem; top: 0; left: calc(50% - 0.25rem); background: var(--foreground); border-radius: 50%; }
-.gradient-stop-handle:focus-visible, .gradient-ramp-add:focus-visible, .gradient-angle-dial:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.gradient-stop-handle:focus-visible, .gradient-ramp-add:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 .checkerboard { background: repeating-conic-gradient(var(--muted) 0% 25%, var(--background) 0% 50%) 0 0 / 12px 12px; }
 .gradient-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .gradient-toolbar strong { flex: 1; }

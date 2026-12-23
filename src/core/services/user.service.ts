@@ -40,6 +40,7 @@ export type ProfileBackgroundSize = 'cover' | 'contain' | 'auto';
 export const PROFILE_BACKDROP_BLUR = { default: 24, max: 48 } as const;
 
 export interface UserProfileTheme {
+  storyRing?: {start: string; end: string; angle?: number};
   accentColor: string;
   secondaryAccentColor: string;
   controlTextColor?: string;
@@ -1125,6 +1126,12 @@ export class UserService implements OnDestroy {
 
     return {
       accentColor: this.toHexColor(value.accentColor, 'Profile theme accent color'),
+      ...(value.storyRing ? {storyRing: {
+        start: this.toHexColor(value.storyRing.start, 'Story ring start color'),
+        end: this.toHexColor(value.storyRing.end, 'Story ring end color'),
+        ...(typeof value.storyRing.angle === 'number' && Number.isFinite(value.storyRing.angle)
+          ? {angle: Math.max(0, Math.min(360, value.storyRing.angle))} : {}),
+      }} : {}),
       ...(value.controlTextColor ? {controlTextColor: this.toHexColor(value.controlTextColor, 'Button and input text color')} : {}),
       secondaryAccentColor: this.toHexColor(
         value.secondaryAccentColor,

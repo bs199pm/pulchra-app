@@ -43,6 +43,7 @@ export type PostState = 'processing' | 'posted';
 export type PostSort = 'curated' | 'age' | 'reactions';
 export type PostSortDirection = 'asc' | 'desc';
 export type FeedScope = 'following' | 'global';
+export type FeedRanking = FeedScope | `${FeedScope}-oldest` | `${FeedScope}-most-reactions`;
 export type PostMediaProcessingStage =
   | 'reserved'
   | 'uploading'
@@ -118,7 +119,7 @@ export interface ListPostsResponse {
 export interface ListFeedRequest {
   cursor?: string | null;
   limit?: number;
-  scope?: FeedScope;
+  scope?: FeedRanking;
   postID?: string | null;
 }
 
@@ -152,7 +153,35 @@ export interface ReorderedPostPosition {
 
 @Injectable({ providedIn: 'root' })
 export class PostService {
-  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void, signal?: AbortSignal, onCommitting?: () => void): Promise<void> {
+  async listStories(signal: AbortSignal) {
+    const session = this.api.sessionToken();
+    const items = [];
+    let after = '';
+    do {
+      const page = await centralHost().post.feed({scope:'stories', after}, {signal});
+      signal.throwIfAborted();
+      if (session !== this.api.sessionToken()) throw Error('Account changed.');
+      for (const item of page.items) {
+        const expires = Number(item.sortKey.split('#')[0]) + 86_400_000;
+        if (expires > Date.now()) items.push({...item, expires});
+      }
+      if (!page.next || page.next === after) break;
+      after = page.next;
+    } while (after);
+    return items;
+  }
+
+  async readStory(operationId: string, identityId: string) {
+    const post = await this.lookupPost(operationId, identityId, false);
+    if (post.media.length !== 1) throw Error('Invalid story.');
+    return post.media[0].mediaID;
+  }
+
+  publishStory(id: string, file: File, signal: AbortSignal) {
+    return this.publishFiles(id, '', 'anyone', [file], {}, () => {}, signal, undefined, true);
+  }
+
+  async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void, signal?: AbortSignal, onCommitting?: () => void, story = false): Promise<void> {
     const session=this.api.sessionToken(),host=centralHost();
     const current=()=>{signal?.throwIfAborted();if(session!==this.api.sessionToken())throw Error('The post account session changed.');};
     if(files.length<1||files.length>20)throw Error('A post requires 1Ã¢â‚¬â€œ20 attachments.');
@@ -162,12 +191,12 @@ export class PostService {
       current();
       manifests[index] = await this.manifest(file);
       current();
-      posters[index] = await createPostPoster(file, posterBudget(description, files.length, index));
+      if (!story) posters[index] = await createPostPoster(file, posterBudget(description, files.length, index));
     });
     current();
-    const text = postBody(description, posters);
-    const requestId=await postRequestId('publish',draftId,text,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
-    const preparation = {requestId, draftId, text, followersOnly: audience === 'followers', nsfw: warnings.nsfw === true, spoilered: warnings.spoilered === true};
+    const text = story ? 'Story' : postBody(description, posters);
+    const requestId=await postRequestId(story ? 'story' : 'publish',draftId,text,audience,warnings.nsfw===true,warnings.spoilered===true,manifests);current();
+    const preparation = {requestId, ...(story ? {story:true} : {draftId}), text, followersOnly: audience === 'followers', nsfw: warnings.nsfw === true, spoilered: warnings.spoilered === true};
     const prepared = await host.post.prepare(preparation);current();
     const attachments:string[]=[];
     const totalBytes = manifests.reduce((sum, manifest) => sum + manifest.fileSizeBytes, 0);
@@ -207,6 +236,7 @@ export class PostService {
     current();
     onCommitting?.();
     await host.post.publish({requestId,attachments});current();
+    if (story) return;
     const own=(await host.server.session()).identityId;current();
     onProgress(100);
     this.invalidateProfilePosts(own);
@@ -404,12 +434,18 @@ export class PostService {
 
     const session=this.api.sessionToken();
     const load = (async()=>{
-      const page=await centralHost().post.feed({scope,after:request.cursor??'',...(postID?{operationId:postID}:{})});
-      const items:ProfilePost[]=[];
-      for(const entry of page.items){
-        if(session!==this.api.sessionToken())throw Error('The feed account session changed.');
-        items.push(await this.lookupPost(entry.operationId,entry.identityId,false));
-      }
+      const page=await centralHost().post.feed({scope,after:request.cursor??'',...(postID?{operationId:postID}:{})})
+        .catch(async error => {
+          // Older hosts may reject ranked feeds. Only an empty first page is identical in every order.
+          if (session !== this.api.sessionToken() || request.cursor || postID || scope === 'global' || scope === 'following') throw error;
+          const source = scope.startsWith('following-') ? 'following' : 'global';
+          const newest = await centralHost().post.feed({scope:source, after:''});
+          if (newest.items.length || newest.next) throw error;
+          return newest;
+        });
+      if(session!==this.api.sessionToken())throw Error('The feed account session changed.');
+      // Each page has at most four entries. Keep server order while opening independent scopes.
+      const items = await Promise.all(page.items.map(entry => this.lookupPost(entry.operationId,entry.identityId,false)));
       if(session!==this.api.sessionToken())throw Error('The feed account session changed.');
       return {items,cursor:page.next??null,readThrough:page.readThrough??null,
         readThroughByPostID:Object.fromEntries(page.items.filter(entry=>page.readThrough&&this.feedKeyCompare(entry.sortKey,page.readThrough)<=0).map(entry=>[entry.operationId,entry.sortKey]))} satisfies ListFeedResponse;
@@ -476,6 +512,7 @@ export class PostService {
     if(!ownerID)throw Error('The post owner is required.');
     const session=this.api.sessionToken();
     const payload=await this.api.get<{items:unknown[]}>(`/users/${toUUID(ownerID)}/posts`,{query:{operationId:toUUIDv7(postID)}});
+    if(session!==this.api.sessionToken())throw Error('The post account session changed.');
     if(payload.items.length!==1)throw Error('The post is unavailable.');
     const post=this.toPost(payload.items[0]);
     if(sharing)await centralHost().post.preview({scopeId:this.scope(post)});
