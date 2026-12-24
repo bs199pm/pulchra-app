@@ -77,7 +77,11 @@
                       <a hlmSidebarMenuButton size="default" [routerLink]="[]" [queryParams]="{tab: section.id}"
                         queryParamsHandling="merge" [isActive]="activeTab() === section.id"
                         [attr.aria-current]="activeTab() === section.id ? 'page' : null"
-                        (click)="sidebar.setOpenMobile(false)"><ng-icon [name]="section.icon" size="18" aria-hidden="true" /><span>{{ section.label }}</span></a>
+                        (click)="sidebar.setOpenMobile(false)"><ng-icon [name]="section.icon" size="18" aria-hidden="true" /><span>{{ section.label }}</span>
+                        @if (section.id === 'devices' && deviceRequests().length) {
+                          <span class="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground">{{ deviceRequests().length }}</span>
+                        }
+                      </a>
                     </li>
                   }
                 </ul>
@@ -87,7 +91,7 @@
         </nav>
       </div>
       <div hlmSidebarFooter class="settings-sidebar-footer">
-        @if (activeTab() !== 'content-warnings' && activeTab() !== 'security' && activeTab() !== 'installation') {
+        @if (activeTab() !== 'content-warnings' && activeTab() !== 'security' && activeTab() !== 'devices' && activeTab() !== 'installation') {
           <button
             hlmBtn
             class="settings-save"
@@ -165,6 +169,8 @@
       </section>
     } @else if (activeTab() === 'security') {
       <app-security-settings />
+    } @else if (activeTab() === 'devices') {
+      <app-manage-devices />
     } @else if (activeTab() === 'content-warnings') {
       <app-content-warning-settings />
     } @else if (loading()) {
@@ -176,7 +182,7 @@
               <div class="avatar-editor">
                 <app-skeleton class="h-5 w-28 max-w-28" shape="text" />
                 <app-skeleton class="avatar-editor__preview" shape="circle" />
-                <div class="file-actions"><app-skeleton class="h-8 w-36" /><app-skeleton class="h-8 w-20" /></div>
+                <div class="file-actions"><app-skeleton class="h-8 w-36" /><app-skeleton class="size-8" /></div>
                 <app-skeleton class="h-12 w-full max-w-72" />
               </div>
               <div class="profile-fields">
@@ -287,8 +293,9 @@
                     <ng-icon name="lucideCamera" /> Choose image
                   </button>
                   @if (displayedAvatarUrl()) {
-                    <button hlmBtn type="button" variant="destructive-ghost" (click)="clearAvatarImage()">
-                      <ng-icon name="lucideTrash2" /> Remove
+                    <button hlmBtn type="button" variant="destructive" size="icon"
+                      aria-label="Remove profile picture" hlmTooltip="Remove profile picture" (click)="clearAvatarImage()">
+                      <ng-icon name="lucideTrash2" aria-hidden="true" />
                     </button>
                   }
                 </div>

@@ -1,0 +1,88 @@
+<section id="manage-devices" aria-label="Manage devices">
+  @if (error() && !dialog()) { <p role="alert">{{ error() }}</p> }
+  @if (service.unavailable()) {
+    <div class="row"><p class="copy" role="alert">Could not refresh devices.</p>
+      <button hlmBtn variant="outline" (click)="service.refresh()">Retry</button>
+    </div>
+  } @else if (!service.list()) {
+    <div class="row" role="status" aria-label="Loading devices"><app-skeleton class="size-10" /><app-skeleton class="h-5 w-48" /></div>
+  }
+  @for (request of service.requests(); track request.id) {
+    <div class="row">
+      <div class="copy"><h2>New sign-in &middot; {{ request.verification }}</h2>
+        <p>Approve only if the code matches the one on your new device.</p></div>
+      <div class="actions">
+        <button hlmBtn variant="outline" [disabled]="busy()" (click)="decide(request.id,false)">Deny</button>
+        <button hlmBtn [disabled]="busy()" (click)="decide(request.id,true)">Approve</button>
+      </div>
+    </div>
+    <hlm-separator />
+  }
+  @if (service.list(); as list) {
+    @if (!service.configured()) { <p>Set up device authorization in Security to manage remote access.</p> }
+    @for (device of list.devices; track device.id) {
+      @if ($index === 1) { <h2 class="mt-6">Other devices</h2> }
+      <div class="row">
+        <ng-icon [name]="device.platform === 'macOS' ? 'lucideAppWindowMac' : device.platform === 'Linux' ? 'lucideTerminal' : 'lucideMonitor'" size="24" aria-hidden="true" />
+        <div class="copy">
+          <div class="actions">
+            <h2>{{ name(device) }}</h2>
+            <span class="status"><span class="dot" [class.online]="device.online"></span>{{ device.current ? 'This device' : device.online ? 'Online' : device.signedIn ? 'Offline' : 'Signed out' }}</span>
+            <button hlmBtn variant="ghost" size="icon" [attr.aria-label]="'Rename ' + name(device)" [disabled]="busy()" (click)="open('rename',device)"><ng-icon name="lucidePencil" size="14" /></button>
+          </div>
+          <p>@if (device.label && device.platform) { {{ device.platform }} &middot; }
+            @if (device.online) { Active now } @else if (device.lastUsed) { Last active {{ device.lastUsed * 1000 | date:'medium' }} } @else { Last activity unknown }
+          </p>
+          <p>@if (device.authorized) { Authorized {{ device.authorized * 1000 | date:'mediumDate' }} } @else { Authorization date unknown }</p>
+        </div>
+        @if (!device.current) {
+          <div class="actions">
+            @if (device.signedIn) {
+              <button hlmBtn variant="outline" [disabled]="busy() || !service.configured()" (click)="open('signOut',device)"><ng-icon name="lucideLogOut"/>Sign out</button>
+            }
+            <button hlmBtn variant="destructive" [disabled]="busy() || !service.configured()" (click)="open('remove',device)"><ng-icon name="lucideTrash2"/>Remove device</button>
+          </div>
+        }
+      </div>
+      <hlm-separator />
+    }
+    @if (list.devices.length === 1) { <p class="mt-5">No other approved devices.</p> }
+    @else {
+      <div class="row">
+        <p class="copy">Keep this device signed in and end all other sessions.</p>
+        <button hlmBtn variant="destructive" [disabled]="busy() || !service.configured()" (click)="open('signOutOthers')">Sign out all other devices</button>
+      </div>
+    }
+  }
+</section>
+<hlm-dialog [state]="dialog() ? 'open' : 'closed'" [disableClose]="busy()" (stateChanged)="$event === 'closed' && close()">
+  <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!busy()">
+    @if (dialog(); as item) {
+      <hlm-dialog-header>
+        <h2 hlmDialogTitle>{{ titles[item.action] }}</h2>
+        <p hlmDialogDescription>
+          @switch (item.action) {
+            @case ('remove') { Removing {{ name(item.device!) }} ends its session and revokes its approval. Previously downloaded data may remain on the device. }
+            @case ('rename') { Choose a name you'll recognize on your other devices. }
+            @case ('signOut') { {{ name(item.device!) }} will need to sign in again. It will stay approved. }
+            @case ('signOutOthers') { All other devices will need to sign in again. They will stay approved. }
+          }
+        </p>
+      </hlm-dialog-header>
+      <form class="grid gap-4" (submit)="submit($event)">
+        @if (item.action === 'rename') {
+          <label class="grid gap-2">Device name<input hlmInput name="label" required maxlength="48" [value]="item.device?.label || ''" /></label>
+        }
+        @if (item.action === 'remove') {
+          <label class="grid gap-2">Current password<input hlmInput name="password" type="password" autocomplete="current-password" required /></label>
+          @if (mfa()) { <label class="grid gap-2">Authentication code<input hlmInput name="code" autocomplete="one-time-code" inputmode="numeric" required pattern="[0-9]{6}" /></label> }
+        }
+        @if (error()) { <p role="alert">{{ error() }}</p> }
+        <hlm-dialog-footer>
+          <button hlmBtn type="button" variant="outline" [disabled]="busy()" (click)="close()">Cancel</button>
+          <button hlmBtn type="submit" [variant]="item.action === 'rename' ? 'default' : 'destructive'" [disabled]="busy()">{{ item.action === 'rename' ? 'Save name' : titles[item.action] }}</button>
+        </hlm-dialog-footer>
+      </form>
+    }
+  </hlm-dialog-content>
+</hlm-dialog>

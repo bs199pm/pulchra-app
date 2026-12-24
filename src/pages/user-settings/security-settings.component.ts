@@ -1,3 +1,4 @@
+import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
 import {AuthenticatorQr} from '@shared/components/authenticator-qr';
 import {ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal} from '@angular/core';
 import {form, FormField, maxLength} from '@angular/forms/signals';
@@ -32,7 +33,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
   readonly windowsDesktop = window.pulchraDesktop?.platform === 'win32';
   readonly helloAvailable = signal(false);
   readonly action = signal<Exclude<SecurityAction, 'delete-account'> | null>(null);
-  readonly verifying = signal<SecurityAction | null>(null);
+  readonly verifying = signal<SecurityAction | 'devices' | null>(null);
   readonly verificationError = signal('');
   private readonly authorization = signal<string | null>(null);
   readonly requestedFocusLock = signal(true);
@@ -52,7 +53,16 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
   readonly canVerify = computed(() => !this.busy() && !!this.fields().password &&
     (this.verifying() !== 'delete-account' || this.fields().deletion === 'DELETE') &&
     (!this.status()?.mfa_enabled || /^\d{6}$/.test(this.fields().code)));
-  async ngOnInit(): Promise<void> { await this.load(); }
+  private readonly devices = inject(DeviceAuthorizationService);
+  readonly deviceSettings = signal<Awaited<ReturnType<DeviceAuthorizationService['settings']>> | null>(null);
+  readonly deviceError = signal(false);
+  async ngOnInit(): Promise<void> { await this.load(); await this.refreshDevices(); }
+  async refreshDevices(): Promise<void> {
+    try {
+      this.deviceSettings.set(await this.devices.settings());
+      this.deviceError.set(false);
+    } catch { this.deviceError.set(true); }
+  }
   async load(): Promise<void> {
     this.busy.set(true); this.error.set('');
     try {
@@ -65,7 +75,7 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     this.requestedFocusLock.set(enabled);
     this.edit('focus-lock');
   }
-  edit(action: SecurityAction): void {
+  edit(action: SecurityAction | 'devices'): void {
     if (this.busy()) return;
     this.authorization.set(null);
     this.fields.set({...emptyFields(), usePin: this.status()?.pin ?? false, hello: this.status()?.windows_hello ?? false});
@@ -79,6 +89,15 @@ export class SecuritySettingsComponent implements OnInit, OnDestroy {
     this.fields.update(fields => ({...fields, password:'', code:''}));
     this.busy.set(true); this.verificationError.set('');
     try {
+      if (action === 'devices') {
+        const settings = this.deviceSettings();
+        if (!settings || this.deviceError()) return;
+        await this.devices.configure(!settings.configured || !settings.required, password, this.status()?.mfa_enabled ? code : null);
+        this.verifying.set(null);
+        this.success.set('Device authorization updated.');
+        await this.refreshDevices();
+        return;
+      }
       if (action === 'delete-account') {
         await this.security.deleteAccount(password, this.status()?.mfa_enabled ? code : null);
         this.fields.set(emptyFields());

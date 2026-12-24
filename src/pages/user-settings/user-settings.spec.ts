@@ -30,7 +30,7 @@ describe('profile settings session isolation', () => {
       {provide: ApiService, useValue: {sessionToken: session}},
       {provide: UserService, useValue: {myUser: signal(null), updateOwnUserProfile: updateProfile}},
       {provide: UserSettingsService, useValue: {updateOwnUserSettings: updateSettings}},
-      {provide: MediaService, useValue: {APIUploadMediaFile: upload, getMediaAssetByID: () => undefined}},
+      {provide: MediaService, useValue: {uploadProfileImage: upload, getMediaAssetByID: () => undefined}},
       {provide: BlockService, useValue: {blockedUsers: signal([])}},
       {provide: ActivatedRoute, useValue: {queryParamMap: of(convertToParamMap({tab}))}},
       {provide: Router, useValue: {navigate: vi.fn()}},
@@ -50,6 +50,14 @@ describe('profile settings session isolation', () => {
     }));
     expect(component.sections.map(section => section.label)).not.toContain('Storage');
     expect(SETTINGS_SEARCH.some(item => item.tab.toString() === 'storage')).toBe(false);
+  });
+
+  it('opens Manage devices directly below Security from a devices link', () => {
+    const {component}=setup('devices');
+    expect(component.activeTab()).toBe('devices');
+    const security=component.sections.findIndex(section=>section.id==='security');
+    expect(component.sections[security+1].id).toBe('devices');
+    component.ngOnDestroy();
   });
 
   it('validates the typing indicator word', () => {
@@ -197,7 +205,7 @@ describe('profile settings loading', () => {
       {provide: AccountSecurityService, useValue: {status: async () => ({mfa_enabled:false, windows_hello:false, pin:false, lock_on_blur:true})}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {windowsHelloAvailability: async () => ({kind:'unavailable'})}},
       ...(fullTemplate ? [provideRouter([])] : [
-        {provide: ActivatedRoute, useValue: {queryParamMap: of(convertToParamMap({tab: 'profile'}))}},
+        {provide: ActivatedRoute, useValue: {snapshot:{paramMap:convertToParamMap({})},queryParamMap: of(convertToParamMap({tab: 'profile'}))}},
         {provide: Router, useValue: {navigate: vi.fn()}},
       ]),
     ]});

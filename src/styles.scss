@@ -55,6 +55,15 @@
   --input: color-mix(in oklch, var(--profile-secondary-accent) 48%, transparent);
 }
 
+/* Switch labels serve as row titles alongside the section headings. */
+.settings-shell :is(.security-copy, .permission-copy) h3,
+.settings-shell :is(.theme-section-heading, .blocked-users-heading) h2,
+.settings-shell :is(.security-copy, [data-slot='field'][data-orientation='horizontal']) label[hlmFieldLabel] {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 /* Profile settings includes nested editors that share the same accent controls. */
 .settings-shell [data-slot='toggle-group-item'] {
   color: var(--profile-field-text);

@@ -92,6 +92,9 @@ import { UserDisplayComponent } from '@shared/components/user-display/user-displ
 import { BlockService, type BlockedUserListItem } from '@core/services/block.service';
 import type { BrnDialogState } from '@spartan-ng/brain/dialog';
 import {ApiService} from '@core/services/api.service';
+import {ManageDevicesComponent} from './manage-devices.component';
+import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
+import {lucideMonitorSmartphone} from '@ng-icons/lucide';
 import {SecuritySettingsComponent} from './security-settings.component';
 import {ContentWarningSettingsComponent} from './content-warning-settings.component';
 import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.directive';
@@ -151,7 +154,7 @@ function themeColorValidator(optional = false): ValidatorFn {
     SurfaceEditorComponent,
     ColorInputComponent,
     NativeFileDialogDirective,
-    SecuritySettingsComponent,
+    SecuritySettingsComponent, ManageDevicesComponent,
     ContentWarningSettingsComponent,
     ReactiveFormsModule,
     RouterLink,
@@ -196,7 +199,7 @@ function themeColorValidator(optional = false): ValidatorFn {
       lucideCopy,
       lucideClipboardPaste,
       lucideCheck,
-      lucideShieldCheck,
+      lucideShieldCheck, lucideMonitorSmartphone,
       lucideTrash2,
       lucideUserRound,
     }),
@@ -330,6 +333,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     catch (error) { this.installationError.set(error instanceof Error ? error.message : 'Could not open desktop setup.'); }
   }
 
+  readonly deviceRequests = inject(DeviceAuthorizationService).requests;
   readonly activeTab = signal<SettingsTab>('profile');
   readonly sidebar = inject(HlmSidebarService);
   readonly categories: readonly {label: string; sections: {id: SettingsTab; label: string; icon: string}[]}[] = [
@@ -341,6 +345,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     {label: 'Account', sections: [
       {id:'privacy', label:'Privacy', icon:'lucideLockKeyhole'},
       {id:'security', label:'Security', icon:'lucideShieldCheck'},
+      {id:'devices', label:'Manage devices', icon:'lucideMonitorSmartphone'},
       {id:'content-warnings', label:'Content warnings', icon:'lucideShieldCheck'},
       ...(this.installationAvailable ? [{id:'installation' as const, label:'Manage installation', icon:'lucideHardDrive'}] : []),
     ]},
@@ -757,7 +762,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
 
   private toSettingsTab(value: string | null): SettingsTab {
     if (value === 'installation' && this.installationAvailable) return value;
-    return value === 'name-style' || value === 'theme' || value === 'privacy' || value === 'security' || value === 'content-warnings'
+    return value === 'name-style' || value === 'theme' || value === 'privacy' || value === 'security' || value === 'devices' || value === 'content-warnings'
       ? value
       : 'profile';
   }

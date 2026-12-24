@@ -243,15 +243,36 @@ export class SdkPrototypeClient implements PrototypeClient {
 
   }
 
+  private readonly imageReads = new Map<string, Promise<CommunityImageContent>>();
+
   async communityImage(communityId: string, kind: 'avatar' | 'banner'): Promise<CommunityImageContent> {
     if(!/^scope_[a-z2-7]{51}[aq]$/.test(communityId)||!['avatar','banner'].includes(kind))throw new PrototypeBoundaryError('invalid_input');
     const epoch=accountTransition,host=this.catalogHost();
     const current=()=>{if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');};
-    const appearance=await host.community.appearance(communityId);current();
-    const fileId=kind==='avatar'?appearance.details.avatarFileId:appearance.details.bannerFileId;
-    if(!fileId)return {kind:'unavailable'};
-    return readCatalogImage(host, fileId, current);
-
+    // The host allows only one active download per file. Share simultaneous
+    // catalog/sidebar reads and retry a temporarily busy host within this session.
+    const key = JSON.stringify([epoch,this.selectionRevision,communityId,kind]);
+    const pending = this.imageReads.get(key);
+    if (pending) return pending;
+    const load = async (): Promise<CommunityImageContent> => {
+      for (let attempt=0; ; attempt++) {
+        current();
+        try {
+          const appearance = await this.readAppearance(communityId);
+          current();
+          const fileId = kind==='avatar' ? appearance.details.avatarFileId : appearance.details.bannerFileId;
+          if (!fileId) return {kind:'unavailable'};
+          return await readCatalogImage(host,fileId,current);
+        } catch (error) {
+          current();
+          if (attempt>=2 || (error as {status?:number} | null)?.status!==503) throw error;
+          await new Promise(resolve=>setTimeout(resolve,250 * 2**attempt));
+        }
+      }
+    };
+    const read = load().finally(()=>this.imageReads.delete(key));
+    this.imageReads.set(key,read);
+    return read;
   }
 
   async selectCommunity(communityId: string, card?: CommunitySummary): Promise<CommunitySummary> {

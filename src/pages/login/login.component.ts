@@ -1,3 +1,4 @@
+import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
 import {ChannelService} from '@core/services/channel.service';
 import {deferInvitationsForLogin} from '@core/runtime/client.mjs';
 import {serverControls} from '@core/runtime/server-controls.mjs';
@@ -83,6 +84,8 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LoginPage {
+  private readonly devices = inject(DeviceAuthorizationService);
+  protected readonly approval = signal<{requestId:string,verification:string}|null>(null);
   private readonly controls = serverControls();
   private readonly activeServer = signal(this.controls?.currentServer ? this.controls.currentServer() : this.controls?.server);
   protected get server(){return this.activeServer();}
@@ -137,6 +140,7 @@ export class LoginPage {
     this.authenticationBusy.set(true);
     this.serverError.set('');
     try {
+      this.approval.set(null);
       this.switchingServer.set(true);
       await switchServer(target);
       this.activeServer.set(target);
@@ -198,6 +202,7 @@ export class LoginPage {
       (this.accountAuthenticated() || this.authenticatedSessionUsername() !== null),
   );
   protected readonly unlockCredentialsComplete = computed(() => {
+    if (this.approval()) return true;
     if (this.mfaRequired()) return /^\d{6}$/u.test(this.mfaCode().trim());
     const passphraseBytes = new TextEncoder().encode(this.passphrase()).byteLength;
     return (
@@ -278,21 +283,42 @@ export class LoginPage {
     }
   }
 
+  private initializeDevices(password: string, code: string|null): void {
+    void this.devices.initialize(password, code).catch(() => {
+      this.appNotifications.sendAppNotification({level:'warning',message:'Could not check device authorization. Open Security settings to retry.',important:false});
+    });
+  }
+
   private async authenticateAndOpenAccount(): Promise<void> {
     const completingMfa = this.mfaRequired();
     const username = this.username().trim();
     try {
-      const attempt = await this.authentication.authenticate(
-        username,
-        this.passphrase(),
-        completingMfa ? this.mfaCode().trim() : null,
-      );
-      if (attempt.kind === 'mfa_required') {
+      const code = completingMfa ? this.mfaCode().trim() : null;
+      const pending = this.approval();
+      const local = pending ? null : await this.authentication.authenticate(username, this.passphrase(), code).catch(() => null);
+      const remote = local ? null : pending ? await this.devices.finish(pending.requestId)
+        : await this.devices.login(username, this.passphrase(), code);
+      if (local?.kind === 'mfa_required' || remote?.status === 'mfa_required') {
         this.mfaRequired.set(true);
         this.mfaCode.set('');
         return;
       }
+      if (remote?.status === 'pending') {
+        this.approval.set(remote);
+        this.passphrase.set('');
+        this.mfaCode.set('');
+        this.mfaRequired.set(false);
+        return;
+      }
+      if (remote && remote.status !== 'ready') throw new AuthenticationBoundaryError();
+      this.approval.set(null);
+      if (local) this.initializeDevices(this.passphrase(), code);
     } catch (caughtError) {reportError(caughtError,'login.component.ts:222');
+      if (this.approval()) {
+        this.returnToCredentials();
+        this.appNotifications.sendAppNotification({level:'error',message:'Device approval failed or expired. Sign in again.',important:true});
+        return;
+      }
       this.appNotifications.sendAppNotification({level: 'error', message: completingMfa
           ? 'That authentication code was not accepted.'
           : 'The username or passphrase was not accepted.', important: true});
@@ -345,12 +371,14 @@ export class LoginPage {
   }
 
   protected returnToCredentials(): void {
+    this.approval.set(null);
     this.mfaRequired.set(false);
     this.mfaCode.set('');
   }
 
   protected createAnotherAccount(): void {
     if (this.authenticationBusy() || this.prototype.busy() || this.ui.busy()) return;
+    this.approval.set(null);
     this.username.set('');
     this.passphrase.set('');
     this.confirmedPassphrase.set('');
@@ -389,6 +417,7 @@ export class LoginPage {
     try {
       const enrollment = await this.authentication.beginEnrollment(username, passphrase, false, false, null);
       if (enrollment.kind !== 'configured') throw new AuthenticationBoundaryError();
+      this.initializeDevices(passphrase, null);
       this.passphrase.set('');
       this.confirmedPassphrase.set('');
 

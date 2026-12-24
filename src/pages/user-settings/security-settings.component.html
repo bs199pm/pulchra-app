@@ -88,6 +88,20 @@
   <hlm-separator />
   <section class="security-row">
     <div class="security-copy">
+      <label hlmFieldLabel for="device-approval">Existing device authorization</label>
+      <p hlmFieldDescription>Require approval from a signed-in device when signing in on a new one.</p>
+      @if (deviceError()) { <p role="alert">Device authorization is unavailable.</p> }
+      @else if (deviceSettings()?.configured === false) {
+        <button hlmBtn type="button" [disabled]="busy()" (click)="edit('devices')">Set up device authorization</button>
+      }
+      @if (deviceError()) { <button hlmBtn variant="ghost" type="button" [disabled]="busy()" (click)="refreshDevices()">Retry</button> }
+    </div>
+    <hlm-switch inputId="device-approval" [disabled]="busy() || deviceError() || !deviceSettings()?.configured"
+      [checked]="deviceSettings()?.required ?? true" (checkedChange)="edit('devices')" />
+  </section>
+  <hlm-separator />
+  <section class="security-row">
+    <div class="security-copy">
       <label hlmFieldLabel for="lock-on-blur">Lock when app loses focus</label>
       <p hlmFieldDescription>Show the lock screen when you switch to another app. Saved for this account.</p>
     </div>
@@ -119,7 +133,7 @@
   <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!busy()">
     <hlm-dialog-header>
       <h2 hlmDialogTitle>{{ verifying() === 'delete-account' ? 'Permanently delete your account?' : 'Verify your identity' }}</h2>
-      <p hlmDialogDescription>{{ verifying() === 'delete-account' ? 'You will leave all communities and lose access on every device. Communities you own pass to the highest-ranked human member, with ties going to the longest-standing member. Communities with no eligible successor will close. These changes cannot be undone.' : verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
+      <p hlmDialogDescription>{{ verifying() === 'devices' ? (deviceSettings()?.configured && deviceSettings()?.required ? 'Turning off approval makes your account less secure. Anyone with your password and any required MFA code can access your encrypted history on a new device.' : 'New devices will need approval. Losing all signed-in devices could lock you out.') : verifying() === 'delete-account' ? 'You will leave all communities and lose access on every device. Communities you own pass to the highest-ranked human member, with ties going to the longest-standing member. Communities with no eligible successor will close. These changes cannot be undone.' : verifying() === 'focus-lock' ? (requestedFocusLock() ? 'Verify to lock Pulchra when you switch to another app.' : 'Verify to keep Pulchra unlocked when you switch to another app.') : 'Enter your current password to open these security settings.' }}</p>
     </hlm-dialog-header>
     <form class="grid gap-4" (submit)="verify($event)">
       <fieldset class="grid gap-4" [disabled]="busy()">
@@ -146,7 +160,11 @@
         @if (verifying() === 'delete-account') {
           <button hlmBtn variant="destructive" type="submit" [disabled]="!canVerify()">{{ busy() ? 'Deleting…' : 'Delete account' }}</button>
         } @else {
+          @if (verifying() === 'devices') {
+            <button hlmBtn type="submit" [disabled]="!canVerify()">{{ deviceSettings()?.configured && deviceSettings()?.required ? 'Turn off approval' : 'Enable approval' }}</button>
+          } @else {
           <button hlmBtn type="submit" [disabled]="!canVerify()">{{ busy() ? 'Verifying…' : verifying() === 'focus-lock' ? 'Verify and save' : 'Verify and continue' }}</button>
+          }
         }
       </hlm-dialog-footer>
     </form>

@@ -167,7 +167,9 @@
           </header>
 
           <form class="account-form" (ngSubmit)="unlock()" novalidate>
-            @if (mfaRequired()) {
+            @if (approval(); as request) {
+              <p role="status">Open Profile settings ? Security on an existing device. Approve only if this code matches <strong>{{ request.verification }}</strong>. Then check approval here within three minutes.</p>
+            } @else if (mfaRequired()) {
               <div hlmField class="account-otp-field">
                 <label hlmFieldLabel class="visually-hidden" for="login-mfa-code">
                   Six-digit authentication code
@@ -251,14 +253,14 @@
               @if ((authenticationBusy() && !switchingServer()) || ui.busy()) {
                 <hlm-spinner aria-hidden="true" />
               }
-              @if (mfaRequired()) {
+              @if (approval()) { Check approval } @else if (mfaRequired()) {
                 {{ authenticationBusy() || ui.busy() ? 'Verifying...' : 'Verify' }}
               } @else {
                 {{ (authenticationBusy() && !switchingServer()) || ui.busy() ? 'Signing in...' : 'Login' }}
               }
             </button>
 
-            @if (mfaRequired()) {
+            @if (mfaRequired() || approval()) {
               <button
                 class="account-mode-link account-mode-link--standalone"
                 type="button"

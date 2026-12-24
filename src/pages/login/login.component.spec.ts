@@ -1,3 +1,4 @@
+import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {PROFILE_EVENT_LISTEN} from '@core/services/realtime.service';
 import {COMMUNITY_PRESENCE_LISTEN} from '@core/services/community-presence.service';
@@ -518,6 +519,28 @@ describe('LoginPage', () => {
     clickButton(fixture.nativeElement,'Login');await fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe(count ? '/community-hub' : '/profile');
     expect(TestBed.inject(MessageBoardService).initialize).not.toHaveBeenCalled();
+  });
+
+  it('waits for a matching approval before opening a restored account', async () => {
+    vi.spyOn(authentication, 'authenticate').mockRejectedValue(new AuthenticationBoundaryError('unauthorized'));
+    const devices = TestBed.inject(DeviceAuthorizationService);
+    vi.spyOn(devices, 'login').mockResolvedValue({status:'pending', verification:'fab031ff30', requestId:'request'});
+    vi.spyOn(devices, 'finish').mockResolvedValue({status:'ready'});
+    vi.spyOn(ui, 'unlock').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(LoginPage);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    setInput(root, '#login-username', 'ReturningUser');
+    setInput(root, '#login-passphrase', 'Correct horse battery staple 3!');
+    await fixture.whenStable();
+    clickButton(root, 'Login');
+    await fixture.whenStable();
+    expect(root.textContent).toContain('fab031ff30');
+    expect(ui.prepareForAccountUnlockCalls).toBe(0);
+    clickButton(root, 'Check approval');
+    await fixture.whenStable();
+    expect(devices.finish).toHaveBeenCalledWith('request');
+    expect(ui.prepareForAccountUnlockCalls).toBe(1);
   });
 
   it('opens the remembered community after successful account and Core unlock', async () => {

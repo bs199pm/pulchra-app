@@ -1,4 +1,4 @@
-export type SettingsTab = 'profile' | 'name-style' | 'theme' | 'privacy' | 'security' | 'content-warnings' | 'installation';
+export type SettingsTab = 'profile' | 'name-style' | 'theme' | 'privacy' | 'security' | 'devices' | 'content-warnings' | 'installation';
 export interface SettingResult { tab: SettingsTab; label: string; selector: string; keywords: string; }
 
 export const SETTINGS_SEARCH: readonly SettingResult[] = [
@@ -32,6 +32,8 @@ export const SETTINGS_SEARCH: readonly SettingResult[] = [
   {tab:'privacy', label:'Approve new followers', selector:'label[for="follow-approval-required"]', keywords:'requests'},
   {tab:'privacy', label:'Show post view counts publicly', selector:'label[for="post-view-counts-public"]', keywords:'views'},
   {tab:'privacy', label:'Blocked users', selector:'#blocked-users-heading', keywords:'unblock'},
+  {tab:'devices', label:'Manage devices', selector:'#manage-devices', keywords:'sessions connected authorized approval sign out rename remove laptop computer'},
+  {tab:'security', label:'Existing device authorization', selector:'label[for="device-approval"]', keywords:'require approval sign in'},
   {tab:'security', label:'Password', selector:'[aria-labelledby="security-password-label"]', keywords:'change sign in'},
   {tab:'security', label:'Multi-factor authentication', selector:'[aria-labelledby="security-mfa-label"]', keywords:'mfa 2fa authenticator code'},
   {tab:'security', label:'Lock when app loses focus', selector:'label[for="lock-on-blur"]', keywords:'switch away focus unlock pin windows hello'},

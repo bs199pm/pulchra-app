@@ -22,6 +22,21 @@ describe('central community catalog pending counts',()=>{
    TestBed.configureTestingModule({providers:[...provideSdkPrototypeClient(),{provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
  });
  afterEach(()=>TestBed.resetTestingModule());
+ it('shares concurrent avatar reads and recovers a busy download without a catalog refresh',async()=>{
+   const client=TestBed.inject(PROTOTYPE_CLIENT);
+   appearance.mockResolvedValue({details:{avatarFileId:'avatar'}});
+   const download=vi.fn().mockRejectedValueOnce({status:503}).mockResolvedValue({availableLocally:true});
+   const content=vi.fn().mockResolvedValue({mimeType:'image/webp',contentBase64:'YWJj'});
+   Object.assign(TestBed.inject(COMMUNITY_CATALOG_HOST)(),{file:{download,content}});
+   const images=await Promise.all([client.communityImage(scope,'avatar'),client.communityImage(scope,'avatar')]);
+   expect(images[0]).toEqual({kind:'available',data_url:'data:image/webp;base64,YWJj'});
+   expect(images[1]).toEqual(images[0]);
+   expect(download).toHaveBeenCalledTimes(2);
+   expect(content).toHaveBeenCalledTimes(1);
+   download.mockRejectedValue({status:403});
+   await expect(client.communityImage(scope,'avatar')).rejects.toMatchObject({status:403});
+   expect(download).toHaveBeenCalledTimes(3);
+ });
  it('opens the hub after a kick even when the saved selection and cached card remain',async()=>{
    const client=TestBed.inject(PROTOTYPE_CLIENT);
    selection.mockRejectedValue({status:403});

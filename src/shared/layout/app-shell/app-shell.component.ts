@@ -3,6 +3,7 @@ import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-change
 import {accountLockPending} from '@core/services/standard-library-bridge';
 import {ApiService} from '@core/services/api.service';
 import {reportError} from '@core/services/report-error';
+import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
 import {AccountSecurityService} from '@core/services/account-security.service';
 import {DESKTOP_WINDOW} from '@core/services/desktop-window.service';
 import {listenWindowFocus} from '@core/services/window-focus';
@@ -84,9 +85,13 @@ export const WINDOW_FOCUS_SHIELD_ENABLED = new InjectionToken<boolean>('Window f
 export class AppShell implements OnInit {
   private readonly calls = inject(CallRuntimeService);
   private readonly security = inject(AccountSecurityService);
-  private readonly accountSecurity = effect(() => {
+  private readonly devices = inject(DeviceAuthorizationService);
+  private readonly accountSecurity = effect(onCleanup => {
     const username = this.authenticatedAccountUsername();
     untracked(() => this.security.setAccount(username));
+    if (username) onCleanup(this.devices.monitor(message => {
+      this.appNotifications.sendAppNotification({level:'info',message,important:true});
+    }));
   });
   private readonly notificationFavicon = inject(NotificationFaviconService);
   private readonly messageNotifications = inject(MessageNotificationService);
