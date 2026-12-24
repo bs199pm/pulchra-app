@@ -10,7 +10,8 @@ const expectedVersion=lock.packages['node_modules/@pulchra/standard-library'].ve
 const legacy = /^0\.2\.28[0-6]$/.test(expectedVersion);
 // Native qualification can advance the SDK patch without changing the browser bindings.
 const previousBindings = /^0\.2\.(?:28[7-9]|29[0-2])$/.test(expectedVersion);
-const currentBindings = Number(/^0\.2\.(\d+)$/.exec(expectedVersion)?.[1]) >= 301;
+const sdkPatch = Number(/^0\.2\.(\d+)$/.exec(expectedVersion)?.[1]);
+const currentBindings = sdkPatch >= 301;
 const expectedContract=Number(expectedVersion.split('.')[2]) >= 310 ? '26209be5d0ed5f96ded65628e19cbbcc4acc12101cd4643570cfd59da75e8bdc' : Number(expectedVersion.split('.')[2]) >= 308 ? 'ce95e3ff744501c13336f0758029541bdebf7fdbe2a15b43b464c5e40a688668' : Number(expectedVersion.split('.')[2]) >= 305 ? '90ef3bcd7c8d786406d4ea7973d7dbbc3d7555d816fd2a9de88c84fd883b40f0' : currentBindings ? '8804fa47ddf1ccc7897bf653009be69146bfde7ff217cdc9841de2de5a130866' : ['0.2.280','0.2.281'].includes(expectedVersion)
   ? 'f12f661a357f310839e25c30b7ce927da65dd78ae20aa515ce47fa2f798b5564'
   : ['0.2.282','0.2.283'].includes(expectedVersion) ? '00e124a393ed7f4c888d87e17452cd994647124419552afa0342a01964c7f847'
@@ -22,7 +23,10 @@ const expectedContract=Number(expectedVersion.split('.')[2]) >= 310 ? '26209be5d
   : '289683f693a953cd73c5fe63ca87c7f7ad6f56b59f5116d5a002bde84df6a6cf';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
-const expectedSource = expectedVersion === '0.2.311' ? '564dd5f166a02bde0a8ef91804291b161adf722ca2d9079d12e736d26e2946c5' : currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
+// Story change notifications shipped with the 0.2.311 bindings. Patch-only
+// releases must keep matching this source pin until the bindings change.
+const storyBindings = sdkPatch >= 311;
+const expectedSource = storyBindings ? '564dd5f166a02bde0a8ef91804291b161adf722ca2d9079d12e736d26e2946c5' : currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
   : legacy ? '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3'
   : previousBindings ? 'd24785a26eb2d0927ec2b6ae2e0c46353fd13e1d354ec10ca9ac2f125e10a8c6'
