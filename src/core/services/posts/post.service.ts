@@ -419,7 +419,7 @@ export class PostService {
     }
   }
 
-  async listFeed(request: ListFeedRequest = {}): Promise<ListFeedResponse> {
+  async listFeed(request: ListFeedRequest = {}, onFirstPost?: (post: ProfilePost) => void): Promise<ListFeedResponse> {
     const scope = request.scope ?? 'following';
     const postID = request.postID == null ? null : toUUIDv7(request.postID);
     const requestKey = JSON.stringify([
@@ -446,7 +446,14 @@ export class PostService {
         });
       if(session!==this.api.sessionToken())throw Error('The feed account session changed.');
       // Each page has at most four entries. Keep server order while opening independent scopes.
-      const items = await Promise.all(page.items.map(entry => this.lookupPost(entry.operationId,entry.identityId,false)));
+      let pending = true;
+      const reads = page.items.map(async (entry, index) => {
+        const post = await this.lookupPost(entry.operationId, entry.identityId, false);
+        // Start visible media before slower offscreen posts finish opening.
+        if (index === 0 && pending && session === this.api.sessionToken()) onFirstPost?.(post);
+        return post;
+      });
+      const items = await Promise.all(reads).finally(() => { pending = false; });
       if(session!==this.api.sessionToken())throw Error('The feed account session changed.');
       return {items,cursor:page.next??null,readThrough:page.readThrough??null,
         readThroughByPostID:Object.fromEntries(page.items.filter(entry=>page.readThrough&&this.feedKeyCompare(entry.sortKey,page.readThrough)<=0).map(entry=>[entry.operationId,entry.sortKey]))} satisfies ListFeedResponse;

@@ -4,6 +4,7 @@ import {TestBed} from '@angular/core/testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {SDK_REQUEST} from './standard-library-bridge';
 
+import {centralHost} from '@core/runtime/central-host.mjs';
 import {ApiService,LOCAL_PREFERENCES} from './api.service';
 import {LoginService} from './login.service';
 import {RealtimeService} from './realtime.service';
@@ -28,6 +29,31 @@ function fixture(accountName: string | null) {
 
 describe('Profile IPC account expectation', () => {
   afterEach(() => TestBed.resetTestingModule());
+
+  it('reads post attachments in bounded batches without reordering slides or mixing scopes', async ({onTestFinished}) => {
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
+    const host = centralHost();
+    onTestFinished(() => {vi.restoreAllMocks(); host.disconnect(); vi.unstubAllGlobals();});
+    const {api} = fixture('alice');
+    const scopeId = 'scope_' + 'a'.repeat(52);
+    const attachments = ['a','b','c','d','e'].map(c => 'blob_' + c.repeat(51) + 'a');
+    const route = '/users/pid_' + 'a'.repeat(52) + '/posts';
+    vi.spyOn(host.post, 'list').mockResolvedValue({items:[{scopeId,revision:'1'}]} as never);
+    vi.spyOn(host.post, 'read').mockResolvedValue({message:{attachments,acceptedAtMs:1000}, updatedAtMs:1000,
+      reactionCount:'0', shareCount:'0'} as never);
+    let active = 0, peak = 0;
+    const description = vi.spyOn(host.file, 'description').mockImplementation(async id => {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, id === attachments[0] ? 20 : 0));
+      active--;
+      return {scopeId,mimeType:'image/webp',plaintextBytes:attachments.indexOf(id)} as never;
+    });
+    const result = await api.get<{items:{media:{mediaID:string;position:number;fileSizeBytes:number}[]}[]}>(route);
+    expect(peak).toBe(4);
+    expect(result.items[0].media.map(m => [m.mediaID,m.position,m.fileSizeBytes])).toEqual(attachments.map((id,i) => [id,i,i]));
+    description.mockResolvedValueOnce({scopeId:'other'} as never);
+    await expect(api.get(route)).rejects.toThrow('Invalid post attachment.');
+  });
 
   it('rejects an unmapped route locally, including after an unlocked renderer reload',async()=>{
     const {api,invoke}=fixture(null);

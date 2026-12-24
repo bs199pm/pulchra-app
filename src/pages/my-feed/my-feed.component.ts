@@ -151,7 +151,13 @@ export class MyFeedComponent {
     this.loading.set(true);
     this.failed.set(false);
     try {
-      const page = await this.service.listFeed({scope:this.ranking(), cursor:this.cursor()});
+      const initial = !this.posts().length;
+      const page = await this.service.listFeed({scope:this.ranking(), cursor:this.cursor()}, initial ? post => {
+        if (!current()) return;
+        this.posts.set([post]);
+        void this.users.loadUserSummaries([post.userID])
+          .catch(error => { if (current()) reportError(error, 'feed author'); });
+      } : undefined);
       if (!current()) return;
       this.cursor.set(page.cursor);
       // A reaction total can change between pages and move a post past the cursor.

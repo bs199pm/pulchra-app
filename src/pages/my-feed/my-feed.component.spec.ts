@@ -61,9 +61,12 @@ it.runIf(typeof ResizeObserver !== 'undefined')('renders authorized global posts
   const storyID = 'blob_'+'d'.repeat(51)+'a';
   const storyPhoto = signal({...photo,mediaID:storyID,url:''});
   const asset = (id:string) => id===storyID ? storyPhoto() : id===clip.mediaID ? clip : photo;
+  let releaseFourth!: () => void;
+  const fourthReady = new Promise<void>(resolve => { releaseFourth = resolve; });
   const get = vi.fn(async (route:string, options:{query:{operationId:string}}) => {
     const entry = entries.find(item => item.operationId===options.query.operationId)!;
     expect(route).toBe('/users/'+entry.identityId+'/posts');
+    if (entry === entries[3]) await fourthReady;
     return {items:[{userID:entry.identityId,postID:entry.operationId,media:[photo, {...photo, mediaID:'blob_'+'b'.repeat(51)+'a'}],state:'posted',
       audience:entry===entries[0]?'anyone':'followers',description:'Sample post',createdAt:1700000000,updatedAt:1700000000}]};
   });
@@ -137,12 +140,25 @@ it.runIf(typeof ResizeObserver !== 'undefined')('renders authorized global posts
   const second = {...initialStories[0], operationId:'op_'+'z'.repeat(51)+'a'};
   const listStories = vi.spyOn(TestBed.inject(PostService),'listStories').mockResolvedValue(initialStories);
   TestBed.createComponent(OverlayHostComponent).detectChanges();
+  const started = performance.now();
   const fixture = TestBed.createComponent(MyFeedComponent);
   const root:HTMLElement = fixture.nativeElement;
   root.style.height='500px';
   const ids = () => Array.from(root.querySelectorAll('[data-post-id]'), el => el.getAttribute('data-post-id'));
+  // A slow offscreen post must not hold back the first visible image.
+  try {
+    await vi.waitFor(() => {
+      expect(ids()[0]).toBe(entries[0].operationId);
+      expect(root.querySelector('.post-card--loading')).toBeNull();
+      expect(root.querySelector<HTMLImageElement>('.post-preview img')?.naturalWidth).toBeGreaterThan(0);
+    }, {timeout: 3000});
+    console.info('First feed image in browser fixture (ms)', Math.round(performance.now() - started));
+  } finally {
+    releaseFourth();
+  }
   await fixture.whenStable();
   await vi.waitFor(()=>expect(ids()).toEqual(entries.slice(0,4).map(e=>e.operationId)));
+  expect(root.querySelector('.post-feed')?.scrollTop).toBe(0);
   expect(feed).toHaveBeenCalledWith({scope:'global',after:''});
   expect(loadUserSummaries).toHaveBeenCalledWith(entries.slice(0,4).map(e=>e.identityId));
   expect(root.querySelector('[aria-label="Close posts"]')).toBeNull();

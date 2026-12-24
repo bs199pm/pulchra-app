@@ -336,11 +336,15 @@ export class ApiService {
         const row=read.message;
         if(read.historyPending||!row||row.acceptedAtMs==null||read.updatedAtMs==null)throw new ApiError('Post history is still synchronizing.',503,'history_pending',route,null);
         const timestamp=Math.floor(row.acceptedAtMs/1000),media=[];
-        for(const [position,id] of row.attachments.entries()){
-          const file=await host.file.description(id,{signal:options.signal});
+        // Bound host requests for large carousels and preserve slide order.
+        for (let start=0; start<row.attachments.length; start+=4) {
+          const batch = row.attachments.slice(start, start+4);
+          const files = await Promise.all(batch.map(id => host.file.description(id,{signal:options.signal})));
           options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
-          if(file.scopeId!==item.scopeId)throw new ApiError('Invalid post attachment.',502,'invalid_response',route,null);
-          media.push({mediaID:id,url:'',mimeType:file.mimeType,fileSizeBytes:file.plaintextBytes,position,processingProgress:100,processingStage:'ready',processingUpdatedAt:timestamp,uploadStatus:'ready'});
+          for (const [index,file] of files.entries()) {
+            if(file.scopeId!==item.scopeId)throw new ApiError('Invalid post attachment.',502,'invalid_response',route,null);
+            media.push({mediaID:batch[index],url:'',mimeType:file.mimeType,fileSizeBytes:file.plaintextBytes,position:start+index,processingProgress:100,processingStage:'ready',processingUpdatedAt:timestamp,uploadStatus:'ready'});
+          }
         }
         let reactions:Record<string,string[]>={};
         if(read.reactionCount!=='0'){
