@@ -16,7 +16,7 @@
     display: block;
     flex: 0 0 auto;
     position: relative;
-    --story-stroke: clamp(1px, calc(var(--size) * .047), 3px);
+    --story-stroke: calc(var(--size) * var(--story-ring-ratio));
     --story-gap: clamp(1px, calc(var(--size) * .044), 3px);
     width: var(--size);
     height: var(--size);
@@ -26,16 +26,20 @@
 .story-ring {
     position: absolute;
     inset: 0;
-    border-radius: inherit;
-    padding: var(--story-stroke);
     pointer-events: none;
-    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
-    mask-composite: exclude;
+    mask: var(--story-ring-reveal, var(--story-ring-mask));
+    mask-composite: var(--story-composite, intersect);
 }
 
 .story-ring + .pfp {
-    --edge: calc(100% - var(--story-stroke) - var(--story-gap));
+    --inset: calc((var(--story-stroke) + var(--story-gap)) * var(--story-inset));
+    --edge: calc(100% - var(--inset));
     mask: radial-gradient(circle closest-side, black calc(var(--edge) - .5px), transparent var(--edge));
+}
+
+/* Scale the photo inside the fixed presence cutout. */
+.story-ring + .pfp > * {
+    scale: calc(1 - 2 * var(--inset) / var(--size));
 }
 
 .status-indicator {

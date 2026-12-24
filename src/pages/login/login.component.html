@@ -16,8 +16,10 @@
   [class.account-backdrop--scrollable]="communitySetupReady()"
 >
   @if (!communitySetupReady() && savedServers != null) {
-    <button hlmBtn variant="ghost" size="icon" type="button" class="server-gear" aria-label="Servers" hlmTooltip="Servers" position="bottom" (click)="serverPage.set(true)">
+    <button hlmBtn variant="ghost" [size]="noServersConfigured() ? 'default' : 'icon'" type="button" class="server-gear"
+      [attr.aria-label]="noServersConfigured() ? null : 'Servers'" hlmTooltip="Servers" position="bottom" (click)="serverPage.set(true)">
       <ng-icon name="lucideSettings" aria-hidden="true" />
+      @if (noServersConfigured()) { Configure server }
     </button>
 
   }

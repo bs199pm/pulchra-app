@@ -21,7 +21,9 @@ export interface UserDisplayPreview extends UserDisplaySnapshot {
   templateUrl: './user-display.component.html',
   styles: `:host { display: block; min-width: 0; }
     :host(.inline-user-mention-avatar) {
-      display: inline-flex;
+      /* Use the box bottom as the baseline, independent of initials, icons or photos. */
+      display: inline-block;
+      overflow: hidden;
       width: 14px;
       height: 14px;
       margin-inline-end: .25rem;

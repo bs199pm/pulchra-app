@@ -14,7 +14,8 @@ import {
   effect,
   inject,
   input,
-  signal
+  signal,
+  viewChild
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import {NgIcon, provideIcons} from '@ng-icons/core';
@@ -111,6 +112,7 @@ export class MediaDisplayComponent implements AfterViewInit, OnDestroy {
   readonly showProcessingMessage = input(true);
   readonly customVideoControls = input(false);
   readonly videoMuted = signal(false);
+  readonly videoElement = viewChild<ElementRef<HTMLVideoElement>>('video');
   readonly playbackActive = input(true);
   readonly previewUrl = input('');
   readonly postPoster = input<string>();

@@ -391,6 +391,7 @@
 .desktop-titlebar { padding-right: 0; background: var(--background); user-select: none; }
 .account-controls { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
 .has-post-upload { --upload-header-space: 13rem; }
+.has-both-uploads { --upload-header-space: 28rem; }
 .post-upload-progress {
   display: inline-flex;
   align-items: center;

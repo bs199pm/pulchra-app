@@ -1,4 +1,4 @@
-import {afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, viewChild} from '@angular/core';
+import {afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, signal, viewChild} from '@angular/core';
 import {ArcElement, DoughnutController, Chart, ChartData, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip} from 'chart.js';
 
 Chart.register(ArcElement, DoughnutController, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip);
@@ -41,9 +41,13 @@ export interface InsightsSeries {label:string; values:(number|null)[]}
   selector: 'app-insights-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="legend" aria-hidden="true">
+    <div class="legend" role="group" [attr.aria-label]="title() + ' series'">
       @for (item of series(); track item.label; let i=$index) {
-        <span [class.secondary]="i===1"><i></i>{{item.label}}</span>
+        <button type="button" [class.secondary]="i===1" [attr.aria-pressed]="!hidden().has(item.label)"
+          (mouseenter)="highlight(item.label)" (mouseleave)="highlight(null)"
+          (focus)="highlight(item.label)" (blur)="highlight(null)" (click)="toggle(item.label)">
+          <i aria-hidden="true"></i>{{item.label}}
+        </button>
       }
     </div>
     <div class="plot"><canvas #canvas role="img" [attr.aria-label]="title()+' over '+dates().length+' intervals of '+intervalMinutes()+' minutes.'"></canvas></div>
@@ -65,10 +69,26 @@ export class InsightsChartComponent {
     return `${start} ? ${end} UTC`;
   }
 
+  protected readonly hidden = signal<ReadonlySet<string>>(new Set());
+  private highlighted: string | null = null;
+  private chart?: Chart<'line',(number|null)[],string>;
+
+  protected highlight(label: string | null): void {
+    if (label === this.highlighted) return;
+    this.highlighted = label;
+    this.chart?.draw();
+  }
+
+  protected toggle(label: string): void {
+    const hidden = new Set(this.hidden());
+    if (hidden.has(label)) hidden.delete(label);
+    else hidden.add(label);
+    this.hidden.set(hidden);
+  }
+
   constructor() {
-    let current:Chart<'line',(number|null)[],string>|undefined;
     let observer:MutationObserver|undefined;
-    inject(DestroyRef).onDestroy(()=>{observer?.disconnect();current?.destroy();});
+    inject(DestroyRef).onDestroy(()=>{observer?.disconnect();this.chart?.destroy();});
     afterRenderEffect(()=>{
       const canvas=this.canvas().nativeElement, dates=this.dates(), series=this.series();
       const style=getComputedStyle(canvas);
@@ -77,18 +97,29 @@ export class InsightsChartComponent {
       const intraday=this.intervalMinutes()<1440;
       const data:ChartData<'line',(number|null)[],string>={
         labels:dates.map(date=>new Date(date).toLocaleString(undefined,{month:'short',day:'numeric',...(intraday?{hour:'2-digit',minute:'2-digit'} as const:{}),timeZone:'UTC'})),
-        datasets:series.map((item,index)=>({label:item.label,data:item.values,
+        datasets:series.map((item,index)=>({label:item.label,data:item.values,hidden:this.hidden().has(item.label),
           borderColor:color(index===0?'--primary':'--info'),backgroundColor:color(index===0?'--primary':'--info'),
           borderWidth:2,pointRadius:dates.length>30 ? item.values.map((_,i)=>item.values[i-1]==null && item.values[i+1]==null ? 3 : 0) : 3,pointHoverRadius:5,pointHitRadius:12,
           borderDash:index===1?[5,3]:[],tension:0.2,cubicInterpolationMode:'monotone',spanGaps:false})),
       };
-      if(current){
-        current.data=data;
-        current.update('none');
+      if(this.chart){
+        this.chart.data=data;
+        this.chart.update('none');
         return;
       }
-      const chart=current=new Chart<'line',(number|null)[],string>(canvas, {
+      const chart=this.chart=new Chart<'line',(number|null)[],string>(canvas, {
         type:'line',data,
+        plugins:[{
+          id:'legend-emphasis',
+          beforeDatasetDraw: (chart, {index}) => {
+            chart.ctx.save();
+            const label = this.highlighted;
+            if (label && !this.hidden().has(label) && chart.data.datasets[index].label !== label) {
+              chart.ctx.globalAlpha *= .2;
+            }
+          },
+          afterDatasetDraw: chart => chart.ctx.restore(),
+        }],
         options:{responsive:true,maintainAspectRatio:false,animation:false,
           interaction:{mode:'index',intersect:false},
           scales:{

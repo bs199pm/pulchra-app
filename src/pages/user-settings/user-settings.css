@@ -168,11 +168,8 @@ hlm-sidebar-wrapper { height:100%; min-height:0; overflow:hidden; --sidebar-bord
   content: '';
   position: absolute;
   inset: 0;
-  padding: .25rem;
-  border-radius: 50%;
   background: var(--story-ring);
-  mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
-  mask-composite: exclude;
+  mask: var(--story-ring-mask);
   pointer-events: none;
 }
 

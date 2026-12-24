@@ -1,3 +1,5 @@
+import {ServerConfigurationCard} from '@shared/components/server-configuration-card';
+import {readServerConfiguration} from '@core/utils/server-configuration-link';
 import {MediaService} from '@core/services/media.service';
 import {OnceGallery} from '../once-gallery';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
@@ -74,7 +76,7 @@ interface DisplayedReaction {
   selector: 'discord-message-format',
   templateUrl: './discord-message-format.html',
   styleUrl: './discord-message-format.css',
-  imports: [OnceGallery,
+  imports: [ServerConfigurationCard, OnceGallery,
     MessageActions, MessageSurface, EmojiPanelComponent,
     MessageReaction,
     UserDisplayComponent,
@@ -228,6 +230,7 @@ export class DiscordMessageFormatComponent
   }
 
   readonly forwardedMessage = computed(() => this.message()?.forwardedMessage);
+  readonly sharedServer = computed(() => readServerConfiguration(this.message()?.message ?? ''));
   readonly sharedPostID = computed(() => this.message()?.sharedPostID);
 
   readonly shareableMessage = computed<ShareableContent | undefined>(() => {

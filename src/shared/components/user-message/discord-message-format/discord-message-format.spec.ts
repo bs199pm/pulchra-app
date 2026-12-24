@@ -1,5 +1,7 @@
 import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {serverConfigurationLink, readServerConfiguration} from '@core/utils/server-configuration-link';
+import {firstPreviewUrl} from '@core/utils/link-preview';
 import {By} from '@angular/platform-browser';
 import {vi} from 'vitest';
 import axe from 'axe-core';
@@ -47,6 +49,54 @@ describe('direct message shared presentation', () => {
         MobileForwardMessageDrawerComponent, MarkdownRendererComponent, PostEmbedCardComponent, MessageComposer]},
       add: {schemas: [NO_ERRORS_SCHEMA]},
     });
+  });
+
+  it('reviews a shared server in a DM and only saves after Apply', async () => {
+    const entry = {nickname: 'New ??', url: 'https://primary.example', mirrors: ['https://z.example', 'https://a.example']};
+    const link = serverConfigurationLink(entry);
+    expect(firstPreviewUrl(link)).toBeUndefined();
+    expect(readServerConfiguration(link + ' more')).toBeNull();
+    expect(readServerConfiguration(link.split('#')[0] + '#' + btoa(JSON.stringify({
+      version: 1, name: 'Test', routes: ['https://user:pass@example.org'],
+    })).replace(/=+$/, ''))).toBeNull();
+    const serverChange = vi.fn().mockResolvedValue([entry]);
+    const serverList = vi.fn().mockResolvedValue([{nickname: 'Previous', url: entry.url}]);
+    vi.stubGlobal('pulchraDesktop', {serverList, serverChange});
+    try {
+      const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
+      fixture.componentRef.setInput('message', {...message, message: link});
+      await fixture.whenStable();
+      const root: HTMLElement = fixture.nativeElement;
+      const review = root.querySelector<HTMLButtonElement>('server-configuration-card button')!;
+      expect(root.textContent).not.toContain(entry.url);
+      expect(root.textContent).toContain('3 connections');
+      expect(review.textContent).toContain('Review configuration');
+      expect(root.querySelector('.message-markdown')).toBeNull();
+      expect(serverList).not.toHaveBeenCalled();
+      const button = (label: string) => Array.from(document.querySelectorAll('hlm-dialog-content button'))
+        .find(node => node.textContent?.trim() === label) as HTMLButtonElement;
+      review.click();
+      await vi.waitFor(() => expect(button('Keep existing')).toBeTruthy());
+      const dialog = document.querySelector('hlm-dialog-content')!;
+      expect(dialog.textContent).toContain('Previous');
+      expect(dialog.textContent).toContain(entry.nickname);
+      expect(dialog.textContent).not.toContain('https://');
+      button('Show addresses').click();
+      await fixture.whenStable();
+      expect(Array.from(dialog.querySelectorAll('bdi'), node => node.textContent)).toEqual([entry.url, entry.url, ...entry.mirrors]);
+      button('Keep existing').click();
+      await vi.waitFor(() => expect(document.querySelector('hlm-dialog-content')).toBeNull());
+      expect(serverChange).not.toHaveBeenCalled();
+      serverList.mockResolvedValue([]);
+      review.click();
+      await vi.waitFor(() => expect(button('Apply')).toBeTruthy());
+      expect(document.querySelector('hlm-dialog-content')?.textContent).not.toContain('https://');
+      button('Apply').click();
+      await vi.waitFor(() => expect(document.querySelector('hlm-dialog-content')?.textContent).toContain('configuration saved'));
+      expect(serverChange).toHaveBeenCalledExactlyOnceWith('save', entry.url, entry.nickname, entry.mirrors);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('shows disappearing DM details on the grouped timer without a footer', async () => {

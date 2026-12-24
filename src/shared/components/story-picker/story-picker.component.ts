@@ -1,7 +1,6 @@
-import {newRequestId} from '@pulchra/standard-library/browser';
-import {PostService} from '@core/services/posts/post.service';
-import {prepareStoryMedia} from './story-media';
-import {ChangeDetectionStrategy, Component, DestroyRef, computed, inject, output, signal, viewChild} from '@angular/core';
+import {ActiveStories} from '@core/services/posts/active-stories';
+import {StoryUpload} from '@core/services/posts/story-upload';
+import {ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, output, signal, viewChild} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
@@ -20,6 +19,7 @@ import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.d
   template: `
     <hlm-dialog-header class="picker-header">
       <h2 hlmDialogTitle>Add to your story</h2>
+      <p hlmDialogDescription>Share a photo or video for 24 hours.</p>
       @if (photoUrl() || video()) {
         <button hlmBtn type="button" variant="ghost" size="icon-sm" class="absolute end-10 top-2"
           [disabled]="busy()" aria-label="Change photo or video" hlmTooltip="Change photo or video" (click)="picker.click()">
@@ -43,13 +43,13 @@ import {NativeFileDialogDirective} from '@shared/directives/native-file-dialog.d
     @if (error()) { <p role="alert" class="text-destructive text-sm">{{ error() }}</p> }
     <hlm-dialog-footer class="flex-row items-center justify-end">
       <button hlmBtn type="button" [disabled]="busy() || !(photoUrl() || clip())" (click)="publish()">
-        {{ posting() ? 'Posting...' : 'Post story' }}
+        Post story
       </button>
     </hlm-dialog-footer>
   `,
   styles: `
     :host { display:grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap:1rem; min-width:0; min-height:0; }
-    .picker-header { padding-inline-end:4rem; }
+    .picker-header { margin-inline:-1rem; padding:0 5rem 1rem 1rem; border-bottom:1px solid var(--border); }
     img, .choose { width:100%; height:100%; min-height:0; object-fit:contain; border-radius:var(--radius); }
     .choose {
       display:grid; place-content:center; justify-items:center; gap:.75rem;
@@ -73,32 +73,19 @@ export class StoryPickerComponent {
   private readonly destroy = inject(DestroyRef);
 
   constructor() {
-    this.destroy.onDestroy(() => { this.controller.abort(); this.clearPreview(); });
+    this.destroy.onDestroy(() => { this.clearPreview(); });
   }
 
-  readonly posted = output<void>();
-  protected readonly posting = signal(false);
-  private readonly posts = inject(PostService);
-  private readonly controller = new AbortController();
+  readonly submitted = output<void>();
+  private readonly upload = inject(StoryUpload);
   private photo?: File;
-  private requestId = newRequestId();
 
-  protected async publish(): Promise<void> {
+  protected publish(): void {
     const selection = this.clip() ?? (this.photo && {file:this.photo});
     if (this.busy() || !selection) return;
     this.busy.set(true);
-    this.posting.set(true);
-    this.error.set('');
-    try {
-      const file = await prepareStoryMedia(selection, this.controller.signal);
-      await this.posts.publishStory(this.requestId, file, this.controller.signal);
-      if (!this.destroy.destroyed) this.posted.emit();
-    } catch {
-      this.error.set('Could not post your story. Try again.');
-    } finally {
-      this.posting.set(false);
-      this.busy.set(false);
-    }
+    this.upload.start(selection);
+    this.submitted.emit();
   }
 
   protected async select(input: HTMLInputElement): Promise<void> {
@@ -137,8 +124,47 @@ export class StoryPickerComponent {
   private clearPreview(): void {
     if (this.photoUrl()) URL.revokeObjectURL(this.photoUrl());
     this.photo = undefined;
-    this.requestId = newRequestId();
     this.photoUrl.set('');
     this.video.set(null);
+  }
+}
+
+@Component({
+  selector: 'app-story-picker-dialog',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [HlmDialogImports, StoryPickerComponent],
+  template: `
+    <hlm-dialog [state]="pickerOpen() ? 'open' : 'closed'" (stateChanged)="pickerOpen.set($event === 'open')">
+      <hlm-dialog-content *hlmDialogPortal class="story-dialog">
+        <app-story-picker (submitted)="pickerOpen.set(false)" />
+      </hlm-dialog-content>
+    </hlm-dialog>
+  `,
+  styles: `
+    :host { display:contents; }
+    .story-dialog {
+      width:min(48rem, 100dvw);
+      max-width:100dvw;
+      height:calc(100dvh - var(--desktop-titlebar-height, 0px));
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      border-radius:0;
+    }
+  `,
+})
+export class StoryPickerDialog {
+  private readonly stories = inject(ActiveStories);
+  protected readonly pickerOpen = signal(false);
+
+  constructor() {
+    effect(() => {
+      if (!this.stories.settled()) this.pickerOpen.set(false);
+    });
+  }
+
+  private readonly upload = inject(StoryUpload);
+
+  open(): void {
+    if (this.upload.label()) this.upload.detailsOpen.set(true);
+    else this.pickerOpen.set(true);
   }
 }

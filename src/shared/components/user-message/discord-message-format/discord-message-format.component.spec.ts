@@ -40,6 +40,21 @@ beforeEach(() => TestBed.configureTestingModule({providers: [
 ]}));
 
 describe('DiscordMessageFormat', () => {
+  it('renders a shared server only when the channel permits link rendering', async () => {
+    const payload = JSON.stringify({version: 1, name: 'Garden', routes: ['https://garden.example']});
+    const uri = 'https://pulchra.mors/servers/#' + btoa(payload).replace(/=+$/, '');
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, message: uri, renderLinks: true});
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('server-configuration-card')?.textContent).toContain('Garden');
+    expect(root.querySelector('.message-text')).toBeNull();
+    fixture.componentRef.setInput('message', {...message, message: uri, renderLinks: false});
+    await fixture.whenStable();
+    expect(root.querySelector('server-configuration-card')).toBeNull();
+    expect(root.querySelector('.message-text')?.textContent).toBe(uri);
+  });
+
   it('replaces a standalone invite with the standard accessible card and honors disabled link rendering', async () => {
     const uri = 'https://pulchra.mors/join/Ab_9-';
     const previewCommunityInvite = vi.fn(async () => ({approval_required: true,
@@ -159,7 +174,7 @@ describe('DiscordMessageFormat', () => {
     });
   });
 
-  it('keeps the author mini profile open while the pointer moves from the avatar onto the card', async () => {
+  it('keeps a clicked mini profile open across the avatar gap and dismisses it on mouse leave', async () => {
     const fixture = TestBed.createComponent(DiscordMessageFormat);
     fixture.componentRef.setInput('message', message);
     await fixture.whenStable();
@@ -170,6 +185,7 @@ describe('DiscordMessageFormat', () => {
       expect(card).toBeTruthy();
       return card!;
     });
+    trigger.dispatchEvent(new PointerEvent('click', {pointerType:'mouse', detail:1, bubbles:true}));
     trigger.dispatchEvent(new PointerEvent('pointerleave'));
     panel.dispatchEvent(new PointerEvent('pointerenter'));
     await new Promise(resolve=>setTimeout(resolve,220));

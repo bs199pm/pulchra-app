@@ -22,7 +22,7 @@ const expectedContract=Number(expectedVersion.split('.')[2]) >= 310 ? '26209be5d
   : '289683f693a953cd73c5fe63ca87c7f7ad6f56b59f5116d5a002bde84df6a6cf';
 if(metadata.version!==expectedVersion)throw Error(`Expected SDK ${expectedVersion}, installed ${metadata.version}.`);
 if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metadata.version} host contract mismatch. Expected ${expectedContract}, found ${metadata.hostLocalContractSha256}.`);
-const expectedSource = currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
+const expectedSource = expectedVersion === '0.2.311' ? '564dd5f166a02bde0a8ef91804291b161adf722ca2d9079d12e736d26e2946c5' : currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
   : legacy ? '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3'
   : previousBindings ? 'd24785a26eb2d0927ec2b6ae2e0c46353fd13e1d354ec10ca9ac2f125e10a8c6'

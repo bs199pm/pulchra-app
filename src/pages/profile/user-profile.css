@@ -389,15 +389,18 @@
 }
 
 /* The menu is rendered in the CDK overlay, outside the profile page. */
-.post-sort-menu--themed {
-  --popover: color-mix(in oklch, var(--profile-accent) 6%, var(--profile-background));
+.profile-menu {
+  --popover: var(--neutral-popover);
+}
+
+.profile-menu--themed {
   --popover-foreground: var(--profile-control-text, var(--profile-secondary-accent));
   --foreground: var(--profile-accent);
   --accent: color-mix(in oklch, var(--profile-accent) 22%, transparent);
   --accent-foreground: var(--profile-control-text, var(--profile-accent));
 }
 
-.post-sort-menu--themed [hlmDropdownMenuRadio][data-checked] {
+.profile-menu--themed [hlmDropdownMenuRadio][data-checked] {
   color: var(--accent-foreground);
 }
 

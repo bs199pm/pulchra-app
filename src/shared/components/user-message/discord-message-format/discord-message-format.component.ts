@@ -1,3 +1,5 @@
+import {ServerConfigurationCard} from '@shared/components/server-configuration-card';
+import {readServerConfiguration} from '@core/utils/server-configuration-link';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
 import {HlmSkeletonImports} from '@spartan-ng/helm/skeleton';
 import {CommunityInviteCard} from '../../community-invite-card/community-invite-card';
@@ -14,7 +16,7 @@ import {BotEmbed} from '../../bot-embed/bot-embed.component';
 import {PostEmbedCardComponent} from '../../post-embed-card/post-embed-card';
 import {readSharedProfilePost} from '@core/services/shared-profile-post';
 
-@Component({selector: 'discord-message-format', imports: [HlmSkeletonImports, CommunityInviteCard, PostEmbedCardComponent, LinkPreviewCard, MediaDisplay, MessageRow, MarkdownRenderer, UserDisplay, CommunityForwardAttribution, BotCommandAttribution, BotEmbed], templateUrl: './discord-message-format.component.html', styleUrl: './discord-message-format.component.scss', changeDetection: ChangeDetectionStrategy.OnPush})
+@Component({selector: 'discord-message-format', imports: [ServerConfigurationCard, HlmSkeletonImports, CommunityInviteCard, PostEmbedCardComponent, LinkPreviewCard, MediaDisplay, MessageRow, MarkdownRenderer, UserDisplay, CommunityForwardAttribution, BotCommandAttribution, BotEmbed], templateUrl: './discord-message-format.component.html', styleUrl: './discord-message-format.component.scss', changeDetection: ChangeDetectionStrategy.OnPush})
 export class DiscordMessageFormat {
   readonly boards = inject(MessageBoardService);
   readonly message = input.required<BoardMessage>();
@@ -23,6 +25,7 @@ export class DiscordMessageFormat {
     const uri = message.message.trim();
     return message.renderLinks === true && uri.length <= 12 * 1024 && /^https:\/\/pulchra\.mors\/join\/(?:central-v1\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]{21}[AQgw]|[a-z0-9-]{3,32})$/u.test(uri) ? uri : null;
   });
+  readonly sharedServer = computed(() => this.message().renderLinks === true ? readServerConfiguration(this.message().message) : null);
   readonly sharedPost = computed(() => readSharedProfilePost(this.message().contentWarning));
   readonly sameUserAbove = input(false);
   readonly animateDisplayName = input(false);

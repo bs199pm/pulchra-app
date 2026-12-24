@@ -1,4 +1,4 @@
-<header class="site-header" [class.desktop-titlebar]="window.enabled()" [class.has-post-upload]="postUpload.uploading()" [class.has-unread-notifications]="showNotificationBell()" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
+<header class="site-header" [class.desktop-titlebar]="window.enabled()" [class.has-post-upload]="postUpload.uploading() || !!storyUpload.label()" [class.has-both-uploads]="postUpload.uploading() && !!storyUpload.label()" [class.has-unread-notifications]="showNotificationBell()" [attr.data-tauri-drag-region]="window.enabled() ? '' : null">
   <hlm-sheet side="left" #communitySheet="hlmSheet" [restoreFocus]="communityTrigger"
     (stateChanged)="communitySheetStateChanged($event)">
     <button #communityTrigger hlmBtn hlmSheetTrigger type="button" class="home-link" variant="ghost" size="sm"
@@ -152,6 +152,35 @@
     </a>
   }
   <app-update-button />
+  @if (storyUpload.label(); as status) {
+    <button hlmBtn variant="ghost" size="sm" type="button" class="post-upload-progress story-upload-progress"
+      aria-haspopup="dialog" [attr.aria-label]="'Story upload, ' + status"
+      hlmTooltip="View story upload" (click)="storyUpload.detailsOpen.set(true)">
+      @if (storyUpload.thumbnail(); as thumbnail) {
+        <img class="upload-thumbnail" [src]="thumbnail" alt="" />
+      }
+      {{ status }}
+    </button>
+    <hlm-dialog [state]="storyUpload.detailsOpen() ? 'open' : 'closed'"
+      (stateChanged)="storyUpload.detailsOpen.set($event === 'open')">
+      <hlm-dialog-content *hlmDialogPortal>
+        <hlm-dialog-header>
+          <h2 hlmDialogTitle>Story upload</h2>
+          <p hlmDialogDescription aria-live="polite">
+            {{ storyUpload.failed() ? 'Your story could not be posted.' : status }}
+          </p>
+        </hlm-dialog-header>
+        @if (storyUpload.failed()) {
+          <hlm-dialog-footer>
+            <button hlmBtn variant="outline" type="button" (click)="storyUpload.clear()">Discard</button>
+            <button hlmBtn type="button" (click)="storyUpload.retry()">Retry</button>
+          </hlm-dialog-footer>
+        } @else {
+          <p class="text-sm text-muted-foreground">You can close this dialog while your story uploads.</p>
+        }
+      </hlm-dialog-content>
+    </hlm-dialog>
+  }
   @if (postUpload.uploading()) {
     @let percent = postUpload.uploadProgress();
     <button hlmBtn variant="ghost" size="sm" type="button" class="post-upload-progress"
@@ -174,6 +203,7 @@
           [userSnapshot]="currentUser"
           [profilePictureSize]="28"
           [showActivityStatus]="presenceReady()"
+          [showStoryRing]="false"
           [showDisplayName]="false"
           [showUsername]="false"
           [clickable]="false"
@@ -192,6 +222,7 @@
               [userID]="currentUser.userID"
               [userSnapshot]="currentUser"
               [profilePictureSize]="48"
+              [showStoryRing]="false"
               [showRoleIcon]="false"
               [animateDisplayName]="true"
               [showActivityStatus]="presenceReady()"

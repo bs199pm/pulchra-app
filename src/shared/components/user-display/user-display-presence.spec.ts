@@ -37,7 +37,7 @@ it('shows an active story ring with the presence cutout unless opted out',async(
  const id='pid_'+'a'.repeat(52);
  const authorIDs=signal(new Set<string>());
  TestBed.configureTestingModule({providers:[provideRouter([]),
-  {provide:ActiveStories,useValue:{authorIDs}},
+  {provide:ActiveStories,useValue:{authorIDs,viewedAuthors:signal(new Set()),enteringAuthors:signal(new Set())}},
   {provide:UserService,useValue:{myUser:signal(null),getUserByID:()=>undefined}},
   {provide:PresenceService,useValue:{statusForUser:()=> 'offline'}},
   {provide:AccountPresenceService,useValue:{retain:()=>()=>{}}},
@@ -52,6 +52,11 @@ it('shows an active story ring with the presence cutout unless opted out',async(
  expect(ring()).toBeNull();
  authorIDs.set(new Set([id]));await fixture.whenStable();
  expect(ring()?.style.background).toContain('125deg');
+ for (const size of [16,28,40,64,96,128]) {
+  await set('profilePictureSize',size);
+  expect(ring()!.getBoundingClientRect().width).toBe(size);
+  expect(getComputedStyle(ring()!).maskImage).toContain('90.625%');
+ }
  expect(ring()?.style.clipPath).toBe(root.querySelector<HTMLElement>('.pfp')!.style.clipPath);
  await set('showStoryRing',false);
  expect(ring()).toBeNull();
@@ -74,7 +79,7 @@ it('shares story lookups across avatars and drops expired and previous-session r
  const resync=new Subject<void>();
  const story={identityId:id,operationId:'one',expires:Date.now()+60000};
  const listStories=vi.fn().mockResolvedValue([story]);
- TestBed.configureTestingModule({providers:[provideRouter([]),ActiveStories,
+ TestBed.configureTestingModule({animationsEnabled:true,providers:[provideRouter([]),ActiveStories,
   {provide:ApiService,useValue:{sessionToken:session}},
   {provide:LoginService,useValue:{authenticated:signal(true)}},
   {provide:RealtimeService,useValue:{onEvent:(name:string)=>name==='profile.resync'?resync:EMPTY}},
@@ -94,7 +99,48 @@ it('shares story lookups across avatars and drops expired and previous-session r
  await vi.waitFor(()=>expect(rings()).toBe(0),{timeout:2000});
  TestBed.inject(ActiveStories).refresh();
  await vi.waitFor(()=>expect(rings()).toBe(2));
+ const ring = avatars.find(f=>f.nativeElement.isConnected)!.nativeElement.querySelector('.story-ring') as HTMLElement;
+ expect(ring.classList.contains('story-ring-enter')).toBe(true);
+ expect(getComputedStyle(ring).animationName).toBe('story-ring-fill');
+ const fill = ring.getAnimations()[0];
+ expect(fill).toBeTruthy();
+ fill.pause();
+ fill.currentTime = 300;
+ expect(getComputedStyle(ring).getPropertyValue('--story-sweep')).toBe('180deg');
+ expect(getComputedStyle(ring).maskImage).toContain('conic-gradient');
+ const picture = ring.nextElementSibling as HTMLElement;
+ const photo = picture.firstElementChild!;
+ const shrink = picture.getAnimations()[0];
+ shrink.pause();
+ shrink.currentTime = 0;
+ const full = photo.getBoundingClientRect().width;
+ expect(shrink.effect!.getTiming().duration).toBe(240);
+ shrink.currentTime = 120;
+ const halfway = photo.getBoundingClientRect().width;
+ shrink.finish();
+ expect(halfway).toBeLessThan(full);
+ expect(photo.getBoundingClientRect().width).toBeLessThan(halfway);
+ expect(getComputedStyle(ring).maskImage.match(/radial-gradient/g)).toHaveLength(3);
+ const filled = new Promise<void>(resolve => ring.addEventListener('animationend', () => resolve(), {once:true}));
+ fill.finish();
+ await filled;
+ expect(getComputedStyle(ring).getPropertyValue('--story-sweep')).toBe('360deg');
  listStories.mockResolvedValue([]);
+ TestBed.inject(ActiveStories).refresh();
+ await vi.waitFor(()=>expect(ring.classList.contains('story-ring-leave')).toBe(true));
+ expect(getComputedStyle(ring).animationDirection).toBe('reverse');
+ const empty = ring.getAnimations()[0];
+ const expand = picture.getAnimations()[0];
+ empty.pause();
+ expand.pause();
+ empty.currentTime = 300;
+ expand.currentTime = 480;
+ expect(getComputedStyle(ring).getPropertyValue('--story-sweep')).toBe('180deg');
+ expect(photo.getBoundingClientRect().width).toBeCloseTo(halfway);
+ expand.finish();
+ empty.finish();
+ await vi.waitFor(()=>expect(rings()).toBe(0),{timeout:2000});
+ expect(photo.getBoundingClientRect().width).toBeCloseTo(full);
  session.set('second');
  await vi.waitFor(()=>expect(rings()).toBe(0));
 });

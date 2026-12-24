@@ -223,6 +223,7 @@ describe('UserProfileComponent', () => {
         {
           provide: PostService,
           useValue: {
+            listStories: vi.fn().mockResolvedValue([]),
             invalidateProfilePosts: vi.fn(),
             profilePostsChanged: EMPTY,
             countVisible: vi.fn().mockResolvedValue(0),
@@ -797,7 +798,7 @@ describe('UserProfileComponent', () => {
       fixture.nativeElement.querySelector('[aria-label="Edit profile and appearance"]'),
     ).toBeTruthy();
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Create a new post"]'),
+      fixture.nativeElement.querySelector('[aria-label="Create a post or story"]'),
     ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[aria-label="Block user"]'),
@@ -838,6 +839,25 @@ describe('UserProfileComponent', () => {
     expect(status()?.getAttribute('data-status')).toBe('offline');
   });
 
+  it.runIf(typeof ResizeObserver !== 'undefined')('opens both editors from the profile create menu', async () => {
+    const {userEvent} = await import('vitest/browser');
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('[aria-label="Create a post or story"]');
+    const menu = () => document.querySelector<HTMLElement>('.cdk-overlay-container [aria-label="Create"]');
+    for (const [index, editor] of ['.post-composer-dialog', 'app-story-picker input[type=file]'].entries()) {
+      await userEvent.click(trigger);
+      await vi.waitFor(() => expect(menu()).toBeTruthy());
+      const options = Array.from(menu()!.querySelectorAll('button'));
+      expect(options.map(button => button.textContent?.trim())).toEqual(['New post', 'New story']);
+      expect(getComputedStyle(menu()!).backgroundColor).toBe('rgb(23, 23, 23)');
+      await userEvent.click(options[index]);
+      await vi.waitFor(() => expect(document.querySelector(editor)).toBeTruthy());
+      expect(menu()).toBeNull();
+      await userEvent.keyboard('{Escape}');
+      await vi.waitFor(() => expect(document.querySelector(editor)).toBeNull());
+    }
+  });
+
   it('shows edit only on your profile and direct messaging only on other profiles', async () => {
     await fixture.whenStable();
 
@@ -845,7 +865,7 @@ describe('UserProfileComponent', () => {
       fixture.nativeElement.querySelector('[aria-label="Edit profile and appearance"]'),
     ).toBeTruthy();
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Create a new post"]'),
+      fixture.nativeElement.querySelector('[aria-label="Create a post or story"]'),
     ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[aria-label="Send a direct message"]'),
@@ -863,7 +883,7 @@ describe('UserProfileComponent', () => {
       fixture.nativeElement.querySelector('[aria-label="Edit profile and appearance"]'),
     ).toBeNull();
     expect(
-      fixture.nativeElement.querySelector('[aria-label="Create a new post"]'),
+      fixture.nativeElement.querySelector('[aria-label="Create a post or story"]'),
     ).toBeNull();
     expect(
       fixture.nativeElement.querySelector('[aria-label="Send a direct message"]'),
@@ -1246,7 +1266,7 @@ describe('UserProfileComponent', () => {
     });
   });
 
-  it('applies the viewed profile theme to the posts sort overlay', async () => {
+  it.runIf(typeof ResizeObserver !== 'undefined')('uses a neutral posts sort background and preserves profile colors', async () => {
     getUserByID.mockReturnValue({
       userID: USER_ID, username: 'ada',
       profileTheme: {
@@ -1259,8 +1279,8 @@ describe('UserProfileComponent', () => {
     fixture.nativeElement.querySelector('.post-sort-trigger').click();
     await fixture.whenStable();
     const menu = document.querySelector<HTMLElement>('.cdk-overlay-container [aria-label="Sort posts"]')!;
-    expect(menu.classList.contains('post-sort-menu--themed')).toBe(true);
-    expect(menu.style.getPropertyValue('--profile-background')).toBe('#120000');
+    expect(getComputedStyle(menu).backgroundColor).toBe('rgb(23, 23, 23)');
+    expect(getComputedStyle(menu).color).toBe('rgb(255, 238, 238)');
     expect(menu.style.getPropertyValue('--profile-accent')).toBe('#ff2222');
     expect(menu.style.getPropertyValue('--profile-secondary-accent')).toBe('#ffaa99');
     expect(menu.style.getPropertyValue('--profile-control-text')).toBe('#ffeeee');

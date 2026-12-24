@@ -470,6 +470,7 @@ describe('profile settings loading', () => {
     await test.fixture.whenStable();
     const root: HTMLElement = test.fixture.nativeElement;
     const ring = root.querySelector<HTMLElement>('.story-ring-preview')!;
+    expect(getComputedStyle(ring, '::before').maskImage).toContain('90.625%');
     test.component.avatarPreviewUrl.set('data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
     await test.fixture.whenStable();
     expect(ring.querySelector('.avatar-editor__preview img')).toBeTruthy();

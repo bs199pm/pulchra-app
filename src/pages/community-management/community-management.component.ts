@@ -20,12 +20,13 @@ import {CommunityCapabilitiesClient} from '@core/services/community-capabilities
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
+import {HIDE_STORY_RINGS} from '@shared/components/user-display/user-display';
 import {CommunityManagementContext, ManagementSidebarMemory, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
 
 @Component({
   selector: 'app-community-management',
   imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmCollapsibleImports, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
-  providers: [CommunityManagementContext, PendingJoinRequests],
+  providers: [CommunityManagementContext, PendingJoinRequests, {provide:HIDE_STORY_RINGS, useValue:true}],
   viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
   templateUrl: './community-management.component.html',
   styleUrls: ['../../shared/styles/sidebar-category.scss', './community-management.component.css'],

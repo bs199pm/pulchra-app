@@ -1,5 +1,6 @@
 import { NgClass, NgComponentOutlet, NgStyle, NgTemplateOutlet } from '@angular/common';
-import { Component, HostListener, TemplateRef, Type, inject, signal } from '@angular/core';
+import { Component, HostListener, TemplateRef, Type, effect, inject, signal } from '@angular/core';
+import {ActiveStories} from '@core/services/posts/active-stories';
 import { OverlayService } from './overlay.service';
 import { ProfileOverlayLayerDirective } from './profile-overlay-layer.directive';
 import { PopoverGeometryDirective, type PopoverGeometry } from './popover-geometry.directive';
@@ -42,6 +43,16 @@ type BackdropOverlayConfig = DialogOverlayConfig | PopoverOverlayConfig;
   styleUrl: './overlay-host.css',
 })
 export class OverlayHostComponent {
+  protected readonly storyViewer = signal<Type<unknown> | null>(null);
+
+  constructor() {
+    const stories = inject(ActiveStories, {optional:true});
+    effect(() => {
+      if (this.storyViewer() || !stories?.viewerRequest()) return;
+      void import('../components/story-viewer/story-viewer.component').then(module =>
+        this.storyViewer.set(module.StoryViewerComponent));
+    });
+  }
   readonly overlays = inject(OverlayService);
   private readonly panelGeometry = new WeakMap<OverlayEntry, PopoverGeometry>();
   private readonly geometryRevision = signal(0);

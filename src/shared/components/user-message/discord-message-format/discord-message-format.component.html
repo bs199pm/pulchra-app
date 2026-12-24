@@ -51,14 +51,16 @@
       } @else if (message().pendingBotCard) {
         <div hlmSkeleton class="w-96 max-w-full" style="height:clamp(180px, 30dvh, 360px)" role="status" aria-label="Loading bot card"></div>
       } @else if (message().message.trim() && !(sharedPost() && message().message === 'Shared a post') && !(message().ephemeral && message().embed)) {
-        @if (communityInvite(); as uri) {
+        @if (sharedServer(); as server) {
+          <server-configuration-card [entry]="server" />
+        } @else if (communityInvite(); as uri) {
           <community-invite-card [inviteUri]="uri" />
         } @else {
           <div class="message-text"><markdown-renderer [markdown]="message().message" [renderLinks]="message().renderLinks === true" [enlargeEmojiOnly]="true" /></div>
         }
       }
       </div>
-      @if (!communityInvite() && message().renderLinks && message().linkPreview; as preview) {
+      @if (!sharedServer() && !communityInvite() && message().renderLinks && message().linkPreview; as preview) {
         <link-preview-card [preview]="preview">
           @if (preview.image_attachment_index !== null) {
             <media-display [mediaID]="message().attachmentIDs?.[preview.image_attachment_index] ?? null" [channelID]="message().channelID" [interactive]="false" [alt]="preview.title" />

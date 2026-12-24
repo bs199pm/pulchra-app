@@ -1,4 +1,5 @@
 import {linkPreview} from '../runtime/client.mjs';
+import {SERVER_CONFIGURATION_PREFIX} from './server-configuration-link';
 import {gifProvider} from './gif-links';
 
 export interface LinkPreview {
@@ -16,7 +17,7 @@ export interface LinkPreviewDraft {
 export function firstPreviewUrl(text: string): string | undefined {
   const plain = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/gu,'');
   return [...plain.matchAll(/https:\/\/[^\s<>"']+/gu)].map(match=>match[0].replace(/[),.!?;]+$/u,''))
-    .find(url => !gifProvider(url) && safePreviewUrl(url));
+    .find(url => !url.startsWith(SERVER_CONFIGURATION_PREFIX) && !gifProvider(url) && safePreviewUrl(url));
 }
 
 export function safePreviewUrl(value: string): boolean {

@@ -3,6 +3,44 @@ import {ServerSettingsPage} from './server-settings';
 import {ServerStatuses} from './server-status';
 
 describe('Server settings', () => {
+  it('copies only the selected server name and ordered route origins beside Delete', async () => {
+    const entries = [
+      {nickname: 'Other', url: 'https://other.example'},
+      {nickname: 'Caf? ??', url: 'https://user:pass@primary.example:8443', token: 'private',
+        mirrors: ['https://z.example/?token=private', 'https://a.example/#private']},
+    ];
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('pulchraDesktop', {serverList: async () => entries, serverStatus: async () => ({status: 'Reachable'})});
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    try {
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+      TestBed.configureTestingModule({providers: [ServerStatuses]});
+      const fixture = TestBed.createComponent(ServerSettingsPage);
+      await fixture.whenStable();
+      const buttons = fixture.nativeElement.querySelectorAll('article button[aria-label="Copy configuration"]');
+      expect(buttons.length).toBe(2);
+      expect(buttons[1].nextElementSibling.getAttribute('aria-label')).toBe('Delete');
+      buttons[1].click();
+      await fixture.whenStable();
+      expect(writeText).toHaveBeenCalledOnce();
+      expect(buttons[1].classList.contains('copied')).toBe(true);
+      expect(buttons[0].classList.contains('copied')).toBe(false);
+      expect(buttons[1].querySelector('[role="status"]').textContent).toContain('Server configuration copied.');
+      await vi.waitFor(() => expect(buttons[1].classList.contains('copied')).toBe(false), {timeout: 2500});
+      const link = writeText.mock.calls[0][0];
+      expect(link).toMatch(/^https:\/\/pulchra\.mors\/servers\/#[A-Za-z0-9_-]+$/);
+      const encoded = new URL(link).hash.slice(1).replaceAll('-', '+').replaceAll('_', '/');
+      const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+      expect(JSON.parse(new TextDecoder().decode(bytes))).toEqual({
+        version: 1, name: 'Caf? ??', routes: ['https://primary.example:8443', 'https://z.example', 'https://a.example'],
+      });
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows the version and saved fingerprint when editing without changing trust', async () => {
     const previous = Object.getOwnPropertyDescriptor(window, 'pulchraDesktop');
     const entry = {url: 'https://primary.example', nickname: 'Pulchra', mirrors: ['https://mirror.example']};

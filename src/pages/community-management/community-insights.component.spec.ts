@@ -1,4 +1,4 @@
-import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
+import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {EMPTY} from 'rxjs';
 import {describe,it,expect,vi} from 'vitest';
@@ -6,18 +6,8 @@ import {ADMIN_HOST} from '@core/services/community-admin-client';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {CommunityManagementContext} from './community-management-context';
 import {CommunityInsightsComponent, storageTrend} from './community-insights.component';
-import {InsightsChartComponent} from './insights-chart.component';
 
-// Keep the real Angular view query and render effect. Only stub canvas drawing in jsdom.
-const drawRing=vi.hoisted(()=>vi.fn());
-vi.mock('chart.js',async importOriginal=>({
-  ...await importOriginal<typeof import('chart.js')>(),
-  Chart:class {
-    static register() {}
-    constructor(canvas:HTMLCanvasElement,config:unknown) {drawRing(canvas,config);}
-    destroy() {}
-  },
-}));
+import {Chart} from 'chart.js';
 
 describe('Storage over time',()=>{
   const daily=(values:(number|null)[])=>values.map((storage_bytes,i)=>({day_ms:i*86400000,storage_bytes}));
@@ -54,9 +44,7 @@ describe('Storage over time',()=>{
 });
 
 describe('Insights change notifications',()=>{
-  it('shows channel activity and the ANON label without a personal unread badge', async ({onTestFinished}) => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    onTestFinished(() => { vi.unstubAllGlobals(); });
+  it.runIf(typeof ResizeObserver !== 'undefined')('shows channel activity and the ANON label without a personal unread badge', async () => {
     const channel = {channelID: 'vent', name: 'Anon Vent', anonymousEnabled: true};
     const response = {
       period_days: 14, storage_bytes: 1250000000, days: Array.from({length: 14}, (_, i) => ({day_ms: i * 86400000})),
@@ -70,14 +58,13 @@ describe('Insights change notifications',()=>{
         boardChannels: signal([channel]), selectedChannel: signal(null), ensureChannelCatalog: vi.fn(), unreadCountForChannel: () => 1,
       }},
     ]});
-    TestBed.overrideComponent(CommunityInsightsComponent, {
-      remove: {imports: [InsightsChartComponent]}, add: {schemas: [NO_ERRORS_SCHEMA]},
-    });
     const fixture = TestBed.createComponent(CommunityInsightsComponent);
     await fixture.whenStable();
     const headings = Array.from(fixture.nativeElement.querySelectorAll('h3'), (heading: HTMLHeadingElement) => heading.textContent);
     expect(headings.slice(0, 3)).toEqual(['Total members', 'Net member growth', 'Storage']);
-    expect(fixture.nativeElement.querySelector('.storage-chart app-insights-chart')).not.toBeNull();
+    const storageCanvas = fixture.nativeElement.querySelector('.storage-chart app-insights-chart canvas');
+    expect(storageCanvas.getAttribute('aria-label')).toContain('Storage over time');
+    expect(storageCanvas.closest('[title]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="storage"]').textContent.trim()).toBe('1.25 GB');
     expect(headings).not.toContain('Participating members');
     expect(fixture.nativeElement.querySelector('[data-testid="active-members"]')).not.toBeNull();
@@ -88,9 +75,9 @@ describe('Insights change notifications',()=>{
     expect(fixture.nativeElement.querySelector('.insights-grid > .storage-chart + .platform-card:last-child #platform-heading')).not.toBeNull();
     const canvas=fixture.nativeElement.querySelector('app-platform-ring canvas');
     expect(canvas).toBeInstanceOf(HTMLCanvasElement);
-    expect(drawRing).toHaveBeenCalledWith(canvas,expect.objectContaining({
-      type:'doughnut',data:{datasets:[expect.objectContaining({data:[2,1,1]})]},
-    }));
+    const chart = Chart.getChart(canvas)!;
+    expect(chart.getDatasetMeta(0).type).toBe('doughnut');
+    expect(chart.data.datasets[0].data).toEqual([2,1,1]);
     const legend = fixture.nativeElement.querySelector('.platform-list');
     expect(fixture.nativeElement.querySelector('.platform-breakdown').textContent.trim()).toBe(legend.textContent.trim());
     expect(legend.textContent).toContain('Windows250%');

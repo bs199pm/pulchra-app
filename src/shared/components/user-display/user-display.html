@@ -9,18 +9,23 @@
   [class.user-display-container--clickable]="clickable && !!profileRoute()"
 >
   @if (showProfilePicture) {
+    @let withPresence = showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked;
+    @let ring = (withPresence || showStoryRingWithoutPresence()) && storyGradient();
+    @let opensStory = ring && !storyHandledByParent();
+    @let storyLabel = 'View story for ' + (displayUser?.displayName || displayUser?.username || 'this user');
     <ng-template #picture>
-      @let withPresence = showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked;
-      @if (withPresence && storyGradient(); as gradient) {
+      @let cutout = withPresence || reserveStatusSpace() ? profilePictureClipPath() : null;
+      @if (ring; as gradient) {
         <span class="story-ring" aria-hidden="true" [style.background]="gradient"
-          [style.clip-path]="profilePictureClipPath()"></span>
+          [class.story-ring-enter]="enteringStory()" animate.leave="story-ring-leave"
+          [style.clip-path]="cutout"></span>
       }
       @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
       <div
         class="pfp"
         [class.pfp--blocked]="concealIdentity"
         [class.pfp--unknown]="unknown && !concealIdentity"
-        [style.clip-path]="withPresence ? profilePictureClipPath() : null"
+        [style.clip-path]="cutout"
         [style.background-color]="concealIdentity || unknown
           ? null
           : (profilePicturePreviewUrl() || displayUser?.profilePicture?.imageMediaID ? 'transparent'
@@ -70,9 +75,9 @@
     </ng-template>
     @if (miniProfile() && !isBlocked && (displayUser?.username || displayUser?.displayName)) {
       <button type="button" class="profile-picture-container mini-profile-trigger" #trigger cdkOverlayOrigin #origin="cdkOverlayOrigin"
-        [style.--size.px]="profilePictureSize" [attr.aria-label]="'Show profile for ' + (displayUser?.displayName || displayUser?.username)"
+        [style.--size.px]="profilePictureSize" [attr.aria-label]="opensStory ? storyLabel : 'Show profile for ' + (displayUser?.displayName || displayUser?.username)"
         aria-haspopup="dialog" [attr.aria-expanded]="previewOpen()"
-        (pointerenter)="previewEnter($event)" (pointerleave)="previewLeave()" (click)="togglePreview($event)">
+        (pointerenter)="previewEnter($event)" (pointerleave)="previewLeave()" (click)="opensStory ? openStory($event) : togglePreview($event)">
         <ng-container [ngTemplateOutlet]="picture" />
       </button>
       <ng-template cdkConnectedOverlay #previewOverlay="cdkConnectedOverlay" [cdkConnectedOverlayOrigin]="origin" [cdkConnectedOverlayOpen]="previewOpen()"
@@ -114,9 +119,13 @@
       <a
         class="profile-picture-container"
         [style.--size.px]="profilePictureSize"
-        [routerLink]="clickable ? profileRoute() : null"
-        [attr.aria-label]="clickable && profileRoute() ? 'View user profile' : null"
-        (click)="handleProfileLinkClick($event)"
+        [routerLink]="!opensStory && clickable ? profileRoute() : null"
+        [attr.aria-label]="opensStory ? storyLabel : clickable && profileRoute() ? 'View user profile' : null"
+        [attr.role]="opensStory ? 'button' : null"
+        [attr.aria-haspopup]="opensStory ? 'dialog' : null"
+        [attr.tabindex]="opensStory ? 0 : null" [class.cursor-pointer]="!!opensStory"
+        (keydown.enter)="opensStory && openStory($event)" (keydown.space)="opensStory && openStory($event)"
+        (click)="opensStory ? openStory($event) : handleProfileLinkClick($event)"
       >
         <ng-container [ngTemplateOutlet]="picture" />
       </a>

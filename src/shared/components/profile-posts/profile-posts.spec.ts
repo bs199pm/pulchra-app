@@ -8,6 +8,7 @@ import {LoginService} from '@core/services/login.service';
 import {MessageForwardingService} from '@core/services/message-forwarding';
 import {NativeDialogTracker} from '@core/services/native-dialog-tracker';
 import {UserService} from '@core/services/user.service';
+import {ActiveStories} from '@core/services/posts/active-stories';
 import {ChannelService} from '@core/services/channel.service';
 import {MediaService} from '@core/services/media.service';
 import {ApiService} from '@core/services/api.service';
@@ -84,6 +85,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     TestBed.configureTestingModule({
       imports: [ProfilePostsComponent],
       providers: [
+        {provide: ActiveStories, useValue: {authorIDs:signal(new Set([USER_ID])),viewedAuthors:signal(new Set()),enteringAuthors:signal(new Set())}},
         {provide: MessageForwardingService, useValue: {}},
         {provide: PostShareDestinations, useValue: {}},
         {provide: ContentSharingService, useValue: {}},
@@ -1151,6 +1153,15 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(end.top + end.height / 2).toBeCloseTo(targetBounds.top + targetBounds.height / 2, 0);
     for (const animation of closing) animation.finish();
     await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+  });
+
+  it('shows a full story ring without a presence dot on the profile feed author', async () => {
+    fixture.componentInstance.posts.set([POST]);
+    fixture.componentInstance.selectedPostID.set(POST_ID);
+    const selector = '.post-viewer-dialog .post-media-user';
+    await vi.waitFor(() => expect(document.querySelector(selector + ' .story-ring')).toBeTruthy());
+    expect(getComputedStyle(document.querySelector(selector + ' .story-ring')!).clipPath).toBe('none');
+    expect(document.querySelector(selector + ' .status-indicator')).toBeNull();
   });
 
   it('carries the profile colors into the post viewer and clears them for an unthemed profile', async () => {

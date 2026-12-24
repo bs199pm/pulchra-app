@@ -103,7 +103,7 @@
     <section class="insight storage-chart">
       <h3>Storage over time</h3>
       @if (storage(); as trend) {
-        <app-insights-chart title="Storage over time" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
+        <app-insights-chart [title]="'Storage over time'" [dates]="trend.dates" [series]="trend.series" [formatValue]="formatStorage" />
       } @else {
         <div class="empty-state">No storage readings for this period.</div>
       }

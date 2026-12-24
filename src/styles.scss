@@ -155,7 +155,68 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   border: 0 !important;
 }
 
+@property --story-sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 360deg;
+}
+
+/* Distinct names restart the animation even if the enter class is still present. */
+@each $motion in fill, empty {
+  @keyframes story-ring-#{$motion} {
+    from { --story-sweep: 0deg; opacity: 0; }
+    8% { opacity: 1; }
+    to { --story-sweep: 360deg; }
+  }
+  @keyframes story-picture-#{$motion} {
+    from { --story-inset: 0; }
+    to { --story-inset: 1; }
+  }
+}
+
+@property --story-inset {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-ring-enter, .story-ring-leave {
+    /* Round both ends of the sweep on the stroke centerline. */
+    --orbit: calc((var(--size) - var(--story-stroke)) / 2);
+    --cap: calc(var(--story-stroke) / 2);
+    --tip-x: calc(50% + var(--orbit) * sin(var(--story-sweep)));
+    --tip-y: calc(50% - var(--orbit) * cos(var(--story-sweep)));
+    --story-composite: add, add, intersect;
+    --story-ring-reveal:
+      radial-gradient(circle at 50% var(--cap), white calc(var(--cap) - .5px), transparent calc(var(--cap) + .5px)),
+      radial-gradient(circle at var(--tip-x) var(--tip-y), white calc(var(--cap) - .5px), transparent calc(var(--cap) + .5px)),
+      conic-gradient(white var(--story-sweep), transparent 0deg), var(--story-ring-mask);
+    animation: story-ring-fill 600ms ease-in-out;
+  }
+  .story-ring-enter + .pfp, .story-ring-leave + .pfp {
+    animation: story-picture-fill 240ms ease-in-out;
+  }
+  .story-ring-leave { animation-name: story-ring-empty; }
+  .story-ring-leave + .pfp {
+    animation-name: story-picture-empty;
+    /* Keep the photo inset until the final part of the sweep. */
+    animation-delay: 360ms;
+  }
+  .story-ring-leave, .story-ring-leave + .pfp {
+    animation-direction: reverse;
+    animation-fill-mode: forwards;
+  }
+}
+
 :root {
+  /* Story rings use 3px of stroke per 64px of outer diameter. */
+  --story-ring-ratio: calc(3 / 64);
+  /* Use concentric edges so fractional strokes never snap to opposite pixels. */
+  --story-ring-inner: calc(100% - 200% * var(--story-ring-ratio));
+  --story-ring-mask: radial-gradient(circle closest-side,
+    transparent calc(var(--story-ring-inner) - .5px), white calc(var(--story-ring-inner) + .5px),
+    white calc(100% - .5px), transparent calc(100% + .5px));
   /* Shared by the profile and its viewer, which renders in the overlay portal. */
   --profile-panel-max-width: min(960px, calc(12.5vw + 672px));
   /* Shared semantic syntax palette for every code language. */
@@ -196,6 +257,7 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --foreground: oklch(0.97 0.012 300);
   --card: oklch(0.17 0.035 296);
   --card-foreground: oklch(0.97 0.012 300);
+  --neutral-popover: #171717;
   --popover: oklch(0.18 0.04 296);
   --popover-foreground: oklch(0.97 0.012 300);
   --app-primary: oklch(0.57 0.245 299);

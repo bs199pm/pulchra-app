@@ -1,9 +1,10 @@
 import {ActiveStories} from '@core/services/posts/active-stories';
-import {storyRingGradient} from '@core/utils/story-ring';
+import {storyRingGradient, VIEWED_STORY_RING} from '@core/utils/story-ring';
 import { NgClass, NgStyle, NgTemplateOutlet } from '@angular/common';
 import {OverlayModule, type ConnectedPosition} from '@angular/cdk/overlay';
 import {
   Component,
+  InjectionToken,
   Input,
   ElementRef,
   viewChild,
@@ -41,6 +42,8 @@ import { GoogleIconComponent } from '../google-icon/google-icon';
 import { MediaDisplayComponent } from '../media-display/media-display';
 import { displayNameStyleLayers, synchronizeDisplayNameAnimation } from './display-name-style';
 import {NameFontReadinessDirective} from './name-font-readiness.directive';
+
+export const HIDE_STORY_RINGS = new InjectionToken<boolean>('Hide story rings');
 
 export interface UserDisplaySnapshot {
   creationTimestamp?: number | null;
@@ -101,7 +104,9 @@ export class UserDisplayComponent {
     event.stopPropagation();
     this.cancelPreviewTimer();
     if(this.previewPinned){this.closePreview();return;}
-    this.previewPinned=true;
+    // Mouse clicks open immediately but still dismiss on pointer leave.
+    this.previewPinned = !event.detail || (event instanceof PointerEvent &&
+      (event.pointerType === 'touch' || event.pointerType === 'pen'));
     this.previewOpen.set(true);
     if(!event.detail) this.previewTimer=setTimeout(()=>this.panel()?.nativeElement.focus(),0);
   }
@@ -147,13 +152,30 @@ export class UserDisplayComponent {
   @Input({ transform: booleanAttribute }) showDisplayName: boolean = true;
   @Input({ transform: booleanAttribute }) showUsername: boolean = true;
   @Input({ transform: booleanAttribute }) showActivityStatus: boolean = true;
+  readonly reserveStatusSpace = input(false, {transform:booleanAttribute});
+  readonly storyHandledByParent = input(false);
+  protected openStory(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.closePreview();
+    const id = this.user()?.userID ?? this.userIDSignal();
+    if (id) this.stories?.openViewer(id, this.userService.getUserByID(id));
+  }
+
   readonly showStoryRing = input(true, {transform:booleanAttribute});
-  private readonly stories = inject(ActiveStories, {optional:true});
+  readonly showStoryRingWithoutPresence = input(false, {transform:booleanAttribute});
+  private readonly stories = inject(HIDE_STORY_RINGS, {optional:true})
+    ? null : inject(ActiveStories, {optional:true});
+  readonly enteringStory = computed(() => {
+    const id = this.user()?.userID ?? this.userIDSignal();
+    return !!id && this.stories?.enteringAuthors().has(id);
+  });
   readonly storyGradient = computed(() => {
     if (!this.showStoryRing() || this.isBot()) return null;
     const user = this.user();
     const id = user?.userID ?? this.userIDSignal();
     if (!id || !this.stories?.authorIDs().has(id) || this.blockService.isInteractionBlocked(id)) return null;
+    if (this.stories.viewedAuthors().has(id)) return VIEWED_STORY_RING;
     return storyRingGradient(user?.profileTheme?.storyRing ?? this.userService.getUserByID(id)?.profileTheme?.storyRing);
   });
   readonly showDisplayNameStyles = input(true, { transform: booleanAttribute });

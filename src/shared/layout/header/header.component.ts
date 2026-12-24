@@ -1,5 +1,7 @@
 import {serverControls} from '@core/runtime/server-controls.mjs';
 import {PostComposerState} from '@core/services/posts/post-composer-state';
+import {StoryUpload} from '@core/services/posts/story-upload';
+import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {PostNotificationService} from '@core/services/posts/post-notification.service';
 import {CurrentServerSummary} from '@pages/login/server-status';
 import {UpdateButton} from '@shared/components/update-button/update-button';
@@ -31,7 +33,7 @@ import {CommunityListPresence} from '@core/services/community-list-presence.serv
 
 @Component({
   selector: 'site-header',
-  imports: [CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
+  imports: [HlmDialogImports, CurrentServerSummary, UpdateButton, NgTemplateOutlet, WindowControls, RouterLink, RouterLinkActive, NgIcon, HlmButtonImports, HlmCollapsibleImports, HlmSheetImports, HlmTooltipImports, UserDisplay, CdkDrag, CdkDropList],
   providers: [provideIcons({lucideCloudOff, lucideX, lucideChevronRight, lucideLogOut, lucideUserRound, lucideSettings2, lucideMessagesSquare, lucideHouse, lucidePlus, lucideBell, lucideNewspaper, lucideServer})],
   templateUrl: './header.component.html',
   styleUrl: './header.component.scss',
@@ -49,6 +51,7 @@ export class SiteHeader {
     {initialValue: this.router.url},
   );
   readonly window = inject(DesktopWindowService);
+  protected readonly storyUpload = inject(StoryUpload);
   protected readonly postUpload = inject(PostNotificationService);
   private readonly composer = inject(PostComposerState);
   protected readonly uploadThumbnail = computed(() => {

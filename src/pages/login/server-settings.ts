@@ -1,10 +1,12 @@
+import {serverConfigurationLink} from '@core/utils/server-configuration-link';
+import {AppNotificationService} from '@core/services/app-notification.service';
 import {serverControls} from '@core/runtime/server-controls.mjs';
 import {ServerStatuses, ServerStatusIcon} from './server-status';
 import {Location, NgTemplateOutlet} from '@angular/common';
 import {Router} from '@angular/router';
 import {ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, output, signal, WritableSignal} from '@angular/core';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideArrowLeft, lucideCheck, lucideChevronRight, lucideEye, lucideEyeOff, lucideLoaderCircle, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
+import {lucideArrowLeft, lucideCheck, lucideChevronRight, lucideCopy, lucideEye, lucideEyeOff, lucideLoaderCircle, lucidePlus, lucideRefreshCw, lucideTrash2} from '@ng-icons/lucide';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmDialogImports} from '@spartan-ng/helm/dialog';
 import {HlmDropdownMenuImports} from '@spartan-ng/helm/dropdown-menu';
@@ -15,7 +17,7 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
 @Component({
   selector: 'server-settings-page',
   imports: [ServerStatusIcon, NgIcon, NgTemplateOutlet, HlmButtonImports, HlmDialogImports, HlmDropdownMenuImports, HlmInputImports, HlmTooltipImports],
-  providers: [provideIcons({lucideChevronRight,lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideLoaderCircle,lucidePlus,lucideRefreshCw,lucideTrash2})],
+  providers: [provideIcons({lucideCopy,lucideChevronRight,lucideArrowLeft,lucideCheck,lucideEye,lucideEyeOff,lucideLoaderCircle,lucidePlus,lucideRefreshCw,lucideTrash2})],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main>
@@ -126,6 +128,16 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
               }
             </div>
             <div class="actions">
+              @let copied = copiedServer() === entry.url;
+              <button hlmBtn type="button" variant="outline" size="icon-sm" aria-label="Copy configuration"
+                [class.copied]="copied" [hlmTooltip]="copied ? 'Copied!' : 'Copy configuration'"
+                (click)="copyConfiguration(entry)" [disabled]="busy()">
+                <span class="copy-icons" aria-hidden="true">
+                  <ng-icon class="copy-original" name="lucideCopy" />
+                  <ng-icon class="copy-check" name="lucideCheck" />
+                </span>
+                <span class="sr-only" role="status">{{ copied ? 'Server configuration copied.' : '' }}</span>
+              </button>
               <button hlmBtn type="button" variant="destructive" size="icon" aria-label="Delete" hlmTooltip="Delete"
                 (click)="removing.set(entry.url)" [disabled]="busy()"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
             </div>
@@ -179,6 +191,12 @@ import type {ServerCheck, ServerEntry, ServerHistory} from '@core/interfaces/des
     .fingerprint {background:var(--muted);border-radius:var(--radius);padding:.625rem;font-size:.8125rem;
       line-height:1.65;text-wrap:balance;text-align:left;cursor:pointer;user-select:text}
     .fingerprint:hover {background:var(--accent)}
+    .copy-icons { display:grid; }
+    .copy-icons ng-icon { grid-area:1 / 1; transition:opacity 160ms ease, transform 160ms ease; }
+    .copy-check { opacity:0; transform:scale(.75); color:#fff; }
+    .copied .copy-check { opacity:1; transform:scale(1); }
+    .copied .copy-original { opacity:0; transform:scale(.75); }
+    @media (prefers-reduced-motion:reduce) { .copy-icons ng-icon { transition:none; } }
     .mirror-field input {padding-right:4rem}
     .mirror-field button:first-of-type {right:2rem}
     p {color:var(--muted-foreground)} strong {overflow-wrap:anywhere}
@@ -220,7 +238,10 @@ export class ServerSettingsPage implements OnInit {
   }
   constructor() {
     const timer = setInterval(() => void this.loadHistory(), 30000);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    this.destroyRef.onDestroy(() => {
+      clearInterval(timer);
+      clearTimeout(this.copyTimer);
+    });
   }
   readonly back=output<void>();
   private readonly desktop=serverControls()!;
@@ -269,6 +290,22 @@ export class ServerSettingsPage implements OnInit {
   formatHash(hash:string){
     return hash.toUpperCase().match(/.{4}/g)?.join(' ');
   }
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly copiedServer = signal<string | null>(null);
+  private copyTimer?: ReturnType<typeof setTimeout>;
+  private readonly notifications = inject(AppNotificationService);
+  async copyConfiguration(entry: ServerEntry) {
+    try {
+      await navigator.clipboard.writeText(serverConfigurationLink(entry));
+      if (this.destroyRef.destroyed) return;
+      clearTimeout(this.copyTimer);
+      this.copiedServer.set(entry.url);
+      this.copyTimer = setTimeout(() => this.copiedServer.set(null), 1500);
+    } catch {
+      this.notifications.sendAppNotification({level: 'error', message: 'Could not copy the server configuration.'});
+    }
+  }
+
   async copyHash(hash:string){
     let status='Fingerprint copied.';
     try { await navigator.clipboard.writeText(hash); }

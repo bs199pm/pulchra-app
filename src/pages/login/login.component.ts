@@ -90,6 +90,7 @@ export class LoginPage {
   protected get needsServer(){return this.savedServers != null && !this.server;}
   protected readonly serverPage = signal(false);
   protected readonly serverEntries = signal<ServerEntry[]>([]);
+  protected readonly noServersConfigured = signal(false);
   protected readonly statuses = inject(ServerStatuses);
   protected checkPickerServers(state: string): void {
     if (state === 'open') {
@@ -108,6 +109,7 @@ export class LoginPage {
     try {
       const entries = await this.controls!.serverList!();
       this.serverEntries.set(entries);
+      this.noServersConfigured.set(entries.length === 0);
       if (this.server) void this.statuses.check(this.server, true);
       if (!entries.some(entry => entry.url === this.failedServer())) {
         if (this.failedServer()) this.selectedServer.set(this.server ?? null);
@@ -115,6 +117,7 @@ export class LoginPage {
       }
       this.serverError.set('');
     } catch {
+      this.noServersConfigured.set(false);
       this.serverError.set('Could not load saved servers.');
     }
   }

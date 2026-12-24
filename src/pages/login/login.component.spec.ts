@@ -255,6 +255,20 @@ describe('LoginPage', () => {
     }).compileComponents();
   });
 
+  it.each([true, false])('labels the server gear when the saved list is empty (%s)', async empty => {
+    const entries = empty ? [] : [{url: 'https://example.test', nickname: 'Test'}];
+    vi.stubGlobal('pulchraDesktop', {savedServers: entries.map(entry => entry.url), serverList: async () => entries});
+    try {
+      const fixture = TestBed.createComponent(LoginPage);
+      await fixture.whenStable();
+      const gear = fixture.nativeElement.querySelector('.server-gear');
+      expect(gear.querySelector('ng-icon')).toBeTruthy();
+      expect(gear.textContent.trim()).toBe(empty ? 'Configure server' : '');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows the application version on the login page', async () => {
     const fixture = TestBed.createComponent(LoginPage);
 

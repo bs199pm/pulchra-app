@@ -1,7 +1,8 @@
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
 import {TestBed} from '@angular/core/testing';
-import {signal} from '@angular/core';
+import {Component, signal, ViewContainerRef} from '@angular/core';
+import {MentionUserAvatars} from './mention-user-avatars';
 import type {UserDisplaySnapshot} from './user-display';
 import {provideRouter, Router} from '@angular/router';
 import type {BoardUser} from '@core/interfaces/message-board';
@@ -29,6 +30,38 @@ describe('UserDisplay', () => {
     {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide: CommunityProfileService, useValue: {isBot: () => false, retain: () => () => {}, accountID: () => 'c'.repeat(64)}},
   ]}));
+  it.runIf(typeof ResizeObserver !== 'undefined')('centers a mention avatar while the profile loads and after it resolves', async () => {
+    @Component({template: '<span class="markdown-mention" data-user-id="test" style="font:14px/24px Arial">Unknown user</span>'})
+    class MentionHost {}
+    const profile = signal<UserDisplaySnapshot | undefined>(undefined);
+    TestBed.configureTestingModule({providers: [provideRouter([]),
+      {provide: MessageBoardService, useValue: {userByID: () => null, currentUser: () => null}},
+      {provide: AccountUserService, useValue: {myUser: () => null, getUserByID: () => profile()}},
+      {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
+      {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
+    ]});
+    const fixture = TestBed.createComponent(MentionHost);
+    await fixture.whenStable();
+    const chip: HTMLElement = fixture.nativeElement.querySelector('.markdown-mention');
+    const avatars = new MentionUserAvatars(fixture.debugElement.injector.get(ViewContainerRef));
+    const avatar = avatars.get(ONLINE_USER.userID);
+    chip.prepend(avatar);
+    const offset = () => {
+      const picture = avatar.querySelector('.pfp')!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(chip.lastChild!);
+      const label = range.getBoundingClientRect();
+      expect(picture.height).toBe(14);
+      return Math.abs(picture.top + picture.height / 2 - label.top - label.height / 2);
+    };
+    await fixture.whenStable();
+    expect.soft(offset()).toBeLessThanOrEqual(1);
+    profile.set({displayName: 'Rubie', profilePicture: {backgroundColor: '#123456'}});
+    chip.lastChild!.textContent = 'Rubie';
+    await fixture.whenStable();
+    expect(avatar.querySelector('.avatar-initials')?.textContent?.trim()).toBe('R');
+    expect(offset()).toBeLessThanOrEqual(1);
+  });
   it('uses the unknown avatar in chat and welcome cards until the member resolves', async () => {
     const member = 'ab'.repeat(32);
     const profile = signal<UserDisplaySnapshot | undefined>(undefined);

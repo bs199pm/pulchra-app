@@ -58,6 +58,7 @@ installer-output/
 # SDK archives are downloaded from the private standard-library release.
 /vendor/*.tgz
 !/vendor/pulchra-standard-library-0.2.301.tgz
+!/vendor/pulchra-standard-library-0.2.311.tgz
 
 # Local release keys
 *.pk8
@@ -167,3 +168,4 @@ installer-output/
 !/vendor/pulchra-standard-library-0.2.308.tgz
 !/vendor/pulchra-standard-library-0.2.309.tgz
 !/vendor/pulchra-standard-library-0.2.310.tgz
+!/vendor/pulchra-standard-library-0.2.312.tgz

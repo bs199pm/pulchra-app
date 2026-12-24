@@ -28,6 +28,7 @@ import {
   lucideCalendarArrowDown,
   lucideCalendarArrowUp,
   lucideCheckCheck,
+  lucideCirclePlus,
   lucideImages,
   lucideLink,
   lucideListOrdered,
@@ -49,6 +50,7 @@ import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmBadgeImports } from '@spartan-ng/helm/badge';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import {StoryPickerDialog} from '@shared/components/story-picker/story-picker.component';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmProgressImports } from '@spartan-ng/helm/progress';
@@ -170,6 +172,7 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
     HlmButtonImports,
     HlmDialogImports,
     HlmDropdownMenuImports,
+    StoryPickerDialog,
     HlmEmptyImports,
     HlmProgressImports,
     HlmSpinnerImports,
@@ -186,6 +189,7 @@ const DEFAULT_PROFILE_THEME: UserProfileTheme = {
       lucideCalendarArrowDown,
       lucideCalendarArrowUp,
       lucideCheckCheck,
+      lucideCirclePlus,
       lucideImages,
       lucideLink,
       lucideListOrdered,

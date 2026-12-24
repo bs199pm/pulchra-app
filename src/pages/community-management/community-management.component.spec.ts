@@ -15,6 +15,8 @@ import {CommunityJoinRequestsClient} from '@core/services/community-join-request
 import {HlmSidebarService} from '@spartan-ng/helm/sidebar';
 import {MessageBoardService} from '@core/services/message-board.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
+import {ActiveStories} from '@core/services/posts/active-stories';
+import {AccountPresenceService} from '@core/services/account-presence.service';
 import {UserService} from '@core/services/user.service';
 import {PresenceService} from '@core/services/presence.service';
 import {BlockService} from '@core/services/block.service';
@@ -84,6 +86,8 @@ describe('Community management workspace', () => {
       {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
   {provide:CommunityProfileService,useValue:{isBot: () => false, retain: () => () => {}, accountID: () => undefined}},
       {provide:UserService,useValue:{myUser: () => null, getUserByID: () => undefined, loadUserSummaries:vi.fn().mockResolvedValue(undefined)}},
+      {provide:ActiveStories,useValue:{authorIDs:signal(new Set(['a'.repeat(64)])),viewedAuthors:signal(new Set()),enteringAuthors:signal(new Set())}},
+      {provide:AccountPresenceService,useValue:{retain:()=>()=>{}}},
       {provide:PresenceService,useValue:{statusForUser: () => 'offline'}},
       {provide:BlockService,useValue:{isInteractionBlocked: () => false}},
       {provide:CommunityAuditClient,useValue:{read:vi.fn().mockResolvedValue({kind:'audit',rows:[],next_cursor:null,policy_revision:'1',coverage_limited:false,total_matches:0,actor_ids:[]})}},
@@ -389,7 +393,10 @@ describe('Community management workspace', () => {
     }))}});
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/members'); await settle(h);
     const root = h.routeNativeElement!;
+    expect(root.querySelector('tbody .status-indicator')).toBeTruthy();
+    expect(root.querySelector('tbody .story-ring, tbody [aria-label^="View story"]')).toBeNull();
     root.querySelector<HTMLButtonElement>('[aria-label="View Ada"]')!.click(); await settle(h);
+    expect(document.querySelector('[role="dialog"] .story-ring')).toBeNull();
     memberPage = {...memberPage, rows: [{...memberPage.rows[0], display_name: 'Ada Lovelace'},
       {...memberPage.rows[0], id: 'b'.repeat(64), display_name: 'Ben'}], total_matches: 2};
     const before = members.mock.calls.length;

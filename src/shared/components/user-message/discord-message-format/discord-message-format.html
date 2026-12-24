@@ -90,6 +90,9 @@
                             <p class="message-edit-error text-xs">{{ error }}</p>
                         }
                     </div>
+                } @else if (sharedServer(); as server) {
+                    <server-configuration-card [entry]="server" />
+                    @if (message()?.isEdited) { <span class="message-edited-label text-xs text-muted-foreground">(edited)</span> }
                 } @else {
                     <div #messageText class="message-text">
                         <markdown-renderer
@@ -160,7 +163,7 @@
                 <post-embed-card [postID]="postID" [ownerID]="message()?.sharedPostOwnerID" />
             }
 
-            @if (message()?.linkPreview; as preview) {
+            @if (!sharedServer() && message()?.linkPreview; as preview) {
               <link-preview-card [preview]="preview">
                 @if (preview.image_attachment_index !== null) {
                   <media-display [mediaID]="message()?.attachmentIDs?.[preview.image_attachment_index]" [alt]="preview.title" />

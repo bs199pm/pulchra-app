@@ -239,13 +239,33 @@
                 hlmBtn
                 type="button"
                 size="icon-sm"
-                [hlmTooltip]="postUploadActive() ? 'View pending post' : 'New post'"
+                hlmTooltip="Create"
                 position="bottom"
-                [attr.aria-label]="postUploadActive() ? 'View uploading post' : 'Create a new post'"
-                (click)="openPostComposer()"
+                aria-label="Create a post or story"
+                [hlmDropdownMenuTrigger]="createMenu"
+                align="end"
               >
                 <ng-icon name="lucidePlus" />
               </button>
+              <app-story-picker-dialog #storyPicker />
+              <ng-template #createMenu>
+                <div hlmDropdownMenu aria-label="Create"
+                  class="profile-menu"
+                  [class.profile-menu--themed]="hasProfileTheme()"
+                  [style.--profile-accent]="profileTheme().accentColor"
+                  [style.--profile-secondary-accent]="profileTheme().secondaryAccentColor"
+                  [style.--profile-control-text]="profileTheme().controlTextColor"
+                >
+                  <button hlmDropdownMenuItem type="button" (triggered)="openPostComposer()">
+                    <ng-icon name="lucideImages" />
+                    {{ postUploadActive() ? 'View pending post' : 'New post' }}
+                  </button>
+                  <button hlmDropdownMenuItem type="button" (triggered)="storyPicker.open()">
+                    <ng-icon name="lucideCirclePlus" />
+                    New story
+                  </button>
+                </div>
+              </ng-template>
               <button hlmBtn type="button" variant="ghost" size="icon-sm"
                 hlmTooltip="Copy profile link" position="bottom" aria-label="Copy profile link"
                 [attr.aria-busy]="copyingProfileLink()"
@@ -345,8 +365,8 @@
             <div
               hlmDropdownMenu
               aria-label="Sort posts"
-              [class.post-sort-menu--themed]="hasProfileTheme()"
-              [style.--profile-background]="profileTheme().pageBackgroundColor"
+              class="profile-menu"
+              [class.profile-menu--themed]="hasProfileTheme()"
               [style.--profile-accent]="profileTheme().accentColor"
               [style.--profile-secondary-accent]="profileTheme().secondaryAccentColor"
               [style.--profile-control-text]="profileTheme().controlTextColor"

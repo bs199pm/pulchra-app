@@ -191,6 +191,7 @@ export class MessageComposer implements OnDestroy {
   removeLinkPreview(): void {this.dismissedPreview.set(this.previewDraft()?.preview.url ?? '');this.previewDraft.set(null);}
   readonly value = input('');
   readonly embedded = input(false);
+  readonly placeholder = input('Type something here...');
   readonly ariaLabel = input<string | null>(null);
   readonly describedBy = input<string | null>(null);
   readonly invalid = input(false);

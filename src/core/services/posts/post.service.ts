@@ -162,8 +162,9 @@ export class PostService {
       signal.throwIfAborted();
       if (session !== this.api.sessionToken()) throw Error('Account changed.');
       for (const item of page.items) {
-        const expires = Number(item.sortKey.split('#')[0]) + 86_400_000;
-        if (expires > Date.now()) items.push({...item, expires});
+        const postedAt = Number(item.sortKey.split('#')[0]);
+        const expires = postedAt + 86_400_000;
+        if (expires > Date.now()) items.push({...item, postedAt, expires});
       }
       if (!page.next || page.next === after) break;
       after = page.next;
@@ -174,11 +175,11 @@ export class PostService {
   async readStory(operationId: string, identityId: string) {
     const post = await this.lookupPost(operationId, identityId, false);
     if (post.media.length !== 1) throw Error('Invalid story.');
-    return post.media[0].mediaID;
+    return post;
   }
 
-  publishStory(id: string, file: File, signal: AbortSignal) {
-    return this.publishFiles(id, '', 'anyone', [file], {}, () => {}, signal, undefined, true);
+  publishStory(id: string, file: File, signal: AbortSignal, progress: (percent: number) => void) {
+    return this.publishFiles(id, '', 'anyone', [file], {}, progress, signal, undefined, true);
   }
 
   async publishFiles(draftId: string, description: string, audience: PostAudience, files: readonly File[], warnings: {nsfw?: boolean;spoilered?: boolean}, onProgress: (percent: number, index?: number, filePercent?: number) => void, signal?: AbortSignal, onCommitting?: () => void, story = false): Promise<void> {

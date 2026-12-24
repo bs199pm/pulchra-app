@@ -140,7 +140,7 @@
         <message-text-editor
           [ariaLabel]="ariaLabel() ?? (editing() ? 'Edit message' : 'New message text')"
           [submitOnEnter]="!embedded()" [describedBy]="describedBy()" [invalid]="invalid()"
-          placeholder="Type something here..."
+          [placeholder]="placeholder()"
           [autofocus]="autofocus()"
           (cancel)="cancelEditing()"
           [value]="messageText()"
