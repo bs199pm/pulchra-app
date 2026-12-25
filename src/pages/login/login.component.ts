@@ -86,6 +86,7 @@ import {AccountTitlebar} from '@shared/components/account-titlebar/account-title
 export class LoginPage {
   private readonly devices = inject(DeviceAuthorizationService);
   protected readonly approval = signal<{requestId:string,verification:string}|null>(null);
+  private approvalDeadline = 0;
   private readonly controls = serverControls();
   private readonly activeServer = signal(this.controls?.currentServer ? this.controls.currentServer() : this.controls?.server);
   protected get server(){return this.activeServer();}
@@ -234,6 +235,20 @@ export class LoginPage {
     inject(CommunityRulesService);
     void this.loadAppVersion();
     void this.loadServers();
+    effect(onCleanup => {
+      const request = this.approval();
+      if (!request || this.authenticationBusy()) return;
+      const timer = setTimeout(() => {
+        if (this.approval() !== request) return;
+        if (Date.now() >= this.approvalDeadline) {
+          this.returnToCredentials();
+          this.appNotifications.sendAppNotification({level:'error',message:'Sign-in request expired. Sign in again.',important:true});
+          return;
+        }
+        void this.unlock();
+      }, 3000);
+      onCleanup(() => clearTimeout(timer));
+    });
     let retriedServer: string | undefined;
     effect(onCleanup => {
       const url = this.selectedServer();
@@ -304,6 +319,7 @@ export class LoginPage {
         return;
       }
       if (remote?.status === 'pending') {
+        if (!pending) this.approvalDeadline = Date.now() + 30 * 60_000;
         this.approval.set(remote);
         this.passphrase.set('');
         this.mfaCode.set('');
@@ -313,10 +329,13 @@ export class LoginPage {
       if (remote && remote.status !== 'ready') throw new AuthenticationBoundaryError();
       this.approval.set(null);
       if (local) this.initializeDevices(this.passphrase(), code);
-    } catch (caughtError) {reportError(caughtError,'login.component.ts:222');
+    } catch (caughtError) {
+      const failure = caughtError as {code?:string;status?:number};
+      if (this.approval() && (failure?.code==='transport' || failure?.status===503 || failure?.status===429)) return;
+      reportError(caughtError,'login.component.ts:222');
       if (this.approval()) {
         this.returnToCredentials();
-        this.appNotifications.sendAppNotification({level:'error',message:'Device approval failed or expired. Sign in again.',important:true});
+        this.appNotifications.sendAppNotification({level:'error',message:'Sign-in request denied or expired. Sign in again.',important:true});
         return;
       }
       this.appNotifications.sendAppNotification({level: 'error', message: completingMfa

@@ -147,7 +147,10 @@
           </form>
         } @else {
           <header class="account-heading">
-            @if (mfaRequired()) {
+            @if (approval()) {
+              <h1 id="account-title">Waiting for approval</h1>
+              <p>Compare this code with the one on your signed-in device.</p>
+            } @else if (mfaRequired()) {
               <h1 id="account-title">Authentication code</h1>
               <p>Enter the six-digit code from your authenticator app.</p>
             } @else {
@@ -168,7 +171,8 @@
 
           <form class="account-form" (ngSubmit)="unlock()" novalidate>
             @if (approval(); as request) {
-              <p role="status">Open Profile settings ? Security on an existing device. Approve only if this code matches <strong>{{ request.verification }}</strong>. Then check approval here within three minutes.</p>
+              <strong class="rounded-lg bg-muted py-4 text-center font-mono text-2xl tracking-widest">{{ request.verification }}</strong>
+              <p role="status" class="text-center text-sm text-muted-foreground">Approve within 30 minutes. You’ll sign in automatically when you approve.</p>
             } @else if (mfaRequired()) {
               <div hlmField class="account-otp-field">
                 <label hlmFieldLabel class="visually-hidden" for="login-mfa-code">
@@ -240,6 +244,7 @@
               </div>
             }
 
+            @if (!approval()) {
             <button
               hlmBtn
               size="lg"
@@ -253,12 +258,13 @@
               @if ((authenticationBusy() && !switchingServer()) || ui.busy()) {
                 <hlm-spinner aria-hidden="true" />
               }
-              @if (approval()) { Check approval } @else if (mfaRequired()) {
+              @if (mfaRequired()) {
                 {{ authenticationBusy() || ui.busy() ? 'Verifying...' : 'Verify' }}
               } @else {
                 {{ (authenticationBusy() && !switchingServer()) || ui.busy() ? 'Signing in...' : 'Login' }}
               }
             </button>
+            }
 
             @if (mfaRequired() || approval()) {
               <button

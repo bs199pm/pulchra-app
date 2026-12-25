@@ -3,6 +3,7 @@ import {LOCAL_HOST_ACCOUNT, OBSERVE_ACCOUNT_TRANSITION} from './authentication-c
 
 type Account = ReturnType<typeof import('@core/runtime/central-host.mjs').centralHost>['account'];
 type Vault = Awaited<ReturnType<Account['vault']>>;
+type ApprovalRequest = Extract<Vault,{status:'settings'}>['requests'][number] & {device?:string|null};
 export type DeviceList = Extract<Vault, {status:'devices'}>;
 export type ManagedDevice = DeviceList['devices'][number];
 
@@ -12,7 +13,7 @@ export class DeviceAuthorizationService {
   private readonly transition = inject(OBSERVE_ACCOUNT_TRANSITION);
 
   readonly list = signal<DeviceList|null>(null);
-  readonly requests = signal<Extract<Vault,{status:'settings'}>['requests']>([]);
+  readonly requests = signal<ApprovalRequest[]>([]);
   readonly unavailable = signal(false);
   readonly configured = signal(false);
   private generation = 0;
@@ -23,17 +24,13 @@ export class DeviceAuthorizationService {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       const before = this.list();
-      const pending = this.requests();
       await this.refresh();
       if (generation !== this.generation) return;
       const after = this.list();
       if (before && after && after.devices.some(d => !d.current && !before.devices.some(old => old.id === d.id))) {
         notify('A new device signed in. Review it in Manage devices.');
       }
-      if (this.requests().some(r => !pending.some(p => p.id === r.id))) {
-        notify('New sign-in request. Check the code in Manage devices.');
-      }
-      timer = setTimeout(poll, 15000);
+      timer = setTimeout(poll, 5000);
     };
     timer = setTimeout(poll, 1500);
     return () => {
@@ -90,7 +87,9 @@ export class DeviceAuthorizationService {
   }
 
   async decide(requestId: string, approve: boolean): Promise<void> {
-    await this.account().vault({action: approve ? 'approve' : 'deny', requestId});
+    await this.manage({action: approve ? 'approve' : 'deny', requestId});
+    ++this.refreshId;
+    this.requests.update(rows=>rows.filter(row=>row.id!==requestId));
   }
 
   login(username: string, passphrase: string, code: string|null) {

@@ -1,4 +1,5 @@
 import {ServerTrustDialog} from './server-trust-dialog';
+import {DeviceApprovalDialog} from './device-approval-dialog';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {accountLockPending} from '@core/services/standard-library-bridge';
 import {ApiService} from '@core/services/api.service';
@@ -67,6 +68,7 @@ export const WINDOW_FOCUS_SHIELD_ENABLED = new InjectionToken<boolean>('Window f
   imports: [
     Background,
     ServerTrustDialog,
+    DeviceApprovalDialog,
     AccountTitlebar,
     FocusLockScreen,
     LoginPage,

@@ -537,7 +537,9 @@ describe('LoginPage', () => {
     await fixture.whenStable();
     expect(root.textContent).toContain('fab031ff30');
     expect(ui.prepareForAccountUnlockCalls).toBe(0);
-    clickButton(root, 'Check approval');
+    expect(root.textContent).not.toContain('Check approval');
+    expect(root.textContent).toContain('30 minutes');
+    await vi.waitFor(()=>expect(devices.finish).toHaveBeenCalledWith('request'),{timeout:4200});
     await fixture.whenStable();
     expect(devices.finish).toHaveBeenCalledWith('request');
     expect(ui.prepareForAccountUnlockCalls).toBe(1);

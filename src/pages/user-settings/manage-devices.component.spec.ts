@@ -57,7 +57,7 @@ it('announces new devices and clears pending requests on account change',async()
     devices.push({id:'laptop',current:false});
     requests.push({id:'request',verification:'abc'});
     await vi.advanceTimersByTimeAsync(30000);
-    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(service.requests()).toHaveLength(1);
   } finally {stop(); vi.useRealTimers();}
   expect(service.list()).toBeNull();

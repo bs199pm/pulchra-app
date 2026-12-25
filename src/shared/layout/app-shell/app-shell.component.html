@@ -37,6 +37,9 @@
     <div class="session-content" [class.focus-concealed]="focusLockActive()"
       [attr.inert]="focusLockActive() ? '' : null" [attr.aria-hidden]="focusLockActive() ? 'true' : null">
     @if (authenticatedViewReady()) {
+      @if (!focusLockActive() && authenticatedAccountUsername(); as username) {
+        <device-approval-dialog [username]="username" />
+      }
       <site-header
         [accountLabel]="authenticatedAccountUsername()"
         (accountLocked)="trackAccountAuthentication(null)"
