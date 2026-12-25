@@ -1476,7 +1476,7 @@ export class MessageBoardService {
     while(current()) {
       let operation='message-board.history-sync';
       try {
-        const client = centralHost();
+        const client = this.readHost();
         if (syncFirst) {
           const options={signal:read.signal,catchUp:true};
           const cold=this.loadedMessagesChannelID!==channel.channelID || this.loadedMessagesSession!==this.boardSession();
@@ -1612,9 +1612,20 @@ export class MessageBoardService {
   private async receiveChannelHistory(scopeId:string,signal?:AbortSignal,current=()=>true):Promise<void> {
     const client=this.readHost();
     let cursor: string|undefined;
+    let scan: bigint|undefined;
     while(!signal?.aborted && current()){
       const page=await client.history.refresh({scopeId,produce:false},{signal});
-      if(!('hasMore' in page)) throw new Error('Channel history is awaiting a key grant.');
+      if(!('hasMore' in page)){
+        // A grant can be several pages ahead of the last readable message.
+        // The host resets its scan to the message cursor at the end of history.
+        if('grantScan' in page && page.grantScan && BigInt(page.grantScan)>BigInt(page.cursor)
+          && (scan===undefined || BigInt(page.grantScan)>scan)){
+          scan=BigInt(page.grantScan);
+          continue;
+        }
+        throw new Error('Channel history is awaiting a key grant.');
+      }
+      scan=undefined;
       if(!page.hasMore) return;
       if(page.cursor===cursor) throw new Error('Channel history cursor did not advance.');
       cursor=page.cursor;

@@ -1,6 +1,7 @@
 import {signal} from '@angular/core';
 import {MessageBoardService} from './message-board.service';
 import {accountTransition} from './standard-library-bridge';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 
 function fixture(){
   const board=Object.create(MessageBoardService.prototype);
@@ -14,7 +15,7 @@ function fixture(){
     loadedMessagesChannelID:'a',loadedMessagesSession:'session',messagesNeedRefresh:false,messageMetadataReady:true,
     messageLoadStateValue:signal('ready'),hasOlderMessages:signal(true),olderMessagesLoading:signal(false),olderMessagesError:signal(null),
     centralMessages:signal([{channelID:'a',messageID:'post-a',message:'Already loaded'}]),centralAnonymous:[],centralThrough:'7',
-    centralTyping:signal(new Set()),
+    centralTyping:signal(new Set()),centralPinEvents:signal([]),
     centralHistory:{scope:'a',session:accountTransition,before:'3'},
     v05PostRows:signal([]),v05MemberRows:signal([]),v05PinRows:signal([]),v05ReactionRows:signal([]),
     commandAttributions:signal(new Map()),botEmbeds:signal(new Map()),
@@ -23,6 +24,40 @@ function fixture(){
   });
   return board;
 }
+
+it('opens the December 22 page after a denied sync and multiple grant scans past December 16',async()=>{
+  const board=fixture();
+  const refresh=vi.fn()
+    .mockResolvedValueOnce({status:'pending_client_grant',cursor:'7',grantScan:'11'})
+    .mockResolvedValueOnce({status:'pending_client_grant',cursor:'7',grantScan:'15'})
+    .mockResolvedValueOnce({cursor:'11',hasMore:true})
+    .mockResolvedValueOnce({cursor:'15',hasMore:false});
+  const message={
+    sync:vi.fn().mockRejectedValue(Object.assign(new CentralHostError('rejected'),{status:403})),
+    history:vi.fn().mockResolvedValue({messages:[{text:'December 22'}],localThrough:'15'})
+  };
+  Object.assign(board,{
+    readHost:()=>({history:{refresh},message}),channelScope:()=> 'community',
+    conversationChannel:()=>null,
+    channelMessages:async (_id:string,rows:{text:string}[])=>rows.map(row=>({message:row.text})),
+    reconcileSentMessages:vi.fn(),refreshUnreadCounts:vi.fn(),schedulePreload:vi.fn(),
+    anonymous:{...board.anonymous,invalidateMessages:vi.fn()}
+  });
+  await board.loadChannelHistory(true);
+  expect(refresh).toHaveBeenCalledTimes(4);
+  expect(board.centralMessages()).toEqual([{message:'December 22'}]);
+  expect(board.watchCentralMessages).toHaveBeenCalledWith('a','15');
+});
+
+it('stops a grant scan that wraps to the message cursor without a grant',async()=>{
+  const board=fixture();
+  const refresh=vi.fn()
+    .mockResolvedValueOnce({status:'pending_client_grant',cursor:'7',grantScan:'11'})
+    .mockResolvedValue({status:'pending_client_grant',cursor:'7',grantScan:'7'});
+  board.readHost=()=>({history:{refresh}});
+  await expect(board.receiveChannelHistory('a')).rejects.toThrow(/awaiting a key grant/);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
 
 it('restores the current host message page and older cursor immediately and resumes events without rereading history',async()=>{
   const board=fixture();
