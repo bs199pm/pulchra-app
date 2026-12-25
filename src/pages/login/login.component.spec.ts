@@ -525,6 +525,9 @@ describe('LoginPage', () => {
     vi.spyOn(authentication, 'authenticate').mockRejectedValue(new AuthenticationBoundaryError('unauthorized'));
     const devices = TestBed.inject(DeviceAuthorizationService);
     vi.spyOn(devices, 'login').mockResolvedValue({status:'pending', verification:'fab031ff30', requestId:'request'});
+    let approve!: () => void;
+    const waiting = new Promise<void>(resolve=>approve=resolve);
+    vi.spyOn(devices, 'wait').mockReturnValue(waiting);
     vi.spyOn(devices, 'finish').mockResolvedValue({status:'ready'});
     vi.spyOn(ui, 'unlock').mockResolvedValue(true);
     const fixture = TestBed.createComponent(LoginPage);
@@ -539,10 +542,39 @@ describe('LoginPage', () => {
     expect(ui.prepareForAccountUnlockCalls).toBe(0);
     expect(root.textContent).not.toContain('Check approval');
     expect(root.textContent).toContain('30 minutes');
-    await vi.waitFor(()=>expect(devices.finish).toHaveBeenCalledWith('request'),{timeout:4200});
+    expect(devices.wait).toHaveBeenCalledTimes(1);
+    expect(devices.finish).not.toHaveBeenCalled();
+    const back = Array.from(root.querySelectorAll('button')).find(b=>b.textContent?.includes('Back to sign in'));
+    expect(back?.disabled).toBe(false);
+    approve();
+    await vi.waitFor(()=>expect(devices.finish).toHaveBeenCalledWith('request'));
     await fixture.whenStable();
     expect(devices.finish).toHaveBeenCalledWith('request');
     expect(ui.prepareForAccountUnlockCalls).toBe(1);
+  });
+
+  it('cancels the approval wait and ignores a late decision after going back', async () => {
+    vi.spyOn(authentication, 'authenticate').mockRejectedValue(new AuthenticationBoundaryError('unauthorized'));
+    const devices = TestBed.inject(DeviceAuthorizationService);
+    vi.spyOn(devices,'login').mockResolvedValue({status:'pending',verification:'fab031ff30',requestId:'request'});
+    let approve!: () => void;
+    const wait = vi.spyOn(devices,'wait').mockReturnValue(new Promise<void>(resolve=>approve=resolve));
+    const finish = vi.spyOn(devices,'finish');
+    const fixture = TestBed.createComponent(LoginPage);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    setInput(root,'#login-username','ReturningUser');
+    setInput(root,'#login-passphrase','Correct horse battery staple 3!');
+    await fixture.whenStable();
+    clickButton(root,'Login');
+    await fixture.whenStable();
+    clickButton(root,'Back to sign in');
+    await fixture.whenStable();
+    expect(wait.mock.calls[0][1].aborted).toBe(true);
+    approve();
+    await fixture.whenStable();
+    expect(finish).not.toHaveBeenCalled();
+    expect(root.querySelector('#login-username')).toBeTruthy();
   });
 
   it('opens the remembered community after successful account and Core unlock', async () => {

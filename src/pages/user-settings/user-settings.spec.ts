@@ -241,6 +241,7 @@ describe('profile settings loading', () => {
         await vi.waitFor(()=>expect(updates.textContent).toContain(message));
       }
       expect(check).toHaveBeenCalledTimes(3);
+      expect(Array.from(updates.querySelectorAll('button'))).toEqual([button]);
       const toggle=root.querySelector<HTMLElement>('#share-error-reports')!;
       expect(test.component.reportErrors()).toBe(false);
       expect(set).not.toHaveBeenCalled();

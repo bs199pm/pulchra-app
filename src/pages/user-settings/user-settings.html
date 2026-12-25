@@ -138,15 +138,10 @@
             </div>
             @if (updates.error()) { <p role="alert">{{ updates.error() }}</p> }
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button hlmBtn variant="outline" type="button" id="check-updates"
-              [disabled]="!updates.canCheck || release?.checking || updates.busy()" (click)="updates.check()">
-              {{ release?.checking ? 'Checking…' : 'Check for updates' }}
-            </button>
-            @if (updates.available()) {
-              <button hlmBtn type="button" [disabled]="updates.busy() || release?.checking" (click)="updates.activate()">{{ updates.label() }}</button>
-            }
-          </div>
+          <button hlmBtn variant="outline" type="button" id="check-updates"
+            [disabled]="!updates.canCheck || release?.checking || updates.busy()" (click)="updates.check()">
+            {{ release?.checking ? 'Checking…' : 'Check for updates' }}
+          </button>
         </div>
         <hlm-separator />
         <div hlmField orientation="horizontal" class="permission-group">

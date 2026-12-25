@@ -87,6 +87,8 @@ export class LoginPage {
   private readonly devices = inject(DeviceAuthorizationService);
   protected readonly approval = signal<{requestId:string,verification:string}|null>(null);
   private approvalDeadline = 0;
+  private approvalRetries = 0;
+  protected readonly approvalNotice = signal('');
   private readonly controls = serverControls();
   private readonly activeServer = signal(this.controls?.currentServer ? this.controls.currentServer() : this.controls?.server);
   protected get server(){return this.activeServer();}
@@ -238,16 +240,39 @@ export class LoginPage {
     effect(onCleanup => {
       const request = this.approval();
       if (!request || this.authenticationBusy()) return;
-      const timer = setTimeout(() => {
+      const controller = new AbortController();
+      const expires = setTimeout(() => {
         if (this.approval() !== request) return;
-        if (Date.now() >= this.approvalDeadline) {
+        this.returnToCredentials();
+        this.appNotifications.sendAppNotification({level:'error',message:'Sign-in request expired. Sign in again.',important:true});
+      }, Math.max(0, this.approvalDeadline - Date.now()));
+      const current = () => !controller.signal.aborted && this.approval() === request;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      const connect = () => {
+        if (!current()) return;
+        if (this.approvalRetries) retry = setTimeout(wait,Math.min(30000,1000 * 2 ** (this.approvalRetries-1)));
+        else void wait();
+      };
+      const wait = async () => {
+        if (!current()) return;
+        try {
+          await this.devices.wait(request.requestId,controller.signal);
+        } catch (error) {
+          if (!current()) return;
+          if ((error as {status?:number})?.status !== 403) {
+            this.approvalNotice.set('Connection interrupted. Reconnecting to the approval request…');
+            this.approvalRetries++;
+            connect();
+            return;
+          }
           this.returnToCredentials();
-          this.appNotifications.sendAppNotification({level:'error',message:'Sign-in request expired. Sign in again.',important:true});
+          this.appNotifications.sendAppNotification({level:'error',message:'Sign-in request denied or expired. Sign in again.',important:true});
           return;
         }
-        void this.unlock();
-      }, 3000);
-      onCleanup(() => clearTimeout(timer));
+        if (current()) await this.unlock(true);
+      };
+      onCleanup(() => {controller.abort();clearTimeout(expires);clearTimeout(retry);});
+      connect();
     });
     let retriedServer: string | undefined;
     effect(onCleanup => {
@@ -283,8 +308,8 @@ export class LoginPage {
     }
   }
 
-  protected async unlock(): Promise<void> {
-    if (!this.unlockSubmissionReady() || this.authenticationBusy()) return;
+  protected async unlock(decision = false): Promise<void> {
+    if (this.authenticationBusy() || (this.approval() ? !decision : !this.unlockSubmissionReady())) return;
     this.authenticationBusy.set(true);
     this.signingInChange.emit(true);
     const resumeInvitations = deferInvitationsForLogin();
@@ -320,6 +345,8 @@ export class LoginPage {
       }
       if (remote?.status === 'pending') {
         if (!pending) this.approvalDeadline = Date.now() + 30 * 60_000;
+        this.approvalRetries = 0;
+        this.approvalNotice.set('');
         this.approval.set(remote);
         this.passphrase.set('');
         this.mfaCode.set('');
@@ -331,7 +358,11 @@ export class LoginPage {
       if (local) this.initializeDevices(this.passphrase(), code);
     } catch (caughtError) {
       const failure = caughtError as {code?:string;status?:number};
-      if (this.approval() && (failure?.code==='transport' || failure?.status===503 || failure?.status===429)) return;
+      if (this.approval() && (failure?.code==='transport' || failure?.status===503 || failure?.status===429)) {
+        this.approvalRetries++;
+        this.approvalNotice.set('Could not complete sign-in. Reconnecting…');
+        return;
+      }
       reportError(caughtError,'login.component.ts:222');
       if (this.approval()) {
         this.returnToCredentials();

@@ -374,8 +374,16 @@ export class SdkPrototypeClient implements PrototypeClient {
       pending={epoch,input:{requestId:newRequestId(),scopeId:communityId,revision,successorIdentity:null}};this.departures.set(communityId,pending);
     }
     if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');
-    const receipt=await host.community.leave(pending.input);
+    // A leave can be committed before its reply reaches the renderer. The
+    // host retains the signed operation and the server replays its receipt.
+    const input=pending.input;
+    const receipt=await host.community.leave(input).catch(error=>{
+      if(epoch!==accountTransition||error?.uncertain!==true)throw error;
+      return host.community.leave(input);
+    });
     if(epoch!==accountTransition||receipt.revision!==String(pending.input.revision+1))throw new PrototypeBoundaryError('unavailable');
+    // Do not reuse a catalog read that started before membership changed.
+    this.catalogLoad=null;
     const communities=await this.listCommunities();
     if(epoch!==accountTransition||communities.some(community=>community.community_id===communityId))throw new PrototypeBoundaryError('unavailable');
     this.departures.delete(communityId);return communities;

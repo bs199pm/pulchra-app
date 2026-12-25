@@ -33,6 +33,26 @@ describe('central community departure', () => {
     expect(host.community.leave.mock.calls[1]).toEqual(host.community.leave.mock.calls[2]);
     expect(host.community.ownership).toHaveBeenCalledOnce();
   });
+  it('recovers a lost leave response once using the identical signed request', async () => {
+    const {client, host} = setup();
+    const interrupted = Object.assign(Error('transport'), {uncertain:true});
+    host.community.leave.mockRejectedValueOnce(interrupted);
+    expect(await client.leaveCommunity(scope)).toEqual([]);
+    expect(host.community.leave).toHaveBeenCalledTimes(2);
+    expect(host.community.leave.mock.calls[1]).toEqual(host.community.leave.mock.calls[0]);
+    expect(host.community.ownership).toHaveBeenCalledOnce();
+  });
+
+  it('never retries an uncertain leave under a different account', async () => {
+    const {client, host} = setup();
+    host.community.leave.mockImplementationOnce(async () => {
+      invalidateAccountWork();
+      throw Object.assign(Error('transport'), {uncertain:true});
+    });
+    await expect(client.leaveCommunity(scope)).rejects.toThrow();
+    expect(host.community.leave).toHaveBeenCalledOnce();
+  });
+
   it('bounds pending sync and never submits against an incomplete authority view', async () => {
     const {client, host} = setup();
     host.message.sync.mockResolvedValue({hasMore: true});

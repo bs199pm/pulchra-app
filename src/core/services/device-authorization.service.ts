@@ -1,4 +1,5 @@
-import {Injectable, inject, signal} from '@angular/core';
+import {Injectable, inject, signal, untracked} from '@angular/core';
+import {PROFILE_EVENT_LISTEN} from './realtime.service';
 import {LOCAL_HOST_ACCOUNT, OBSERVE_ACCOUNT_TRANSITION} from './authentication-client';
 
 type Account = ReturnType<typeof import('@core/runtime/central-host.mjs').centralHost>['account'];
@@ -9,6 +10,7 @@ export type ManagedDevice = DeviceList['devices'][number];
 
 @Injectable({providedIn: 'root'})
 export class DeviceAuthorizationService {
+  private readonly listen = inject(PROFILE_EVENT_LISTEN);
   private readonly account = inject(LOCAL_HOST_ACCOUNT);
   private readonly transition = inject(OBSERVE_ACCOUNT_TRANSITION);
 
@@ -21,20 +23,42 @@ export class DeviceAuthorizationService {
 
   monitor(notify: (message:string)=>void): () => void {
     const generation = ++this.generation;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      const before = this.list();
-      await this.refresh();
+    let refreshing = false;
+    let changed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const update = async () => {
       if (generation !== this.generation) return;
+      clearTimeout(retry);
+      if (refreshing) {
+        changed = true;
+        return;
+      }
+      refreshing = true;
+      const before = untracked(this.list);
+      do {
+        changed = false;
+        await this.refresh();
+        if (generation !== this.generation) return;
+      } while (changed);
+      refreshing = false;
+      // The host can be finishing a different account operation when a hint
+      // arrives. Retry that failed refresh without a permanent status timer.
+      if (this.unavailable()) {
+        if (failures < 3) retry = setTimeout(update, 1000 * 2 ** failures++);
+        return;
+      }
+      failures = 0;
       const after = this.list();
       if (before && after && after.devices.some(d => !d.current && !before.devices.some(old => old.id === d.id))) {
         notify('A new device signed in. Review it in Manage devices.');
       }
-      timer = setTimeout(poll, 5000);
     };
-    timer = setTimeout(poll, 1500);
+    const unsubscribe = this.listen('pulchra-inbox-changed', () => void update());
+    void update();
     return () => {
-      clearTimeout(timer);
+      clearTimeout(retry);
+      void unsubscribe.then(stop => stop());
       ++this.generation;
       ++this.refreshId;
       this.list.set(null);
@@ -94,6 +118,11 @@ export class DeviceAuthorizationService {
 
   login(username: string, passphrase: string, code: string|null) {
     return this.transition(() => this.account().vault({action: 'login', username, passphrase, code}));
+  }
+
+  async wait(requestId: string, signal: AbortSignal): Promise<void> {
+    const result = await this.account().vault({action:'wait',requestId},{signal});
+    if (result.status !== 'saved') throw new Error('Approval connection ended');
   }
 
   finish(requestId: string) {

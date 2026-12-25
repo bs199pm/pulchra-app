@@ -172,7 +172,7 @@
           <form class="account-form" (ngSubmit)="unlock()" novalidate>
             @if (approval(); as request) {
               <strong class="rounded-lg bg-muted py-4 text-center font-mono text-2xl tracking-widest">{{ request.verification }}</strong>
-              <p role="status" class="text-center text-sm text-muted-foreground">Approve within 30 minutes. You’ll sign in automatically when you approve.</p>
+              <p role="status" class="text-center text-sm text-muted-foreground">{{ approvalNotice() || 'Approve within 30 minutes. You’ll sign in automatically when you approve.' }}</p>
             } @else if (mfaRequired()) {
               <div hlmField class="account-otp-field">
                 <label hlmFieldLabel class="visually-hidden" for="login-mfa-code">
