@@ -6,7 +6,22 @@ import path from 'node:path';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {errorReports} from './error-reports.mjs';
-import {createDebugLog,recordRendererConsole} from './debug-log.mjs';
+import {createDebugLog,hostFailure,recordRendererConsole} from './debug-log.mjs';
+
+test('private host references stay local and error reports receive only a category',async t=>{
+  const directory=await mkdtemp(path.join(tmpdir(),'pulchra-errors-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const sent=[],url='http://127.0.0.1:4318/v1/messages/private?token=secret';
+  const ref='ab'.repeat(16);
+  const details=hostFailure({url,statusCode:503,responseHeaders:{'X-Pulchra-Request-Id':[ref],'x-pulchra-diagnostic':['ROUTE_TIMEOUT']}});
+  assert.deepEqual(details,{area:'messages',status:503,correlation_id:ref,diagnosticCode:'ROUTE_TIMEOUT'});
+  const reports=errorReports({directory,version:'1.2.3',hostVersion:'1.0.4',server:'https://example.org',send:(_s,_c,body)=>sent.push(JSON.parse(body))});
+  reports.set(true);
+  reports.hostResponse(url,503,details.diagnosticCode);
+  assert.deepEqual(sent,[{version:'1.2.3',hostVersion:'1.0.4',os:process.platform,component:'host',area:'messages',failure:'timeout'}]);
+  assert.deepEqual(hostFailure({url,statusCode:403,responseHeaders:{'x-pulchra-request-id':['secret'],'x-pulchra-diagnostic':['SECRET']}}),
+    {area:'messages',status:403,diagnosticCode:'HOST_HTTP_403'});
+});
 
 test('reporting requires server-specific consent, deduplicates and aborts on opt-out',async t=>{
   const directory=await mkdtemp(path.join(tmpdir(),'pulchra-errors-'));

@@ -1170,6 +1170,26 @@ describe('SendMessage PM parity', () => {
     expect(row.querySelector('.mention-username').textContent.trim()).toBe('pulchramors');
   });
 
+  it('keeps a bot under Users when its managed role identity matches the mention query', async () => {
+    TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
+    const userID='pid_cr'+'a'.repeat(50);
+    const bot={userID,username:'crunchy',displayName:'Crunchy'};
+    TestBed.overrideProvider(MessageBoardService, {useValue: {...boards,communityUsers:signal([bot])}});
+    TestBed.overrideProvider(CommunityRoleCatalogService, {useValue:{roles:signal([
+      {id:'bot:'+userID,name:userID},
+      {id:'role_'+'b'.repeat(51)+'a',name:'Crew'},
+    ])}});
+    const fixture=TestBed.createComponent(SendMessage);
+    fixture.componentRef.setInput('channelID','scope_'+'b'.repeat(51)+'a');
+    await fixture.whenStable();
+    ui(fixture).replaceRange(0,0,'@cr');
+    await fixture.whenStable();
+    const root=fixture.nativeElement as HTMLElement;
+    expect([...root.querySelectorAll('[role="option"]')].map(row=>row.getAttribute('aria-label')))
+      .toEqual(['@Crunchy','@Crew']);
+    expect(root.querySelector('.mention-role-badge')?.textContent).not.toContain('pid_');
+  });
+
   it('separates users and roles, keeps roles available with many users, and navigates across sections', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const id = 'protected:5';
@@ -1228,7 +1248,7 @@ describe('SendMessage PM parity', () => {
     expect(fixture.componentInstance.messageText()).toBe(`Hi <@&${id}>!`);
     editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
     await fixture.whenStable();
-    expect(sendMessage).toHaveBeenCalledWith(`Hi <@&${id}>!`, null, [], [], false);
+    expect(sendMessage).toHaveBeenCalledWith(`Hi <@&${id}>!`, null, [], [], false, undefined, undefined);
   });
 
   it('suggests native users and accessible channels, inserts mention chips, and sends canonical IDs', async () => {

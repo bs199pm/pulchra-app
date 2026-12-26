@@ -124,12 +124,12 @@ interface NotificationPage {items: ProfileNotification[]; cursor: string | null;
               @if (isRemoval(row)) {
                 <ng-icon name="lucideShieldAlert" aria-hidden="true" />
               } @else if (row.community; as community) {
-                <community-avatar [communityName]="community.name" [avatarUrl]="communityAvatar(community.id)" (imageLoadError)="markAvatarFailed(communityAvatar(community.id)!)" />
+                <community-avatar [communityName]="communityName(row) || 'Community'" [avatarUrl]="communityAvatar(community.id)" (imageLoadError)="markAvatarFailed(communityAvatar(community.id)!)" />
               } @else {
                 <ng-icon [name]="icon(row)" aria-hidden="true" />
               }
               <span class="content">
-                @if (row.actorId && !isRemoval(row)) {
+                @if (row.actorId && !isRemoval(row) && row.kind !== 'community_accepted') {
                   <user-display [userID]="row.actorId" [clickable]="false" [showUsername]="false"
                     [showActivityStatus]="false" />
                 }
@@ -283,6 +283,10 @@ export class NotificationsComponent {
     return ({member:'Member', post:'Message', attachment:'Attachment', channel:'Channel'} as Record<string, string>)[kind ?? ''] ?? 'Community';
   }
 
+  communityName(row: ProfileNotification): string | undefined {
+    return this.prototype.communities().find(c => c.community_id === row.community?.id)?.community_name || row.community?.name;
+  }
+
   description(row: ProfileNotification): string {
     switch (row.kind) {
       case 'community_join_request': return `A new join request is waiting in ${row.community?.name ?? 'your community'}.`;
@@ -292,7 +296,10 @@ export class NotificationsComponent {
       case 'community_report': return `A new report was submitted in ${row.community?.name}.`;
       case 'community_appeal_submitted': return `An appeal was submitted in ${row.community?.name}.`;
       case 'community_storage': return `${row.community?.name}'s storage is ${row.threshold}% full.`;
-      case 'community_accepted': return `You've been accepted into ${row.community?.name}.`;
+      case 'community_accepted': {
+        const name = this.communityName(row);
+        return name ? `Your request to join ${name} was approved.` : 'Your community join request was approved.';
+      }
       case 'community_removed': return `You were kicked from ${row.community?.name || 'a community'}.`;
       case 'community_banned': return `You were banned from ${row.community?.name || 'a community'}.`;
       case 'community_mention': return `${row.messagePreview?.authorName ?? 'Someone'} mentioned you in ${row.community?.name}.`;
@@ -455,7 +462,7 @@ export class NotificationsComponent {
         cursor = page.cursor;
         if (!cursor) break;
       }
-      await this.users.loadUserSummaries([...new Set(items.flatMap(row => !this.isRemoval(row) && row.kind !== 'community_join_request' && row.actorId ? [row.actorId] : []))]);
+      await this.users.loadUserSummaries([...new Set(items.flatMap(row => !this.isRemoval(row) && row.kind !== 'community_join_request' && row.kind !== 'community_accepted' && row.actorId ? [row.actorId] : []))]);
       const pendingByCommunity = new Map<string, PendingCommunityJoins | null>();
       for (const row of items) {
         if (row.kind !== 'community_join_request' || !row.community) continue;

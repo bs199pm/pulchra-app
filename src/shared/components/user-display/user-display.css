@@ -71,6 +71,10 @@
     background-color: var(--destructive);
 }
 
+.status-indicator.unknown {
+    box-shadow: inset 0 0 0 2px var(--muted-foreground);
+}
+
 .status-indicator.offline {
     background-color: var(--muted-foreground);
 }

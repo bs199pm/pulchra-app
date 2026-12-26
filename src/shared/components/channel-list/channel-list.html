@@ -95,14 +95,14 @@
                             [attr.data-board-channel-id]="kind() === 'board'
                                 ? channel.channelID
                                 : null"
-                            [isActive]="channelService.selectedChannel()?.channelID === channel.channelID"
+                            [isActive]="isSelected(channel)"
                             [closeMobileSidebarOnClick]="true"
                             (click)="selectChannel(channel)"
                         >
                             @if (kind() === 'dm') {
                                 @let userID = directMessageUserID(channel);
                                 @let unreadCount =
-                                    channelService.unreadCountForChannel(channel.channelID);
+                                    directUnread(channel);
                                 <div class="dm-channel-summary">
                                     @if (unreadCount > 0) {
                                         <span

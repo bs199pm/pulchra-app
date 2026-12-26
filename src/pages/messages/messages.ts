@@ -38,6 +38,7 @@ import { HlmTooltipImports } from '@spartan-ng/helm/tooltip';
 import { CHANNEL_NAME_MAX_LENGTH } from '@core/constants/channel.constants';
 import { AppTitleStrategy } from '@core/services/app-title.strategy';
 import { ChannelService } from '@core/services/channel.service';
+import {directThreads} from '@core/services/direct-threads';
 import { ApiService } from '@core/services/api.service';
 import { LoginService } from '@core/services/login.service';
 import type { Channel } from '@core/services/channel.service';
@@ -254,9 +255,9 @@ export class MessagesComponent implements OnDestroy {
         return;
       }
 
-      const channel = channels.find(
-        candidate => candidate.channelID === selectedChannelID
-      );
+      const group = directThreads(channels).find(rows => rows.some(row => row.channelID === selectedChannelID));
+      // Preserve the explicit accept/ignore choice on a crossed request.
+      const channel = group?.find(row => row.currentUserAccepted === false) ?? group?.[0];
       if (!channel) {
         this.channelService.clearSelectedChannel();
         return;
@@ -506,7 +507,8 @@ export class MessagesComponent implements OnDestroy {
 
   private findDirectPeerChannel(channels: readonly Channel[], recipient: UserID): Channel | undefined {
     const viewer = this.userService.myUser()?.userID;
-    return channels.find(channel => this.channelService.directMessagePictureUserID(channel, viewer) === recipient);
+    return directThreads(channels).find(([channel]) =>
+      this.channelService.directMessagePictureUserID(channel, viewer) === recipient)?.[0];
   }
 
   private async existingDirectMessageWithUser(

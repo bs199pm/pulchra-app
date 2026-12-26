@@ -42,6 +42,23 @@ describe('central invitation receiving adapter',()=>{
   expect((await client.pollAutomaticSetup()).phase).toBe('unavailable');
   expect(host.invite.refresh).toHaveBeenCalledTimes(1);
  });
+ it('opens a verified rotated community from a ready invitation even when the creation metadata stays encrypted',async()=>{
+  const {host,client}=setup();
+  const row={scopeId:scope,kind:'community',name:null,status:'pending',metadataState:'pending',keyEpoch:'2'};
+  const get=vi.fn().mockResolvedValue(row);
+  Object.assign(host,{community:{selection:async()=>({scopeId:null}),list:async()=>({communities:[row]}),get}});
+  const item={requestId:'a'.repeat(32),scopeId:scope,observedStatus:'admitted',keyStatus:'ready',preview:details};
+  host.invite.outgoing.mockResolvedValue({items:[item],next:null});
+  expect(await client.listJoinRequests()).toEqual([]);
+  expect(await client.listCommunities()).toMatchObject([{community_id:scope,community_name:'Private invitation',admission_state:'active'}]);
+  get.mockRejectedValue({status:403});
+  expect(await client.listCommunities()).toEqual([]);
+  get.mockResolvedValue(row);
+  for(const change of [{keyStatus:'pending_client_grant'},{observedStatus:'pending_approval'},{preview:{...details,scopeId:'other'}}]){
+   host.invite.outgoing.mockResolvedValue({items:[{...item,...change}],next:null});
+   await expect(client.listCommunities()).rejects.toBeDefined();
+  }
+ });
  it('does not revive a completed invitation after a kick or hide a new request for the same community',async()=>{
   const {host,client}=setup();
   const completed={requestId:'a'.repeat(32),scopeId:scope,observedStatus:'admitted',keyStatus:'ready',preview:details};

@@ -179,6 +179,19 @@ export class SdkPrototypeClient implements PrototypeClient {
     }
 
     const metadata=row.kind==='community'&&row.name!==null&&row.description!=null&&row.createdAtUnixMs!=null?row:await host.community.get(scope);
+    if(metadata.scopeId!==scope)throw new PrototypeBoundaryError('unavailable');
+    if(metadata.kind==='community'&&metadata.status==='pending'&&metadata.metadataState==='pending'&&metadata.name===null){
+      // get() verified current access and the signed creation event. After a
+      // rotation the new member can lack the key for that event's metadata.
+      // Use the verified invite for display only, never to authorize access.
+      const admission=(await this.outgoingInvitations()).find(item=>
+        item.scopeId===scope&&item.observedStatus==='admitted'&&item.keyStatus==='ready'&&item.preview?.preview);
+      const preview=admission&&this.pendingInvitationState(admission)?.preview;
+      if(preview)return {community_id:scope,network_id:scope,community_name:preview.community_name,
+        description:preview.description,created_at_unix_ms:preview.created_at_unix_ms,
+        member_count:null,unread_count:null,has_avatar:false,has_banner:false,
+        admission_state:'active',active:scope===selected};
+    }
     if(metadata.kind!=='community'||metadata.status!=='accepted'||metadata.name==null||metadata.description==null||metadata.createdAtUnixMs==null||
       (metadata.visibility!=='private'&&metadata.visibility!=='public')||!boundedString(metadata.name,128)||
       !boundedString(metadata.description,2048,true)||!safeUnsigned(metadata.createdAtUnixMs))throw new PrototypeBoundaryError('unavailable');

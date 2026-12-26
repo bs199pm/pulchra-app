@@ -17,7 +17,7 @@ app.commandLine.appendSwitch('allow-loopback-in-peer-connection');
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {mkdirSync} from 'node:fs';
-import {createDebugLog,debugAction,debugRoute,recordRendererConsole} from './debug-log.mjs';
+import {createDebugLog,debugAction,debugRoute,hostFailure,recordRendererConsole} from './debug-log.mjs';
 import {authenticateUpdate} from './update-release.mjs';
 import {ensureHost,superviseHost} from './host-lifecycle.mjs';
 import {installUiProtocol} from './ui-protocol.mjs';
@@ -332,8 +332,11 @@ else {
   // The session can finish requests after Electron destroys the window.
   const rendererId=window.webContents.id;
   window.webContents.session.webRequest.onCompleted({urls:['http://*/*']},details=>{
-    if(!quitting && details.webContentsId===rendererId && details.url.startsWith(hostOrigin+'/v1/'))
-      reports.hostResponse(details.url,details.statusCode);
+    if(!quitting && details.webContentsId===rendererId && details.url.startsWith(hostOrigin+'/v1/')){
+      const failure=hostFailure(details);
+      if(failure)log.event('request_failed',failure);
+      reports.hostResponse(details.url,details.statusCode,failure?.diagnosticCode);
+    }
   });
   const cache=path.join(path.dirname(dataRoot),'frontend-update.json');
   let installerLaunched=false;

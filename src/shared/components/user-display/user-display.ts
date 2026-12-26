@@ -260,8 +260,7 @@ export class UserDisplayComponent {
     const supplied = this.presenceStatus();
     const id=this.userIDSignal()??this.userSnapshotSignal()?.userID;
     if (!id?.startsWith('pid_') && supplied && supplied !== 'unknown') return supplied;
-    const status = this.presenceService.statusForUser(this.userIDSignal() ?? this.userSnapshotSignal()?.userID);
-    return status === 'unknown' ? 'offline' : status;
+    return this.presenceService.statusForUser(id);
   });
 
   readonly profileRoute = computed(() => {

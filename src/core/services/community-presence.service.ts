@@ -91,6 +91,7 @@ export class CommunityPresenceService {
       this.document.defaultView?.removeEventListener('blur', checkActivity);
       this.document.defaultView?.removeEventListener('focus', checkActivity);
     });
+    let retryDelay = 1_000;
     effect(onCleanup => {
       const scope = this.scope(); // Republish when switching communities.
       const client = this.client();
@@ -101,21 +102,36 @@ export class CommunityPresenceService {
       if(presence && presence!=='offline')this.renewal();
       const activity = this.accountActive() ? this.activity() : this.lastActivityAt;
       const lastActiveAt = this.activityIdentity === this.prototype.profile()?.identity_id ? activity : null;
+      if (presence === null || !client?.authenticated || presence === 'offline') retryDelay = 1_000;
       if (presence === null || !client?.authenticated) return;
       const channel = presence !== 'offline' && view?.scope === scope ? view.channelID : null;
       let cancelled = false;
       let expiry:ReturnType<typeof setTimeout>|undefined;
-      onCleanup(() => { cancelled = true;clearTimeout(expiry); });
+      const renew = () => this.renewal.update(n => n + 1);
+      onCleanup(() => {
+        cancelled = true;
+        clearTimeout(expiry);
+        this.document.defaultView?.removeEventListener('online', renew);
+      });
       // Serialize transitions so a late Busy update cannot overwrite the status after leaving.
       this.publication = this.publication.then(async () => {
         if (cancelled) return;
         const until=await this.publish({...client,communityID,audience,presence,channelID:channel,lastActiveAt});
-        if(!cancelled && until!==undefined && Number.isFinite(until) && presence!=='offline')
-          expiry=setTimeout(()=>this.renewal.update(n=>n+1),Math.max(1,until-Date.now()));
+        if (cancelled) return;
+        retryDelay = 1_000;
+        if(until!==undefined && Number.isFinite(until) && presence!=='offline')
+          expiry=setTimeout(renew,Math.max(1,until-Date.now()));
       }).catch((caughtError) => {
         if(cancelled)return;
         reportError(caughtError,'community-presence.publish');
-        if(presence!=='offline')expiry=setTimeout(()=>this.renewal.update(n=>n+1),30_000);
+        if (presence === 'offline') return;
+        const transient = caughtError?.code === 'transport' || caughtError?.code === 'unavailable'
+          || [502, 503, 504].includes(caughtError?.status);
+        expiry = setTimeout(renew, transient ? retryDelay : 30_000);
+        if (transient) {
+          retryDelay = Math.min(30_000, retryDelay * 2);
+          this.document.defaultView?.addEventListener('online', renew, {once:true});
+        }
       });
     });
   }

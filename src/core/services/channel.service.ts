@@ -46,6 +46,7 @@ export interface Channel {
   dmType?: DMType;
   /** Other participant, derived by the native backend from current membership. */
   directPeerUserID?: UserID | null;
+  awaitingDirectPeer?: boolean;
   groupPictureUserIDs?: readonly UserID[];
   profileUserID?: UserID;
   channelGroupID?: UUIDv4;
@@ -334,6 +335,7 @@ export class ChannelService implements OnDestroy {
     kind?: ChannelKind;
     dmType?: DMType;
     directPeerUserID?: string | null;
+    awaitingDirectPeer?: boolean;
     groupPictureUserIDs?: readonly string[];
     profileUserID?: string;
     channelGroupID?: string;
@@ -384,6 +386,7 @@ export class ChannelService implements OnDestroy {
     if (params.directPeerUserID !== undefined) {
       if (kind !== 'dm' || params.dmType !== 'direct') throw new Error('Only direct conversations have a direct peer.');
       channel.directPeerUserID = params.directPeerUserID === null ? null : toUUID(params.directPeerUserID);
+      if (params.awaitingDirectPeer) channel.awaitingDirectPeer = true;
     }
     if (params.profileUserID !== undefined) {
       channel.profileUserID = toUUID(params.profileUserID);
@@ -2429,6 +2432,7 @@ export class ChannelService implements OnDestroy {
       kind: channel.kind ?? 'board',
       ...(channel.dmType !== undefined ? { dmType: channel.dmType } : {}),
       ...(channel.directPeerUserID !== undefined ? {directPeerUserID: channel.directPeerUserID} : {}),
+      ...(channel.awaitingDirectPeer ? {awaitingDirectPeer:true} : {}),
       ...(channel.groupPictureUserIDs ? {groupPictureUserIDs: channel.groupPictureUserIDs} : {}),
       ...(channel.profileUserID !== undefined
         ? { profileUserID: channel.profileUserID as string }

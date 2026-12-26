@@ -218,7 +218,7 @@ export class ApiService {
     }
     return {...(forwardedMessage?{forwardedMessage}:{}),...(!row.anonymous?{reactions:await this.namedReactions(scope,row.operationId)}:{}),messageID:row.operationId,messageSequence:this.centralSequence(row.sequence),channelID:scope,
       ...(row.anonymous?{}:{userID:row.authorIdentity}),isAnonymous:row.anonymous,isOwnMessage:row.anonymous?row.anonymousOwned:row.authorIdentity===own,
-      timestamp:Math.floor(row.acceptedAtMs!/1000),message:shared?.text??row.text,...(shared?{sharedPostID:shared.postID,sharedPostOwnerID:shared.ownerID}:{}),isEdited:row.editedSequence!=null,
+      acceptedAtMs:row.acceptedAtMs,timestamp:Math.floor(row.acceptedAtMs!/1000),message:shared?.text??row.text,...(shared?{sharedPostID:shared.postID,sharedPostOwnerID:shared.ownerID}:{}),isEdited:row.editedSequence!=null,
       linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),...(row.expiresAtMs ? {expiresAtMs:row.expiresAtMs} : {}),...(row.viewOnce?{galleryIDs:row.attachments}:{attachmentIDs:row.attachments}),isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
   }
 
@@ -228,7 +228,8 @@ export class ApiService {
     return {channelID:scopeId,kind:'dm',dmType:state.kind,name,creationTimestamp:null,position:0,
       restricted:true,callingEnabled:false,anonymousMode:false,nsfw:false,
       ...(state.kind==='direct'
-        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??requestedPeerIdentity??null}
+        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??requestedPeerIdentity??null,
+           ...(state.members.length === 1 ? {awaitingDirectPeer:true} : {})}
         : {groupPictureUserIDs:state.members.slice(0,4).map(row=>row.identityId)}),
       ownerUserID:state.members.find(row=>row.role==='owner')?.identityId,
       currentUserAccepted:member.accepted,...(member.ignoredAt==null?{}:{currentUserIgnoredAtMessageSequence:Number(member.ignoredAt)}),

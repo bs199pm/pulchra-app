@@ -19,6 +19,11 @@ function area(operation) {
 }
 
 function failure(error) {
+  switch(error?.diagnosticCode){
+    case 'ROUTE_TIMEOUT': case 'SERVER_HTTP_504': case 'ROUTE_HTTP_504': return 'timeout';
+    case 'ROUTE_UNREACHABLE': case 'ROUTE_INTERRUPTED': case 'ROUTE_CERTIFICATE':
+    case 'HOST_TRANSPORT': case 'ROUTE_HTTP_502': return 'network';
+  }
   if (error?.status===503 || error?.code==='unavailable') return 'unavailable';
   if (error?.status===504 || error?.name==='TimeoutError') return 'timeout';
   if (error?.status>=500) return 'internal';
@@ -79,9 +84,9 @@ export function errorReports({directory,server,certificate,version,hostVersion,s
       if (name==='renderer_error') this.error(details.operation,details.error);
       if (name==='renderer_stopped' && ['crashed','oom','abnormal-exit'].includes(details.reason)) report('app','runtime','crash');
     },
-    hostResponse(url,status) {
+    hostResponse(url,status,diagnosticCode) {
       if (!enabled || status<500 || status>599) return;
-      report('host',area(new URL(url).pathname.split('/')[2]),failure({status}));
+      report('host',area(new URL(url).pathname.split('/')[2]),failure({status,diagnosticCode}));
     },
   };
 }

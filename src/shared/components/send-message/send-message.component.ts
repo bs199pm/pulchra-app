@@ -8,7 +8,7 @@ import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {HlmSelectImports} from '@spartan-ng/helm/select';
-import {channelMentionPalette, mentionQueryAt, type MentionQuery} from '../../utils/message-mentions';
+import {channelMentionPalette, isCommunityRoleID, mentionQueryAt, type MentionQuery} from '../../utils/message-mentions';
 import type {MessageTextEditorSelectionEvent} from '../message-text-editor/message-text-editor.component';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import type {AttachmentId, PostId} from '@core/interfaces/app-api-0.5';
@@ -158,7 +158,9 @@ export class SendMessage implements OnDestroy {
   private readonly communityComposer = computed(() => this.channelID().startsWith('scope_') &&
     this.boards.boardChannels().some(channel => channel.channelID === this.channelID() && !channel.internal));
   readonly mentionRoles = computed(() => this.communityComposer()
-    ? this.roleCatalog.roles().map(role => ({role: role.id, displayName: role.name, color: role.color, iconUrl: roleIconUrl(role.icon_image)})) : []);
+    ? this.roleCatalog.roles()
+        .filter(role => isCommunityRoleID(role.id))
+        .map(role => ({role: role.id, displayName: role.name, color: role.color, iconUrl: roleIconUrl(role.icon_image)})) : []);
   readonly mentionUsers = computed(() => {
     if (!this.communityComposer()) return [];
     const current = this.boards.currentUser();

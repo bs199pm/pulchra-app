@@ -53,6 +53,21 @@ describe('notification scrolling', () => {
   });
   afterEach(() => {TestBed.resetTestingModule(); vi.unstubAllGlobals();});
 
+  it('shows the approved community without requiring the moderator profile', async()=>{
+    const communities=signal([{community_id:'garden',community_name:'Garden Club'}]);
+    TestBed.overrideProvider(PrototypeCoordinator,{useValue:{communities}});
+    get.mockResolvedValue({items:[{...row('1'),kind:'community_accepted',actorId:'moderator',community:{id:'garden'}}],cursor:null});
+    const fixture=TestBed.createComponent(NotificationsComponent);
+    await vi.waitFor(()=>expect(fixture.componentInstance.rows()).toHaveLength(1));
+    await fixture.whenStable();
+    const link=fixture.nativeElement.querySelector('a.notification');
+    expect(link.textContent).toContain('Your request to join Garden Club was approved.');
+    expect(link.querySelector('user-display')).toBeNull();
+    communities.set([]);
+    await fixture.whenStable();
+    expect(link.textContent).toContain('Your community join request was approved.');
+  });
+
   it('explains kicks and bans without needing access to the former community', async()=>{
     get.mockResolvedValue({items:[
       {...row('1'),kind:'community_removed',actorId:'moderator',community:{id:'old',name:'Garden Club'}},

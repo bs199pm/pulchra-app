@@ -73,6 +73,34 @@ describe('community call presence', () => {
     expect(publish).toHaveBeenLastCalledWith('online');
   });
 
+  it('backs off failed updates, then stops retrying after recovery', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    publish.mockRejectedValueOnce({status:503}).mockRejectedValueOnce({code:'transport'});
+    TestBed.inject(CommunityPresenceService); await flush();
+    for (const [i, delay] of [1000, 2000].entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1); await flush();
+      expect(publish).toHaveBeenCalledTimes(i + 1);
+      await vi.advanceTimersByTimeAsync(1); await flush();
+      expect(publish).toHaveBeenCalledTimes(i + 2);
+    }
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(31_000); await flush();
+    expect(publish).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries on reconnect and cancels outstanding retries when sharing stops', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    publish.mockRejectedValueOnce({code:'unavailable'}).mockRejectedValueOnce({status:503});
+    TestBed.inject(CommunityPresenceService); await flush();
+    window.dispatchEvent(new Event('online')); await flush();
+    expect(publish).toHaveBeenCalledTimes(2);
+    visible.set(false); await flush();
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(31_000); await flush();
+    expect(publish).toHaveBeenCalledTimes(3);
+    expect(publish).toHaveBeenLastCalledWith('offline');
+  });
+
   it('waits for the published lease expiry before renewing an unchanged status',async()=>{
     updateCommunityPresence.mockImplementation(async()=>Date.now()+30_000);
     TestBed.inject(CommunityPresenceService);await flush();

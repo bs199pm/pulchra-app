@@ -32,6 +32,8 @@ import {
   ChannelService
 } from '@core/services/channel.service';
 import type { ChannelKind } from '@core/services/channel.service';
+import {directThreads} from '@core/services/direct-threads';
+import {RealtimeService} from '@core/services/realtime.service';
 import type { UUIDv4, UUIDv7 } from '@core/types/id.types';
 import { toUUIDv4, toUUIDv7 } from '@core/utils/uuid.utils';
 import {
@@ -394,6 +396,27 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
     this.channel, this.channelOwnerUserID, this.currentUserCanManagePrivateChannel,
   );
 
+  private readonly realtime = inject(RealtimeService, {optional:true});
+  private readonly threadIDs = computed(() => {
+    const id = this.channelIDSignal();
+    if (!id) return [];
+    if (this.channel()?.dmType !== 'direct') return [id];
+    const group = directThreads(this.channelService.dmChannels()).find(rows => rows.some(row => row.channelID === id));
+    return [id, ...(group ?? []).filter(row => row.channelID !== id).map(row => row.channelID)];
+  }, {equal:(a,b) => a.length === b.length && a.every((id,i) => id === b[i])});
+
+  private readonly loadRelatedThreads = effect(onCleanup => {
+    const others = this.threadIDs().slice(1);
+    if (!others.length || this.currentPage() !== 'messages') return;
+    untracked(() => {
+      for (const id of others) {
+        this.loadChannelMessagePage(id, {replace:true});
+        const release = this.realtime?.retainProfileChannel(id);
+        if (release) onCleanup(release);
+      }
+    });
+  });
+
   readonly channelMessages = computed(() => {
     const channelID = this.channelIDSignal();
 
@@ -401,7 +424,11 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
       return [];
     }
 
-    return this.messageService.messagesForChannel(channelID)();
+    const ids = this.threadIDs();
+    if (ids.length === 1) return this.messageService.messagesForChannel(channelID)();
+    return ids.flatMap(id => this.messageService.messagesForChannel(id)()).sort((a,b) =>
+      (a.acceptedAtMs ?? a.timestamp * 1000) - (b.acceptedAtMs ?? b.timestamp * 1000)
+      || a.channelID.localeCompare(b.channelID) || (a.messageSequence ?? 0) - (b.messageSequence ?? 0));
   });
 
   private readonly loadMessageAuthorSummariesEffect = effect(() => {
@@ -868,7 +895,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
     if (
       channelID
       && messageArea.scrollTop <= MESSAGE_PAGE_EDGE_PX
-      && this.messageService.hasMoreOlderChannelMessages(channelID)
+      && this.threadIDs().some(id => this.messageService.hasMoreOlderChannelMessages(id))
     ) {
       this.loadOlderChannelMessages(messageArea);
       return;
@@ -985,7 +1012,10 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
   }
 
   private loadOlderChannelMessages(messageArea: HTMLElement): void {
-    const channelID = this.channelIDSignal();
+    for (const channelID of this.threadIDs()) this.loadOlderThread(channelID, messageArea);
+  }
+
+  private loadOlderThread(channelID: UUIDv4, messageArea: HTMLElement): void {
 
     if (
       !channelID
@@ -1209,21 +1239,13 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
   }
 
   private markNewestChannelMessageRead(): void {
-    const channelID = this.channelIDSignal();
-    const newestMessage = this.channelMessages().at(-1);
-    if (
-      !channelID
-      || this.currentPage() !== 'messages'
-      || !this.messageService.isChannelMessageWindowAtLatest(channelID)
-      || newestMessage?.messageSequence === undefined
-    ) {
-      return;
+    if (this.currentPage() !== 'messages') return;
+    for (const channelID of this.threadIDs()) {
+      const newest = this.messageService.messagesForChannel(channelID)().at(-1);
+      if (newest?.messageSequence === undefined || !this.messageService.isChannelMessageWindowAtLatest(channelID)) continue;
+      void this.channelService.markChannelReadInApi(channelID, newest.messageSequence)
+        .catch(error => reportError(error,'channel-display.ts:1902'));
     }
-
-    void this.channelService.markChannelReadInApi(
-      channelID,
-      newestMessage.messageSequence
-    ).catch((caughtError) => {reportError(caughtError,'channel-display.ts:1902');return undefined;});
   }
 
   private scheduleOlderMessagesScrollRestore(
@@ -1231,7 +1253,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
     previousScrollPosition: MessageScrollPosition
   ): void {
     this.scheduleMessageScroll(() => {
-      if (this.channelIDSignal() !== channelID || this.currentPage() !== 'messages') {
+      if (!this.threadIDs().includes(channelID) || this.currentPage() !== 'messages') {
         return;
       }
 

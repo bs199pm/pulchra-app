@@ -29,6 +29,7 @@ export interface Message {
   silentMentions?: boolean;
   messageID?: UUIDv7;
   messageSequence?: number;
+  acceptedAtMs?: number;
   channelID: UUIDv4;
   userID?: UserID;
   isAnonymous?: boolean;
@@ -175,6 +176,7 @@ interface CreateMessageParams {
   silentMentions?: boolean;
   messageID?: string;
   messageSequence?: number;
+  acceptedAtMs?: number;
   channelID: string;
   userID?: string;
   isAnonymous?: boolean;
@@ -1047,6 +1049,7 @@ export class MessageService implements OnDestroy {
         ? toUUIDv7(params.messageID)
         : undefined,
       messageSequence: params.messageSequence,
+      ...(params.acceptedAtMs != null ? {acceptedAtMs:params.acceptedAtMs} : {}),
       ...(params.membership ? {membership:params.membership} : {}),
       ...(params.pinTarget ? {pinTarget:toUUIDv7(params.pinTarget)} : {}),
       channelID: toUUIDv4(params.channelID),
@@ -1964,6 +1967,7 @@ export class MessageService implements OnDestroy {
       isBlocked: message.isBlocked ?? false,
       isOwnMessage: message.isOwnMessage ?? false,
       timestamp: message.timestamp as number,
+      acceptedAtMs: message.acceptedAtMs,
       message: message.message as string,
       linkPreview: readLinkPreview(message.linkPreview, message.message ?? '', message.attachmentIDs ?? []),
       ...(message.silentMentions !== undefined ? {silentMentions: message.silentMentions} : {}),

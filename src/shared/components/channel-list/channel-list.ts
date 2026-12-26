@@ -17,6 +17,7 @@ import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucidePencil, lucidePlus, lucideUsersRound } from '@ng-icons/lucide';
 import { ChannelService } from '@core/services/channel.service';
+import {directThreads} from '@core/services/direct-threads';
 import {ApiService} from '@core/services/api.service';
 import {RealtimeService} from '@core/services/realtime.service';
 import type {
@@ -100,10 +101,13 @@ export class ChannelListComponent {
   readonly centerSelectedChannelOnSidebarOpen = input(false);
   readonly collapsedChannelSectionKeys =
     signal<ReadonlySet<ChannelSectionKey>>(new Set(['pending']));
+  private readonly threads = computed(() => new Map(
+    directThreads(this.channelService.dmChannels()).map(group => [group[0].channelID, group] as const)
+  ));
   readonly sections = computed<ChannelSection[]>(() => {
     const channelKind = this.kind();
     const channels = channelKind === 'dm'
-      ? this.sortDMChannels(this.channelService.dmChannels())
+      ? this.sortDMChannels([...this.threads().values()].map(group => group[0]))
       : this.channelService.boardChannels();
     if (channelKind === 'dm') {
       const pendingChannels = channels.filter(
@@ -198,7 +202,8 @@ export class ChannelListComponent {
             });
             const latestMessage = this.latestMessageForChannel(
               response.messages.map(row=>({channelID:channel.channelID,userID:row.anonymous?undefined:toUUID(row.authorIdentity),
-                message:row.text,messageSequence:Number(row.sequence),timestamp:row.acceptedAtMs==null?null:Math.floor(row.acceptedAtMs/1000),
+                message:row.text,messageSequence:Number(row.sequence),acceptedAtMs:row.acceptedAtMs ?? undefined,
+                timestamp:row.acceptedAtMs==null?null:Math.floor(row.acceptedAtMs/1000),
                 isAnonymous:row.anonymous,isOwnMessage:row.anonymous?row.anonymousOwned:row.authorIdentity===this.userService.myUser()?.userID,
                 isEdited:row.editedSequence!=null,attachmentIDs:row.attachments.map(toUUIDv4),deliveryStatus:'delivered' as const})),
               channel.channelID
@@ -329,7 +334,7 @@ export class ChannelListComponent {
 
   private countChannelsWithUnreadMessages(channels: readonly Channel[]): number {
     return channels.filter(
-      channel => this.channelService.unreadCountForChannel(channel.channelID) > 0
+      channel => this.directUnread(channel) > 0
     ).length;
   }
 
@@ -397,8 +402,27 @@ export class ChannelListComponent {
     });
   }
 
+  directUnread(channel: Channel): number {
+    if (channel.kind !== 'dm') return this.channelService.unreadCountForChannel(channel.channelID);
+    return (this.threads().get(channel.channelID) ?? [channel]).reduce(
+      (sum,row) => sum + this.channelService.unreadCountForChannel(row.channelID), 0);
+  }
+
+  isSelected(channel: Channel): boolean {
+    const selected = this.channelService.selectedChannel()?.channelID;
+    return channel.channelID === selected || (channel.kind === 'dm'
+      && !!this.threads().get(channel.channelID)?.some(row => row.channelID === selected));
+  }
+
   private latestDMMessage(channel: Channel): MessagePreview | undefined {
-    return this.loadedDMPreviews().get(channel.channelID);
+    const previews = this.loadedDMPreviews();
+    let latest: MessagePreview | undefined;
+    for (const row of this.threads().get(channel.channelID) ?? [channel]) {
+      const message = previews.get(row.channelID);
+      if (message && (!latest || (message.acceptedAtMs ?? (message.timestamp ?? 0) * 1000)
+        > (latest.acceptedAtMs ?? (latest.timestamp ?? 0) * 1000))) latest = message;
+    }
+    return latest;
   }
 
   private latestMessageForChannel(

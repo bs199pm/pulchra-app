@@ -68,8 +68,8 @@
           [style.--cutout-size.%]="statusIndicatorDiameterPercent" 
           [ngClass]="activityStatus()"
           [attr.data-status]="activityStatus()"
-          [attr.aria-label]="'Presence: ' + activityStatus()"
-          [attr.title]="activityStatus()"
+          [attr.aria-label]="activityStatus() === 'unknown' ? 'Presence unavailable' : 'Presence: ' + activityStatus()"
+          [attr.title]="activityStatus() === 'unknown' ? 'Presence unavailable' : activityStatus()"
         ></div>
       }
     </ng-template>

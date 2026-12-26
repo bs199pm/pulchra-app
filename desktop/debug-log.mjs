@@ -17,6 +17,21 @@ export function debugAction(value) {
   return {event:value.event, component:token(value.component), target:token(value.target),
     role:token(value.role), type:token(value.type), action:actions.has(value.action) ? value.action : undefined};
 }
+const diagnosticPattern=/^(?:(?:HOST|SERVER|ROUTE)_HTTP_[45]\d{2}|ROUTE_(?:TIMEOUT|CERTIFICATE|UNREACHABLE|INTERRUPTED|UNTRUSTED|FINGERPRINT|DEPLOYMENT)|HOST_TRANSPORT)$/;
+export function hostFailure(details) {
+  if (details.statusCode < 400) return;
+  const headers=details.responseHeaders ?? {};
+  const field=name=>headers[Object.keys(headers).find(key=>key.toLowerCase()===name)]?.[0];
+  const diagnosticCode=field('x-pulchra-diagnostic');
+  const id=field('x-pulchra-request-id');
+  const area=new URL(details.url).pathname.split('/')[2];
+  return {
+    area:['account','accounts','server','signals','messages','conversations','communities','channels','social','profiles','files','notifications','control'].includes(area)?area:'other',
+    status:details.statusCode,
+    diagnosticCode:diagnosticPattern.test(diagnosticCode)?diagnosticCode:'HOST_HTTP_'+details.statusCode,
+    ...(/^[a-f0-9]{32}$/.test(id)?{correlation_id:id}:{})
+  };
+}
 export function recordRendererConsole(log, details) {
   if (details.level === 'error' || details.level === 'warning') {
     // Only the application's bounded error envelope is diagnostic input. Never
@@ -30,6 +45,8 @@ export function recordRendererConsole(log, details) {
           if (value) error[key] = value;
         }
         if (Number.isInteger(source?.status)) error.status = source.status;
+        if (typeof source?.diagnosticCode==='string' && diagnosticPattern.test(source.diagnosticCode)) error.diagnosticCode=source.diagnosticCode;
+        if (typeof source?.uncertain==='boolean') error.uncertain=source.uncertain;
         log.event('renderer_error', {operation:match[1], error});
         return;
       } catch { /* Unstructured console output retains only severity and line. */ }

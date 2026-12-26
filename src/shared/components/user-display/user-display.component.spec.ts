@@ -223,8 +223,8 @@ describe('UserDisplay', () => {
     expect(load).toHaveBeenCalledWith(mediaID, {avatarOwner: 'c'.repeat(64), force: false});
     expect(fallback?.textContent?.trim()).toBe('TU');
     expect(fallback?.style.backgroundColor).toBe('rgb(18, 52, 86)');
-    expect(root.querySelector('.status-indicator')?.getAttribute('data-status')).toBe('offline');
-    expect(root.querySelector('.status-indicator')?.getAttribute('title')).toBe('offline');
+    expect(root.querySelector('.status-indicator')?.getAttribute('data-status')).toBe('unknown');
+    expect(root.querySelector('.status-indicator')?.getAttribute('title')).toBe('Presence unavailable');
     presence.set('online');
     await fixture.whenStable();
     expect(root.querySelector('.status-indicator')?.getAttribute('title')).toBe('online');
