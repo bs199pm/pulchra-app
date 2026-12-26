@@ -29,13 +29,15 @@ if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metada
 // Story change notifications shipped with the 0.2.311 bindings. Patch-only
 // releases must keep matching this source pin until the bindings change.
 const storyBindings = sdkPatch >= 311;
-const expectedSource = sdkPatch >= 321 ? '4bc08890662510268336e6beb7c47875d78a44283e6734feb236f39b797c5338' :
+const expectedSource = sdkPatch >= 322 ? 'd5848133b5c618b506d0561d340059dc7e8e278050422de39893d35e219e3fdd' :
+  sdkPatch >= 321 ? '4bc08890662510268336e6beb7c47875d78a44283e6734feb236f39b797c5338' :
   sdkPatch >= 319 ? '14d486eadec709119267d5a581cf7b4e8b0915e9276aa913536bfd6e4e66151a' : vaultBindings ? 'c8ab64cbd337c1f0899197ed8f2fb3b6b428d0af4b6648a3e937cdb2f03583f1' : storyBindings ? '564dd5f166a02bde0a8ef91804291b161adf722ca2d9079d12e736d26e2946c5' : currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'
   : legacy ? '3532b0a3b21b3d7f8d9cff723731b230e2beb69a8e5758b96563fc3c25ae40c3'
   : previousBindings ? 'd24785a26eb2d0927ec2b6ae2e0c46353fd13e1d354ec10ca9ac2f125e10a8c6'
   : /^0\.2\.29[5-7]$/.test(expectedVersion) ? '5646abce3cdfd25834fa379a062033396be8558a159c6d02810182134cc4d9d1'
   : '316f53827d97f864e2ea06a65070650b797fa416ffaf17a7f0c1f34409f05345';
-if(createHash('sha256').update(source).digest('hex')!==expectedSource)throw Error(`SDK ${metadata.version} central.mjs checksum mismatch.`);
+const actualSource = createHash('sha256').update(source).digest('hex');
+if(actualSource!==expectedSource)throw Error(`SDK ${metadata.version} central.mjs checksum mismatch. Expected ${expectedSource}, found ${actualSource}.`);
 if(typeof connectCentralHost!=='function')throw Error(`SDK ${metadata.version} is missing the connectCentralHost browser export.`);
 console.log(`Installed central SDK ${metadata.version} and pinned local contract verified.`);
