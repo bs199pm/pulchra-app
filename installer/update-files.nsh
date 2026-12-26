@@ -15,14 +15,12 @@ ${AndIf} ${FileExists} "$INSTDIR\pulchra-install-files.sha256"
     nsExec::ExecToLog '"$PLUGINSDIR\UpdateFiles.exe" "$INSTDIR" "$INSTDIR\pulchra-install-files.sha256" "$PLUGINSDIR\next-files.txt" "$PLUGINSDIR\plan.bin"'
     Pop $0
     ${If} $0 != 0
-      SetErrorLevel 1
-      Abort
+      !insertmacro PulchraFail "Checking installed files failed (helper code $0)."
     ${EndIf}
     ClearErrors
     FileOpen $pulchraPlan "$PLUGINSDIR\plan.bin" r
     ${If} ${Errors}
-      SetErrorLevel 1
-      Abort
+      !insertmacro PulchraFail "Could not open the update plan in the temporary folder."
     ${EndIf}
   ${EndIf}
 ${EndIf}

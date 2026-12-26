@@ -88,14 +88,40 @@ namespace Pulchra.Setup {
                 CopyPayload(Executable, output, status);
             return Process.Start(start);
         }
-        public static int Run(string arguments, Action<double, string> status, bool update = false) {
+        internal static string FailureLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pulchra", "Logs", "last-setup-failure.txt");
+        public static int Run(string arguments, Action<double, string> status, bool update = false, bool silent = false) {
+            string last = "Preparing setup";
+            int code = 1;
+            try {
+                string reason;
+                code = RunEngine(arguments, (percent, message) => {
+                    last = message;
+                    status(percent, message);
+                }, update, out reason);
+                if (code == 0) return 0;
+                if (reason.Length == 0) reason = "The installation engine stopped unexpectedly.";
+                throw new InvalidOperationException(reason + "\r\nInstaller exit code " + code);
+            } catch (Exception error) {
+                string details = error.Message + "\r\n\r\nLast progress: " + last +
+                    "\r\nPulchra Setup " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) +
+                    "  |  " + DateTimeOffset.Now.ToString("u");
+                try {
+                    Directory.CreateDirectory(Path.GetDirectoryName(FailureLog));
+                    File.WriteAllText(FailureLog, details);
+                    details += "\r\nReport saved to " + FailureLog;
+                } catch (IOException) {} catch (UnauthorizedAccessException) {}
+                if (silent) return code;
+                throw new InvalidOperationException(details, error);
+            }
+        }
+        static int RunEngine(string arguments, Action<double, string> status, bool update, out string reason) {
             string directory = Path.Combine(Path.GetTempPath(), "Pulchra-Setup-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             try {
                 string engine = Path.Combine(directory, "Pulchra-Install.exe");
                 status(0, "Checking and preparing your installer\u2026");
                 string progressFile = Path.Combine(directory, "progress.txt");
-                string errorFile = Path.Combine(directory, "browser-error.txt");
+                string errorFile = Path.Combine(directory, "setup-error.txt");
                 var start = new ProcessStartInfo(engine, arguments) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory };
                 start.EnvironmentVariables["PULCHRA_SETUP_EXECUTABLE"] = Executable;
                 start.EnvironmentVariables["PULCHRA_SETUP_ERROR_FILE"] = errorFile;
@@ -131,10 +157,7 @@ namespace Pulchra.Setup {
                     };
                     while (!process.WaitForExit(100)) readProgress();
                     readProgress();
-                    if (process.ExitCode != 0 && File.Exists(errorFile)) {
-                        string reason = File.ReadAllText(errorFile).Trim();
-                        if (reason.Length > 0) throw new InvalidOperationException(reason);
-                    }
+                    reason = process.ExitCode != 0 && File.Exists(errorFile) ? File.ReadAllText(errorFile).Trim() : "";
                     return process.ExitCode;
                 }
             } finally {
@@ -251,7 +274,15 @@ namespace Pulchra.Setup {
                 }
             };
             Window.Closing += (s, e) => { if (Page == 2) e.Cancel = true; };
-            Control<Button>("Back").Click += (s, e) => Show(0);
+            Control<Button>("Back").Click += (s, e) => {
+                if (Page != 4) { Show(0); return; }
+                try {
+                    Clipboard.SetText(Control<TextBlock>("FailureText").Text);
+                    Control<Button>("Back").Content = "Copied";
+                } catch (System.Runtime.InteropServices.COMException) {
+                    Control<TextBlock>("Hint").Text = "Clipboard busy. Try again.";
+                }
+            };
             Control<Button>("Next").Click += (s, e) => {
                 if (Page == 0 || Page == 4) { Show(1); if (existing) Control<TextBlock>("Hint").Text = "Updating your existing installation. Account data is kept."; }
                 else if (Page == 1) Installation = Install();
@@ -279,7 +310,8 @@ namespace Pulchra.Setup {
             Page = page;
             string[] panels = {"Welcome", "Options", "Progress", "Finished", "Failure"};
             for (int i = 0; i < panels.Length; i++) Control<StackPanel>(panels[i]).Visibility = i == page ? Visibility.Visible : Visibility.Collapsed;
-            Control<Button>("Back").Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+            Control<Button>("Back").Visibility = page == 1 || page == 4 ? Visibility.Visible : Visibility.Collapsed;
+            Control<Button>("Back").Content = page == 4 ? "Copy details" : "Back";
             Control<Button>("Next").Visibility = page == 2 ? Visibility.Collapsed : Visibility.Visible;
             Control<Button>("Close").IsEnabled = page != 2;
             Control<Button>("Next").Content = page == 0 ? (existing ? "Update / reinstall" : "Continue") : page == 1 ? (existing ? "Update / reinstall" : "Install Pulchra") : page == 3 ? "Finish" : "Review options";
@@ -327,7 +359,6 @@ namespace Pulchra.Setup {
                 try {
                     result = await Task.Run(() => Engine.Run(arguments, (percent, text) =>
                         Window.Dispatcher.Invoke(new Action(() => UpdateProgress(percent, text))), true));
-                    if (result != 0) throw new InvalidOperationException("The installer exited with code " + result + ".");
                 } catch (Exception error) {
                     result = 1;
                     MessageBox.Show(Window, error.Message, "Pulchra update failed", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -348,10 +379,9 @@ namespace Pulchra.Setup {
             Control<TextBlock>("ProgressDetail").Text = "Preparing installer";
             Show(2);
             try {
-                int result = await Task.Run(() => Engine.Run(args, (percent, text) => Window.Dispatcher.Invoke(new Action(() => {
+                await Task.Run(() => Engine.Run(args, (percent, text) => Window.Dispatcher.Invoke(new Action(() => {
                     UpdateProgress(percent, text);
                 }))));
-                if (result != 0) throw new InvalidOperationException("The installer stopped before reporting a specific reason (code " + result + "). Review your options and retry.");
                 Show(3);
             } catch (Exception error) {
                 Control<TextBlock>("FailureText").Text = error.Message;
@@ -381,7 +411,7 @@ namespace Pulchra.Setup {
                         string arguments = start < 0 ? "/S" : raw.Substring(start).Trim();
                         if (args.Contains("--updated") && args.Contains("--force-run"))
                             return new SetupWindow().RunUpdate(arguments);
-                        return Engine.Run(arguments, (percent, text) => {});
+                        return Engine.Run(arguments, (percent, text) => {}, silent: true);
                     }
                     var app = new Application();
                     return app.Run(new SetupWindow().Window);

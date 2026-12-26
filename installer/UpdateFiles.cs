@@ -1,10 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 
-// Run once per in-place update, before NSIS extracts any application files.
+// Embedded in setup so repair also works after a partial uninstall.
 internal static class UpdateFiles {
+    static void StopHost(string root) {
+        var expected = Path.GetFullPath(Path.Combine(root, @"resources\host\pulchra-host-v2.exe"));
+        foreach (var process in Process.GetProcessesByName("pulchra-host-v2")) using (process) {
+            try {
+                if (process.HasExited || !String.Equals(process.MainModule.FileName, expected, StringComparison.OrdinalIgnoreCase)) continue;
+                process.Kill();
+                if (!process.WaitForExit(10000)) throw new IOException("Timed out stopping " + expected);
+            } catch (InvalidOperationException) {
+                if (!process.HasExited) throw;
+            } catch (System.ComponentModel.Win32Exception e) {
+                if (!process.HasExited) throw new IOException("Could not stop the background host for " + expected + ". " + e.Message, e);
+            }
+        }
+    }
     static string PackagePath(string root, string relative, HashSet<string> checkedDirectories) {
         if (String.IsNullOrEmpty(relative) || Path.IsPathRooted(relative) || relative.IndexOf(':') >= 0)
             throw new InvalidDataException("Invalid package path.");
@@ -27,6 +42,10 @@ internal static class UpdateFiles {
 
     static int Main(string[] args) {
         try {
+            if (args.Length == 2 && args[0] == "--stop-host") {
+                StopHost(args[1]);
+                return 0;
+            }
             string root = Path.GetFullPath(args[0]).TrimEnd(Path.DirectorySeparatorChar);
             if (root.Length <= 2) throw new InvalidDataException("Expected an application directory.");
             string oldList = args[1], newList = args[2];
@@ -60,6 +79,10 @@ internal static class UpdateFiles {
             }
             return 0;
         } catch (Exception e) {
+            var report = Environment.GetEnvironmentVariable("PULCHRA_SETUP_ERROR_FILE");
+            if (!String.IsNullOrEmpty(report)) {
+                try { File.WriteAllText(report, e.Message); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+            }
             Console.Error.WriteLine(e.Message);
             return 1;
         }

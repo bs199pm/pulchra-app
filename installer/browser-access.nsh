@@ -28,26 +28,26 @@
 
 !macro customInstall
   !insertmacro PulchraBrowserAccessOption
+  !insertmacro PulchraProgress 0 "Configuring browser access"
   nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\browser-access\setup.ps1" -Action Install -Executable "$INSTDIR\Pulchra Desktop.exe" -BrowserAccess $1'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "Windows could not configure Pulchra browser access. Review the installation log and retry."
-    SetErrorLevel 1
-    Abort
+    !insertmacro PulchraFail "Could not configure browser access (PowerShell code $0)."
   ${EndIf}
   ReadEnvStr $0 "PULCHRA_SETUP_EXECUTABLE"
   ${If} $0 != ""
   ${AndIf} $0 != "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe"
     CreateDirectory "$LOCALAPPDATA\Pulchra\Setup"
-    System::Call 'kernel32::CopyFileW(w r0, w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", i 0) i.r1'
+    !insertmacro PulchraProgress 0 "Saving a local copy of setup"
+    System::Call 'kernel32::CopyFileW(w r0, w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", i 0) i.r1 ?e'
+    Pop $2
     ${If} $1 == 0
-      SetErrorLevel 1
-      Abort
+      !insertmacro PulchraFail "Could not copy setup to $LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new (Windows error $2)."
     ${EndIf}
-    System::Call 'kernel32::MoveFileExW(w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe", i 9) i.r1'
+    System::Call 'kernel32::MoveFileExW(w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.new", w "$LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe", i 9) i.r1 ?e'
+    Pop $2
     ${If} $1 == 0
-      SetErrorLevel 1
-      Abort
+      !insertmacro PulchraFail "Could not replace $LOCALAPPDATA\Pulchra\Setup\Pulchra Setup.exe (Windows error $2)."
     ${EndIf}
   ${EndIf}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Pulchra Background Host"
@@ -68,15 +68,14 @@
     nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\browser-access\start-background-host.ps1" -Executable "$INSTDIR\Pulchra Desktop.exe"'
     Pop $0
     ${If} $0 != 0
-      MessageBox MB_ICONSTOP|MB_OK "Pulchra was installed, but its background host could not start. Review the desktop debug log and retry."
-      SetErrorLevel 1
-      Abort
+      !insertmacro PulchraFail "Pulchra was installed but the background host failed to start (code $0)."
     ${EndIf}
     !insertmacro PulchraProgress 100 "Windows configuration complete"
   ${EndIf}
 !macroend
 
 !macro customUnInstall
+  !insertmacro PulchraStopHost "${PULCHRA_INSTALLER_DIRECTORY}\UpdateFiles.exe"
   ${If} ${FileExists} "$INSTDIR\resources\host\host-supervision.ps1"
     nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\host\host-supervision.ps1" -Action Remove -Binary "$INSTDIR\resources\host\pulchra-host.exe"'
     Pop $0

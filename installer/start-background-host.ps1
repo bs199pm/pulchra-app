@@ -23,6 +23,9 @@ try {
     $startup.WaitForExit()
     exit $startup.ExitCode
 } catch {
+    if ($env:PULCHRA_SETUP_ERROR_FILE) {
+        [IO.File]::WriteAllText($env:PULCHRA_SETUP_ERROR_FILE, "Starting the background host failed. " + $_.Exception.Message)
+    }
     Write-Error $_
     exit 1
 }

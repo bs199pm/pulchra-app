@@ -43,14 +43,17 @@ export async function prepareInstallerScript(directory, appDirectory, version='0
   const total=files.reduce((sum,file)=>sum+file.size,0);
   let completed=0,lastPercent=-1;
   const instructions=[
+    '!insertmacro PulchraStopHost "'+quote(helper)+'"',
     '${If} ${FileExists} "$INSTDIR\\resources\\host\\host-supervision.ps1"',
     `  nsExec::ExecToLog '"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\\resources\\host\\host-supervision.ps1" -Action Stop -Binary "$INSTDIR\\resources\\host\\pulchra-host.exe"'`,
     '  Pop $0',
     '${EndIf}',
+    // Return write errors to the script instead of silently quitting from File.
+    'SetOverwrite try',
   ];
   for(const [index,file] of files.entries()) {
     instructions.push('StrCpy $0 0','${If} $pulchraPlan != ""','  ClearErrors','  FileReadByte $pulchraPlan $0',
-      '  ${If} ${Errors}','    SetErrorLevel 1','    Abort','  ${EndIf}','${EndIf}','${If} $0 == 0');
+      '  IfErrors pulchraPlanFailed','${EndIf}','${If} $0 == 0');
     const percent=Math.floor(completed/Math.max(total,1)*100);
     if(percent!==lastPercent||index%128===0){
       const detail=quote(`Installing ${file.relative} (${index+1} of ${files.length})`);
@@ -58,13 +61,19 @@ export async function prepareInstallerScript(directory, appDirectory, version='0
       lastPercent=percent;
     }
     const relativeDir=path.dirname(file.relative);
-    instructions.push(`SetOutPath "$INSTDIR\\${relativeDir==='.'?'':quote(relativeDir)}"`,
-      'ClearErrors',`File "${quote(file.file)}"`,
-      '${If} ${Errors}', '  SetErrorLevel 1', '  Abort', '${EndIf}','${EndIf}');
+    instructions.push(`StrCpy $R7 "$INSTDIR\\${quote(file.relative)}"`,
+      'ClearErrors',`SetOutPath "$INSTDIR\\${relativeDir==='.'?'':quote(relativeDir)}"`,'IfErrors pulchraFolderFailed',
+      `File "${quote(file.file)}"`,'IfErrors pulchraWriteFailed','${EndIf}');
     completed+=file.size;
   }
-  instructions.push('${If} $pulchraPlan != ""','  FileClose $pulchraPlan','${EndIf}','SetOutPath "$INSTDIR"',
-    'ClearErrors',`File "${quote(manifestPath)}"`,'${If} ${Errors}','  SetErrorLevel 1','  Abort','${EndIf}',
+  instructions.push('${If} $pulchraPlan != ""','  FileClose $pulchraPlan','${EndIf}',
+    `StrCpy $R7 "$INSTDIR\\${manifest}"`, 'ClearErrors','SetOutPath "$INSTDIR"','IfErrors pulchraFolderFailed',
+    `File "${quote(manifestPath)}"`,'IfErrors pulchraWriteFailed','SetOverwrite on',
+    'Goto pulchraFilesReady',
+    'pulchraPlanFailed:', '!insertmacro PulchraFail "Could not read the update plan. Run setup again."',
+    'pulchraFolderFailed:', '!insertmacro PulchraFail "Could not create the folder for $R7. Check folder permissions."',
+    'pulchraWriteFailed:', '!insertmacro PulchraWriteFailure',
+    'pulchraFilesReady:',
     '!ifdef INSTALL_REGISTRY_KEY',`WriteRegStr SHELL_CONTEXT "${'${INSTALL_REGISTRY_KEY}'}" PulchraPackageManifest "${manifestHash}"`,'!endif',
     '!insertmacro PulchraProgress 100 "Application files installed"');
   const original=await readFile(path.join(templates,'include/installer.nsh'),'utf8');
