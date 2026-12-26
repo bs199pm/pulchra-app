@@ -222,7 +222,8 @@ describe('profile settings loading', () => {
       .mockResolvedValueOnce({...state,revision:3,checkResult:'failed'})
       .mockResolvedValueOnce({...state,revision:4,checkResult:'success',available:true,phase:'available',latestVersion:'1.2.4'});
     const set=vi.fn(async (enabled:boolean)=>enabled);
-    vi.stubGlobal('pulchraDesktop', {manageInstallation: open,updates:{state:async()=>state,check,onChange:()=>()=>{}},
+    const folder=vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('pulchraDesktop', {manageInstallation: open,openInstallationFolder:folder,updates:{state:async()=>state,check,onChange:()=>()=>{}},
       errorReporting:{state:async()=>({enabled:false,available:true}),set}});
     try {
       const test = setup(true);
@@ -254,6 +255,15 @@ describe('profile settings loading', () => {
       expect(open).not.toHaveBeenCalled();
       root.querySelector<HTMLButtonElement>('#manage-installation')!.click();
       expect(open).toHaveBeenCalledOnce();
+      const reveal=root.querySelector<HTMLButtonElement>('#manage-installation + #open-installation-folder')!;
+      expect(reveal.textContent).toContain('Open installation folder');
+      reveal.click();
+      expect(folder).toHaveBeenCalledExactlyOnceWith();
+      expect(open).toHaveBeenCalledOnce();
+      folder.mockRejectedValueOnce(new Error('failed'));
+      reveal.click();
+      await test.fixture.whenStable();
+      expect(root.textContent).toContain('Could not open the installation folder.');
       expect(root.querySelector('[aria-label="Save changes"]')).toBeNull();
       expect(test.update).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }

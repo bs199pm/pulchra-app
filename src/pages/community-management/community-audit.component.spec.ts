@@ -195,7 +195,14 @@ describe('Community History',()=>{
     account.set({displayName:'New name',username:'gardener'});await f.whenStable();
     expect(root.querySelector('tbody a')?.textContent).toContain('New name');
     account.set(undefined);await f.whenStable();
-    expect(root.querySelector('tbody a')?.textContent).toContain(('pid_'+'b'.repeat(52)));
+    const actor=root.querySelector('tbody a')!;
+    expect(actor.textContent).toContain('Unknown Account');
+    expect(actor.textContent).not.toContain('pid_');
+    expect(actor.getAttribute('aria-label')).toBe('View user Unknown Account');
+    expect(actor.querySelector('.pfp--unknown')).not.toBeNull();
+    expect(actor.querySelector('.avatar-initials, .status-indicator')).toBeNull();
+    account.set({displayName:'Garden Keeper',username:'gardener'});await f.whenStable();
+    expect(root.querySelector('tbody a')?.textContent).toContain('Garden Keeper');
     await chooseSelect(popup,'#audit-actor','');
     await f.whenStable();
     expect(read).toHaveBeenLastCalledWith('alpha',expect.objectContaining({actor_id:null,category:'all'}),null);

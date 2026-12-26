@@ -324,9 +324,18 @@ export class LoginPage {
   }
 
   private initializeDevices(password: string, code: string|null): void {
-    void this.devices.initialize(password, code).catch(() => {
+    void this.devices.initialize(password, code).catch(error => {
+      if (this.showClockFailure(error)) return;
       this.appNotifications.sendAppNotification({level:'warning',message:'Could not check device authorization. Open Security settings to retry.',important:false});
     });
+  }
+
+  private showClockFailure(error: unknown): boolean {
+    const failure = clockFailureCopy(error);
+    if (!failure) return false;
+    reportError(error, 'authentication.sdk.' + failure.code);
+    this.appNotifications.sendAppNotification({level:'error', message:failure.title, description:failure.description, important:true});
+    return true;
   }
 
   private async authenticateAndOpenAccount(): Promise<void> {
@@ -357,6 +366,10 @@ export class LoginPage {
       this.approval.set(null);
       if (local) this.initializeDevices(this.passphrase(), code);
     } catch (caughtError) {
+      if (this.showClockFailure(caughtError)) {
+        if (this.approval()) this.returnToCredentials();
+        return;
+      }
       const failure = caughtError as {code?:string;status?:number};
       if (this.approval() && (failure?.code==='transport' || failure?.status===503 || failure?.status===429)) {
         this.approvalRetries++;
@@ -514,6 +527,50 @@ export class LoginPage {
   }
 }
 
+function clockFailureCopy(error: unknown) {
+  if (!error || typeof error !== 'object' || !('registrationReason' in error)) return null;
+  const code = error.registrationReason;
+  if (typeof code !== 'string') return null;
+  if (code === 'clock_measurement_slow') return {code, title:'The server time check took too long.',
+    description:'The response took over 10 seconds. Check your connection and try again. (' + code + ')'};
+  if (code === 'clock_invalid') return {code, title:'Check your computer’s date and time.',
+    description:'Enable automatic time synchronization and try again. (' + code + ')'};
+  const match = /^clock_offset_exceeded_(ahead|behind)_([0-9]{1,9})$/.exec(code);
+  if (!match) return null;
+  const minutes = Math.round(Number(match[2]) / 60);
+  const direction = match[1] === 'ahead' ? 'ahead of' : 'behind';
+  return {code, title:'Your computer and the server are more than 15 minutes out of sync.',
+    description:`Your clock appears to be about ${minutes} minutes ${direction} the server. Sync your clock and try again. If it’s already correct, contact the server operator. (${code})`};
+}
+
+const registrationFailures: Record<string, [string, string]> = {
+  username_format: ['Check the username.', 'Use 3–32 letters, numbers or underscores.'],
+  password_policy: ['The password did not meet the requirements.', 'Check the password requirements and try again.'],
+  attempt_limit: ['Too many attempts on this device.', 'Wait five minutes before trying again.'],
+  local_account_exists: ['An account is already set up on this device.', 'Return to sign in. To create a different account, sign out first.'],
+  setup_mismatch: ['An earlier sign-up is unfinished.', 'Sign in on this device with the exact username and password you used the first time.'],
+  local_account: ['The app could not open or prepare the local account.', 'Restart Pulchra and check that this device can access its account storage.'],
+  local_save: ['The app could not save the account on this device.', 'Check available disk space and access to the system credential store.'],
+  windows_hello: ['Windows Hello verification did not finish.', 'Try again or turn off Windows Hello for setup.'],
+  device_identity: ['The app could not prepare this device for registration.', 'Check the selected server and restart Pulchra.'],
+  server_verification: ['The selected server could not be verified.', 'Check the server connection and review its identity in server settings.'],
+  verification_untrusted: ['The server identity has not been approved.', 'Confirm the fingerprint with the server operator before approving it in server settings.'],
+  verification_deployment: ['The server address or network identity changed.', 'Check the selected server and confirm the change with its operator before continuing.'],
+  challenge_request: ['The app could not get a sign-up challenge.', 'Check the server connection and try again.'],
+  challenge_invalid: ['The server returned an invalid sign-up challenge.', 'Check the server address and ask the server operator to check the registration service.'],
+  challenge_server: ['The sign-up challenge belongs to a different server.', 'Check that the selected server and its mirrors point to the same server.'],
+  challenge_expired: ['The sign-up challenge expired.', 'Sync the date and time on this device and try again. If it repeats, ask the operator to check the server clock.'],
+  challenge_future: ['The sign-up challenge expires too far in the future.', 'Sync the date and time on this device and ask the operator to check the server clock.'],
+  challenge_sign: ['This device could not sign the server challenge.', 'Restart Pulchra and sign in with the original username and password.'],
+  registration_request: ['The server did not confirm registration.', 'Check your connection and try signing in with the same username and password.'],
+  registration_save: ['The server accepted your account, but local setup could not finish.', 'Check device storage and sign in with the same username and password.'],
+  transport: ['The app lost contact with its local host.', 'Restart Pulchra and try signing in with the same username and password.'],
+  invalid_request: ['The app could not prepare the sign-up request.', 'Check the username and password requirements and try again.'],
+  request_too_large: ['The sign-up request is too large.', 'Check the length of the username and password.'],
+  response_too_large: ['The local host returned too much data during sign-up.', 'Check for updates and try signing in with the same username and password.'],
+  invalid_response: ['The local host returned an unexpected response.', 'Restart Pulchra and check for updates.'],
+};
+
 export function authenticationSetupFailureCopy(error: unknown): {
   title: string;
   description: string;
@@ -541,6 +598,40 @@ export function authenticationSetupFailureCopy(error: unknown): {
       title: 'Windows Hello verification was not completed.',
       description: 'Try again, or turn off Windows Hello to create the account without it.',
     };
+  }
+  const reason = error.registrationReason;
+  const clock = clockFailureCopy(error);
+  if (clock) return {title:clock.title, description:clock.description};
+  if (reason && Object.hasOwn(registrationFailures, reason)) {
+    const [title, action] = registrationFailures[reason];
+    return {title, description: action + ' (' + reason + ')'};
+  }
+  const connection = reason?.match(/^(verification|challenge|registration)_(fingerprint|certificate|timeout|unreachable|interrupted)$/);
+  if (connection) {
+    const stage = connection[1] === 'verification' ? 'verifying the server' :
+      connection[1] === 'challenge' ? 'requesting the sign-up challenge' : 'registering the account';
+    const messages: Record<string, [string, string]> = {
+      fingerprint: ['The server fingerprint changed', 'Stop and confirm the new fingerprint with the server operator before approving it.'],
+      certificate: ['TLS certificate verification failed', 'Check your clock and server address. Ask the operator to verify the certificate.'],
+      timeout: ['The connection timed out', 'Check your connection and try again.'],
+      unreachable: ['The app could not connect', 'Check your network, server address and mirror settings.'],
+      interrupted: ['The connection was interrupted', 'Check your network and try again.'],
+    };
+    const [title, action] = messages[connection[2]];
+    const recovery = connection[1] === 'registration' && ['timeout','interrupted'].includes(connection[2])
+      ? 'The server may have created your account. Try signing in with the same username and password.' : action;
+    return {title: title + ' while ' + stage + '.', description: recovery + ' (' + reason + ')'};
+  }
+  const http = reason?.match(/^(verification|challenge|registration|local)_(route_)?http_([1-5][0-9]{2})$/);
+  if (http) {
+    const stage = http[1] === 'verification' ? 'Verifying the server' :
+      http[1] === 'challenge' ? 'Requesting the sign-up challenge' :
+      http[1] === 'registration' ? 'Registering the account' : 'Local account setup';
+    const source = http[2] ? 'The connection route returned this error. Ask the operator to check the endpoint, mirror or proxy.' :
+      http[1] === 'local' ? 'Restart Pulchra and try signing in with the same username and password.' :
+      'The Pulchra server returned this status. Share it with the server operator.';
+    const action = http[3] === '429' ? 'Wait a few minutes before trying again. ' + source : source;
+    return {title: stage + ' failed (HTTP ' + http[3] + ').', description: action + ' (' + reason + ')'};
   }
   if (error.fieldPath === 'account_setup' || error.code === 'unauthorized') {
     return {

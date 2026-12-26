@@ -5,6 +5,7 @@ export const SETTINGS_SEARCH: readonly SettingResult[] = [
   {tab:'installation', label:'Share error reports', selector:'#share-error-reports', keywords:'anonymous diagnostics logs crash reporting privacy host'},
   {tab:'installation', label:'Desktop updates', selector:'#desktop-updates', keywords:'check latest current installed version download release'},
   {tab:'installation', label:'Manage installation', selector:'#manage-installation', keywords:'setup browser access shortcut uninstall desktop'},
+  {tab:'installation', label:'Open installation folder', selector:'#open-installation-folder', keywords:'installed files location explorer finder directory'},
   {tab:'profile', label:'Profile picture', selector:'#user-settings-form .avatar-editor', keywords:'avatar image photo'},
   {tab:'profile', label:'Display name', selector:'#display-name', keywords:'username nickname'},
   {tab:'profile', label:'Typing indicator', selector:'#typing-indicator', keywords:'typing venting status'},

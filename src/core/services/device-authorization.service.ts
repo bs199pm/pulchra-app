@@ -97,7 +97,7 @@ export class DeviceAuthorizationService {
 
   async initialize(passphrase: string, code: string|null): Promise<void> {
     const settings = await this.settings().catch(async error => {
-      if (error?.status !== 403) throw error;
+      if (error?.status !== 403 || error?.registrationReason?.startsWith('clock_')) throw error;
       await this.manage({action:'resume',passphrase,code});
       return this.settings();
     });

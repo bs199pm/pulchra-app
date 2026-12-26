@@ -26,6 +26,7 @@ const subscribe=(name,receive)=>{
 contextBridge.exposeInMainWorld('pulchraDesktop',{
   platform:process.platform,
   manageInstallation:()=>ipcRenderer.invoke('desktop:manage-installation'),
+  openInstallationFolder:()=>ipcRenderer.invoke('desktop:open-installation-folder'),
   errorReporting:{
     state:()=>ipcRenderer.invoke('desktop:error-reporting'),
     set:enabled=>ipcRenderer.invoke('desktop:error-reporting',enabled),

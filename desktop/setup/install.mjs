@@ -6,6 +6,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { exists } from './browser.mjs';
 const exec = promisify(execFile);
+export function installationFolder(platform, executable, appImage) {
+    if (platform === 'win32') return path.win32.dirname(executable);
+    if (platform === 'darwin') return path.posix.dirname(path.posix.resolve(executable, '../../..'));
+    return path.posix.dirname(appImage || executable);
+}
 export function installationPaths({ platform = process.platform, home = homedir(), env = process.env, executable = process.execPath, desktop = path.join(home, 'Desktop') } = {}) {
     const mac = platform === 'darwin', data = env.XDG_DATA_HOME || path.join(home, '.local/share');
     const source = mac ? path.resolve(executable, '../../..') : env.APPIMAGE;

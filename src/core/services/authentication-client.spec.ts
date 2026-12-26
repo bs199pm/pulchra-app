@@ -9,6 +9,17 @@ function clientWith(account: Record<string, unknown>) {
 }
 
 describe('typed central SDK authentication adapter', () => {
+  it('keeps the registration reason in the error and diagnostic operation', async () => {
+    const cause = Object.assign(new CentralHostError('rejected'), {registrationReason:'challenge_expired',status:403});
+    const client = clientWith({create:async()=>{throw cause;}});
+    const log = vi.spyOn(console,'error').mockImplementation(()=>{});
+    try {
+      await expect(client.beginEnrollment('alice','Password example 42!',false,false,null))
+        .rejects.toMatchObject({registrationReason:'challenge_expired'});
+      expect(log).toHaveBeenCalledWith('Pulchra UI error','authentication.sdk.challenge_expired',expect.any(String));
+      expect(JSON.stringify(log.mock.calls)).not.toContain('Password example');
+    } finally { log.mockRestore(); }
+  });
   it('continues an authenticated renderer without requiring a focus factor', async () => {
     const focusResume=vi.fn(),focusPin=vi.fn();
     const client=clientWith({prepare:async()=>({kind:'authenticated'}),info:async()=>({username:'alice'}),focusResume,focusPin});

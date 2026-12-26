@@ -33,6 +33,30 @@ it('uses local self presence and releases the remote watch when that account bec
  fixture.destroy();
 });
 
+it('leaves the unknown DM avatar intact until the contact resolves',async()=>{
+ const id='pid_'+'a'.repeat(52);
+ const contact=signal<{userID:string;displayName:string}|undefined>(undefined);
+ TestBed.configureTestingModule({providers:[provideRouter([]),
+  {provide:UserService,useValue:{myUser:signal(null),getUserByID:()=>contact()}},
+  {provide:PresenceService,useValue:{statusForUser:()=> 'offline'}},
+  {provide:AccountPresenceService,useValue:{retain:()=>()=>{}}},
+  {provide:BlockService,useValue:{isInteractionBlocked:()=>false}},
+ ]});
+ const fixture=TestBed.createComponent(UserDisplayComponent);
+ fixture.componentRef.setInput('userID',id);
+ fixture.componentRef.setInput('profilePictureSize',35);
+ fixture.componentRef.setInput('clickable',false);
+ fixture.componentRef.setInput('showDisplayName',false);
+ fixture.componentRef.setInput('showUsername',false);
+ await fixture.whenStable();
+ const root:HTMLElement=fixture.nativeElement;
+ expect(root.querySelector<HTMLElement>('.pfp--unknown')!.style.clipPath).toBe('');
+ expect(root.querySelector('.status-indicator')).toBeNull();
+ contact.set({userID:id,displayName:'Taylor'});
+ await fixture.whenStable();
+ expect(root.querySelector('.status-indicator')?.getAttribute('data-status')).toBe('offline');
+});
+
 it('shows an active story ring with the presence cutout unless opted out',async()=>{
  const id='pid_'+'a'.repeat(52);
  const authorIDs=signal(new Set<string>());

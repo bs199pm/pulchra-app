@@ -326,7 +326,13 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     finally { this.reportingBusy.set(false); }
   }
   readonly installationAvailable = !!globalThis.window?.pulchraDesktop?.manageInstallation;
+  readonly installationFolderAvailable = !!globalThis.window?.pulchraDesktop?.openInstallationFolder;
   readonly installationError = signal('');
+  async openInstallationFolder(): Promise<void> {
+    this.installationError.set('');
+    try { await window.pulchraDesktop?.openInstallationFolder?.(); }
+    catch { this.installationError.set('Could not open the installation folder.'); }
+  }
   async openInstallation(): Promise<void> {
     this.installationError.set('');
     try { await window.pulchraDesktop?.manageInstallation?.(); }

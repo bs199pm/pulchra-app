@@ -9,7 +9,8 @@
   [class.user-display-container--clickable]="clickable && !!profileRoute()"
 >
   @if (showProfilePicture) {
-    @let withPresence = showActivityStatus && displayUser?.presenceVisible !== false && !isBlocked;
+    @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
+    @let withPresence = showActivityStatus && !unknown && displayUser?.presenceVisible !== false && !isBlocked;
     @let ring = (withPresence || showStoryRingWithoutPresence()) && storyGradient();
     @let opensStory = ring && !storyHandledByParent();
     @let storyLabel = 'View story for ' + (displayUser?.displayName || displayUser?.username || 'this user');
@@ -20,7 +21,6 @@
           [class.story-ring-enter]="enteringStory()" animate.leave="story-ring-leave"
           [style.clip-path]="cutout"></span>
       }
-      @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
       <div
         class="pfp"
         [class.pfp--blocked]="concealIdentity"

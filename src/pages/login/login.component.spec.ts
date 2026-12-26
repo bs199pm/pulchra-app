@@ -24,6 +24,7 @@ import {CommunityRulesService} from '@core/services/community-rules.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 import {LoginPage, authenticationSetupFailureCopy} from '@pages/login/login.component';
+import {AppNotificationService} from '@core/services/app-notification.service';
 
 const READY_PROFILE: PrototypeProfileState = {
   state: 'ready',
@@ -408,6 +409,26 @@ describe('LoginPage', () => {
     expect(root.querySelector('hlm-checkbox[data-slot="checkbox"]')).toBeNull();
   });
 
+  it('shows the reason and recovery step when registration fails', async () => {
+    prototype.showFirstAccountSetup();
+    const notify = vi.spyOn(TestBed.inject(AppNotificationService),'sendAppNotification');
+    vi.spyOn(authentication,'beginEnrollment').mockRejectedValue(
+      new AuthenticationBoundaryError('unauthorized','unexpected_failure',null,'challenge_expired'));
+    const fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    setInput(fixture.nativeElement,'#register-username','NewUser');
+    for (const field of ['#register-passphrase','#register-repeat-passphrase'])
+      setInput(fixture.nativeElement,field,'Correct horse battery staple 1!');
+    await fixture.whenStable();
+    clickButton(fixture.nativeElement,'Create Account');
+    await fixture.whenStable();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      message:'The sign-up challenge expired.',description:expect.stringMatching(/Sync.*challenge_expired/),
+    }));
+  });
+
   it('collects credentials before showing first-community setup', async () => {
     prototype.showFirstAccountSetup();
     const fixture = TestBed.createComponent(LoginPage);
@@ -521,6 +542,25 @@ describe('LoginPage', () => {
     expect(TestBed.inject(MessageBoardService).initialize).not.toHaveBeenCalled();
   });
 
+  it('shows clock skew instead of a password error on remote sign-in', async () => {
+    vi.spyOn(authentication, 'authenticate').mockRejectedValue(new AuthenticationBoundaryError('unauthorized'));
+    const notify = vi.spyOn(TestBed.inject(AppNotificationService),'sendAppNotification');
+    vi.spyOn(TestBed.inject(DeviceAuthorizationService), 'login').mockRejectedValue({
+      status:403, registrationReason:'clock_offset_exceeded_behind_1200',
+    });
+    const fixture = TestBed.createComponent(LoginPage);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    setInput(root, '#login-username', 'ReturningUser');
+    setInput(root, '#login-passphrase', 'Correct horse battery staple 3!');
+    await fixture.whenStable();
+    clickButton(root, 'Login');
+    await fixture.whenStable();
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      message:expect.stringContaining('15 minutes'),description:expect.stringContaining('20 minutes behind'),
+    }));
+  });
+
   it('waits for a matching approval before opening a restored account', async () => {
     vi.spyOn(authentication, 'authenticate').mockRejectedValue(new AuthenticationBoundaryError('unauthorized'));
     const devices = TestBed.inject(DeviceAuthorizationService);
@@ -627,6 +667,22 @@ describe('LoginPage', () => {
   });
 
   it('translates bounded enrollment failures into specific recovery guidance', () => {
+    const reason = (value:string) => authenticationSetupFailureCopy(
+      new AuthenticationBoundaryError('unauthorized','unexpected_failure',null,value));
+    expect(reason('registration_http_403').title).toContain('Registering the account failed (HTTP 403)');
+    expect(reason('challenge_http_429').description).toContain('Wait');
+    expect(reason('verification_fingerprint').title).toContain('fingerprint changed');
+    expect(reason('verification_certificate').title).toContain('TLS certificate');
+    expect(reason('challenge_unreachable').title).toContain('could not connect');
+    expect(reason('registration_timeout').description).toContain('may have created');
+    expect(reason('clock_offset_exceeded_ahead_1380').description).toContain('23 minutes ahead of the server');
+    expect(reason('clock_offset_exceeded_behind_1200').description).toContain('20 minutes behind the server');
+    expect(reason('clock_measurement_slow').description).toContain('10 seconds');
+    expect(reason('challenge_route_http_403').description).toContain('mirror or proxy');
+    expect(reason('challenge_http_403').description).toContain('Pulchra server');
+    expect(reason('request_too_large').title).toContain('too large');
+    expect(reason('local_account_exists').title).toContain('already set up');
+    expect(reason('setup_mismatch').description).toContain('exact username');
     expect(authenticationSetupFailureCopy(new AuthenticationBoundaryError('unauthorized')).description).toContain('try signing in');
     expect(authenticationSetupFailureCopy(
       new AuthenticationBoundaryError('internal', 'resource_unavailable'),

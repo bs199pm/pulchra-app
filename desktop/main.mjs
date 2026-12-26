@@ -390,6 +390,12 @@ else {
     try{return await handler(...args);}catch(error){log.error(name,error);throw error;}
   });
   invoke('desktop:error-reporting',enabled=>enabled===undefined ? reports.state() : reports.set(enabled));
+  invoke('desktop:open-installation-folder',async()=>{
+    if(!app.isPackaged)throw Error('Opening the installation folder requires an installed desktop build.');
+    const {installationFolder}=await import('./setup/install.mjs');
+    const folder=installationFolder(process.platform,process.execPath,process.env.APPIMAGE);
+    if(await shell.openPath(folder))throw Error('Could not open the installation folder.');
+  });
   invoke('desktop:manage-installation',async()=>{
     if(!app.isPackaged)throw Error('Installation management is available in an installed desktop build.');
     if(process.platform==='win32'){

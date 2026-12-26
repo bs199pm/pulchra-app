@@ -124,8 +124,10 @@ export class CommunityAuditComponent {
     return [...identities].map(identity => {
       const account = this.communityProfiles.accountID(identity);
       const known = identity === ownIdentity ? this.profiles.myUser() : account ? this.profiles.getUserByID(account) : undefined;
-      const name = realtime.find(user => user.identity_id === identity)?.username;
-      const profile: UserDisplaySnapshot = known ?? {displayName: name || identity};
+      const name = realtime.find(user => user.identity_id === identity)?.username?.trim();
+      const profile: UserDisplaySnapshot = known ?? (name && name !== identity
+        ? {displayName: name}
+        : {displayName: 'Unknown Account', unknownAccount: true});
       return {identity, profile};
     }).sort((a, b) => (a.profile.displayName || a.profile.username || '').localeCompare(b.profile.displayName || b.profile.username || '') || a.identity.localeCompare(b.identity));
   });
@@ -136,7 +138,7 @@ export class CommunityAuditComponent {
   protected readonly userLabel = (value: unknown): string => {
     if (!value || value === 'all') return 'All users';
     const profile = this.presentations().get(String(value));
-    return profile?.displayName || profile?.username || String(value);
+    return profile?.displayName || profile?.username || 'Unknown Account';
   };
   private filter: AuditFilter = {actor_id: null, category: 'all'};
   private refreshEpoch = 0;

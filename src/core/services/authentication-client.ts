@@ -81,15 +81,22 @@ export class AuthenticationBoundaryError extends Error {
     readonly code: ErrorCode = 'internal',
     readonly displayCode: DisplayCode = 'unexpected_failure',
     readonly fieldPath: string | null = null,
+    readonly registrationReason?: string,
   ) {
     super('Local authentication failed');
   }
 }
 
-function normalizeAuthenticationError(error: unknown): AuthenticationBoundaryError {
+function normalizeAuthenticationError(error: unknown, enrollment = false): AuthenticationBoundaryError {
   if (error instanceof AuthenticationBoundaryError) return error;
   if (error instanceof CentralHostError && error.status === 409) return new AuthenticationBoundaryError('unauthorized', 'unexpected_failure', 'username');
-  if (error instanceof CentralHostError) return new AuthenticationBoundaryError(error.code === 'rejected' ? 'unauthorized' : 'internal', error.code === 'unavailable' ? 'resource_unavailable' : 'unexpected_failure');
+  if (error instanceof CentralHostError) {
+    const reason = 'registrationReason' in error && typeof error.registrationReason === 'string'
+      ? error.registrationReason : undefined;
+    return new AuthenticationBoundaryError(error.code === 'rejected' ? 'unauthorized' : 'internal',
+      error.code === 'unavailable' ? 'resource_unavailable' : 'unexpected_failure', null,
+      enrollment ? reason ?? (error.status ? 'local_http_' + error.status : error.code) : undefined);
+  }
   if (!isApiError(error)) return new AuthenticationBoundaryError();
   const value: ApiError = error;
   return new AuthenticationBoundaryError(value.code, value.display_code, value.field_path);
@@ -129,15 +136,16 @@ export class SdkAuthenticationClient implements AuthenticationClient {
     enableWindowsHello: boolean, focusPin: string | null): Promise<AuthenticationEnrollment> {
     const input = {username, passphrase, mfa: enableMfa, windows_hello: enableWindowsHello, pin: focusPin,
       ...(enableWindowsHello ? {window_handle: parentWindowHandle()} : {})};
-    if (jsonByteLength(input) > MAX_AUTH_REQUEST_BYTES) return Promise.reject(new AuthenticationBoundaryError());
+    if (jsonByteLength(input) > MAX_AUTH_REQUEST_BYTES) return Promise.reject(new AuthenticationBoundaryError(
+      'internal', 'unexpected_failure', null, 'request_too_large'));
     return this.call(async () => {
       const result = await this.account().create(input);
       if ('status' in result && result.status === 'mfa_pending') {
         return {kind: 'mfa_pending', secret: result.secret, otpauth_uri: result.otpauth_uri};
       }
       if ('username' in result && result.username === username) return {kind: 'configured'};
-      throw new AuthenticationBoundaryError();
-    }, isAuthenticationEnrollment, true);
+      throw new AuthenticationBoundaryError('internal', 'unexpected_failure', null, 'invalid_response');
+    }, isAuthenticationEnrollment, true, true);
   }
 
   completeEnrollment(code: string): Promise<AuthenticationStatus> {
@@ -188,11 +196,15 @@ export class SdkAuthenticationClient implements AuthenticationClient {
     finally {accountLockPending.set(false); }
   }
 
-  private async call<T>(operation: () => Promise<unknown>, validate: (value: unknown) => value is T, transition = false): Promise<T> {
+  private async call<T>(operation: () => Promise<unknown>, validate: (value: unknown) => value is T, transition = false, enrollment = false): Promise<T> {
     if (transition) invalidateAccountWork();
     let raw: unknown;
     try { raw = await operation(); }
-    catch (error) {reportError(error, 'authentication.sdk'); throw normalizeAuthenticationError(error);}
+    catch (error) {
+      const failure = normalizeAuthenticationError(error, enrollment);
+      reportError(error, failure.registrationReason ? 'authentication.sdk.' + failure.registrationReason : 'authentication.sdk');
+      throw failure;
+    }
     if (jsonByteLength(raw) > MAX_AUTH_RESPONSE_BYTES || !validate(raw)) throw new AuthenticationBoundaryError();
     return raw;
   }

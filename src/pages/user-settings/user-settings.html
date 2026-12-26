@@ -158,7 +158,12 @@
         <hlm-separator />
         <div class="theme-section-heading">
           <div><h2>Manage installation</h2><p hlmFieldDescription>Change browser access and shortcuts, or uninstall Pulchra Desktop.</p></div>
-          <button hlmBtn id="manage-installation" type="button" (click)="openInstallation()">Open desktop setup</button>
+          <div class="flex flex-wrap gap-2">
+            <button hlmBtn id="manage-installation" type="button" (click)="openInstallation()">Open desktop setup</button>
+            @if (installationFolderAvailable) {
+              <button hlmBtn id="open-installation-folder" type="button" (click)="openInstallationFolder()">Open installation folder</button>
+            }
+          </div>
         </div>
         @if (installationError()) { <p role="alert">{{ installationError() }}</p> }
       </section>

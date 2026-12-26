@@ -46,6 +46,7 @@ import {NameFontReadinessDirective} from './name-font-readiness.directive';
 export const HIDE_STORY_RINGS = new InjectionToken<boolean>('Hide story rings');
 
 export interface UserDisplaySnapshot {
+  unknownAccount?: boolean;
   creationTimestamp?: number | null;
   presenceVisible?: boolean;
   userID?: UserID;
@@ -242,7 +243,9 @@ export class UserDisplayComponent {
   );
 
   readonly initials = computed(() => {
-    const name = this.user()?.displayName?.trim() || this.user()?.username?.trim() || '';
+    const user = this.user();
+    if (user && 'unknownAccount' in user && user.unknownAccount) return '';
+    const name = user?.displayName?.trim() || user?.username?.trim() || '';
     return name.split(/\s+/).filter(Boolean).slice(0, 2)
       .map(word => word[0]?.toUpperCase()).join('');
   });
