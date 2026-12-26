@@ -75,10 +75,13 @@ test('release checks the installed central SDK and rejects a modified client', a
   assert.match(mismatch.stderr,/^Error: SDK \S+ host contract mismatch\./m);
   await writeFile(metadata,original);
   const client=path.join(sdk,'src/central.mjs');
+  const expectedHash=await sha256(client);
   await writeFile(client,(await readFile(client,'utf8'))+'\n// modified artifact\n');
+  const modifiedHash=await sha256(client);
   const rejected = check();
   assert.equal(rejected.status, 1, rejected.stderr);
-  assert.match(rejected.stderr, /^Error: SDK \S+ central\.mjs checksum mismatch\.$/m);
+  assert.equal(rejected.stderr.split(/\r?\n/).find(line=>line.startsWith('Error: SDK ')),
+    `Error: SDK ${JSON.parse(original).version} central.mjs checksum mismatch. Expected ${expectedHash}, found ${modifiedHash}.`);
 });
 test('desktop packaging requires the exact separately supplied host', async t => {
   const file = path.join(await temporary(t),'pulchra-host-v2.exe');
