@@ -50,9 +50,9 @@
             </div>
         </div>
         <div hlmSidebarContent>
-            @if (inboxError()) {
+            @if (inboxError(); as message) {
                 <div class="p-3">
-                    <p role="alert">Conversations could not be loaded.</p>
+                    <p role="alert" class="wrap-anywhere">{{ message }}</p>
                     <button hlmBtn type="button" variant="outline" (click)="loadInbox()">Try again</button>
                 </div>
             }
@@ -74,7 +74,7 @@
                                 </div>
                             }
                         </div>
-                    } @else {
+                    } @else if (!inboxError() || channelService.dmChannels().length > 0) {
                         <channel-list
                             kind="dm"
                             [draftRecipient]="draftRecipient()"
@@ -136,7 +136,7 @@
                                 <button hlmBtn type="button" variant="link" (click)="loadInbox()">Try again</button>
                             </p>
                         }
-                        <send-message #recipientComposer [draftRecipient]="peer" [checkingRecipient]="inboxLoading() || inboxError()"
+                        <send-message #recipientComposer [draftRecipient]="peer" [checkingRecipient]="inboxLoading() || !!inboxError()"
                             [sendingFirstMessage]="directMessagePending()"
                             (firstMessageSubmit)="startDirectMessage($event)" />
                     </div>

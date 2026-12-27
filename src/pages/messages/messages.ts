@@ -4,6 +4,7 @@ import {MessageDraftsService, type ConversationMessageDraft} from '@core/service
 import {NgTemplateOutlet} from '@angular/common';
 import {Skeleton} from '@shared/components/skeleton/skeleton';
 import {reportError} from '@core/services/report-error';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {
   afterNextRender,
   Component,
@@ -117,7 +118,7 @@ export class MessagesComponent implements OnDestroy {
   private readonly login = inject(LoginService);
   private disposed = false;
   readonly inboxLoading = signal(false);
-  readonly inboxError = signal(false);
+  readonly inboxError = signal<string | null>(null);
   readonly channelService = inject(ChannelService);
   private readonly userService = inject(UserService);
   private readonly appTitle = inject(AppTitleStrategy);
@@ -275,11 +276,16 @@ export class MessagesComponent implements OnDestroy {
 
   async loadInbox(session = this.api.sessionToken()): Promise<void> {
     this.inboxLoading.set(true);
-    this.inboxError.set(false);
+    this.inboxError.set(null);
     try {
       await Promise.all([this.userService.loadMyUser(), this.channelService.refreshDirectChannels({backgroundReadStates: true})]);
     } catch (caughtError) {reportError(caughtError,'messages.ts:190');
-      if (!this.disposed && session === this.api.sessionToken()) this.inboxError.set(true);
+      if (!this.disposed && session === this.api.sessionToken()) {
+        const detail = caughtError instanceof CentralHostError && caughtError.diagnosticCode
+          ? ' ' + caughtError.diagnosticCode + (caughtError.correlation_id ? ' (reference ' + caughtError.correlation_id + ')' : '')
+          : '';
+        this.inboxError.set('Conversations could not be loaded.' + detail);
+      }
     } finally {
       if (!this.disposed && session === this.api.sessionToken()) this.inboxLoading.set(false);
     }

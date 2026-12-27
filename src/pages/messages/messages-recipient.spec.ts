@@ -16,6 +16,7 @@ import {ChannelListComponent} from '@shared/components/channel-list/channel-list
 import {ChannelMessageSubmissionService} from '@shared/components/channel-display/channel-message-submission.service';
 import {SendMessageComponent} from '@shared/components/send-message/send-message';
 import {MessagesComponent} from './messages';
+import {CentralHostError} from '@pulchra/standard-library/browser';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {CommunityNavigation} from '@core/services/community-navigation';
@@ -125,6 +126,7 @@ it('shows sidebar skeletons only while loading an inbox without cached conversat
   const channels = signal<{channelID: string}[]>([]);
   let finish!: () => void;
   const refresh = new Promise<void>(resolve => { finish = resolve; });
+  const load = vi.fn(() => refresh);
   TestBed.configureTestingModule({providers: [
     {provide: MessageDraftsService, useValue: {}},
     provideRouter([{path: 'a/dm', component: MessagesComponent}]),
@@ -133,13 +135,13 @@ it('shows sidebar skeletons only while loading an inbox without cached conversat
     {provide: UserService, useValue: {myUser: () => undefined, loadMyUser: async () => {}}},
     {provide: ChannelService, useValue: {
       dmChannels: channels, selectedChannel: () => undefined, hasUnreadChannels: () => false,
-      clearSelectedChannel: vi.fn(), refreshDirectChannels: () => refresh,
+      clearSelectedChannel: vi.fn(), refreshDirectChannels: load,
     }},
   ]});
   TestBed.overrideComponent(MessagesComponent, {remove: {imports: [ChannelListComponent, SendMessageComponent], providers: [ChannelMessageSubmissionService]},
     add: {imports: [EmptyChannelList, DraftComposer], providers: [{provide: ChannelMessageSubmissionService, useValue: {}}]}});
   const harness = await RouterTestingHarness.create();
-  await harness.navigateByUrl('/a/dm', MessagesComponent);
+  const inbox = await harness.navigateByUrl('/a/dm', MessagesComponent);
   await harness.fixture.whenStable();
   // On narrow screens the sidebar is rendered in a sheet outside the routed element.
   const root = document;
@@ -152,5 +154,21 @@ it('shows sidebar skeletons only while loading an inbox without cached conversat
   expect(root.querySelector('channel-list')).toBeTruthy();
   finish();
   await harness.fixture.whenStable();
+  expect(root.querySelector('channel-list')).toBeTruthy();
+  const failure = Object.assign(new CentralHostError('unavailable'), {
+    diagnosticCode: 'HOST_HTTP_503', correlation_id: 'a'.repeat(32),
+  });
+  load.mockRejectedValueOnce(failure);
+  await inbox.loadInbox();
+  await harness.fixture.whenStable();
+  expect(root.querySelector('channel-list')).toBeTruthy();
+  channels.set([]);
+  await harness.fixture.whenStable();
+  expect(root.querySelector('channel-list')).toBeNull();
+  const alert = root.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain('HOST_HTTP_503 (reference ' + 'a'.repeat(32) + ')');
+  (alert.nextElementSibling as HTMLButtonElement).click();
+  await harness.fixture.whenStable();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
   expect(root.querySelector('channel-list')).toBeTruthy();
 });
