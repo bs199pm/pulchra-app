@@ -45,12 +45,15 @@ interface SettingsDraft {
   iconStill: string | null;
   callingEnabled: boolean;
   slowmodeSeconds: number;
+  historyDays: number | null;
+  customHistory: boolean;
   dirty: boolean;
   extended: boolean;
 }
 
 function draftFor(channel: BoardChannel | null): SettingsDraft {
-  return {channelID: channel?.channelID ?? '', revision: channel?.revision ?? '',
+  const historyDays = channel?.historyDays ?? null;
+  return {historyDays, customHistory: historyDays !== null && ![0, 7, 30, 90].includes(historyDays), channelID: channel?.channelID ?? '', revision: channel?.revision ?? '',
     name: channel?.name ?? '', description: channel?.description ?? '', nsfw: channel?.nsfw === true,
     captureProtection: channel?.captureProtection === true,
     nsfwMessage: channel?.nsfwMessage ?? '',
@@ -94,6 +97,22 @@ function parseMentionColor(value: string): string | undefined {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ChannelSettingsTab {
+  readonly historyOptions = [
+    {value: 'full', label: 'Full history'}, {value: '0', label: 'Since joining'},
+    {value: '7', label: 'Last 7 days'}, {value: '30', label: 'Last 30 days'},
+    {value: '90', label: 'Last 90 days'}, {value: 'custom', label: 'Custom'},
+  ];
+  readonly historyLabel = (value: unknown) => this.historyOptions.find(item => item.value === value)?.label ?? '';
+  readonly historyChoice = computed(() => this.draft().customHistory ? 'custom' : String(this.draft().historyDays ?? 'full'));
+  readonly historyValid = computed(() => {
+    const days = this.draft().historyDays;
+    return !this.draft().customHistory || (days !== null && Number.isInteger(days) && days >= 1 && days <= 36500);
+  });
+  setHistory(value: unknown): void {
+    if (!this.historyOptions.some(option => option.value === value)) return;
+    const customHistory = value === 'custom';
+    this.change({customHistory, historyDays: customHistory ? this.draft().historyDays || 14 : value === 'full' ? null : Number(value)});
+  }
   readonly slowmodeOptions = [
     {seconds: 60, label: '1 minute'}, {seconds: 300, label: '5 minutes'}, {seconds: 600, label: '10 minutes'},
     {seconds: 1800, label: '30 minutes'}, {seconds: 3600, label: '1 hour'}, {seconds: 10800, label: '3 hours'},
@@ -163,7 +182,7 @@ export class ChannelSettingsTab {
   readonly busy = computed(() => this.pending() || this.uploading() || !!this.retention()?.busy() || !!this.retention()?.pending());
   readonly dirty = computed(() => this.draft().dirty || !!this.retention()?.dirty());
   readonly canSave = computed(() => !this.busy() && this.dirty()
-    && (!this.draft().dirty || this.editable() && !!this.draft().name.trim() && !this.nsfwMessageError() && !this.mentionColorInvalid())
+    && (!this.draft().dirty || this.editable() && !!this.draft().name.trim() && !this.nsfwMessageError() && !this.mentionColorInvalid() && this.historyValid())
     && (!this.retention()?.dirty() || !!this.retention()?.valid()));
   readonly nsfwMessageError = computed(() => this.draft().nsfwMessage.length > 1000 ? 'Use 1,000 characters or fewer.' : '');
   readonly error = linkedSignal(() => { this.channelID(); return ''; });
@@ -236,7 +255,7 @@ export class ChannelSettingsTab {
         const saved = settingsAvailable || this.presentationAvailable()
           ? await this.boards.updateChannel(...args, {icon: draft.icon,
               iconStill: draft.icon ? draft.iconStill : null,
-              callingEnabled: draft.callingEnabled, ...(this.channel()?.captureProtection !== undefined ? {captureProtection: draft.captureProtection} : {}), ...(this.channel()?.slowmodeSeconds !== undefined ? {slowmodeSeconds: draft.slowmodeSeconds} : {}), expectedRevision: draft.revision, nsfwMessage: draft.nsfwMessage.trim(), mentionColor: draft.mentionColor})
+              callingEnabled: draft.callingEnabled, ...(this.channel()?.historyDays !== undefined ? {historyDays: draft.historyDays} : {}), ...(this.channel()?.captureProtection !== undefined ? {captureProtection: draft.captureProtection} : {}), ...(this.channel()?.slowmodeSeconds !== undefined ? {slowmodeSeconds: draft.slowmodeSeconds} : {}), expectedRevision: draft.revision, nsfwMessage: draft.nsfwMessage.trim(), mentionColor: draft.mentionColor})
           : await this.boards.updateChannel(...args, undefined, draft.revision);
         if (this.destroyRef.destroyed || this.channelID() !== draft.channelID) return;
         if (!saved) {

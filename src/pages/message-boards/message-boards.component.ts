@@ -287,7 +287,7 @@ export class MessageBoards implements OnDestroy {
     let resumePending = false;
     effect(() => {
       const scope = communityScope();
-      if (!this.boards.ui.unlocked() || this.boards.ui.changingCommunity()) {resumePending = true; return;}
+      if (!this.boards.ui.unlocked() || this.boards.ui.changingCommunity() || this.rulesGate.blocked()) {resumePending = true; return;}
       if (scope === previousScope && !resumePending) return;
       resumePending = false;
       previousScope = scope;
@@ -318,6 +318,7 @@ export class MessageBoards implements OnDestroy {
     });
     let recoveringCatalog = false;
     effect(() => {
+      if (this.rulesGate.blocked()) return;
       if (this.boards.channelLoadState() !== 'ready') {recoveringCatalog = true;return;}
       if (!recoveringCatalog) return;
       recoveringCatalog = false;

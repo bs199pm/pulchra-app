@@ -1,3 +1,4 @@
+import {CommunityOwnershipService} from '@core/services/community-ownership.service';
 import {LoginService} from '@core/services/login.service';
 import {Subject} from 'rxjs';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
@@ -62,11 +63,14 @@ describe('Community management workspace', () => {
     createCommunityInvite: vi.fn(async (..._args: unknown[]) => [invite(), {...invite(), invite_id: 'link-two'}]),
     revokeCommunityInvite: vi.fn(async (..._args: unknown[]) => [{...invite(), revoked: true}]),
   };
-  const prototype = {branding: {errorState: signal<string | null>(null)}, refreshCommunityRealtime: vi.fn(async () => {}), communityRealtime:signal([]),automatic:signal(null),busy:signal(false),activeCommunity: active, error: signal<string | null>(null), profile: signal<PrototypeProfileState>({state: 'ready', identity_id: 'owner', device_id: 'device', network_id: 'network', disposable: false, community_name: 'Garden Club', default_channel_id: null, relay_configured: false, relay_setup: 'not_configured'}),
+  const ownership={status:vi.fn()};
+  const prototype = {deleteCommunity:vi.fn(),branding: {errorState: signal<string | null>(null)}, refreshCommunityRealtime: vi.fn(async () => {}), communityRealtime:signal([]),automatic:signal(null),busy:signal(false),activeCommunity: active, error: signal<string | null>(null), profile: signal<PrototypeProfileState>({state: 'ready', identity_id: 'owner', device_id: 'device', network_id: 'network', disposable: false, community_name: 'Garden Club', default_channel_id: null, relay_configured: false, relay_setup: 'not_configured'}),
     saveCommunityBranding: vi.fn(async (_value: unknown) => true), pickCommunityImage: vi.fn(async () => ({kind: 'cancelled'}))};
   beforeEach(() => {
     if (!HTMLElement.prototype.scrollIntoView) HTMLElement.prototype.scrollIntoView = vi.fn();
     if(!globalThis.ResizeObserver)vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+    ownership.status.mockReset().mockResolvedValue({can_transfer:false});
+    prototype.deleteCommunity.mockReset().mockResolvedValue(true);
     catalog=new Subject();
     vi.clearAllMocks(); active.set(summary()); unlocked.set(true);
     capabilities.read.mockReset().mockResolvedValue({kind:'capabilities',effective_permissions:'1099503239167',policy_revision:'1'});
@@ -81,6 +85,7 @@ describe('Community management workspace', () => {
       {provide: PrototypeCoordinator, useValue: prototype}, {provide: UiCoordinator, useValue: {unlocked, unlockReceipt: signal(null)}},
       {provide: PROTOTYPE_CLIENT, useValue: client},
       {provide:CommunityCapabilitiesClient,useValue:capabilities},
+      {provide:CommunityOwnershipService,useValue:ownership},
       {provide:MessageBoardService,useValue:boards},
       {provide:CommunityRoleCatalogService,useValue:{getRole:()=>undefined}},
       {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
@@ -104,6 +109,60 @@ describe('Community management workspace', () => {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     await h.fixture.whenStable();
   };
+
+  it('hides deletion from a non-owner with management permissions',async()=>{
+    const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');
+    await settle(h);
+    expect(h.routeNativeElement!.textContent).not.toContain('Delete community');
+  });
+
+  it('requires typed confirmation, resets on cancel and returns the owner to the hub',async()=>{
+    ownership.status.mockResolvedValue({can_transfer:true,owner_id:'owner'});
+    const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');
+    await settle(h);
+    const open=async()=>{
+      const action=h.routeNativeElement!.querySelector<HTMLButtonElement>('.delete-community');
+      expect(action).toBeTruthy();
+      action!.click();await settle(h);
+      const dialog=document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(dialog.textContent).toContain('Garden Club');
+      return dialog;
+    };
+    const type=async(dialog:HTMLElement,value:string)=>{
+      const input=dialog.querySelector('input')!;
+      input.value=value;input.dispatchEvent(new Event('input'));await settle(h);
+    };
+    const confirm=(dialog:HTMLElement)=>dialog.querySelector<HTMLButtonElement>('[data-confirm-delete]')!;
+    const first=await open();
+    expect(confirm(first).disabled).toBe(true);
+    await type(first,'delete');
+    expect(confirm(first).disabled).toBe(true);
+    await type(first,'DELETE');
+    first.querySelector<HTMLButtonElement>('[data-cancel-delete]')!.click();await settle(h);
+    expect(prototype.deleteCommunity).not.toHaveBeenCalled();
+    const second=await open();
+    expect(confirm(second).disabled).toBe(true);
+    await type(second,'DELETE');confirm(second).click();await settle(h);
+    expect(prototype.deleteCommunity).toHaveBeenCalledExactlyOnceWith('alpha');
+    expect(TestBed.inject(Router).url).toBe('/community-hub');
+  });
+
+  it('closes the confirmation when management loses ownership',async()=>{
+    ownership.status.mockResolvedValue({can_transfer:true,owner_id:'owner'});
+    const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');
+    await settle(h);
+    h.routeNativeElement!.querySelector<HTMLButtonElement>('.delete-community')!.click();
+    await settle(h);
+    expect(document.querySelector('[data-confirm-delete]')).not.toBeNull();
+    ownership.status.mockResolvedValue({can_transfer:false});
+    capabilities.read.mockResolvedValue({kind:'capabilities',effective_permissions:'1099503239167',policy_revision:'2'});
+    catalog.next(['alpha']);
+    await vi.waitFor(()=>expect(h.routeNativeElement!.querySelector('.delete-community')).toBeNull());
+    await settle(h);
+    expect(h.routeNativeElement!.querySelector('.delete-community')).toBeNull();
+    expect(document.querySelector('[data-confirm-delete]')).toBeNull();
+    expect(prototype.deleteCommunity).not.toHaveBeenCalled();
+  });
 
   it('opens invites for the retired storage URL and omits its sidebar link', async () => {
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/storage');
@@ -211,9 +270,9 @@ describe('Community management workspace', () => {
     expect(root.querySelector('nav a[aria-current="page"]')?.textContent).toContain('Community Insights');
     expect(root.textContent).toContain('No activity has been recorded yet.');
     expect(root.textContent).not.toContain('Some older membership history is missing');
-    const cohortValues = Array.from(root.querySelectorAll('section.insight > .metric-value'));
-    expect(cohortValues.map(value => value.textContent?.trim())).toEqual(['—', '—']);
-    expect(root.textContent).toContain('returned in days 8–14.');
+    expect(root.querySelector('[data-testid="active-members"]')?.textContent?.trim()).toBe('0');
+    expect(root.textContent).not.toContain('New-member activation');
+    expect(root.textContent).not.toContain('New-member retention');
   });
 
   it('does not expose insights to staff without storage-view permission', async () => {
@@ -264,9 +323,10 @@ describe('Community management workspace', () => {
 
   it.each(['channel', 'category'] as const)('edits %s access on its own route, protects drafts, and returns to its table', async kind => {
     const path = kind === 'channel' ? 'channels' : 'categories', label = kind === 'channel' ? 'Channel' : 'Category';
-    const channel = 'a'.repeat(64), role = 'c'.repeat(64);
+    const scopeId = kind === 'channel' ? 'scope_' + 'a'.repeat(52) : 'cg_' + 'a'.repeat(32);
+    const role = 'c'.repeat(64);
     const access = vi.fn(async (_id: string, op: CommunityAccessOperation): Promise<CommunityAccessResult> => {
-      if (op.kind === 'list_scopes') return {kind: 'scopes', scope_kind: kind, rows: [{id: channel, name: 'General', category_id: null}], next_cursor: null};
+      if (op.kind === 'list_scopes') return {kind: 'scopes', scope_kind: kind, rows: [{id: scopeId, name: 'General', category_id: null}], next_cursor: null};
       if (op.kind === 'read_overwrites') return {kind: 'overwrites', scope: op.scope, scope_revision: '1', category: null, synced: false,
         rows: [], next_cursor: null, policy_revision: '1', governance_revision: '1', can_manage: true,
         highest_position: 10, delegable_permissions: '511', viewer_id: 'd'.repeat(64)};
@@ -279,7 +339,7 @@ describe('Community management workspace', () => {
     const root = h.routeNativeElement!, router = TestBed.inject(Router);
     expect(root.querySelector('#access-role')).toBeNull();
     root.querySelector<HTMLElement>('[aria-label="Edit access for General"]')!.click(); await settle(h);
-    const editorUrl = `/a/c/alpha/community-management/roles/${path}/${channel}`;
+    const editorUrl = `/a/c/alpha/community-management/roles/${path}/${scopeId}`;
     expect(router.url).toBe(editorUrl);
     expect(root.querySelector('app-community-access table[aria-labelledby="access-list-heading"]')).toBeNull();
     expect(root.querySelector('app-community-access h2')?.textContent).toBe('General access');
@@ -297,14 +357,15 @@ describe('Community management workspace', () => {
     root.querySelector<HTMLElement>(`[aria-label="Back to ${kind} access"]`)!.click(); await settle(h);
     expect(confirm).toHaveBeenCalled(); expect(router.url).toBe(editorUrl);
     [...root.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Save changes')!.click(); await settle(h);
-    expect(access).toHaveBeenCalledWith('alpha', expect.objectContaining({kind: 'set_overwrite', scope_id: channel, value: {allow: '0', deny: '2'}}));
+    expect(access).toHaveBeenCalledWith('alpha', expect.objectContaining({kind: 'set_overwrite', scope_id: scopeId, value: {allow: '0', deny: '2'}}));
     root.querySelector<HTMLElement>(`[aria-label="Back to ${kind} access"]`)!.click(); await settle(h);
     expect(router.url).toBe('/a/c/alpha/community-management/roles/' + path);
     expect(root.querySelector('app-community-access table')?.textContent).toContain('General');
     expect(root.querySelector('#access-role')).toBeNull();
-    await h.navigateByUrl(editorUrl + '?member=' + role); await settle(h);
+    const member = 'pid_' + 'b'.repeat(51) + 'q';
+    await h.navigateByUrl(editorUrl + '?member=' + member); await settle(h);
     expect(root.querySelector('app-community-access table[aria-labelledby="access-list-heading"]')).toBeNull();
-    await vi.waitFor(() => expect(access).toHaveBeenCalledWith('alpha', expect.objectContaining({kind: 'read_overwrites', scope: {kind, id: channel}, target: {kind: 'member', id: role}})));
+    await vi.waitFor(() => expect(access).toHaveBeenCalledWith('alpha', expect.objectContaining({kind: 'read_overwrites', scope: {kind, id: scopeId}, target: {kind: 'member', id: member}})));
   });
 
   it('opens Report Types from the reports submenu with an Add button and an Edit action per row', async () => {
@@ -422,9 +483,13 @@ describe('Community management workspace', () => {
     const h = await RouterTestingHarness.create('/a/c/alpha/community-management/invites'); await settle(h);
     const root = h.routeNativeElement!;
     root.querySelector<HTMLButtonElement>('app-community-invite-policy button')!.click(); await settle(h);
-    await vi.waitFor(async () => {await settle(h);expect(document.querySelectorAll('#invite-policy-heading')).toHaveLength(1);});
-    expect(document.querySelector('#invite-policy-heading')?.textContent).toBe('Community invite settings');
-    expect(document.querySelector('hlm-dialog-content fieldset')?.hasAttribute('disabled')).toBe(false);
+    await vi.waitFor(async () => {
+      await settle(h);
+      const editors = document.querySelectorAll('hlm-dialog-content.policy-dialog');
+      expect(editors).toHaveLength(1);
+      expect(editors[0].querySelector('h2')?.textContent).toBe('Community invite settings');
+      expect(editors[0].querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(false);
+    });
     expect(root.textContent).not.toContain('Community invite policy');
     expect(root.textContent).not.toContain('Extended invite settings are not available');
   });
@@ -435,7 +500,7 @@ describe('Community management workspace', () => {
     expect(root.querySelector('nav')?.textContent).toContain('User Management');
     expect(root.querySelector('nav a[href$="/integrations"]')).toBeNull();
     const sidebar = TestBed.inject(HlmSidebarService);
-    expect(root.querySelectorAll('nav a[data-sidebar="menu-button"]')).toHaveLength(10);
+    expect(root.querySelectorAll('nav a[data-sidebar="menu-button"]')).toHaveLength(9);
     expect(root.querySelector('a[aria-current="page"]')?.hasAttribute('data-active')).toBe(true);
     const trigger = root.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]')!;
     sidebar.setOpen(true);

@@ -8,9 +8,13 @@ const scope = 'scope_' + 'a'.repeat(52);
 describe('central community departure', () => {
   function setup() {
     const host = {
+      server:{session:vi.fn().mockResolvedValue({identityId:'owner'})},
       message: {sync: vi.fn().mockResolvedValue({hasMore: false})},
       community: {
         ownership: vi.fn().mockResolvedValue({revision: '8'}),
+        selection:vi.fn().mockResolvedValue({scopeId:scope}),
+        select:vi.fn().mockResolvedValue({scopeId:null}),
+        delete:vi.fn().mockResolvedValue({revision:'9'}),
         leave: vi.fn().mockResolvedValue({revision: '9'}),
       },
     };
@@ -22,6 +26,27 @@ describe('central community departure', () => {
     const catalog = vi.spyOn(client, 'listCommunities').mockResolvedValue([]);
     return {client, host, catalog};
   }
+  it('deletes only as the current owner and clears selection after the confirmed receipt',async()=>{
+    const {client,host}=setup();
+    host.community.ownership.mockResolvedValue({owner:'owner',ownerActive:true,revision:'8'});
+    host.community.delete.mockRejectedValueOnce(Object.assign(Error('transport'),{uncertain:true}));
+    expect(await client.deleteCommunity(scope)).toEqual([]);
+    expect(host.community.delete).toHaveBeenCalledTimes(2);
+    expect(host.community.delete.mock.calls[0]).toEqual(host.community.delete.mock.calls[1]);
+    expect(host.community.delete).toHaveBeenCalledWith({scopeId:scope,revision:8,requestId:expect.any(String)});
+    expect(host.community.select).toHaveBeenCalledWith({scopeId:null});
+    expect(host.community.leave).not.toHaveBeenCalled();
+  });
+  it('refuses deletion if ownership or selection changed',async()=>{
+    const {client,host}=setup();
+    host.community.ownership.mockResolvedValue({owner:'new owner',ownerActive:true,revision:'9'});
+    await expect(client.deleteCommunity(scope)).rejects.toThrow();
+    host.community.ownership.mockResolvedValue({owner:'owner',ownerActive:true,revision:'10'});
+    host.community.selection.mockResolvedValue({scopeId:'other'});
+    await expect(client.deleteCommunity(scope)).rejects.toThrow();
+    expect(host.community.delete).not.toHaveBeenCalled();
+    expect(host.community.select).not.toHaveBeenCalled();
+  });
   it('retains the exact request through an uncertain acknowledgment and unfinished local cleanup', async () => {
     const {client, host, catalog} = setup();
     host.community.leave.mockRejectedValueOnce(Error('lost acknowledgment'));

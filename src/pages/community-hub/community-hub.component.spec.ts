@@ -194,6 +194,7 @@ class FakePrototypeClient implements PrototypeClient {
     this.invites = this.invites.filter(invite => invite.invite_id !== inviteId || !invite.revoked);
     return this.invites;
   }
+  deleteCommunity = vi.fn<PrototypeClient['deleteCommunity']>();
   async leaveCommunity(communityId: string) {
     this.communities = this.communities.filter((community) => community.community_id !== communityId);
     return this.communities;

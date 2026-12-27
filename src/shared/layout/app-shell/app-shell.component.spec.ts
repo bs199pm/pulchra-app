@@ -121,6 +121,7 @@ class CompletedLockedPrototypeClient implements PrototypeClient {
   async createCommunityInvite() { return []; }
   async revokeCommunityInvite() { return []; }
   async removeCommunityInvite() { return []; }
+  deleteCommunity = vi.fn<PrototypeClient['deleteCommunity']>();
   async leaveCommunity(communityId: string) {
     return (await this.listCommunities()).filter((community) => community.community_id !== communityId);
   }

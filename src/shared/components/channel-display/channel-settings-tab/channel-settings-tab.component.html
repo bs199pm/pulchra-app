@@ -209,6 +209,29 @@
     <details class="settings-group collapsible-settings advanced-settings">
       <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" />Advanced</summary>
       <div class="settings-content">
+        @if (editable() && displayChannel.historyDays !== undefined) {
+          <div hlmField class="settings-field">
+            <label hlmFieldLabel for="channel-history">Message history</label>
+            <p class="text-sm text-muted-foreground">Choose how much earlier history people can read when they gain access to this channel. Rejoining starts a new access period.</p>
+            <hlm-select class="w-64 max-w-full" [value]="historyChoice()" [disabled]="busy()"
+              [itemToString]="historyLabel" (valueChange)="setHistory($event)">
+              <hlm-select-trigger buttonId="channel-history" class="w-full"><hlm-select-value /></hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal aria-label="Message history">
+                @for (option of historyOptions; track option.value) {
+                  <hlm-select-item [value]="option.value">{{ option.label }}</hlm-select-item>
+                }
+              </hlm-select-content>
+            </hlm-select>
+            @if (draft().customHistory) {
+              <label hlmFieldLabel for="channel-history-days">Days before getting access</label>
+              <input hlmInput #days id="channel-history-days" class="w-40" type="number" min="1" max="36500" step="1"
+                [disabled]="busy()" [value]="draft().historyDays" [attr.aria-invalid]="!historyValid()"
+                (input)="change({historyDays: days.valueAsNumber})" />
+              @if (!historyValid()) { <p role="alert">Enter a whole number from 1 to 36,500.</p> }
+            }
+            <p class="text-sm text-muted-foreground">This setting cannot restore deleted messages or remove copies people already saved.</p>
+          </div>
+        }
         <app-channel-retention [channelID]="channelID()" [active]="active()" [disabled]="pending() || uploading()" />
         @if (editable()) {
           <div hlmField class="settings-field anonymous-setting">

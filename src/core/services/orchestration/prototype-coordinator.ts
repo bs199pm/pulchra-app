@@ -465,7 +465,16 @@ export class PrototypeCoordinator {
     return selected;
   }
 
-  async leaveCommunity(communityId: string): Promise<boolean> {
+  deleteCommunity(communityId: string): Promise<boolean> {
+    if(this.activeCommunity()?.community_id!==communityId)return Promise.resolve(false);
+    return this.removeCommunity(communityId,'delete');
+  }
+
+  leaveCommunity(communityId: string): Promise<boolean> {
+    return this.removeCommunity(communityId,'leave');
+  }
+
+  private async removeCommunity(communityId: string, action: 'leave' | 'delete'): Promise<boolean> {
     let left = false;
     await this.run(async () => {
       const previous = this.communitiesState();
@@ -479,7 +488,9 @@ export class PrototypeCoordinator {
         this.connection.stopConnectionObservation();
         await this.ui.changeCommunity(async () => {
           try {
-            const communities = await this.client.leaveCommunity(communityId);
+            const communities = action==='delete'
+              ? await this.client.deleteCommunity(communityId)
+              : await this.client.leaveCommunity(communityId);
             this.deletionChanges.next();
             this.communitiesState.set(await this.branding.loadCommunityImages(communities));
           } finally {
@@ -498,7 +509,7 @@ export class PrototypeCoordinator {
       } finally {
         this.deletionChanges.next();
       }
-    }, 'That community action could not be completed. Please try again.');
+    }, action==='delete' ? 'Could not confirm community deletion. Check My Communities before trying again.' : 'That community action could not be completed. Please try again.');
     return left;
   }
 

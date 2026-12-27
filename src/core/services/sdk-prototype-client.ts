@@ -373,6 +373,41 @@ export class SdkPrototypeClient implements PrototypeClient {
   }
 
 
+  async deleteCommunity(communityId: string): Promise<CommunitySummary[]> {
+    if(!/^scope_[a-z2-7]{51}[aq]$/.test(communityId))throw new PrototypeBoundaryError('invalid_input');
+    const epoch=accountTransition,selection=this.selectionRevision,host=this.catalogHost();
+    const current=()=>epoch===accountTransition && selection===this.selectionRevision;
+    const [session,selected]=await Promise.all([host.server.session(),host.community.selection()]);
+    if(!current()||selected.scopeId!==communityId)throw new PrototypeBoundaryError('unavailable');
+    // Catch up the signed revision used by the host before checking current ownership.
+    let cursor='0';
+    for(;;){
+      const page=await host.message.sync(communityId,{catchUp:true});
+      if(!current()||!('hasMore' in page))throw new PrototypeBoundaryError('unavailable');
+      if(!page.hasMore)break;
+      if(BigInt(page.cursor)<=BigInt(cursor))throw new PrototypeBoundaryError('unavailable');
+      cursor=page.cursor;
+    }
+    const authority=await host.community.ownership(communityId);
+    const revision=Number(authority.revision);
+    if(!current()||!authority.ownerActive||authority.owner!==session.identityId||
+      !Number.isSafeInteger(revision)||revision<1||String(revision)!==authority.revision){
+      throw new PrototypeBoundaryError('unavailable');
+    }
+    const input={scopeId:communityId,revision,requestId:newRequestId()};
+    const receipt=await host.community.delete(input).catch(error=>{
+      if(!current()||error?.uncertain!==true)throw error;
+      return host.community.delete(input);
+    });
+    if(!current()||receipt.revision!==String(revision+1))throw new PrototypeBoundaryError('unavailable');
+    // GET selection now returns Gone. Clear the deleted scope directly.
+    await host.community.select({scopeId:null});
+    if(!current())throw new PrototypeBoundaryError('unavailable');
+    ++this.selectionRevision;
+    this.catalogLoad=null;
+    return this.listCommunities();
+  }
+
   private readonly departures=new Map<string,{epoch:number;input:Parameters<ReturnType<typeof centralHost>['community']['leave']>[0]}>();
   async leaveCommunity(communityId: string): Promise<CommunitySummary[]> {
     if(!/^scope_[a-z2-7]{51}[aq]$/.test(communityId))throw new PrototypeBoundaryError('invalid_input');

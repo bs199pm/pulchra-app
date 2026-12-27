@@ -87,6 +87,32 @@
             </div>
           </section>
         }
+        @if (ownerScope() && ownerScope() === context.scope()) {
+          <div class="mt-3 border-t pt-2">
+            <button hlmSidebarMenuButton type="button" class="delete-community" [disabled]="context.prototype.busy() || deleting()" (click)="confirming.set(true)">
+              <ng-icon name="lucideTrash2" size="18" aria-hidden="true" />Delete community
+            </button>
+          </div>
+          @if (confirming()) {
+            <hlm-dialog state="open" [disableClose]="deleting()" (stateChanged)="$event === 'closed' && cancelDeletion()">
+              <hlm-dialog-content *hlmDialogPortal class="w-[calc(100vw-2rem)] max-w-md" [showCloseButton]="!deleting()">
+                <hlm-dialog-header>
+                  <h2 hlmDialogTitle>Delete community?</h2>
+                  <p hlmDialogDescription class="wrap-anywhere">This permanently deletes <strong>{{ community.community_name }}</strong> for everyone. All channels, messages, shared files and invitations will be lost. This cannot be undone.</p>
+                </hlm-dialog-header>
+                <label class="grid gap-2">Type DELETE to confirm
+                  <input hlmInput #phrase autocomplete="off" spellcheck="false" [disabled]="deleting()" (input)="confirmation.set(phrase.value)" />
+                </label>
+                <hlm-dialog-footer>
+                  <button hlmBtn type="button" variant="outline" data-cancel-delete [disabled]="deleting()" (click)="cancelDeletion()">Cancel</button>
+                  <button hlmBtn type="button" variant="destructive" data-confirm-delete [disabled]="confirmation() !== 'DELETE' || context.prototype.busy() || deleting()" (click)="deleteCommunity()">
+                    {{ deleting() ? 'Deleting…' : 'Delete permanently' }}
+                  </button>
+                </hlm-dialog-footer>
+              </hlm-dialog-content>
+            </hlm-dialog>
+          }
+        }
       </nav>
       </div>
       <button hlmSidebarRail type="button"></button>

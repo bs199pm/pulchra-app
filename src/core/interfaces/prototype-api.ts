@@ -327,6 +327,7 @@ export interface PrototypeClient {
   ): Promise<CommunityInviteSummary[]>;
   revokeCommunityInvite(communityId: string, inviteId: string): Promise<CommunityInviteSummary[]>;
   removeCommunityInvite(communityId: string, inviteId: string): Promise<CommunityInviteSummary[]>;
+  deleteCommunity(communityId: string): Promise<CommunitySummary[]>;
   leaveCommunity(communityId: string): Promise<CommunitySummary[]>;
   communityRealtimeSnapshot(selectedScope?: string): Promise<CommunityRealtimeProfile[]>;
   updateCommunityTyping(channelId: string, active: boolean): Promise<void>;
@@ -362,6 +363,7 @@ export const PROTOTYPE_CLIENT = new InjectionToken<PrototypeClient>('PROTOTYPE_C
     createCommunityInvite: unavailable,
     revokeCommunityInvite: unavailable,
     removeCommunityInvite: unavailable,
+    deleteCommunity: unavailable,
     leaveCommunity: unavailable,
     communityRealtimeSnapshot: unavailable,
     updateCommunityTyping: unavailable,

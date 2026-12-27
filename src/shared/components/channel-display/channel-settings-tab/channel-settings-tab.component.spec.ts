@@ -95,6 +95,34 @@ describe('ChannelSettingsTab', () => {
       expect.objectContaining({captureProtection:true, expectedRevision:'2'}));
   });
 
+  it('keeps history separate from retention and sends a validated window with the channel edit', async () => {
+    boards.boardChannels.set([{...channel, revision: '2', settingsAvailable: true, historyDays: null}]);
+    const fixture = TestBed.createComponent(ChannelSettingsTab);
+    fixture.componentRef.setInput('channelID', channel.channelID);
+    await fixture.whenStable();
+    const tab = fixture.componentInstance;
+    expect(tab.historyChoice()).toBe('full');
+    for (const value of ['0','7','30','90']) {
+      tab.setHistory(value);
+      expect(tab.draft().historyDays).toBe(Number(value));
+    }
+    tab.setHistory('custom');
+    await fixture.whenStable();
+    const days = fixture.nativeElement.querySelector('#channel-history-days') as HTMLInputElement;
+    for (const value of ['', '-1', '0', '1.5', '36501']) {
+      days.value = value;
+      days.dispatchEvent(new Event('input'));
+      expect(tab.canSave()).toBe(false);
+    }
+    days.value = '12';
+    days.dispatchEvent(new Event('input'));
+    await tab.save();
+    expect(boards.updateChannel).toHaveBeenCalledWith(channel.channelID, channel.name, channel.description, true,
+      expect.objectContaining({historyDays: 12}));
+    tab.setHistory('full');
+    expect(tab.draft().historyDays).toBeNull();
+  });
+
   it('saves and discards slowmode through the channel settings footer', async () => {
     boards.boardChannels.set([{...channel, revision: '2', settingsAvailable: true, slowmodeSeconds: 0}]);
     const fixture = TestBed.createComponent(ChannelSettingsTab);

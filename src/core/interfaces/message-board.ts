@@ -21,6 +21,7 @@ export interface BoardChannel {
   callingEnabled?: boolean;
   anonymousEnabled?: boolean;
   slowmodeSeconds?: number;
+  historyDays?: number | null;
   settingsAvailable?: boolean;
   permissions?: number;
 }

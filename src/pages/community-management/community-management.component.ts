@@ -1,3 +1,7 @@
+import {CommunityOwnershipService} from '@core/services/community-ownership.service';
+import {AppNotificationService} from '@core/services/app-notification.service';
+import {HlmDialogImports} from '@spartan-ng/helm/dialog';
+import {HlmInputImports} from '@spartan-ng/helm/input';
 import {ManagementLoadRetry} from './management-load-retry';
 import {PendingJoinRequests} from './pending-join-requests';
 import {communityCatalogChanges} from '@core/services/message-board-native-changes';
@@ -19,15 +23,15 @@ import {filter} from 'rxjs';
 import {CommunityCapabilitiesClient} from '@core/services/community-capabilities-client';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
+import {lucideTrash2, lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel} from '@ng-icons/lucide';
 import {HIDE_STORY_RINGS} from '@shared/components/user-display/user-display';
 import {CommunityManagementContext, ManagementSidebarMemory, MANAGEMENT_ACCESS_REDIRECT} from './community-management-context';
 
 @Component({
   selector: 'app-community-management',
-  imports: [SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmCollapsibleImports, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
+  imports: [HlmDialogImports, HlmInputImports, SkeletonLayout, CommunityRulesGateComponent, CommunityCard, HlmCollapsibleImports, HlmSidebarImports, SidebarSwipe, RouterLink, RouterLinkActive, RouterOutlet, HlmButtonImports, NgIcon],
   providers: [CommunityManagementContext, PendingJoinRequests, {provide:HIDE_STORY_RINGS, useValue:true}],
-  viewProviders: [provideIcons({lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
+  viewProviders: [provideIcons({lucideTrash2, lucideChartNoAxesCombined, lucideSmile, lucideArrowLeft, lucideChevronRight, lucideHash, lucideFolder, lucideTicket, lucidePalette, lucideShield, lucideHistory, lucideFlag, lucideUsers, lucideSlidersHorizontal, lucideListChecks, lucideGavel})],
   templateUrl: './community-management.component.html',
   styleUrls: ['../../shared/styles/sidebar-category.scss', './community-management.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -155,7 +159,53 @@ export class CommunityManagementComponent {
     if(path==='reports'||path.startsWith('reports/'))return has(25);
     return true;
   });
+  private readonly ownership = inject(CommunityOwnershipService);
+  private readonly notifications = inject(AppNotificationService);
+  private readonly ownershipRevision = computed(()=>{
+    const access=this.capabilities();
+    return access?.kind==='capabilities' ? access.policy_revision : null;
+  });
+  protected readonly ownerScope = signal<ReturnType<CommunityManagementContext['scope']>>(null);
+  protected readonly confirming = signal(false);
+  protected readonly confirmation = signal('');
+  protected readonly deleting = signal(false);
+
+  protected cancelDeletion(): void {
+    this.confirming.set(false);
+    this.confirmation.set('');
+  }
+
+  protected async deleteCommunity(): Promise<void> {
+    const scope=this.context.scope();
+    if(!scope || scope!==this.ownerScope() || !this.confirming() || this.confirmation()!=='DELETE' ||
+       this.deleting() || this.context.prototype.busy())return;
+    this.deleting.set(true);
+    try {
+      const deleted=await this.context.prototype.deleteCommunity(scope.id);
+      if(deleted){
+        await this.router.navigate(['/community-hub'],{replaceUrl:true});
+        this.notifications.sendAppNotification({level:'success',message:'Community deleted.'});
+      }else{
+        this.notifications.sendAppNotification({level:'error',message:this.context.prototype.error() ?? 'Could not confirm community deletion.'});
+      }
+    }finally{
+      this.cancelDeletion();
+      this.deleting.set(false);
+    }
+  }
+
   constructor() {
+    effect(onCleanup=>{
+      const scope=this.context.scope(),revision=this.ownershipRevision();
+      this.ownerScope.set(null);
+      this.cancelDeletion();
+      if(!scope || !revision)return;
+      let active=true;
+      onCleanup(()=>{active=false;});
+      void this.ownership.status(scope.id).then(status=>{
+        if(active && scope===this.context.scope() && status.can_transfer)this.ownerScope.set(scope);
+      }).catch(()=>{/* Ownership must be verified before offering deletion. */});
+    });
     effect(() => {
       if (this.reportSettingsActive()) untracked(() => this.setExpanded('reports', true));
       if (this.roleSettingsActive()) untracked(() => this.setExpanded('roles', true));
