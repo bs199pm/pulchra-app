@@ -9,7 +9,7 @@ export class PrototypeWorkflow {
   private tail: Promise<void> | null = null;
   private pending = 0;
 
-  async run(action: () => Promise<void>, failureMessage = 'Pulchra could not confirm that action. Refresh before trying again.',
+  async run(action: () => Promise<void>, failureMessage: string | ((error: unknown) => string) = 'Pulchra could not confirm that action. Refresh before trying again.',
     current: () => boolean = () => true, blocking = true): Promise<void> {
     const previous = this.tail;
     let release!: () => void;
@@ -27,7 +27,7 @@ export class PrototypeWorkflow {
       await action();
     } catch (error) {
       reportError(error, 'prototype-workflow');
-      if (current()) this.error.set(failureMessage);
+      if (current()) this.error.set(typeof failureMessage === 'function' ? failureMessage(error) : failureMessage);
     } finally {
       if (this.tail === completion) this.tail = null;
       if (blocking) this.busy.set(--this.pending > 0);

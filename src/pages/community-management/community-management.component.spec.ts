@@ -116,6 +116,26 @@ describe('Community management workspace', () => {
     expect(h.routeNativeElement!.textContent).not.toContain('Delete community');
   });
 
+  it('requires typed confirmation again after a failed delete and shows the error in place',async()=>{
+    ownership.status.mockResolvedValue({can_transfer:true,owner_id:'owner'});
+    const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');
+    await settle(h);
+    h.routeNativeElement!.querySelector<HTMLButtonElement>('.delete-community')!.click();await settle(h);
+    const dialog=document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const input=dialog.querySelector('input')!;
+    input.value='DELETE';input.dispatchEvent(new Event('input'));await settle(h);
+    const button=dialog.querySelector<HTMLButtonElement>('[data-confirm-delete]')!;
+    prototype.deleteCommunity.mockResolvedValueOnce(false);
+    prototype.error.set('SERVER_HTTP_503');
+    button.click();await settle(h);
+    expect(dialog.isConnected).toBe(true);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('SERVER_HTTP_503');
+    expect(button.disabled).toBe(true);
+    expect(input.value).toBe('');
+    prototype.error.set(null);
+    dialog.querySelector<HTMLButtonElement>('[data-cancel-delete]')!.click();await settle(h);
+  });
+
   it('requires typed confirmation, resets on cancel and returns the owner to the hub',async()=>{
     ownership.status.mockResolvedValue({can_transfer:true,owner_id:'owner'});
     const h=await RouterTestingHarness.create('/a/c/alpha/community-management/invites');

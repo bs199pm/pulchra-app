@@ -169,9 +169,11 @@ export class CommunityManagementComponent {
   protected readonly confirming = signal(false);
   protected readonly confirmation = signal('');
   protected readonly deleting = signal(false);
+  protected readonly deletionError = signal<string | null>(null);
 
   protected cancelDeletion(): void {
     this.confirming.set(false);
+    this.deletionError.set(null);
     this.confirmation.set('');
   }
 
@@ -180,16 +182,23 @@ export class CommunityManagementComponent {
     if(!scope || scope!==this.ownerScope() || !this.confirming() || this.confirmation()!=='DELETE' ||
        this.deleting() || this.context.prototype.busy())return;
     this.deleting.set(true);
+    this.deletionError.set(null);
     try {
       const deleted=await this.context.prototype.deleteCommunity(scope.id);
       if(deleted){
+        this.cancelDeletion();
         await this.router.navigate(['/community-hub'],{replaceUrl:true});
         this.notifications.sendAppNotification({level:'success',message:'Community deleted.'});
       }else{
-        this.notifications.sendAppNotification({level:'error',message:this.context.prototype.error() ?? 'Could not confirm community deletion.'});
+        const message=this.context.prototype.error() ?? 'Could not confirm community deletion.';
+        if(this.confirming() && scope===this.ownerScope()){
+          this.confirmation.set('');
+          this.deletionError.set(message);
+        }else{
+          this.notifications.sendAppNotification({level:'error',message});
+        }
       }
     }finally{
-      this.cancelDeletion();
       this.deleting.set(false);
     }
   }

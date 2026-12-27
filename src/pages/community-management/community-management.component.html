@@ -101,8 +101,11 @@
                   <p hlmDialogDescription class="wrap-anywhere">This permanently deletes <strong>{{ community.community_name }}</strong> for everyone. All channels, messages, shared files and invitations will be lost. This cannot be undone.</p>
                 </hlm-dialog-header>
                 <label class="grid gap-2">Type DELETE to confirm
-                  <input hlmInput #phrase autocomplete="off" spellcheck="false" [disabled]="deleting()" (input)="confirmation.set(phrase.value)" />
+                  <input hlmInput #phrase autocomplete="off" spellcheck="false" [value]="confirmation()" [disabled]="deleting()" (input)="confirmation.set(phrase.value)" />
                 </label>
+                @if (deletionError(); as message) {
+                  <p role="alert" class="text-destructive wrap-anywhere">{{ message }}</p>
+                }
                 <hlm-dialog-footer>
                   <button hlmBtn type="button" variant="outline" data-cancel-delete [disabled]="deleting()" (click)="cancelDeletion()">Cancel</button>
                   <button hlmBtn type="button" variant="destructive" data-confirm-delete [disabled]="confirmation() !== 'DELETE' || context.prototype.busy() || deleting()" (click)="deleteCommunity()">

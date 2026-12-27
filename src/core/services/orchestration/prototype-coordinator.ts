@@ -476,7 +476,9 @@ export class PrototypeCoordinator {
 
   private async removeCommunity(communityId: string, action: 'leave' | 'delete'): Promise<boolean> {
     let left = false;
-    await this.run(async () => {
+    await this.transitions.run(async () => {
+      // Keep the selected community visible until the server confirms deletion.
+      const remaining = action === 'delete' ? await this.client.deleteCommunity(communityId) : null;
       const previous = this.communitiesState();
       this.communitiesState.set(previous.filter(community => community.community_id !== communityId));
       this.deletionChanges.next();
@@ -489,7 +491,7 @@ export class PrototypeCoordinator {
         await this.ui.changeCommunity(async () => {
           try {
             const communities = action==='delete'
-              ? await this.client.deleteCommunity(communityId)
+              ? remaining!
               : await this.client.leaveCommunity(communityId);
             this.deletionChanges.next();
             this.communitiesState.set(await this.branding.loadCommunityImages(communities));
@@ -509,7 +511,11 @@ export class PrototypeCoordinator {
       } finally {
         this.deletionChanges.next();
       }
-    }, action==='delete' ? 'Could not confirm community deletion. Check My Communities before trying again.' : 'That community action could not be completed. Please try again.');
+    }, action==='delete' ? error => {
+      const message = 'Could not confirm community deletion. Check My Communities before trying again.';
+      if (!(error instanceof CentralHostError) || !error.diagnosticCode) return message;
+      return message + ' ' + error.diagnosticCode + (error.correlation_id ? ' (reference ' + error.correlation_id + ')' : '');
+    } : 'That community action could not be completed. Please try again.');
     return left;
   }
 
