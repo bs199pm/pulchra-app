@@ -70,6 +70,35 @@ function publishPreflight(revision) {
   if (repo.full_name?.toLowerCase() !== repository.toLowerCase()) throw new Error('Unexpected frontend release repository.');
   if (api(`commits/${revision}`).sha !== revision) throw new Error('Source commit is not available on GitHub.');
 }
+async function checkSignature(directory,version,target,asset,key){
+    const name=assetName(version,target);
+    authenticateUpdate({version:version,size:asset.bytes,sha256:asset.sha256,
+      downloadUrl:`https://github.com/${repository}/releases/download/v${version}/${name}`,
+      signature:(await readFile(path.join(directory,name+'.sig'))).toString('base64')},target,key);
+}
+
+export function frontendDraft(queue,directory,version,sourceRevision,github=githubClient,key) {
+  const pending=queue.draftQueue(directory,(assets,report)=>
+    transfer(directory,{version,sourceRevision},assets,github,{...queue,report}),queue.scan);
+  return {
+    add(target){
+      const name=assetName(version,target);
+      const names=[name,name+'.sig',name+'.blockmap'];
+      if(target==='darwin-arm64')names.push(name.replace(/\.zip$/,'.dmg'));
+      if(target==='linux-x64')names.push(name.replace(/\.AppImage$/,'.deb'));
+      pending.add(target,async()=>{
+        const assets=await Promise.all(names.map(async name=>{
+          const file=path.join(directory,name);
+          return {name,bytes:(await stat(file)).size,sha256:await sha256(file)};
+        }));
+        await checkSignature(directory,version,target,assets[0],key);
+        return assets;
+      });
+    },
+    finish:pending.finish
+  };
+}
+
 export async function verifyAssets(directory, manifest, key) {
   if(manifest.offline)throw new Error('Offline builds have not passed release acceptance. Run the full release workflow before publishing.');
   if (manifest.repository !== repository || !versionPattern.test(manifest.version)
@@ -84,11 +113,8 @@ export async function verifyAssets(directory, manifest, key) {
     }
   }
   for(const target of ['win32-x64','darwin-arm64','linux-x64']){
-    const name=assetName(manifest.version,target);
-    const asset=manifest.assets.find(a=>a.name===name);
-    authenticateUpdate({version:manifest.version,size:asset.bytes,sha256:asset.sha256,
-      downloadUrl:`https://github.com/${repository}/releases/download/v${manifest.version}/${name}`,
-      signature:(await readFile(path.join(directory,name+'.sig'))).toString('base64')},target,key);
+    const asset=manifest.assets.find(a=>a.name===assetName(manifest.version,target));
+    await checkSignature(directory,manifest.version,target,asset,key);
   }
   const manifestAsset = {name: 'release.json', sha256: await sha256(path.join(directory, 'release.json'))};
   const assets = [...manifest.assets, manifestAsset];
@@ -97,9 +123,14 @@ export async function verifyAssets(directory, manifest, key) {
   return [...assets, {name: 'SHA256SUMS', sha256: await sha256(path.join(directory, 'SHA256SUMS'))}];
 }
 // gh is injected only for failure/retention tests; production uses the CLI above.
-export async function publishBuild(directory, manifest, github = {gh, upload, api, inventory, findRelease, log: console.log}, key) {
+const githubClient = {gh, upload, api, inventory, findRelease, log: console.log, progress: console.log};
+export async function publishBuild(directory, manifest, github = githubClient, key) {
   if (manifest.sourceDirty) throw new Error('A build from uncommitted source cannot be published.');
   const assets = await verifyAssets(directory, manifest,key);
+  await transfer(directory,manifest,assets,github);
+}
+
+async function transfer(directory,manifest,assets,github,stage) {
   const tag = `v${manifest.version}`;
   const download = `https://github.com/${repository}/releases/download/${tag}/Pulchra-Desktop-${manifest.version}-`;
   // GitHub's list endpoints can briefly lag successful create/upload/edit calls.
@@ -122,6 +153,7 @@ export async function publishBuild(directory, manifest, github = {gh, upload, ap
         `[Download for Linux](${download}Linux-x64.deb) (64-bit Intel/AMD Ubuntu, Debian or Linux Mint). Open the package, select Install, then launch Pulchra Desktop from the applications menu.`,
         `[Portable Linux AppImage](${download}Linux-x64.AppImage) for other x64 distributions. Make it executable before opening.`,
         `Updates use ML-DSA-65. Includes the shared browser interface. Checksums and dependency versions are attached. Source commit ${manifest.sourceRevision}.`,
+        ...(stage ? [stage.marker] : []),
       ].join('\n\n'));
   }
   // GitHub may not create a draft's Git tag until publication.
@@ -130,15 +162,30 @@ export async function publishBuild(directory, manifest, github = {gh, upload, ap
   if (release.target_commitish !== manifest.sourceRevision) throw new Error('Release target points to different source.');
   if (github.inventory('tags').some(t => t.name === tag)
     && github.api(`commits/${tag}`).sha !== manifest.sourceRevision) throw new Error('Existing release tag points to different source.');
+  if(stage && !stage.resumable(release,manifest.sourceRevision))
+    throw Error('Refusing to stage files in an unrelated or completed release.');
+  const allowed = stage ? releaseAssets(manifest.version) : assets.map(a=>a.name);
   const uploaded = github.inventory(`releases/${release.id}/assets`);
-  if (uploaded.some(remote => !assets.some(asset => asset.name === remote.name))) throw new Error('Release contains unexpected assets.');
+  if (uploaded.some(remote => !allowed.includes(remote.name))) throw new Error('Release contains unexpected assets.');
+  // A starter can advertise its final size before the upload finishes.
+  const ready = new Set(assets.filter(a => uploaded.some(r => r.name === a.name && r.digest === 'sha256:'+a.sha256)));
+  const sizes = await Promise.all(assets.map(async a => a.bytes ?? (await stat(path.join(directory,a.name))).size));
+  const total = sizes.reduce((sum,size) => sum+size,0);
+  function report(){
+    const bytes = assets.reduce((sum,a,i) => sum+(ready.has(a)?sizes[i]:0),0);
+    if(stage)return stage.report(ready.size,assets.length,bytes,total);
+    github.progress?.(`GitHub assets: ${ready.size}/${assets.length} ${bytes}/${total}`);
+  }
+  report();
   await parallel(assets.map(asset => async () => {
+    if(ready.has(asset))return;
     let existing = uploaded.find(remote => remote.name === asset.name);
     for (let attempt = 1; ; attempt++) {
       if (existing?.digest === `sha256:${asset.sha256}`) break;
       if (!release.draft) throw new Error('Published release is incomplete or differs from local assets.');
       if (existing) {
-        if (existing.state !== 'starter' || existing.digest || !Number.isSafeInteger(existing.id) || existing.id < 1) {
+        const replace = stage && existing.state==='uploaded' && /^sha256:[a-f0-9]{64}$/.test(existing.digest);
+        if ((!replace && (existing.state !== 'starter' || existing.digest)) || !Number.isSafeInteger(existing.id) || existing.id < 1) {
           throw new Error(`Existing uploaded asset differs: ${asset.name}`);
         }
         github.gh('api', '--method', 'DELETE', `repos/${repository}/releases/assets/${existing.id}`);
@@ -154,10 +201,13 @@ export async function publishBuild(directory, manifest, github = {gh, upload, ap
         github.log?.(`Retrying upload of ${asset.name} (attempt ${attempt + 1}/4).`);
       }
     }
+    ready.add(asset);
+    report();
   }), 3);
   await settled(() => github.inventory(`releases/${release.id}/assets`),
-    verified => verified.length === assets.length && assets.every(asset => verified.some(remote => remote.name === asset.name && remote.digest === `sha256:${asset.sha256}`)),
+    verified => (stage || verified.length === assets.length) && assets.every(asset => verified.some(remote => remote.name === asset.name && remote.digest === `sha256:${asset.sha256}`)),
     'Uploaded checksums do not match; draft retained and older releases preserved.');
+  if (stage) return;
   if (release.draft) github.gh('release', 'edit', tag, '--repo', repository, '--draft=false', '--latest');
   await settled(() => github.api(`commits/${tag}`), commit => commit.sha === manifest.sourceRevision,
     'Published tag does not match source; cleanup stopped.');
@@ -212,29 +262,35 @@ async function build(version, revision, dirty, previous) {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Use npm run package or npm run release.');
   const task = (name, env = {}) => child(process.execPath, [npm, 'run', name], env);
+  async function local(name,run){
+    console.log('Local starting '+name);
+    await run();
+    console.log('Local completed '+name);
+  }
   await removeGenerated(root, '.package-work');
   await mkdir(await generatedPath(root, '.package-work'), {recursive: true});
   await task('sdk:check');
   const installerStress = await upgradeCheck(root, previous?.installerStress);
   await parallel([
-    ()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version}),
-    ()=>task('typecheck'),
+    ()=>local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version})),
+    ()=>local('Type check',()=>task('typecheck')),
     async()=>{
-      if(!process.env.PULCHRA_TEST_QUEUE)return task('test');
+      if(!process.env.PULCHRA_TEST_QUEUE)return local('Unit tests',()=>task('test'));
       const {frontendUnits}=await import(pathToFileURL(process.env.PULCHRA_TEST_QUEUE));
       await frontendUnits(child);
     },
-    ()=>task('test:release'),
+    ()=>local('Release tests',()=>task('test:release')),
     async()=>{
       console.log(installerStress.reused ? 'Reusing 4096-icon stress result. Running upgrade with 129 icons.' :
         'Running full 4096-icon installer upgrade test.');
-      await child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
-        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''});
-      await child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']);
+      await local('Installer tests',()=>child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
+        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''}));
+      await local('Uninstaller tests',()=>child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']));
     },
   ]);
   // Full packaging competes with the large incremental-install fixture for disk I/O.
-  await task('package:desktop', {PULCHRA_PACKAGE_VERSION: version, PULCHRA_RELEASE_CHECKS:'1'});
+  await task('package:desktop', {PULCHRA_PACKAGE_VERSION: version, PULCHRA_RELEASE_CHECKS:'1',
+    PULCHRA_DRAFT_REVISION: !dirty && process.argv[2]==='--prepare-release' ? revision : ''});
   const output = await generatedPath(root, '.package-work/output');
   const installer = `Pulchra-Desktop-${version}-Windows-x64-Setup.exe`;
   const env = {PULCHRA_DESKTOP_EXECUTABLE: path.join(output, 'win-unpacked', 'Pulchra Desktop.exe'),
@@ -242,7 +298,7 @@ async function build(version, revision, dirty, previous) {
     PULCHRA_7ZIP: await installerExtractor()};
   for (const check of browserChecks) await task(`test:${check}`, env);
   if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
-  run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env});
+  await local('Verify installer',()=>run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env}));
   if (git('rev-parse', 'HEAD') !== revision || (!dirty && git('status', '--porcelain'))) throw new Error('Source changed during packaging.');
   await cp(path.join(root, '.package-work', 'ui-manifest.json'), path.join(output, 'ui-manifest.json'));
   await mkdir(path.join(output, 'verification'));
@@ -305,7 +361,12 @@ async function main() {
     } else {
       const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
       const versions = [pkg.version, ...(local ? [local.manifest.version] : [])];
-      if (!packageOnly) versions.push(...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name));
+      if (!packageOnly) {
+        const queue=args[0]==='--prepare-release' && process.env.PULCHRA_DRAFT_QUEUE
+          ? await import(pathToFileURL(process.env.PULCHRA_DRAFT_QUEUE)) : null;
+        versions.push(...inventory('releases').filter(r=>!queue?.resumable(r,revision)).map(r=>r.tag_name),
+          ...inventory('tags').map(t=>t.name));
+      }
       const version = nextVersion(versions);
       console.log('Building release v' + version);
       result = await build(version, revision, Boolean(git('status', '--porcelain')), local?.manifest);

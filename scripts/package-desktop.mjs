@@ -46,12 +46,19 @@ await writeFile(path.join(stage,'package.json'),JSON.stringify({name:'pulchra-de
   description:'Pulchra Desktop',author:'Pulchra Project',type:'module',main:'desktop/entry.mjs'},null,2));
 let installerAppDirectory;
 const releaseChecks=process.env.PULCHRA_RELEASE_CHECKS==='1';
+const draft=releaseChecks && process.env.PULCHRA_DRAFT_QUEUE && process.env.PULCHRA_DRAFT_REVISION
+  ? (await import('./release.mjs')).frontendDraft(await import(pathToFileURL(process.env.PULCHRA_DRAFT_QUEUE)),
+      output,version,process.env.PULCHRA_DRAFT_REVISION) : null;
 async function run(command,args,env=process.env){
   const proc=spawn(command,args,{cwd:root,stdio:'inherit',windowsHide:true,env});
   const [code]=await once(proc,'close');
   if(code!==0)throw Error(`${command} ${args.join(' ')} failed (${code})`);
 }
-const packagePlatform=(...args)=>run('python',['-B',...args]);
+async function packagePlatform(worker,task,...args){
+  console.log(worker+' starting '+task);
+  await run('python',['-B',...args]);
+  console.log(worker+' completed '+task);
+}
 async function verifyWindows(directory){
   const env={...process.env,PULCHRA_DESKTOP_DIRECTORY:directory,
     PULCHRA_DESKTOP_EXECUTABLE:path.join(directory,'Pulchra Desktop.exe')};
@@ -68,20 +75,22 @@ function signPackage(file){
   execFileSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/sign-updates.ps1',file],{cwd:root,stdio:'inherit',windowsHide:true});
 }
 async function packageMac(){
-  await packagePlatform('scripts/package-macos.py',version,'--output',output);
+  await packagePlatform('Mac','Package macOS','scripts/package-macos.py',version,'--output',output);
   signPackage(path.join(output,`Pulchra-Desktop-${version}-macOS-arm64.zip`));
-  await packagePlatform('scripts/check-macos.py',version,output);
-  if(releaseChecks)await packagePlatform('scripts/check-macos.py',version,output,'--gui');
+  await packagePlatform('Mac','Verify macOS package','scripts/check-macos.py',version,output);
+  if(releaseChecks)await packagePlatform('Mac','macOS UI tests','scripts/check-macos.py',version,output,'--gui');
 }
 async function indexedPackage(target,build){
   await build;
   const file=path.join(output,assetName(version,target));
   const {buildBlockMap}=createRequire(import.meta.url)('app-builder-lib/out/targets/blockmap/blockmap.js');
   await buildBlockMap(file,'gzip',file+'.blockmap');
+  draft?.add(target);
 }
 let platforms,checks;
 // Only the temporary 7z uses this level. NSIS compresses the actual installer.
 process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '0';
+console.log('Local starting Windows installer');
 const windows=buildDesktop({effectiveOptionComputed:async()=>{
   await prepareInstallerScript(path.join(root,'.package-work','installer'),installerAppDirectory,version);
   // The unpacked tree is complete and the installer input manifest is frozen.
@@ -97,7 +106,7 @@ const windows=buildDesktop({effectiveOptionComputed:async()=>{
       // These packages read only the finished resources. NSIS can compress
       // the Windows tree while the Mac and Linux builders work.
       if(!process.argv.includes('--dir'))platforms=Promise.allSettled([
-        indexedPackage('linux-x64',packagePlatform('../packaging/linux-desktop/package.py','pulchra-app',version,output)),
+        indexedPackage('linux-x64',packagePlatform('Docker','Linux package','../packaging/linux-desktop/package.py','pulchra-app',version,output)),
         indexedPackage('darwin-arm64',packageMac()),
       ]);
     },
@@ -118,16 +127,23 @@ const windows=buildDesktop({effectiveOptionComputed:async()=>{
     nsis:{preCompressedFileExtensions:['.exe'],differentialPackage:false,oneClick:false,perMachine:false,allowToChangeInstallationDirectory:true,runAfterFinish:false,include:path.join(root,'installer','browser-access.nsh'),
       deleteAppDataOnUninstall:false,artifactName:'Pulchra-Desktop-${version}-Windows-x64-Setup.${ext}'},
   }}).then(async()=>{
-    if(!process.argv.includes('--dir'))await wrapInstaller(path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`),version);
+    if(!process.argv.includes('--dir')){
+      const installer=path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`);
+      await wrapInstaller(installer,version);
+      signPackage(installer);
+      draft?.add('win32-x64');
+    }
   });
-try {await windows;} finally {await Promise.all([platforms,checks]);}
+try {await windows;} finally {
+  console.log('Local completed Windows installer');
+  await Promise.all([platforms,checks]);
+  await draft?.finish();
+}
 if(!process.argv.includes('--dir')){
-  const installer=path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`);
   for(const result of await platforms)if(result.status==='rejected')throw result.reason;
   if(releaseChecks){
     if(!checks)throw Error('Windows package checks did not start.');
     const [result]=await checks;
     if(result.status==='rejected')throw result.reason;
   }
-  signPackage(installer);
 }

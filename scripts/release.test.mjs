@@ -6,7 +6,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {nextVersion, expiredReleases, expiredTags, generatedPath, promoteBuild, sha256, repository,verifyDesktopUi} from './release-files.mjs';
 import {hostFilePins,stageHostFiles} from '@pulchra/standard-library/host-files';
-import {publishBuild as publish, verifyAssets as verify, upgradeCheck} from './release.mjs';
+import {publishBuild as publish, verifyAssets as verify, upgradeCheck, frontendDraft} from './release.mjs';
+import {pathToFileURL} from 'node:url';
 import {releaseAssets} from './release-files.mjs';
 import {signatureMessage} from '../desktop/update-metadata.mjs';
 import {generateKeyPairSync,sign} from 'node:crypto';
@@ -192,7 +193,8 @@ function fakeGitHub(manifest, options = {}) {
     findRelease(tag) {
       assert.equal(tag, 'v0.1.7');
       if (created && options.draftDelay > 0) {options.draftDelay--; return null;}
-      return created ? release(7, {draft: !published || Boolean(options.stayDraft), target_commitish: manifest.sourceRevision}) : null;
+      return created ? release(7, {draft: !published || Boolean(options.stayDraft), target_commitish: manifest.sourceRevision,
+        body:calls.find(c=>c[1]==='create').at(-1),assets:uploaded}) : null;
     },
     gh(...args) {
       calls.push(args);
@@ -312,12 +314,51 @@ test('a release still reported as draft cannot complete publication or prune', a
   assert.equal(calls.some(c => c.includes('DELETE')), false);
 });
 
+test('stage checked desktop packages while other tests run, resume and publish only after verification',
+  {skip:!process.env.PULCHRA_DRAFT_QUEUE},async t=>{
+  t.mock.method(console,'log',()=>{});
+  const queue=await import(pathToFileURL(process.env.PULCHRA_DRAFT_QUEUE));
+  const {directory,manifest}=await artifact(t);
+  const assets=await verifyAssets(directory,manifest);
+  const {github,calls}=fakeGitHub(manifest,{assets});
+  const start=scan=>frontendDraft({...queue,scan},directory,manifest.version,manifest.sourceRevision,github,publicKey);
+  const blocked=start(async()=>{throw Error('privacy rejected');});
+  blocked.add('win32-x64');
+  await assert.rejects(blocked.finish(),/privacy rejected/);
+  assert.equal(calls.length,0);
+  const first=start(sha256);
+  const test=Promise.withResolvers();
+  const checks=test.promise.then(()=>publishBuild(directory,manifest,github));
+  first.add('win32-x64');
+  await first.finish();
+  assert.equal(calls.filter(c=>c[1]==='upload').length,3);
+  test.reject(Error('desktop test failed'));
+  await assert.rejects(checks,/desktop test failed/);
+  assert.ok(!calls.some(c=>c[1]==='edit'));
+  const next=start(sha256);
+  for(const target of ['win32-x64','darwin-arm64','linux-x64'])next.add(target);
+  await next.finish();
+  assert.equal(calls.filter(c=>c[1]==='create').length,1);
+  assert.equal(calls.filter(c=>c[1]==='upload').length,11);
+  assert.ok(!calls.some(c=>c[1]==='edit'));
+  await publishBuild(directory,manifest,github);
+  assert.equal(calls.filter(c=>c[1]==='upload').length,assets.length);
+  assert.equal(calls.filter(c=>c[1]==='edit').length,1);
+});
+
 test('retries only the timed-out AppImage upload', async t => {
   const {directory, manifest} = await artifact(t);
   const assets = await verifyAssets(directory, manifest);
   const name = assets.find(a => a.name.endsWith('.AppImage')).name;
   const {github, calls} = fakeGitHub(manifest, {assets, timeout:name});
+  const progress = [];
+  github.progress = value => progress.push(value);
   await publishBuild(directory, manifest, github);
+  const bytes = (await Promise.all(assets.map(async a => (await readFile(path.join(directory,a.name))).length)))
+    .reduce((sum,n) => sum+n,0);
+  assert.equal(progress.length,assets.length+1);
+  assert.equal(progress[0],`GitHub assets: 0/${assets.length} 0/${bytes}`);
+  assert.equal(progress.at(-1),`GitHub assets: ${assets.length}/${assets.length} ${bytes}/${bytes}`);
   const uploads = calls.filter(c => c[1] === 'upload');
   assert.equal(uploads.length, assets.length + 1);
   assert.equal(uploads.filter(c => path.basename(c[3]) === name).length, 2);
