@@ -344,7 +344,7 @@ else {
     loadLatest:options=>loadLatestRelease(options,net.fetch),onError:(operation,error)=>log.error(operation,error),
     readRemembered:async()=>JSON.parse(await readFile(cache,'utf8')),
     remember:async value=>{await writeFile(cache+'.tmp',JSON.stringify(value));await rename(cache+'.tmp',cache);},
-    download:(release,options)=>downloadInstaller(release,{...options,directory:path.join(app.getPath('userData'),'updates'),fetcher:net.fetch}),
+    download:(release,options)=>downloadInstaller(release,{...options,currentVersion:app.getVersion(),directory:path.join(app.getPath('userData'),'updates'),fetcher:net.fetch}),
     install:async(file,release,options)=>{
       stopSupervision();
       try {

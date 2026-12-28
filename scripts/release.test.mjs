@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {nextVersion, expiredReleases, expiredTags, generatedPath, promoteBuild, sha256, repository,verifyDesktopUi} from './release-files.mjs';
 import {hostFilePins,stageHostFiles} from '@pulchra/standard-library/host-files';
-import {publishBuild as publish, verifyAssets as verify} from './release.mjs';
+import {publishBuild as publish, verifyAssets as verify, upgradeCheck} from './release.mjs';
 import {releaseAssets} from './release-files.mjs';
 import {signatureMessage} from '../desktop/update-metadata.mjs';
 import {generateKeyPairSync,sign} from 'node:crypto';
@@ -24,6 +24,29 @@ async function temporary(t) {
   return root;
 }
 const release = (number, extra = {}) => ({id: number, tag_name: `v0.1.${number}`, draft: false, prerelease: false, ...extra});
+
+test('repeat upgrade tests reuse only matching installer and toolchain inputs', async t=>{
+  const root=await temporary(t);
+  for(const name of ['installer','scripts','acceptance/installer-ui.mjs','acceptance/test-workspace.mjs',
+    'acceptance/InstallerEngineFixture.cs','acceptance/InstallerUi.cs','public/favicon.ico','public/logo-colorized.png',
+    'package-lock.json']) {
+    await cp(new URL('../'+name,import.meta.url),path.join(root,name),{recursive:true});
+  }
+  const full=await upgradeCheck(root);
+  assert.equal(full.reused,false);
+  const repeat=await upgradeCheck(root,JSON.parse(JSON.stringify(full)));
+  assert.equal(repeat.reused,true);
+  const lock=JSON.parse(await readFile(path.join(root,'package-lock.json'),'utf8'));
+  lock.packages['node_modules/@pulchra/standard-library'].version='0.0.1';
+  await writeFile(path.join(root,'package-lock.json'),JSON.stringify(lock));
+  assert.equal((await upgradeCheck(root,repeat)).reused,true);
+  lock.packages['node_modules/electron-builder'].version='0.0.1';
+  await writeFile(path.join(root,'package-lock.json'),JSON.stringify(lock));
+  const tools=await upgradeCheck(root,repeat);
+  assert.equal(tools.reused,false);
+  await writeFile(path.join(root,'installer/UpdateFiles.cs'),'changed');
+  assert.equal((await upgradeCheck(root,tools)).reused,false);
+});
 
 test('offline promotion replaces the stale dist installer and keeps packaging caches',async t=>{
   const root=await temporary(t);

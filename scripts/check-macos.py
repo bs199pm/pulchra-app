@@ -69,13 +69,16 @@ def check(version,output,gui=False):
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         tmp=Path(tmp)
         archive=output/f'Pulchra-Desktop-{version}-macOS-arm64.zip'
+        sys.path.insert(0,str(ROOT.parent/'packaging/macos-desktop'))
+        import zip_cache
+        restore=zip_cache.restore(mac.ssh_host(),archive,'release.zip')
         script="""import {extractAll,createPackage} from '@electron/asar'; import fs from 'node:fs';
 const [src,dir,out]=process.argv.slice(1);extractAll(src,dir);
 const f=dir+'/package.json',p=JSON.parse(fs.readFileSync(f));p.version='0.0.0';fs.writeFileSync(f,JSON.stringify(p));
 await createPackage(dir,out);"""
         subprocess.run(['node','--input-type=module','-e',script,output/'win-unpacked/resources/app.asar',tmp/'old',tmp/'previous.asar'],cwd=ROOT,check=True)
         with tarfile.open(tmp/'check.tar','w') as tar:
-            for file,name in [(archive,'release.zip'),(Path(str(archive)+'.sig'),'release.sig'),
+            for file,name in [(Path(str(archive)+'.sig'),'release.sig'),
                               (tmp/'previous.asar','previous.asar'),(Path(__file__),'check-macos.py'),
                               (ROOT/'scripts/check-mac-update.cjs','check-mac-update.cjs')]:
                 tar.add(file,arcname=name)
@@ -84,7 +87,7 @@ await createPackage(dir,out);"""
                                 ('acceptance/test-workspace.mjs','acceptance/test-workspace.mjs'),
                                 ('node_modules/playwright-core','node_modules/playwright-core')]:
                     tar.add(ROOT/src,arcname=dst)
-        mac.remote(tmp/'check.tar','python3 check-macos.py --native '+version+(' --gui' if gui else ''),None)
+        mac.remote(tmp/'check.tar',restore+'python3 check-macos.py --native '+version+(' --gui' if gui else ''),None)
 
 
 if __name__=='__main__':

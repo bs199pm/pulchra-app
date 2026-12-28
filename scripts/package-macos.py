@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ELECTRON = 'electron-v44.5.1-darwin-arm64.zip'
 ELECTRON_SHA = '1d75703019bb16461ae65f3081d7e6f5c0b11e901d0ccb5c343bcf7bcdd6435c'
 APP = 'Pulchra Desktop'
+NODE_ARCHIVE = 'node-v24.13.0-darwin-arm64.tar.gz'
+NODE_SHA = 'd595961e563fcae057d4a0fb992f175a54d97fcc4a14dc2d474d92ddeea3b9f8'
 
 
 def digest(file):
@@ -64,7 +66,7 @@ def native(version):
     cache.mkdir(parents=True, exist_ok=True)
     for name,expected,url in [
         (ELECTRON,ELECTRON_SHA,'https://github.com/electron/electron/releases/download/v44.5.1/'+ELECTRON),
-        ('node-v24.13.0-darwin-arm64.tar.gz','d595961e563fcae057d4a0fb992f175a54d97fcc4a14dc2d474d92ddeea3b9f8',
+        (NODE_ARCHIVE,NODE_SHA,
          'https://nodejs.org/dist/v24.13.0/node-v24.13.0-darwin-arm64.tar.gz')]:
         artifact=cache/name
         if artifact.is_file() and digest(artifact)==expected:
@@ -155,6 +157,8 @@ def remote(inputs, command, output):
 
 
 def build(version, output):
+    sys.path.insert(0,str(ROOT.parent/'packaging/macos-desktop'))
+    import zip_cache
     resources = output/'win-unpacked/resources'
     sdk = json.loads((resources/'node_modules/@pulchra/standard-library/SDK_COMPATIBILITY.json').read_bytes())
     host = next((p for p in (ROOT.parent/'pulchra-host-v2/dist/central').glob('*-macos-arm64.tar.gz')
@@ -173,7 +177,7 @@ def build(version, output):
             tar.add(Path(__file__),arcname='package-macos.py')
         with (temp/'response').open('wb') as response:
             remote(inputs,'PULCHRA_OFFLINE='+('1' if os.environ.get('PULCHRA_OFFLINE')=='1' else '0')+
-                   ' python3 package-macos.py --native '+version,response)
+                   ' python3 package-macos.py --native '+version+zip_cache.REMEMBER,response)
         name = f'Pulchra-Desktop-{version}-macOS-arm64.zip'
         with (temp/'response').open('rb') as response,(temp/name).open('wb') as archive:
             checksum = response.readline(66).strip().decode()

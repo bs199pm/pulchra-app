@@ -1,7 +1,9 @@
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createRequire} from 'node:module';
 import {cp,mkdir,readFile,writeFile,rm,realpath,lstat} from 'node:fs/promises';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Arch,Platform} from 'electron-builder';
 import {buildDesktop} from './nsis-build.mjs';
 import {build as bundle} from 'esbuild';
@@ -9,6 +11,7 @@ import {generatedPath,removeGenerated,verifyDesktopMedia,verifyDesktopUi,version
 import {stageHostFiles} from '@pulchra/standard-library/host-files';
 import {wrapInstaller} from './custom-installer.mjs';
 import {prepareInstallerScript} from './installer-progress.mjs';
+import {assetName} from '../desktop/update-metadata.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const stage=await generatedPath(root,'.package-work/desktop-app');
@@ -42,8 +45,47 @@ await bundle({entryPoints:[path.join(root,'desktop/link-preview.mjs')],outfile:p
 await writeFile(path.join(stage,'package.json'),JSON.stringify({name:'pulchra-desktop',version,private:true,
   description:'Pulchra Desktop',author:'Pulchra Project',type:'module',main:'desktop/entry.mjs'},null,2));
 let installerAppDirectory;
-await buildDesktop({effectiveOptionComputed:async()=>{
+const releaseChecks=process.env.PULCHRA_RELEASE_CHECKS==='1';
+async function run(command,args,env=process.env){
+  const proc=spawn(command,args,{cwd:root,stdio:'inherit',windowsHide:true,env});
+  const [code]=await once(proc,'close');
+  if(code!==0)throw Error(`${command} ${args.join(' ')} failed (${code})`);
+}
+const packagePlatform=(...args)=>run('python',['-B',...args]);
+async function verifyWindows(directory){
+  const env={...process.env,PULCHRA_DESKTOP_DIRECTORY:directory,
+    PULCHRA_DESKTOP_EXECUTABLE:path.join(directory,'Pulchra Desktop.exe')};
+  if(env.PULCHRA_TEST_QUEUE){
+    const {frontendDesktop}=await import(pathToFileURL(env.PULCHRA_TEST_QUEUE));
+    return frontendDesktop(run,env);
+  }
+  // Windows checks share the interactive desktop. Keep them in order.
+  for(const name of ['test:host-lifecycle','test:desktop','test:logging','test:updates']){
+    await run(process.execPath,[process.env.npm_execpath,'run',name],env);
+  }
+}
+function signPackage(file){
+  execFileSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/sign-updates.ps1',file],{cwd:root,stdio:'inherit',windowsHide:true});
+}
+async function packageMac(){
+  await packagePlatform('scripts/package-macos.py',version,'--output',output);
+  signPackage(path.join(output,`Pulchra-Desktop-${version}-macOS-arm64.zip`));
+  await packagePlatform('scripts/check-macos.py',version,output);
+  if(releaseChecks)await packagePlatform('scripts/check-macos.py',version,output,'--gui');
+}
+async function indexedPackage(target,build){
+  await build;
+  const file=path.join(output,assetName(version,target));
+  const {buildBlockMap}=createRequire(import.meta.url)('app-builder-lib/out/targets/blockmap/blockmap.js');
+  await buildBlockMap(file,'gzip',file+'.blockmap');
+}
+let platforms,checks;
+// Only the temporary 7z uses this level. NSIS compresses the actual installer.
+process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '0';
+const windows=buildDesktop({effectiveOptionComputed:async()=>{
   await prepareInstallerScript(path.join(root,'.package-work','installer'),installerAppDirectory,version);
+  // The unpacked tree is complete and the installer input manifest is frozen.
+  if(releaseChecks)checks??=Promise.allSettled([verifyWindows(installerAppDirectory)]);
   return false;
 },targets:platform.createTarget(process.argv.includes('--dir')?'dir':'nsis',arch),projectDir:stage,publish:'never',
   config:{appId:'org.pulchra.desktop',productName:'Pulchra Desktop',electronVersion:'44.5.1',
@@ -52,6 +94,12 @@ await buildDesktop({effectiveOptionComputed:async()=>{
       installerAppDirectory=context.appOutDir;
       // Electron can leave a diagnostic log in a reused runtime distribution.
       await rm(path.join(context.appOutDir,'debug.log'),{force:true});
+      // These packages read only the finished resources. NSIS can compress
+      // the Windows tree while the Mac and Linux builders work.
+      if(!process.argv.includes('--dir'))platforms=Promise.allSettled([
+        indexedPackage('linux-x64',packagePlatform('../packaging/linux-desktop/package.py','pulchra-app',version,output)),
+        indexedPackage('darwin-arm64',packageMac()),
+      ]);
     },
     directories:{output},asar:true,npmRebuild:false,
     files:['desktop/**',...runtimeFiles,'!desktop/*.test.mjs','!desktop/host-supervision.*','package.json'],
@@ -64,15 +112,22 @@ await buildDesktop({effectiveOptionComputed:async()=>{
       {from:path.join(root,'.package-work','ui'),to:'licenses/angular',filter:['3rdpartylicenses.txt']}],
     protocols:[{name:'Pulchra invitation and profile links',schemes:['pulchra']}],
     win:{icon:path.join(root,'public','favicon.ico'),target:'nsis',signExecutable:false},
-    nsis:{oneClick:false,perMachine:false,allowToChangeInstallationDirectory:true,runAfterFinish:false,include:path.join(root,'installer','browser-access.nsh'),
+    // wrapInstaller builds the blockmap after it adds the custom setup UI.
+    // Our generated File instructions embed every executable directly, including
+    // Electron and both media tools. Avoid duplicating them in the temporary 7z.
+    nsis:{preCompressedFileExtensions:['.exe'],differentialPackage:false,oneClick:false,perMachine:false,allowToChangeInstallationDirectory:true,runAfterFinish:false,include:path.join(root,'installer','browser-access.nsh'),
       deleteAppDataOnUninstall:false,artifactName:'Pulchra-Desktop-${version}-Windows-x64-Setup.${ext}'},
-  }});
+  }}).then(async()=>{
+    if(!process.argv.includes('--dir'))await wrapInstaller(path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`),version);
+  });
+try {await windows;} finally {await Promise.all([platforms,checks]);}
 if(!process.argv.includes('--dir')){
   const installer=path.join(output,`Pulchra-Desktop-${version}-Windows-x64-Setup.exe`);
-  const mac=path.join(output,`Pulchra-Desktop-${version}-macOS-arm64.zip`);
-  execFileSync('python',['-B','../packaging/linux-desktop/package.py','pulchra-app',version,output],{cwd:root,stdio:'inherit'});
-  await wrapInstaller(installer,version);
-  execFileSync('python',['scripts/package-macos.py',version,'--output',output],{cwd:root,stdio:'inherit'});
-  execFileSync('powershell',['-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/sign-updates.ps1',installer,mac],{cwd:root,stdio:'inherit'});
-  execFileSync('python',['-B','scripts/check-macos.py',version,output],{cwd:root,stdio:'inherit'});
+  for(const result of await platforms)if(result.status==='rejected')throw result.reason;
+  if(releaseChecks){
+    if(!checks)throw Error('Windows package checks did not start.');
+    const [result]=await checks;
+    if(result.status==='rejected')throw result.reason;
+  }
+  signPackage(installer);
 }

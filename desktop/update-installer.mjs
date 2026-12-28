@@ -7,6 +7,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import path from 'node:path';
 import {authenticateUpdate} from './update-release.mjs';
+import {planUpdate,updateBytes} from './update-blocks.mjs';
 
 async function regular(file) {
   const info=await lstat(file);
@@ -40,7 +41,7 @@ async function prepareInstaller(file,size,signal) {
   } finally {await rm(partial,{force:true});}
   return file;
 }
-export async function downloadInstaller(release,{directory,fetcher=fetch,signal,key,onProgress=()=>{}}) {
+export async function downloadInstaller(release,{directory,currentVersion,fetcher=fetch,signal,key,onProgress=()=>{}}) {
   release=authenticateUpdate(release,undefined,key);
   await mkdir(directory,{recursive:true});
   if((await lstat(directory)).isSymbolicLink())throw Error('Unexpected update directory');
@@ -51,9 +52,7 @@ export async function downloadInstaller(release,{directory,fetcher=fetch,signal,
   catch(error){if(error.code!=='ENOENT'){await regular(file);await rm(file);}}
   if(cached){onProgress(100);return portable?file:prepareInstaller(file,release.size,signal);}
   try{await regular(partial);await rm(partial);}catch(error){if(error.code!=='ENOENT')throw error;}
-  try {
-    const response=await fetcher(release.downloadUrl,{signal,cache:'no-store'});
-    if(!response.ok||!response.body)throw Error('Installer download unavailable');
+  async function stage(source){
     let received=0;
     const progress=new Transform({transform(chunk,_encoding,done){
       received+=chunk.length;
@@ -61,8 +60,28 @@ export async function downloadInstaller(release,{directory,fetcher=fetch,signal,
       // 100% is reserved for a fully verified download.
       onProgress(Math.min(99,received/release.size*100));done(null,chunk);
     }});
-    await pipeline(Readable.fromWeb(response.body),progress,createWriteStream(partial,{flags:'wx'}),{signal});
+    await pipeline(source,progress,createWriteStream(partial,{flags:'wx'}),{signal});
     await verifyInstaller(partial,release,key);
+  }
+  try {
+    let reconstructed=false;
+    try {
+      const plan=await planUpdate(directory,currentVersion,release,fetcher,signal);
+      if(plan){
+        await stage(Readable.from(updateBytes(plan,release,fetcher,signal),{objectMode:false}));
+        reconstructed=true;
+      }
+    }catch(error){
+      signal?.throwIfAborted();
+      if(['ENOSPC','EACCES','EPERM','EEXIST'].includes(error.code))throw error;
+      await rm(partial,{force:true});
+    }
+    if(!reconstructed){
+      const response=await fetcher(release.downloadUrl,{signal,cache:'no-store'});
+      if(!response.ok||!response.body)throw Error('Installer download unavailable');
+      await stage(Readable.fromWeb(response.body));
+    }
+    signal?.throwIfAborted();
     await rename(partial,file);onProgress(100);return portable?file:prepareInstaller(file,release.size,signal);
   } catch(error){await rm(partial,{force:true});throw error;}
 }

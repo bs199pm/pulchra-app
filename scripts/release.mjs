@@ -1,8 +1,10 @@
 import {authenticateUpdate} from '../desktop/update-release.mjs';
+import {createHash} from 'node:crypto';
+import {release as osRelease} from 'node:os';
 import {assetName} from '../desktop/update-metadata.mjs';
 import {releaseAssets} from './release-files.mjs';
-import {mkdir, readFile, writeFile, cp, stat, open, unlink} from 'node:fs/promises';
-import {spawnSync} from 'node:child_process';
+import {mkdir, readFile, readdir, writeFile, cp, stat, open, unlink} from 'node:fs/promises';
+import {spawn, spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -19,6 +21,29 @@ function run(command, args, {capture = false, env = {}} = {}) {
   if (result.status !== 0) throw new Error(`${command} ${args[0]} failed (${result.status}); release stopped.`);
   return result.stdout?.trim();
 }
+// Keep the release lock until every started child has settled, including on failure.
+async function parallel(jobs, limit = jobs.length) {
+  const queue = jobs.values();
+  let failure;
+  async function worker() {
+    for (const job of queue) {
+      if (failure) return;
+      try { await job(); }
+      catch (error) { failure ??= error; return; }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(limit, jobs.length)}, worker));
+  if (failure) throw failure;
+}
+
+function child(command, args, env = {}) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, ...env}});
+    proc.once('error', reject);
+    proc.once('close', code => code === 0 ? resolve() : reject(Error(`${command} ${args.slice(0,3).join(' ')} failed (${code})`)));
+  });
+}
+const upload = (...args) => child('gh', args);
 const git = (...args) => run('git', args, {capture: true});
 const gh = (...args) => run('gh', args, {capture: true});
 const api = endpoint => JSON.parse(gh('api', `repos/${repository}/${endpoint}`));
@@ -72,7 +97,7 @@ export async function verifyAssets(directory, manifest, key) {
   return [...assets, {name: 'SHA256SUMS', sha256: await sha256(path.join(directory, 'SHA256SUMS'))}];
 }
 // gh is injected only for failure/retention tests; production uses the CLI above.
-export async function publishBuild(directory, manifest, github = {gh, api, inventory, findRelease, log: console.log}, key) {
+export async function publishBuild(directory, manifest, github = {gh, upload, api, inventory, findRelease, log: console.log}, key) {
   if (manifest.sourceDirty) throw new Error('A build from uncommitted source cannot be published.');
   const assets = await verifyAssets(directory, manifest,key);
   const tag = `v${manifest.version}`;
@@ -107,7 +132,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
     && github.api(`commits/${tag}`).sha !== manifest.sourceRevision) throw new Error('Existing release tag points to different source.');
   const uploaded = github.inventory(`releases/${release.id}/assets`);
   if (uploaded.some(remote => !assets.some(asset => asset.name === remote.name))) throw new Error('Release contains unexpected assets.');
-  for (const asset of assets) {
+  await parallel(assets.map(asset => async () => {
     let existing = uploaded.find(remote => remote.name === asset.name);
     for (let attempt = 1; ; attempt++) {
       if (existing?.digest === `sha256:${asset.sha256}`) break;
@@ -119,7 +144,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
         github.gh('api', '--method', 'DELETE', `repos/${repository}/releases/assets/${existing.id}`);
       }
       try {
-        github.gh('release', 'upload', tag, path.join(directory, asset.name), '--repo', repository);
+        await (github.upload ?? github.gh)('release', 'upload', tag, path.join(directory, asset.name), '--repo', repository);
         break;
       } catch (error) {
         await (github.pause ?? delay)(1000 * 2 ** (attempt - 1));
@@ -129,7 +154,7 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
         github.log?.(`Retrying upload of ${asset.name} (attempt ${attempt + 1}/4).`);
       }
     }
-  }
+  }), 3);
   await settled(() => github.inventory(`releases/${release.id}/assets`),
     verified => verified.length === assets.length && assets.every(asset => verified.some(remote => remote.name === asset.name && remote.digest === `sha256:${asset.sha256}`)),
     'Uploaded checksums do not match; draft retained and older releases preserved.');
@@ -160,31 +185,62 @@ export async function publishBuild(directory, manifest, github = {gh, api, inven
     github.log?.(`Pruned tag ${oldTag}.`);
   }
 }
-async function build(version, revision, dirty) {
+// The synthetic upgrade uses a prepackaged fixture, independent of UI and host binaries.
+// Carry its stress result forward only from a completed build with identical inputs.
+export async function upgradeCheck(directory, previous) {
+  const files = ['acceptance/installer-ui.mjs', 'acceptance/test-workspace.mjs',
+    'acceptance/InstallerEngineFixture.cs', 'acceptance/InstallerUi.cs', 'public/favicon.ico',
+    'public/logo-colorized.png', 'scripts/installer-progress.mjs', 'scripts/custom-installer.mjs',
+    'scripts/installer-extractor.mjs', 'scripts/package-desktop.mjs', 'scripts/nsis-build.mjs',
+    ...(await readdir(path.join(directory,'installer'), {recursive:true,withFileTypes:true}))
+      .filter(entry=>!entry.isDirectory()).map(entry=>path.relative(directory,path.join(entry.parentPath,entry.name)))];
+  const {packages} = JSON.parse(await readFile(path.join(directory,'package-lock.json'),'utf8'));
+  // Changing only the pinned host SDK doesn't change electron-builder or this fixture.
+  delete packages['node_modules/@pulchra/standard-library'];
+  delete packages[''].dependencies['@pulchra/standard-library'];
+  const hash = createHash('sha256').update(JSON.stringify([process.version,osRelease(),process.arch,packages]));
+  for (const file of files.sort()) hash.update(JSON.stringify([file,await sha256(path.join(directory,file))]));
+  const inputs = hash.digest('hex');
+  return {inputs, reused: previous?.inputs === inputs};
+}
+
+async function build(version, revision, dirty, previous) {
   const browserCheck = process.env.PULCHRA_VERIFY_BROWSER_ACCESS;
   if (browserCheck !== undefined && !['0', '1'].includes(browserCheck)) throw new Error('PULCHRA_VERIFY_BROWSER_ACCESS must be 0 or 1.');
   const verifyBrowserAccess = browserCheck === '1';
   const browserChecks = verifyBrowserAccess ? ['background-browser', 'browser-access-options'] : [];
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Use npm run package or npm run release.');
-  const task = (name, env = {}) => run(process.execPath, [npm, 'run', name], {env});
+  const task = (name, env = {}) => child(process.execPath, [npm, 'run', name], env);
   await removeGenerated(root, '.package-work');
   await mkdir(await generatedPath(root, '.package-work'), {recursive: true});
-  task('sdk:check'); task('typecheck'); task('test'); task('test:release');
-  run(process.execPath, ['--test', 'acceptance/installer-ui.mjs']);
-  run(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']);
-  task('package:ui', {PULCHRA_PACKAGE_VERSION: version}); task('package:desktop', {PULCHRA_PACKAGE_VERSION: version});
+  await task('sdk:check');
+  const installerStress = await upgradeCheck(root, previous?.installerStress);
+  await parallel([
+    ()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version}),
+    ()=>task('typecheck'),
+    async()=>{
+      if(!process.env.PULCHRA_TEST_QUEUE)return task('test');
+      const {frontendUnits}=await import(pathToFileURL(process.env.PULCHRA_TEST_QUEUE));
+      await frontendUnits(child);
+    },
+    ()=>task('test:release'),
+    async()=>{
+      console.log(installerStress.reused ? 'Reusing 4096-icon stress result. Running upgrade with 129 icons.' :
+        'Running full 4096-icon installer upgrade test.');
+      await child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
+        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''});
+      await child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']);
+    },
+  ]);
+  // Full packaging competes with the large incremental-install fixture for disk I/O.
+  await task('package:desktop', {PULCHRA_PACKAGE_VERSION: version, PULCHRA_RELEASE_CHECKS:'1'});
   const output = await generatedPath(root, '.package-work/output');
   const installer = `Pulchra-Desktop-${version}-Windows-x64-Setup.exe`;
   const env = {PULCHRA_DESKTOP_EXECUTABLE: path.join(output, 'win-unpacked', 'Pulchra Desktop.exe'),
     PULCHRA_INSTALLER_FILE: path.join(output, installer), PULCHRA_DESKTOP_DIRECTORY: path.join(output, 'win-unpacked'),
     PULCHRA_7ZIP: await installerExtractor()};
-  task('test:host-lifecycle', env);
-  task('test:desktop', env);
-  task('test:logging', env);
-  task('test:updates', env);
-  run('python',['-B','scripts/check-macos.py',version,output,'--gui']);
-  for (const check of browserChecks) task(`test:${check}`, env);
+  for (const check of browserChecks) await task(`test:${check}`, env);
   if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
   run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env});
   if (git('rev-parse', 'HEAD') !== revision || (!dirty && git('status', '--porcelain'))) throw new Error('Source changed during packaging.');
@@ -202,7 +258,7 @@ async function build(version, revision, dirty) {
   const compatibility = JSON.parse(await readFile(path.join(root, 'node_modules/@pulchra/standard-library/SDK_COMPATIBILITY.json'), 'utf8'));
   const host = {sha256:await sha256(path.join(output,'win-unpacked/resources/host/pulchra-host-v2.exe')),localContractSha256:compatibility.hostLocalContractSha256};
   if(host.sha256!==hostFilePins('win32-x64')['pulchra-host-v2.exe'])throw Error('Packaged host does not match the qualified standalone executable.');
-  const manifest = {version, repository, sourceRevision: revision, sourceDirty: dirty, builtAt: new Date().toISOString(),
+  const manifest = {version, repository, sourceRevision: revision, sourceDirty: dirty, builtAt: new Date().toISOString(), installerStress,
     platforms: ['win32-x64','darwin-arm64','linux-x64'], updateSignature: 'ML-DSA-65', sdkVersion: sdk.version, host, assets,
     verified: ['sdk-binding', 'typecheck', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', 'mac-signed-upgrade', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
     skipped: verifyBrowserAccess ? [] : ['background-browser', 'browser-access-options']};
@@ -250,7 +306,9 @@ async function main() {
       const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
       const versions = [pkg.version, ...(local ? [local.manifest.version] : [])];
       if (!packageOnly) versions.push(...inventory('releases').map(r => r.tag_name), ...inventory('tags').map(t => t.name));
-      result = await build(nextVersion(versions), revision, Boolean(git('status', '--porcelain')));
+      const version = nextVersion(versions);
+      console.log('Building release v' + version);
+      result = await build(version, revision, Boolean(git('status', '--porcelain')), local?.manifest);
     }
     // The workspace release driver scans the finished assets before publishing.
     if (!packageOnly && args[0] !== '--prepare-release') await publishBuild(result.directory, result.manifest);
