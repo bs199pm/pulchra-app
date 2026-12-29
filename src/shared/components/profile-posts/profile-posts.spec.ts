@@ -139,6 +139,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
             active: uploading, uploading, uploadProgress: progress,
             beginUpload: () => { progress.set(0); uploading.set(true); }, updateUploadProgress: (value: number) => progress.set(value),
             complete: () => uploading.set(false), cancelledUpload: () => uploading.set(false),
+            recoverAfterUploadFailure: vi.fn(() => { uploading.set(false); return null; }),
           },
         },
         {
@@ -222,11 +223,19 @@ describe('ProfilePostsComponent mobile post actions', () => {
       await vi.waitFor(() => expect(composer.canSubmit()).toBe(true));
       composer.setAudience('followers');
       await userEvent.click(document.querySelector<HTMLButtonElement>('.post-composer__footer button[type=submit]')!);
-      await vi.waitFor(() => expect(document.querySelectorAll('.composer-file-progress[aria-label="Uploaded"]')).toHaveLength(19));
+      const notifications = TestBed.inject(PostNotificationService);
+      // Draft persistence and poster generation for all 20 photos precede transfer.
+      await vi.waitFor(() => {
+        expect(notifications.recoverAfterUploadFailure).not.toHaveBeenCalled();
+        expect(document.querySelectorAll('.composer-file-progress[aria-label="Uploaded"]')).toHaveLength(19);
+      }, {timeout: 10000});
       expect(TestBed.inject(PostNotificationService).uploadProgress()).toBe(95);
       expect(published).toBeUndefined();
       uploadFirst();
-      await vi.waitFor(() => expect(composer.composerOpen()).toBe(false));
+      await vi.waitFor(() => {
+        expect(notifications.recoverAfterUploadFailure).not.toHaveBeenCalled();
+        expect(composer.composerOpen()).toBe(false);
+      }, {timeout: 5000});
       expect(published).toEqual(files.map(id));
     } finally {
       showFirst();

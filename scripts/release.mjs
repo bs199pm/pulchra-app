@@ -275,15 +275,16 @@ export async function upgradeCheck(directory, previous) {
   return {inputs, reused: previous?.inputs === inputs};
 }
 
-export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QUEUE) {
+export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QUEUE, uiReady) {
   if (!queuePath) {
+    await uiReady;
     console.log('Local starting Angular tests');
     await run([]);
     console.log('Local completed Angular tests');
     return;
   }
   const {frontendAngular} = await import(pathToFileURL(queuePath));
-  await frontendAngular(batch => run(['--', '--release-batch=' + batch]));
+  await frontendAngular(batch => run(['--', '--release-batch=' + batch]), uiReady);
 }
 
 async function build(version, revision, dirty, previous) {
@@ -304,10 +305,13 @@ async function build(version, revision, dirty, previous) {
   await mkdir(await generatedPath(root, '.package-work'), {recursive: true});
   await task('sdk:check');
   const installerStress = await upgradeCheck(root, previous?.installerStress);
+  // Stage remote tests immediately, but avoid two concurrent local Angular
+  // compilations and video fixture generation during production packaging.
+  const uiReady = local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version}));
   await parallel([
-    ()=>local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version})),
+    ()=>uiReady,
     ()=>local('Type check',()=>task('typecheck')),
-    ()=>angularChecks(args=>child(process.execPath,[npm,'run','test:angular',...args])),
+    ()=>angularChecks(args=>child(process.execPath,[npm,'run','test:angular',...args]),process.env.PULCHRA_TEST_QUEUE,uiReady),
     async()=>{
       if(!process.env.PULCHRA_TEST_QUEUE)return local('Unit tests',()=>task('test'));
       const {frontendUnits}=await import(pathToFileURL(process.env.PULCHRA_TEST_QUEUE));

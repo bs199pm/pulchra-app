@@ -14,7 +14,7 @@ if(!process.argv.includes('--worker')) {
   const timer=setTimeout(()=>{
     if(process.platform==='win32')execFile('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true},()=>{});
     else child.kill();
-    console.error('UI packaging exceeded its five-minute bound.');process.exitCode=1;
+    console.error('Error: package:ui exceeded its five-minute bound.');process.exitCode=1;
   },300000);
   child.once('exit',code=>{clearTimeout(timer);process.exitCode=code??1;});
 } else {
