@@ -15,13 +15,16 @@ const {publicKey,privateKey}=generateKeyPairSync('ml-dsa-65');
 const verifyAssets=(directory,manifest)=>verify(directory,manifest,publicKey);
 const publishBuild=(directory,manifest,github)=>publish(directory,manifest,github,publicKey);
 
-test('Angular release gate runs the full suite offline and propagates failures', async () => {
+test('Angular release gate runs the full suite offline and propagates failures', async t => {
+  // The release dashboard reads this test's stdout as live worker events.
+  const log = t.mock.method(console, 'log', () => {});
   const calls = [];
   await assert.rejects(angularChecks(async args => {
     calls.push(args);
     throw Error('Angular test failure');
   }, ''), /Angular test failure/);
   assert.deepEqual(calls, [[]]);
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [['Local starting Angular tests']]);
 });
 
 test('Angular release gate awaits the distributed batches and propagates a failed batch', async t => {

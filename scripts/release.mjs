@@ -97,15 +97,20 @@ async function checkSignature(directory,version,target,asset,key){
       signature:(await readFile(path.join(directory,name+'.sig'))).toString('base64')},target,key);
 }
 
+export function platformFiles(version,target){
+  const name=assetName(version,target);
+  const names=[name,name+'.sig',name+'.blockmap'];
+  if(target==='darwin-arm64')names.push(name.replace(/\.zip$/,'.dmg'));
+  if(target==='linux-x64')names.push(name.replace(/\.AppImage$/,'.deb'));
+  return names;
+}
+
 export function frontendDraft(queue,directory,version,sourceRevision,github=githubClient,key) {
   const pending=queue.draftQueue(directory,(assets,report)=>
     transfer(directory,{version,sourceRevision},assets,github,{...queue,report}),queue.scan);
   return {
     add(target){
-      const name=assetName(version,target);
-      const names=[name,name+'.sig',name+'.blockmap'];
-      if(target==='darwin-arm64')names.push(name.replace(/\.zip$/,'.dmg'));
-      if(target==='linux-x64')names.push(name.replace(/\.AppImage$/,'.deb'));
+      const names=platformFiles(version,target);
       pending.add(target,async()=>{
         const assets=await Promise.all(names.map(async name=>{
           const file=path.join(directory,name);
@@ -275,7 +280,7 @@ export async function upgradeCheck(directory, previous) {
   return {inputs, reused: previous?.inputs === inputs};
 }
 
-export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QUEUE, uiReady) {
+export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QUEUE, uiReady, cache) {
   if (!queuePath) {
     await uiReady;
     console.log('Local starting Angular tests');
@@ -284,7 +289,7 @@ export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QU
     return;
   }
   const {frontendAngular} = await import(pathToFileURL(queuePath));
-  await frontendAngular(batch => run(['--', '--release-batch=' + batch]), uiReady);
+  await frontendAngular(batch => run(['--', '--release-batch=' + batch]), uiReady, cache);
 }
 
 async function build(version, revision, dirty, previous) {
@@ -304,26 +309,32 @@ async function build(version, revision, dirty, previous) {
   await removeGenerated(root, '.package-work');
   await mkdir(await generatedPath(root, '.package-work'), {recursive: true});
   await task('sdk:check');
+  const cache=process.env.PULCHRA_CHECKPOINTS && !dirty && process.argv[2]==='--prepare-release'
+    ? (await import(process.env.PULCHRA_CHECKPOINTS)).checkpoints('pulchra-app',version) : null;
+  const step=cache?.run ?? ((name,work)=>work());
   const installerStress = await upgradeCheck(root, previous?.installerStress);
   // Stage remote tests immediately, but avoid two concurrent local Angular
   // compilations and video fixture generation during production packaging.
-  const uiReady = local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version}));
+  const uiReady = step('Build UI',()=>local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version})),
+    ['.package-work/ui','.package-work/ui-manifest.json'],'product');
   await parallel([
     ()=>uiReady,
-    ()=>local('Type check',()=>task('typecheck')),
-    ()=>angularChecks(args=>child(process.execPath,[npm,'run','test:angular',...args]),process.env.PULCHRA_TEST_QUEUE,uiReady),
-    async()=>{
+    ()=>step('Type check',()=>local('Type check',()=>task('typecheck'))),
+    ()=>step('Angular tests',()=>angularChecks(args=>child(process.execPath,[npm,'run','test:angular',...args]),process.env.PULCHRA_TEST_QUEUE,uiReady,cache)),
+    ()=>step('Unit tests',async()=>{
       if(!process.env.PULCHRA_TEST_QUEUE)return local('Unit tests',()=>task('test'));
       const {frontendUnits}=await import(pathToFileURL(process.env.PULCHRA_TEST_QUEUE));
-      await frontendUnits(child);
-    },
-    ()=>local('Release tests',()=>task('test:release')),
+      await frontendUnits(child,cache);
+    }),
+    ()=>step('Release tests',()=>local('Release tests',()=>task('test:release'))),
     async()=>{
       console.log(installerStress.reused ? 'Reusing 4096-icon stress result. Running upgrade with 129 icons.' :
         'Running full 4096-icon installer upgrade test.');
-      await local('Installer tests',()=>child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
-        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''},'Installer tests'));
-      await local('Uninstaller tests',()=>child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs'],{},'Uninstaller tests'));
+      await step('Installer tests',()=>local('Installer tests',()=>child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
+        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''},'Installer tests')),
+        ['test-results/installer-ui.json'],'test',installerStress);
+      await step('Uninstaller tests',()=>local('Uninstaller tests',()=>child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs'],{},'Uninstaller tests')),
+        ['test-results/uninstall-data.json','test-results/uninstall-ui.json']);
     },
   ]);
   // Full packaging competes with the large incremental-install fixture for disk I/O.
@@ -334,9 +345,11 @@ async function build(version, revision, dirty, previous) {
   const env = {PULCHRA_DESKTOP_EXECUTABLE: path.join(output, 'win-unpacked', 'Pulchra Desktop.exe'),
     PULCHRA_INSTALLER_FILE: path.join(output, installer), PULCHRA_DESKTOP_DIRECTORY: path.join(output, 'win-unpacked'),
     PULCHRA_7ZIP: await installerExtractor()};
-  for (const check of browserChecks) await task(`test:${check}`, env);
+  for (const check of browserChecks) await step('test:'+check,()=>task('test:'+check, env),
+    ['test-results/'+check+'.json'],'test',cache && await sha256(env.PULCHRA_INSTALLER_FILE));
   if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
-  await local('Verify installer',()=>child(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'],env,'Verify installer'));
+  await step('Verify installer',()=>local('Verify installer',()=>child(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'],env,'Verify installer')),
+    ['test-results/installer-artifact.json'],'test',cache && await sha256(env.PULCHRA_INSTALLER_FILE));
   if (git('rev-parse', 'HEAD') !== revision || (!dirty && git('status', '--porcelain'))) throw new Error('Source changed during packaging.');
   await cp(path.join(root, '.package-work', 'ui-manifest.json'), path.join(output, 'ui-manifest.json'));
   await mkdir(path.join(output, 'verification'));
