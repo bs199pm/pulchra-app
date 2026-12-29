@@ -14,7 +14,7 @@
   @if (error()) {<p class="error" role="alert">{{ error() }}</p>}
 
   <div class="table-frame overflow-hidden rounded-md border">
-    <div hlmTableContainer class="table-viewport" role="region" aria-label="Punishments">
+    <div hlmTableContainer class="table-viewport" role="region" aria-label="Punishments table">
       <table hlmTable aria-labelledby="punishments-heading" [attr.aria-busy]="loading()">
         <thead hlmTHead>
           @for (group of table.getHeaderGroups(); track group.id) {

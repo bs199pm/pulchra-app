@@ -15,7 +15,7 @@ describe('Account media metadata isolation', () => {
     const mediaID = '00000000-0000-4000-8000-000000000001';
     const updates = new Subject<RealtimeEvent>();
     const asset = {mediaID, mimeType: 'image/png', fileSizeBytes: 70,
-      url: 'pulchra-media:abcdefghijklmnop', uploadStatus: 'ready'};
+      url: 'blob:replicated-avatar', uploadStatus: 'ready'};
     let finish!: (value: unknown) => void;
     const post = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValue({items: [asset], errors: []});
@@ -33,7 +33,7 @@ describe('Account media metadata isolation', () => {
     expect((await initial).status).toBe(404);
     if (!pending) ready();
     await vi.advanceTimersByTimeAsync(10);
-    expect(service.getMediaAssetByID(toUUIDv4(mediaID))?.url).toBe('/api/social-media/abcdefghijklmnop');
+    expect(service.getMediaAssetByID(toUUIDv4(mediaID))?.url).toBe(asset.url);
     expect(post).toHaveBeenCalledTimes(2);
   });
 

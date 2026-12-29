@@ -1,3 +1,4 @@
+import {provideSdkAuthenticationClient} from '@core/services/authentication-client';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter, Router} from '@angular/router';
 import {RouterTestingHarness} from '@angular/router/testing';
@@ -5,13 +6,21 @@ import axe from 'axe-core';
 import {routes} from './app.routes';
 import {PULCHRA_APP_CLIENT} from '@core/services/client-port';
 import {FixturePresentationClient} from '@core/services/fixture-client';
+import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 
 describe('production UI routes', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({providers: [
+      ...provideSdkAuthenticationClient(),
       provideRouter(routes),
       {provide: PULCHRA_APP_CLIENT, useClass: FixturePresentationClient},
     ]});
+    const client = TestBed.inject(PROTOTYPE_CLIENT);
+    vi.spyOn(client, 'listCommunities').mockResolvedValue([]);
+    vi.spyOn(client, 'profileState').mockResolvedValue({
+      state: 'missing', disposable: true, community_name: null, network_id: null,
+      identity_id: null, device_id: null, default_channel_id: null,
+    });
   });
 
   it('lazy-loads every titled product route with native keyboard controls and landmarks', async () => {
@@ -36,6 +45,7 @@ describe('production UI routes', () => {
               'button',
               'collapsible-trigger',
               'dropdown-menu-item',
+              'dropdown-menu-trigger',
               'sidebar-group-label',
               'sidebar-menu-button',
               'sidebar-trigger',

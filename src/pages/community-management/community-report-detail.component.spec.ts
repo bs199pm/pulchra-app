@@ -170,7 +170,7 @@ describe('Report detail page', () => {
     expect(client.request.mock.calls.filter(([,op]) => op.kind === 'discussion')).toHaveLength(1);
     const submit = root.querySelector<HTMLButtonElement>('message-composer button[aria-label="Send message"]');
     expect(submit).not.toBeNull(); submit!.click(); await settle(h);
-    expect(sendMessage).toHaveBeenCalledWith('A moderator draft', null, [], [], false);
+    expect(sendMessage).toHaveBeenCalledWith('A moderator draft', null, [], [], false, undefined, undefined);
     expect((await axe.run(root, {rules: {'color-contrast': {enabled: false}}})).violations.map(v => v.id)).toEqual([]);
   });
   it('renders the formatted appeal below punishments without opening an appeal conversation', async () => {

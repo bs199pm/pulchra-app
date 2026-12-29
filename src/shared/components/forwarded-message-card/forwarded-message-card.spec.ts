@@ -1,3 +1,4 @@
+import {UserService} from '@core/services/user.service';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -16,6 +17,7 @@ function setup() {
   const load = vi.fn(async () => []);
   const navigate = vi.fn(async () => true);
   TestBed.configureTestingModule({imports: [ForwardedMessageCardComponent], providers: [
+    {provide: UserService, useValue: {getUserProfile: vi.fn(async()=>({username: 'source-owner'}))}},
     {provide: Router, useValue: {navigate}},
     {provide: ChannelService, useValue: {getChannelByID: () => undefined, loadChannelsFromApi: load}},
     {provide: ApiService, useValue: {sessionToken: () => session()}},
@@ -54,7 +56,7 @@ describe('forwarded profile-chat source navigation', () => {
     expect(fixture.componentInstance.sourceChannel()?.name).toBe('Original chat');
     await fixture.componentInstance.jumpToSource(new MouseEvent('click'));
     expect(load).toHaveBeenCalledExactlyOnceWith({kind: 'profile_chat', profileUserID: owner});
-    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/a/u', owner], {queryParams: {tab: 'chat', selectedMessageID: source.messageID}});
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(['/a/u', 'source-owner'], {queryParams: {tab: 'chat', selectedMessageID: source.messageID}});
   });
 
   it('does not navigate after an account switch and presents source lookup failures', async () => {

@@ -82,7 +82,7 @@ it.each([true, false])('lets the sender browse and reopen until expiry with capt
     await gallery.start(2);
     expect(gallery.seconds()).toBeNull();
     const clock = gallery.progress();
-    expect(clock?.duration).toBe(30_000);
+    expect(clock?.duration).toBeCloseTo(30_000, 5);
     // A looping video can emit playing more than once in the same slot.
     await gallery.start(2);
     expect(gallery.progress()).toBe(clock);
@@ -98,7 +98,7 @@ it.each([true, false])('lets the sender browse and reopen until expiry with capt
     await vi.waitFor(()=>expect(gallery.busy()).toBe(false));
     await gallery.start();
     expect(gallery.progress()).not.toBe(clock);
-    expect(gallery.progress()?.duration).toBe(30_000);
+    expect(gallery.progress()?.duration).toBeCloseTo(30_000, 5);
     expect(acquire).toHaveBeenCalledOnce();
     expect(release).not.toHaveBeenCalled();
     fixture.detectChanges();
@@ -167,7 +167,7 @@ it.runIf(typeof HTMLDialogElement !== 'undefined')('hides media, retries first l
   fixture.detectChanges();
   if (simulated) root.querySelector('img')!.dispatchEvent(new Event('load'));
   await vi.waitFor(()=>expect(gallery.seconds()).toBeGreaterThan(0));
-  expect(gallery.progress()?.duration).toBe(30_000);
+  expect(gallery.progress()?.duration).toBeCloseTo(30_000, 5);
   fixture.detectChanges();
   expect(root.querySelector<HTMLElement>('.view-progress span')?.style.animationIterationCount).toBe('1');
   gallery.move(1);

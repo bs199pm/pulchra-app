@@ -1,3 +1,4 @@
+import {provideSdkAuthenticationClient} from '@core/services/authentication-client';
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
@@ -49,8 +50,9 @@ class PickerClient extends FixturePresentationClient {
 }
 
 class FakeTrustedPicker implements TrustedOpaqueHandlePicker {
+  readonly file=new File(['Hello world!'],'file.txt',{type:'text/plain'});
   attachment: AttachmentPickResult = {
-    kind: 'selected', handle: synthetic('file_picker-attachment'), declaredSize: synthetic('12'),
+    kind: 'selected', sourceFile:this.file,displayName:this.file.name,mediaType:this.file.type,declaredSize: synthetic('12'),
   };
   destination: DestinationPickResult = {kind: 'selected', handle: synthetic('file_picker-backup')};
   throwAttachment = false;
@@ -73,13 +75,16 @@ describe('trusted opaque-handle picker presentation port', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({providers: [
+      ...provideSdkAuthenticationClient(),
       provideRouter([]),
       PickerClient,
       FakeTrustedPicker,
       {provide: PULCHRA_APP_CLIENT, useExisting: PickerClient},
       {provide: TRUSTED_OPAQUE_HANDLE_PICKER, useExisting: FakeTrustedPicker},
       {provide: PrototypeCoordinator, useValue: {
+        activeCommunity: signal(null), communities: signal([]),
         profile: signal({
+          identity_id:'owner',network_id:'community',device_id:'device',
           community_name: 'Picker community',
           default_channel_id: `resource_${'a'.repeat(64)}`,
         }).asReadonly(),
@@ -93,12 +98,12 @@ describe('trusted opaque-handle picker presentation port', () => {
     picker = TestBed.inject(FakeTrustedPicker);
   });
 
-  it('keeps the message composer attachment port bound only to a trusted opaque handle', async () => {
+  it('passes the selected file to the board importer without emitting a legacy command', async () => {
     const fixture = await createComposer();
     findButton(fixture.nativeElement, 'Add files').click();
     await fixture.whenStable();
     expect(TestBed.inject(MessageBoardService).importAttachment).toHaveBeenCalledExactlyOnceWith(
-      synthetic('file_picker-attachment'), synthetic('12'), 'attachment', 'application/octet-stream',
+      picker.file,'12','file.txt','text/plain','channel05_picker',expect.any(AbortSignal),expect.any(Function),expect.any(Function),false,
     );
     expect(client.commands).toEqual([]);
   });
@@ -134,7 +139,8 @@ describe('trusted opaque-handle picker presentation port', () => {
 
   async function createComposer(canSend = true) {
     const boards = TestBed.inject(MessageBoardService);
-    await boards.initialize();
+    vi.spyOn(boards.ui,'unlocked').mockReturnValue(true);
+    vi.spyOn(boards,'canShareMedia').mockReturnValue(canSend);
     vi.spyOn(boards, 'canSendMessages').mockReturnValue(canSend);
     vi.spyOn(boards, 'supportsRichMessages').mockReturnValue(true);
     vi.spyOn(boards, 'importAttachment').mockResolvedValue(null);

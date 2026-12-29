@@ -577,13 +577,11 @@
         }
         <h2 hlmDialogTitle>{{ contributionCategoryLabel() }}</h2>
       </header>
-      <p hlmDialogDescription>
-        @if (contributionCategory() && isOwnProfile()) {
+      @if (contributionCategory() && isOwnProfile()) {
+        <p hlmDialogDescription>
           Activity by current community. Other includes former communities and activity outside communities.
-        } @else {
-          Contributions include private conversations. Activity in anonymous channels is excluded.
-        }
-      </p>
+        </p>
+      }
       @if (contributionCategory(); as category) {
         @if (contributionBreakdownLoading()) {
           <p role="status">Loading breakdown&hellip;</p>
@@ -632,6 +630,41 @@
       }
     </hlm-dialog-content>
   </hlm-dialog>
+
+  <ng-template #pendingRequests>
+    @let pending = requests();
+    @let incoming = activeFollowTab() === 'followers';
+    @if (pending.items.length || pending.error || pending.loading) {
+      <section class="follow-list" aria-label="Pending requests">
+        <h3 class="text-sm font-semibold text-muted-foreground">Pending requests</h3>
+        @for (item of pending.items; track item.userID) {
+          <div class="follow-list-row">
+            <user-display [userID]="item.userID" [profilePictureSize]="44" [showActivityStatus]="false" />
+            @if (incoming) {
+              <button hlmBtn type="button" size="sm" [disabled]="!!decidingRequest()"
+                (click)="resolveRequest(item.userID, 'approve')">Approve</button>
+              <button hlmBtn type="button" size="sm" variant="outline" [disabled]="!!decidingRequest()"
+                (click)="resolveRequest(item.userID, 'reject')">Reject</button>
+            } @else {
+              <button hlmBtn type="button" size="sm" variant="outline" [disabled]="!!decidingRequest()"
+                (click)="resolveRequest(item.userID, 'cancel')">Cancel request</button>
+            }
+          </div>
+        }
+        @if (pending.loading) {
+          <hlm-spinner aria-label="Loading pending requests" />
+        } @else if (pending.error || pending.cursor) {
+          @if (pending.error) { <p role="alert">Could not load pending requests.</p> }
+          <button hlmBtn type="button" size="sm" variant="outline" (click)="loadRequests(activeFollowTab())">
+            {{ pending.error ? 'Try again' : 'Show more requests' }}
+          </button>
+        }
+        @if (followList(activeFollowTab()).items.length) {
+          <h3 class="mt-3 text-sm font-semibold text-muted-foreground">{{ incoming ? 'Followers' : 'Following' }}</h3>
+        }
+      </section>
+    }
+  </ng-template>
 
   <hlm-dialog
     [state]="followDialogState()"
@@ -697,6 +730,7 @@
         </div>
 
         <div hlmTabsContent="followers" class="follow-list-panel">
+          @if (isOwnProfile() && activeFollowTab() === 'followers') { <ng-container *ngTemplateOutlet="pendingRequests" /> }
           @let followersList = followList('followers');
           @if (followersList.loading) {
             <div class="follow-list" role="status" aria-label="Loading followers">
@@ -722,7 +756,7 @@
                 </button>
               </div>
             </div>
-          } @else if (followersList.loaded && !followersList.cursor && followersList.items.length === 0) {
+          } @else if (followersList.loaded && !followersList.cursor && followersList.items.length === 0 && !requests().items.length) {
             <div hlmEmpty class="follow-list-empty">
               <div hlmEmptyHeader>
                 <p hlmEmptyTitle>No followers yet</p>
@@ -779,6 +813,7 @@
         </div>
 
         <div hlmTabsContent="following" class="follow-list-panel">
+          @if (isOwnProfile() && activeFollowTab() === 'following') { <ng-container *ngTemplateOutlet="pendingRequests" /> }
           @let followingList = followList('following');
           @if (followingList.loading) {
             <div class="follow-list" role="status" aria-label="Loading following">
@@ -804,7 +839,7 @@
                 </button>
               </div>
             </div>
-          } @else if (followingList.loaded && !followingList.cursor && followingList.items.length === 0) {
+          } @else if (followingList.loaded && !followingList.cursor && followingList.items.length === 0 && !requests().items.length) {
             <div hlmEmpty class="follow-list-empty">
               <div hlmEmptyHeader>
                 <p hlmEmptyTitle>Not following anyone yet</p>

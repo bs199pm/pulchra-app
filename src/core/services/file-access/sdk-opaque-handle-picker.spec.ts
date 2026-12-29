@@ -65,22 +65,16 @@ describe('standard-library attachment picker', () => {
     expect(await picker().pickAttachment(undefined,purpose)).toEqual({kind:'cancelled'});
     expect(uploadStandardLibraryMedia).not.toHaveBeenCalled();
   });
-  it('uploads every selection in order and continues after a rejected file', async () => {
-    const files = ['first.txt', 'bad.txt', 'last.txt'].map(name => new File(['x'], name, {type:'text/plain'}));
+  it('retains each selected file in order and isolates cancellation to one job',async()=>{
+    const files=['first.txt','cancelled.txt','last.txt'].map(name=>new File(['x'],name,{type:'text/plain'}));
     selectBrowserFiles.mockResolvedValue(files);
-    uploadStandardLibraryMedia.mockImplementation(async (file: File) => {
-      if (file.name === 'bad.txt') throw new Error('Invalid file');
-      return {kind:'selected', source_handle:`media_source05_${'a'.repeat(64)}`,
-        declared_size:'1', display_name:file.name, media_type:file.type};
-    });
-    const jobs = await picker().pickAttachments();
+    const jobs=await picker().pickAttachments();
+    expect(jobs.map(job=>job.displayName)).toEqual(files.map(file=>file.name));
+    const controller=new AbortController();
+    expect((await jobs[0].upload(controller.signal))).toMatchObject({kind:'selected',sourceFile:files[0],declaredSize:'1'});
+    await expect(jobs[1].upload(AbortSignal.abort())).rejects.toMatchObject({name:'AbortError'});
+    expect(await jobs[2].upload(controller.signal)).toMatchObject({kind:'selected',sourceFile:files[2]});
     expect(uploadStandardLibraryMedia).not.toHaveBeenCalled();
-    const controller = new AbortController();
-    expect((await jobs[0].upload(controller.signal)).kind).toBe('selected');
-    await expect(jobs[1].upload(controller.signal)).rejects.toThrow('Invalid file');
-    expect((await jobs[2].upload(controller.signal)).kind).toBe('selected');
-    expect(uploadStandardLibraryMedia.mock.calls.map(call => call[0])).toEqual(files);
-    expect(uploadStandardLibraryMedia).toHaveBeenLastCalledWith(files[2], controller.signal, undefined);
   });
   it('does not upload when multiple selection is cancelled', async () => {
     selectBrowserFiles.mockResolvedValue([]);

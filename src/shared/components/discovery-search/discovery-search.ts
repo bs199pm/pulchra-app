@@ -9,11 +9,12 @@ import {CommunityNavigation} from '@core/services/community-navigation';
 import {sharedLinkKind} from '@core/services/deep-link-inbox';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {UserService} from '@core/services/user.service';
+import {CommunityAvatar} from '@shared/components/community-avatar/community-avatar.component';
 import {UserDisplayComponent} from '@shared/components/user-display/user-display';
 
 @Component({
   selector: 'app-discovery-search',
-  imports: [NgIcon, HlmInputGroupImports, HlmSpinnerImports, UserDisplayComponent],
+  imports: [NgIcon, HlmInputGroupImports, HlmSpinnerImports, CommunityAvatar, UserDisplayComponent],
   providers: [provideIcons({lucideChevronRight, lucideSearch})],
   templateUrl: './discovery-search.html',
   styleUrl: './discovery-search.scss',

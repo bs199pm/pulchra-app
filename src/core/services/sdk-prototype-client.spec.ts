@@ -46,7 +46,7 @@ const CONNECTION_DIAGNOSTICS = {
 
 function clientWith(invoke: SdkRequest): PrototypeClient {
   TestBed.configureTestingModule({
-    providers: [...provideSdkPrototypeClient(), { provide: SDK_REQUEST, useValue: invoke }],
+    providers: [...provideSdkPrototypeClient(), { provide: SDK_REQUEST, useValue: invoke }, {provide: COMMUNITY_CATALOG_HOST, useValue: () => ({})}],
   });
   return TestBed.inject(PROTOTYPE_CLIENT);
 }

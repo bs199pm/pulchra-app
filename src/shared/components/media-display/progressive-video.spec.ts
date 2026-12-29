@@ -134,6 +134,8 @@ it.skipIf(typeof MediaRecorder === 'undefined').each(['profile post','message bo
         expect(indicator()).toBeNull();
       }, {timeout: 4000});
       await playing;
+      // Reach the withheld piece even when the recorder produced a long clip under load.
+      player.playbackRate = 3;
       await vi.waitFor(() => {
         const spinner = indicator();
         expect(spinner, events.join(', ') + ' time=' + player.currentTime + ' ready=' + player.readyState).toBeTruthy();
@@ -143,6 +145,7 @@ it.skipIf(typeof MediaRecorder === 'undefined').each(['profile post','message bo
         expect(rect.left + rect.width / 2).toBeCloseTo(frame.left + frame.width / 2, 0);
         expect(rect.top + rect.height / 2).toBeCloseTo(frame.top + frame.height / 2, 0);
       }, {timeout: 6000});
+      player.playbackRate = 1;
       const stalledAt = player.currentTime;
       release();
       await vi.waitFor(() => {

@@ -30,6 +30,29 @@ function fixture(accountName: string | null) {
 describe('Profile IPC account expectation', () => {
   afterEach(() => TestBed.resetTestingModule());
 
+  it('restricts pending requests to the viewer and never cancels an already accepted follow', async ({onTestFinished}) => {
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
+    const host = centralHost();
+    onTestFinished(() => {vi.restoreAllMocks(); host.disconnect(); vi.unstubAllGlobals();});
+    const {api} = fixture('alice');
+    const own = 'pid_' + 'a'.repeat(52), other = 'pid_' + 'b'.repeat(51) + 'a';
+    vi.spyOn(host.server, 'session').mockResolvedValue({identityId:own} as never);
+    const edges = vi.spyOn(host.social, 'edges').mockResolvedValue({items:[other],next:other,totalCount:'1'} as never);
+    for (const kind of ['requests','sentRequests']) {
+      await expect(api.get(`/users/${other}/${kind}`)).rejects.toBeDefined();
+      expect(await api.get(`/users/${own}/${kind}`)).toEqual({items:[{userID:other}],cursor:null});
+    }
+    expect(edges).toHaveBeenCalledTimes(2);
+    const change = vi.spyOn(host.social, 'change').mockResolvedValue({} as never);
+    vi.spyOn(host.social, 'pair').mockResolvedValueOnce({outgoingPending:false,following:true} as never)
+      .mockResolvedValue({outgoingPending:true,revision:'7'} as never);
+    const route = `/users/me/follow-requests/${other}`;
+    await expect(api.delete(route)).rejects.toBeDefined();
+    expect(change).not.toHaveBeenCalled();
+    await api.delete(route);
+    expect(change.mock.calls[0][0]).toMatchObject({targetIdentity:other,kind:'follow.set',revision:7,value:false});
+  });
+
   it('reads post attachments in bounded batches without reordering slides or mixing scopes', async ({onTestFinished}) => {
     vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
     const host = centralHost();

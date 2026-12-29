@@ -1,5 +1,6 @@
+import {createPostVideo} from './post-video-fixture.mjs';
 import {spawn} from 'node:child_process';
-import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
+import {existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import path from 'node:path';
@@ -127,37 +128,132 @@ for (const sourcePath of [
 }
 
 const forwarded = process.argv.slice(2).filter((argument) => argument !== '--watch=true');
+// The live acceptance harness supplies a browser and disposable host fixtures.
+// Keep those specs out of unfiltered unit runs, but allow explicit selections.
+const fullSuite = !forwarded.some(arg => arg === '--include' || arg.startsWith('--include='));
+if (fullSuite) forwarded.push('--exclude=src/acceptance/**');
 if (!forwarded.some((argument) => argument.startsWith('--watch'))) {
   forwarded.push('--watch=false');
 }
 
-const child = spawn(process.execPath, [cli, 'test', ...forwarded], {
-  cwd: projectRoot,
-  env: {...process.env, CI: 'true'},
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+// Layout, canvas, overlays and pointer events require a real browser.
+// Host session tests need fresh pages without pre-existing account watchers.
+const browserSpecs = [
+  'src/**/central-account-lifecycle.spec.ts',
+  'src/**/channel-capture.directive.spec.ts',
+  'src/**/community-insights.component.spec.ts',
+  'src/**/discord-message-format.component.spec.ts',
+  'src/**/gradient-editor.component.spec.ts',
+  'src/**/header-upload.spec.ts',
+  'src/**/insights-chart.component.spec.ts',
+  'src/**/member-role-dialog.spec.ts',
+  'src/**/my-feed.component.spec.ts',
+  'src/**/post-feed.spec.ts',
+  'src/**/post-poster.spec.ts',
+  'src/**/profile-posts.spec.ts',
+  'src/**/profile-transition.spec.ts',
+  'src/**/progressive-video.spec.ts',
+  'src/**/security-settings.component.spec.ts',
+  'src/**/seek-live.spec.ts',
+  'src/**/send-message.component.spec.ts',
+  'src/**/send-message.spec.ts',
+  'src/**/sidebar-unread.spec.ts',
+  'src/**/standard-library-events.spec.ts',
+  'src/**/user-display-presence.spec.ts',
+  'src/**/user-display.component.spec.ts',
+  'src/**/user-profile.spec.ts',
+  'src/**/user-settings.spec.ts',
+  'src/**/user.service.spec.ts',
+];
 
-let completed = false;
-const timeout = setTimeout(() => {
-  if (!completed) {
-    process.stderr.write('\nAngular test wrapper timed out; terminating the lingering runner.\n');
-    child.kill('SIGTERM');
-    setTimeout(() => child.kill('SIGKILL'), 2_000).unref();
-  }
-}, ['baseline','mixed'].includes(process.env.MORSBOT_PING_ENDURANCE) ? 3700000 : process.env.PULCHRA_FE_VOICE_HISTORY === '1' ? 300_000 : (process.env.PULCHRA_FE_MANAGEMENT_UNLOCK === '1' || process.env.PULCHRA_FE_REPORT_APPEAL === '1' || process.env.MORSBOT_MUSIC_RENDERED === '1') ? 240_000 : ((process.env.PULCHRA_FE_POSTS === '1' && process.env.PULCHRA_FE_PROFILE_CONTROLS === '1') || process.env.PULCHRA_FE_MESSAGES_ROUTE === '1' || process.env.PULCHRA_FE_HISTORY_PAGES === '1' || (process.env.PULCHRA_FE_ATTACHMENT_LARGE === '1' || process.env.PULCHRA_FE_LARGE_IMAGE === '1')) ? 180_000 : 120_000);
+async function run(args) {
+  const browser = args.some(arg => arg.startsWith('--browsers') || arg.includes('angular-browser.config.mjs'));
+  const needsClip = browser && args.some(arg => arg.endsWith('/profile-posts.spec.ts'));
+  if (!needsClip || process.env.VITE_POST_VIDEO) return runTests(args);
 
-child.stdout.pipe(process.stdout);
-child.stderr.pipe(process.stderr);
-child.on('error', (error) => {
-  clearTimeout(timeout);
-  process.stderr.write(`Unable to start Angular tests: ${error.message}\n`);
-  process.exitCode = 1;
-});
-child.on('close', (code, signal) => {
-  completed = true;
-  clearTimeout(timeout);
-  if (signal) {
-    process.stderr.write(`Angular tests terminated by ${signal}.\n`);
+  const parent = path.join(projectRoot, 'test-results');
+  mkdirSync(parent, {recursive: true});
+  const directory = mkdtempSync(path.join(parent, 'post-video-'));
+  try {
+    const clip = path.join(directory, 'clip.mp4');
+    createPostVideo(clip);
+    return await runTests(args, {VITE_POST_VIDEO: clip});
+  } finally {
+    rmSync(directory, {recursive: true, force: true, maxRetries: 3});
   }
-  process.exitCode = code ?? 1;
-});
+}
+
+async function runTests(args, env) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [cli, 'test', ...args], {
+      cwd: projectRoot,
+      env: {...process.env, ...env, CI: 'true'},
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let completed = false;
+    const timeout = setTimeout(() => {
+      if (!completed) {
+        process.stderr.write('\nAngular test wrapper timed out; terminating the lingering runner.\n');
+        child.kill('SIGTERM');
+        setTimeout(() => child.kill('SIGKILL'), 2_000).unref();
+      }
+    }, ['baseline','mixed'].includes(process.env.MORSBOT_PING_ENDURANCE) ? 3700000 : fullSuite ? 600_000 : env?.VITE_POST_VIDEO ? 240_000 : process.env.PULCHRA_FE_VOICE_HISTORY === '1' ? 300_000 : (process.env.PULCHRA_FE_MANAGEMENT_UNLOCK === '1' || process.env.PULCHRA_FE_REPORT_APPEAL === '1' || process.env.MORSBOT_MUSIC_RENDERED === '1') ? 240_000 : ((process.env.PULCHRA_FE_POSTS === '1' && process.env.PULCHRA_FE_PROFILE_CONTROLS === '1') || process.env.PULCHRA_FE_MESSAGES_ROUTE === '1' || process.env.PULCHRA_FE_HISTORY_PAGES === '1' || (process.env.PULCHRA_FE_ATTACHMENT_LARGE === '1' || process.env.PULCHRA_FE_LARGE_IMAGE === '1')) ? 180_000 : 120_000);
+
+    child.stdout.pipe(process.stdout);
+    child.stderr.pipe(process.stderr);
+    child.on('error', (error) => {
+      clearTimeout(timeout);
+      process.stderr.write(`Unable to start Angular tests: ${error.message}\n`);
+      process.exitCode = 1;
+    });
+    child.on('close', (code, signal) => {
+      completed = true;
+      clearTimeout(timeout);
+      if (signal) {
+        process.stderr.write(`Angular tests terminated by ${signal}.\n`);
+      }
+      resolve(code ?? 1);
+    });
+  });
+}
+
+const batch = forwarded.find(arg => arg.startsWith('--release-batch='));
+if (batch) {
+  const match = /^--release-batch=(browser|unit)-(\d+)-of-(\d+)$/.exec(batch);
+  if (!match) throw Error('Invalid Angular release batch');
+  const browser = match[1] === 'browser';
+  const selected = globSync('src/**/*.spec.ts', {cwd: projectRoot, withFileTypes: true})
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(projectRoot, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .filter(file => !file.startsWith('src/acceptance/') && browserSpecs.some(pattern => path.matchesGlob(file, pattern)) === browser)
+    .sort();
+  // Keep the generated video fixture on the local Windows worker.
+  const video = selected.findIndex(file => file.endsWith('/profile-posts.spec.ts'));
+  if (video >= 0) selected.unshift(...selected.splice(video, 1));
+  const files = selected.filter((_, i) => i % Number(match[3]) === Number(match[2]) - 1);
+  if (!files.length) throw Error('Empty Angular release batch');
+  const report = 'test-results/' + batch.split('=')[1] + '.json';
+  rmSync(path.join(projectRoot, report), {force:true});
+  process.exitCode = await run(['--watch=false','--reporters=default','--reporters=json','--output-file='+report,
+    ...(browser ? ['--runner-config=scripts/angular-browser.config.mjs'] : []),
+    ...files.map(file => '--include='+file)]);
+  if (!process.exitCode) {
+    const results = JSON.parse(readFileSync(path.join(projectRoot, report), 'utf8'));
+    const actual = results.testResults.map(test => path.relative(projectRoot, test.name).replaceAll('\\', '/'));
+    if (!results.success || !isDeepStrictEqual(actual.sort(), files.sort()))
+      throw Error('Angular release batch failed or ran a different set of files than requested');
+    console.log('Angular passed ' + results.numPassedTests + ' tests in ' + files.length + ' files');
+  }
+} else if (fullSuite && !forwarded.some(arg => /^--(?:runner-config|browsers)(?:=|$)/.test(arg))) {
+  const unit = await run([...forwarded, ...browserSpecs.map(file => '--exclude=' + file)]);
+  // Keep separate reports when a caller requests file output.
+  const browserArgs = forwarded.map((arg, index) =>
+    arg.startsWith('--output-file=') || forwarded[index - 1] === '--output-file'
+      ? arg.replace(/(\.[^./\\]+)?$/, '.browser$1') : arg);
+  const browser = await run([...browserArgs, '--runner-config=scripts/angular-browser.config.mjs',
+    ...browserSpecs.map(file => '--include=' + file)]);
+  process.exitCode = unit || browser;
+} else {
+  process.exitCode = await run(forwarded);
+}

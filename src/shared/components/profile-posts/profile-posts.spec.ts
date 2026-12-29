@@ -216,7 +216,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     try {
       await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, files);
       await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure img')).toHaveLength(20));
-      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure [role=status]')).toHaveLength(1));
+      await vi.waitFor(() => expect(document.querySelectorAll('.composer-media figure > .composer-media-status[role=status]')).toHaveLength(1));
       expect(composer.canSubmit()).toBe(false);
       showFirst();
       await vi.waitFor(() => expect(composer.canSubmit()).toBe(true));
@@ -242,6 +242,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     Object.assign(api, {get: async () => null, put: vi.fn()});
     const upload = vi.fn().mockResolvedValue('video-id');
     Object.assign(TestBed.inject(MediaService), {
+      prepareVideoUpload: MediaService.prototype.prepareVideoUpload,
       uploadCentralFile: upload, APILoadMediaAssetByID: async () => ({url:'/api/social-media/converted'}),
     });
     const service = TestBed.runInInjectionContext(() => new PostDraftService());
@@ -256,7 +257,8 @@ describe('ProfilePostsComponent mobile post actions', () => {
     composer.openComposer();
     await fixture.whenStable();
     await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, videoPath!);
-    await vi.waitFor(() => expect(document.querySelector('.composer-video')).toBeTruthy(), {timeout:85000});
+    await vi.waitFor(() => expect(composer.composerFiles()[0]?.processing).toBe(false), {timeout:85000});
+    expect(document.querySelector('.composer-video'), document.querySelector('.composer-media')?.textContent).toBeTruthy();
     expect(composer.composerFiles()[0].tooLarge).toBe(true);
     expect(upload).not.toHaveBeenCalled();
     await userEvent.click(document.querySelector<HTMLButtonElement>('.composer-video')!);
@@ -930,6 +932,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     vi.useFakeTimers();
     const component = fixture.componentInstance;
     const tile = fixture.nativeElement.querySelector('.post-tile') as HTMLButtonElement;
+    vi.spyOn(tile, 'setPointerCapture').mockImplementation(() => {});
     vi.spyOn(tile, 'getBoundingClientRect').mockReturnValue({
       left: 20,
       top: 120,
@@ -999,7 +1002,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     finishPreview();
     await pinAction;
 
-    expect(setPinned).toHaveBeenCalledWith(POST_ID, true);
+    expect(setPinned).toHaveBeenCalledWith(POST_ID, true, expect.objectContaining({postID: POST_ID, pinned: false}));
     expect(component.postActionsOpen()).toBe(false);
 
     preview.remove();

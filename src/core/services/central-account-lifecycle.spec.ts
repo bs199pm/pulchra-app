@@ -3,85 +3,80 @@ import {TestBed} from '@angular/core/testing';
 import {LOCAL_HOST_ACCOUNT,PULCHRA_AUTHENTICATION_CLIENT,provideSdkAuthenticationClient} from './authentication-client';
 import {refreshSession} from '@core/runtime/client.mjs';
 
+import {centralHost} from '@core/runtime/central-host.mjs';
+
 describe('central account lifecycle presentation',()=>{
-  it('observes full lock before a quick password login between watcher polls',async()=>{
-    vi.useFakeTimers();let phase='authenticated',generation='a'.repeat(32)+':1';
-    vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({phase,generation}),{headers:{'Content-Type':'application/json'}})));
-    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
-    TestBed.configureTestingModule({providers:[...provideSdkAuthenticationClient(),{provide:LOCAL_HOST_ACCOUNT,useValue:()=>({
-      lock:async()=>{phase='locked';generation='a'.repeat(32)+':2';return {kind:'locked'};},
-      authenticate:async()=>{phase='authenticated';generation='a'.repeat(32)+':3';return {kind:'authenticated'};},
-    })}]});
-    const receive=vi.fn(),stop=await listenStandardLibrary('pulchra://session-invalidated',receive);
-    try{
-      await vi.advanceTimersByTimeAsync(0);
-      const client=TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT);
-      await client.lockAccount();
-      expect(receive.mock.calls.map(([event])=>event.payload)).toEqual([null]);
-      await client.authenticate('alice','Password example 42!',null);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(receive.mock.calls.map(([event])=>event.payload)).toEqual([null]);
-    }finally{stop();window.dispatchEvent(new Event('pagehide'));delete window.pulchraDesktop;vi.unstubAllGlobals();vi.useRealTimers();}
+  type State = Awaited<ReturnType<ReturnType<typeof centralHost>['account']['session']>>;
+  let state: State;
+  let notify: () => void;
+  let disconnected: () => void;
+  let watchSignal: AbortSignal | undefined;
+  let stop: () => void;
+  const receive = vi.fn();
+  const payloads = () => receive.mock.calls.map(([event])=>event.payload);
+  function publish(phase:State['phase'],id:number){
+    state={phase,generation:'a'.repeat(32)+':'+id};
+    notify?.();
+  }
+  beforeEach(async()=>{
+    vi.useFakeTimers();
+    receive.mockClear();
+    vi.stubGlobal('pulchraDesktop',{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)});
+    const host=centralHost();
+    vi.spyOn(host.inbox,'changes').mockImplementation(async function*(){});
+    vi.spyOn(host.conversation,'watchRequests').mockImplementation(async function*(){});
+    vi.spyOn(host.account,'session').mockImplementation(async()=>state);
+    vi.spyOn(host.account,'watch').mockImplementation(async function*(options){
+      watchSignal=options?.signal;
+      disconnected=()=>options?.onError?.(Error('Offline'));
+      while(!options?.signal?.aborted){
+        const change=new Promise<void>(resolve=>{notify=resolve;});
+        yield state;
+        await change;
+      }
+    });
+    publish('authenticated',1);
+    stop=await listenStandardLibrary('pulchra://session-invalidated',receive);
+    await vi.advanceTimersByTimeAsync(0);
   });
-  it('discards an old in-flight watcher response after a transition read',async()=>{
-    vi.useFakeTimers(); let calls=0,release!:()=>void;
-    const response=(phase:string,id:number)=>new Response(JSON.stringify({phase,generation:'a'.repeat(32)+':'+id}),{headers:{'Content-Type':'application/json'}});
-    vi.stubGlobal('fetch',vi.fn(async()=>{
-      calls++;
-      if(calls===1)return response('authenticated',1);
-      if(calls===2){await new Promise<void>(resolve=>release=resolve);return response('authenticated',1);}
-      return response('focus_required',2);
-    }));
-    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
-    const receive=vi.fn(),stop=await listenStandardLibrary('pulchra://session-invalidated',receive);
-    try{
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(calls).toBe(2);
-      await refreshSession();release();await vi.advanceTimersByTimeAsync(0);
-      expect(receive.mock.calls.map(([event])=>event.payload)).toEqual(['focus_required']);
-    }finally{release?.();stop();window.dispatchEvent(new Event('pagehide'));delete window.pulchraDesktop;vi.unstubAllGlobals();vi.useRealTimers();}
+  afterEach(()=>{
+    stop?.(); notify?.();
+    vi.restoreAllMocks();
+    window.dispatchEvent(new Event('pagehide'));
+    vi.unstubAllGlobals();vi.useRealTimers();
   });
-  it('does not sign out a successful focus unlock completed between watcher polls',async()=>{
-    vi.useFakeTimers();let phase='authenticated',generation='a'.repeat(32)+':1',watchSignal:AbortSignal|undefined;
-    vi.stubGlobal('fetch',vi.fn(async(_url:unknown,options?:RequestInit)=>{
-      watchSignal=options?.signal??undefined;
-      return new Response(JSON.stringify({phase,generation}),{headers:{'Content-Type':'application/json'}});
-    }));
-    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
+  it('observes full lock before a quick password login',async()=>{
     TestBed.configureTestingModule({providers:[...provideSdkAuthenticationClient(),{provide:LOCAL_HOST_ACCOUNT,useValue:()=>({
-      prepare:async()=>{expect(watchSignal?.aborted).toBe(true);phase='focus_required';generation='a'.repeat(32)+':2';return {kind:'focus_required',username:'alice',policy:{pin:true,windows_hello:false}};},
-      focusPin:async()=>{phase='authenticated';generation='a'.repeat(32)+':3';return {kind:'authenticated'};},
+      lock:async()=>{publish('locked',2);return {kind:'locked'};},
+      authenticate:async()=>{publish('authenticated',3);return {kind:'authenticated'};},
     })}]});
-    const receive=vi.fn(),stop=await listenStandardLibrary('pulchra://session-invalidated',receive);
-    try{
-      await vi.advanceTimersByTimeAsync(0);
-      expect(await TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT).verifyFocusUnlock('2468')).toEqual({kind:'verified'});
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(receive.mock.calls.map(([event])=>event.payload)).toEqual(['focus_required']);
-    }finally{stop();window.dispatchEvent(new Event('pagehide'));delete window.pulchraDesktop;vi.unstubAllGlobals();vi.useRealTimers();}
+    const client=TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT);
+    await client.lockAccount();
+    expect(payloads()).toEqual([null]);
+    await client.authenticate('alice','Password example 42!',null);
+    expect(payloads()).toEqual([null]);
+  });
+  it('cancels the old watcher before reading a transition',async()=>{
+    const previous=watchSignal;
+    state={phase:'focus_required',generation:'a'.repeat(32)+':2'};
+    await refreshSession();
+    expect(previous?.aborted).toBe(true);
+    expect(payloads()).toEqual(['focus_required']);
+  });
+  it('does not sign out a successful focus unlock',async()=>{
+    TestBed.configureTestingModule({providers:[...provideSdkAuthenticationClient(),{provide:LOCAL_HOST_ACCOUNT,useValue:()=>({
+      prepare:async()=>{expect(watchSignal?.aborted).toBe(true);publish('focus_required',2);return {kind:'focus_required',username:'alice',policy:{pin:true,windows_hello:false}};},
+      focusPin:async()=>{publish('authenticated',3);return {kind:'authenticated'};},
+    })}]});
+    expect(await TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT).verifyFocusUnlock('2468')).toEqual({kind:'verified'});
+    expect(payloads()).toEqual(['focus_required']);
   });
   it('preserves focus recovery but revokes full lock, replacement and failed observation',async()=>{
-    vi.useFakeTimers();
-    let phase='authenticated',generation='a'.repeat(32)+':1',failed=false;
-    vi.stubGlobal('fetch',vi.fn(async()=>{
-      if(failed)throw Error('Host unavailable');
-      return new Response(JSON.stringify({phase,generation}),{headers:{'Content-Type':'application/json'}});
-    }));
-    Object.defineProperty(window,'pulchraDesktop',{configurable:true,value:{hostOrigin:'http://127.0.0.1:43210',hostToken:'b'.repeat(64)}});
-    const receive=vi.fn();const stop=await listenStandardLibrary('pulchra://session-invalidated',receive);
-    const snapshot=async(next:string,id:number)=>{phase=next;generation='a'.repeat(32)+':'+id;await vi.advanceTimersByTimeAsync(1000);};
-    try{
-      await vi.advanceTimersByTimeAsync(0);
-      await snapshot('focus_required',2);
-      expect(receive).toHaveBeenLastCalledWith(expect.objectContaining({payload:'focus_required'}));
-      await snapshot('locked',3);
-      expect(receive).toHaveBeenCalledTimes(2);
-      expect(receive).toHaveBeenLastCalledWith(expect.objectContaining({payload:null}));
-      await snapshot('authenticated',4);
-      await snapshot('authenticated',5);
-      expect(receive).toHaveBeenCalledTimes(3);
-      failed=true;await vi.advanceTimersByTimeAsync(1000);
-      expect(receive).toHaveBeenCalledTimes(4);
-    }finally{stop();window.dispatchEvent(new Event('pagehide'));delete window.pulchraDesktop;vi.unstubAllGlobals();vi.useRealTimers();}
+    for(const [i,phase] of (['focus_required','locked','authenticated','authenticated'] as const).entries()){
+      publish(phase,i+2);await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(payloads()).toEqual(['focus_required',null,null]);
+    disconnected();
+    expect(payloads()).toEqual(['focus_required',null,null,null]);
   });
 });

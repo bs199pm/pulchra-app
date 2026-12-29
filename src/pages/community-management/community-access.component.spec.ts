@@ -331,7 +331,7 @@ describe('Channel and category access editor', () => {
         f.detectChanges();
         expect(root.querySelector('img')?.getAttribute('src')).toBe('blob:channel-icon');
       });
-      expect(boards.loadMedia).toHaveBeenCalledExactlyOnceWith(channel, `attachment05_${'2'.repeat(64)}`, false, undefined, false, expect.any(Function), undefined);
+      expect(boards.loadMedia).toHaveBeenCalledExactlyOnceWith(channel, `attachment05_${'2'.repeat(64)}`, false, undefined, true, expect.any(Function), undefined);
       expect(root.querySelector(location === 'header' ? 'h2' : '.channel-title')?.textContent).toContain('General');
       expect(root.querySelector('ng-icon[name="lucideHash"]')).toBeNull();
       channels.set([]); await f.whenStable();

@@ -1,3 +1,4 @@
+import {MediaService} from '@core/services/media.service';
 ﻿import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {describe, expect, it, vi} from 'vitest';
@@ -20,6 +21,7 @@ describe('typing indicator presentation', () => {
     const retain = vi.fn();
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
+      {provide:MediaService,useValue:{getMediaAssetByID:()=>undefined}},
       {provide: CommunityProfileService, useValue: {retain}},
       {provide: UserService, useValue: {getUserByID: () => peer, myUser: () => undefined}},
       {provide: PresenceService, useValue: {}},

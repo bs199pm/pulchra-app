@@ -56,7 +56,7 @@ describe('Community member management', () => {
   const localProfile = signal<{identity_id: string} | null>(null);
   const myUser = signal<UserDisplaySnapshot | null>(null);
   const profiles = {myUser, getUserByID:vi.fn(),loadUserSummaries:vi.fn(async (_ids: readonly string[])=>[])};
-  const client = {roles: vi.fn(async () => catalog()), members: vi.fn<(id: string, operation: CommunityMemberOperation) => Promise<CommunityMemberResult>>()};
+  const client = {approvedUsernames: async () => new Map(), roles: vi.fn(async () => catalog()), members: vi.fn<(id: string, operation: CommunityMemberOperation) => Promise<CommunityMemberResult>>()};
   beforeEach(() => {
     notifications.sendAppNotification.mockClear(); localProfile.set(null); myUser.set(null);
     capabilities.set({kind:'capabilities',effective_permissions:(1n<<35n).toString(),policy_revision:'1',governance_revision:'1'});scope.set({id: 'alpha'}); parameters.next(convertToParamMap({})); realtime.set([]); profiles.getUserByID.mockReset(); profiles.loadUserSummaries.mockClear(); vi.restoreAllMocks(); client.members.mockReset(); client.roles.mockReset().mockResolvedValue(catalog());
@@ -273,7 +273,7 @@ describe('Community member management', () => {
     await closeFilter(clearPopup);
   });
   it('resolves a newly admitted member profile when the summary cache is empty and follows later revisions', async () => {
-    const account = '2'.repeat(64), identity = 'pid_' + 'b'.repeat(51) + 'a';
+    const identity = 'pid_' + 'b'.repeat(51) + 'a', account = identity;
     const cached = signal<UserDisplaySnapshot | undefined>(undefined);
     profiles.getUserByID.mockImplementation(id => id === account ? cached() : undefined);
     const getUserProfile = vi.fn(async () => {
@@ -307,7 +307,10 @@ describe('Community member management', () => {
     } finally { f.destroy(); }
   });
 
-  it('shows the community name before the account profile has loaded', async () => {
+  it('falls back to the realtime name when the directory only has an ID', async () => {
+    const directory = page();
+    directory.rows[1].display_name = directory.rows[1].id;
+    client.members.mockResolvedValue(directory);
     const f = await mount();
     realtime.set([{identity_id:'pid_' + 'b'.repeat(51) + 'a',account_profile_id:'2'.repeat(64),departed:false,username:'Remote member'}]);
     await f.whenStable();
@@ -341,18 +344,24 @@ describe('Community member management', () => {
       {identity_id: 'pid_' + 'b'.repeat(51) + 'a', account_profile_id: '', departed: false, is_bot: true},
       {identity_id: 'pid_' + 'a'.repeat(51) + 'a', account_profile_id: '', departed: false, is_bot: false, username: 'bot-looking-name'},
     ]);
+    const setBot = (isBot: boolean) => {
+      const directory = page();
+      directory.rows[1] = {...directory.rows[1], isBot};
+      client.members.mockResolvedValue(directory);
+    };
+    setBot(true);
     const f = await mount(), root: HTMLElement = f.nativeElement;
     const badge = '[aria-label="Bot (automated system)"]';
     const memberRow = (name: string) => root.querySelector(`[aria-label="View ${name}"]`)!.closest('tr')!;
     expect(memberRow('Ben').querySelector(badge)).not.toBeNull();
-    expect(memberRow('bot-looking-name').querySelector(badge)).toBeNull();
+    expect(memberRow('Ada').querySelector(badge)).toBeNull();
     expect(memberRow('Owner').querySelector(badge)).toBeNull();
     root.querySelector<HTMLButtonElement>('[aria-label="View Ben"]')!.click(); await f.whenStable();
     expect(details().querySelector(badge)).not.toBeNull();
-    realtime.update(rows => rows.map(row => ({...row, is_bot: false}))); await f.whenStable();
+    setBot(false); resyncs.next(); await f.whenStable();
     expect(memberRow('Ben').querySelector(badge)).toBeNull();
     expect(details().querySelector(badge)).toBeNull();
-    realtime.update(rows => rows.map(row => ({...row, is_bot: row.identity_id === 'pid_' + 'b'.repeat(51) + 'a'}))); await f.whenStable();
+    setBot(true); resyncs.next(); await f.whenStable();
     expect(memberRow('Ben').querySelector(badge)).not.toBeNull();
     expect(details().querySelector(badge)).not.toBeNull();
     scope.set(null); realtime.set([]); await f.whenStable();
@@ -618,7 +627,7 @@ describe('Community member management', () => {
     expect(ownRow.textContent).toContain('updated');
     expect(document.querySelector('.member-detail-heading')?.textContent).toContain('Updated Name');
     expect(details().querySelector('pm-user-display')?.textContent).toContain('updated');
-    expect(profiles.loadUserSummaries).not.toHaveBeenCalled();
+    expect(profiles.loadUserSummaries).toHaveBeenCalledWith(members.rows.map(row => row.id));
   });
 
   it('matches the header presence without a community snapshot and ignores a stale self observation', async () => {
@@ -786,10 +795,10 @@ describe('Community member management', () => {
     realtime.set([{identity_id:'pid_' + 'a'.repeat(51) + 'a',account_profile_id:account,departed:false},{identity_id:'pid_' + 'b'.repeat(51) + 'a',account_profile_id:account,departed:false},{identity_id:'c'.repeat(64),account_profile_id:'22222222-2222-4222-8222-222222222222',departed:false}]);
     const value=page();value.rows[0].joinedAtMs=1717243200000;client.members.mockResolvedValue(value);
     const f=await mount(),root=f.nativeElement as HTMLElement;
-    expect(profiles.loadUserSummaries).toHaveBeenCalledTimes(1);expect(profiles.loadUserSummaries).toHaveBeenCalledWith([account]);
+    expect(profiles.loadUserSummaries).toHaveBeenCalledTimes(1);expect(profiles.loadUserSummaries).toHaveBeenCalledWith(value.rows.map(row => row.id));
     root.querySelector<HTMLButtonElement>('[aria-label="View Ada"]')!.click();await f.whenStable();expect(details().textContent).toContain('2024'); await closeDetails();
     root.querySelector<HTMLButtonElement>('[aria-label="Sort Member ascending"]')!.click();await f.whenStable();expect(root.querySelector('[aria-sort=ascending]')?.textContent).toContain('Member');
-    scope.set(null);await f.whenStable();expect(root.querySelector('table')).toBeNull();expect(document.querySelector('.member-detail-heading')).toBeNull();expect(profiles.loadUserSummaries.mock.calls.every(([ids])=>JSON.stringify(ids)===JSON.stringify([account]))).toBe(true);
+    scope.set(null);await f.whenStable();expect(root.querySelector('table')).toBeNull();expect(document.querySelector('.member-detail-heading')).toBeNull();expect(profiles.loadUserSummaries.mock.calls.every(([ids])=>JSON.stringify(ids)===JSON.stringify(value.rows.map(row => row.id)))).toBe(true);
   });
 
   it('opens a linked member without the removed history actions',async()=>{

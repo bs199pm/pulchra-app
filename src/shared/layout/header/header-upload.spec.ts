@@ -108,6 +108,7 @@ it.runIf(typeof ResizeObserver !== 'undefined')('continues a submitted story in 
   await vi.waitFor(() => expect(picker()).toBeTruthy());
   const blob = await new Promise<Blob>(resolve => document.createElement('canvas').toBlob(file => resolve(file!), 'image/webp'));
   await userEvent.upload(picker()!, new File([blob], 'photo.webp', {type:'image/webp'}));
+  await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('app-story-picker img')?.naturalWidth).toBeGreaterThan(0));
   const submit = document.querySelector<HTMLButtonElement>('app-story-picker hlm-dialog-footer button')!;
   await vi.waitFor(() => expect(submit.disabled).toBe(false));
   await userEvent.click(submit);

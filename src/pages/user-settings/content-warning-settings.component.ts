@@ -117,7 +117,7 @@ export class WarningExceptionIcon {
         <p class="warning-empty text-sm text-muted-foreground">No channel exceptions.</p>
       }
       @if (loadError() || (!loading() && unavailable().length)) {
-        <p role="alert" class="text-sm text-muted-foreground">Some saved channels couldn't be identified. They may be unavailable or belong to a community you've left.</p>
+        <p role="alert" class="text-sm text-muted-foreground">Some saved channels couldn't be identified. Their warning settings have been kept.</p>
       }
       @if (!loading() && unavailable().length) {
         <details class="rounded-lg border border-border p-4">
@@ -178,16 +178,24 @@ export class ContentWarningSettingsComponent implements OnInit {
       const host = this.host();
       const {communities} = await host.community.list();
       const groups: WarningCommunity[] = [];
+      // Old exceptions only contain channel IDs. A partial catalog cannot
+      // distinguish a departed community from one that is still syncing.
+      let complete = true;
       for (const community of communities) {
         if (!current() || !remaining.size) break;
-        if (community.kind !== 'community' || community.status !== 'accepted' || !community.name) continue;
+        if (community.kind === 'unknown') complete = false;
+        if (community.kind !== 'community') continue;
+        if (community.status !== 'accepted' || !community.name || community.metadataState === 'pending') {
+          complete = false;
+          continue;
+        }
         const channels: WarningCommunity['channels'] = [];
         let after = 0;
         try {
           while (current() && remaining.size) {
             const page = await host.channel.list({parentScopeId: community.scopeId, after});
             for (const channel of page.channels) {
-              if (channel.keyStatus === 'available' && remaining.delete(channel.scopeId)) {
+              if (remaining.delete(channel.scopeId) && channel.keyStatus === 'available') {
                 channels.push({channelID: channel.scopeId, name: channel.name, icon: channel.iconStillFileId ?? channel.iconFileId ?? null});
               }
             }
@@ -196,11 +204,15 @@ export class ContentWarningSettingsComponent implements OnInit {
             after = page.next;
           }
         } catch (error) {
+          complete = false;
           if (current() && (error as {status?: number})?.status !== 403) this.loadError.set(true);
         }
         if (channels.length) groups.push({communityID: community.scopeId, name: community.name, channels});
       }
       if (current()) this.catalog.set({session, communities: groups});
+      if (current() && complete && remaining.size) {
+        await this.preferences.update({removeChannelIDs: remaining});
+      }
     } catch (error) {
       if (current() && (error as {status?: number})?.status !== 403) this.loadError.set(true);
     } finally {

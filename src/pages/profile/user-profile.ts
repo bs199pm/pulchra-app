@@ -406,6 +406,18 @@ export class UserProfileComponent {
   retryProfile(): void { this.profileRetry.update(value => value + 1); }
   readonly followDialogState = signal<BrnDialogState>('closed');
   readonly activeFollowTab = signal<FollowListTab>('followers');
+  readonly requests = signal<FollowListState>(EMPTY_FOLLOW_LIST);
+  readonly decidingRequest = signal<UserID | null>(null);
+  private requestSequence = 0;
+  private readonly watchRequests = effect(() => {
+    this.apiService.sessionToken();
+    const tab = this.activeFollowTab();
+    this.requestSequence++;
+    this.requests.set(EMPTY_FOLLOW_LIST);
+    if (this.followDialogState() !== 'open' || !this.loginService.authenticated() || !this.isOwnProfile()) return;
+    this.followService.ownFollowRevision();
+    untracked(() => void this.loadRequests(tab));
+  });
   readonly followLists = signal<Record<FollowListTab, FollowListState>>({
     followers: { ...EMPTY_FOLLOW_LIST },
     following: { ...EMPTY_FOLLOW_LIST },
@@ -552,27 +564,37 @@ export class UserProfileComponent {
     const resolved = this.resolvedProfile();
     return resolved?.route === userID ? toUUID(resolved.id) : undefined;
   });
-  private readonly resolvedProfile = signal<{route: string; id: string} | undefined>(undefined);
+  private readonly resolvedProfile = signal<{route: string; id: string; session: ReturnType<ApiService['sessionToken']>} | undefined>(undefined);
   private readonly resolvingProfile = signal(false);
   private readonly routeResolutionFailed = signal(false);
   private readonly resolveUsername = effect(onCleanup => {
     const route = this.userID();
     this.profileRetry();
     if (!this.loginService.authenticated()) return;
-    this.apiService.sessionToken();
+    const session = this.apiService.sessionToken();
+    const previous = untracked(this.resolvedProfile);
+    // Retain the editor during revalidation after a focus unlock.
+    if (previous?.route !== route || previous?.session !== session) this.resolvedProfile.set(undefined);
     let active = true;
     onCleanup(() => {active = false;});
-    this.resolvedProfile.set(undefined);
     this.resolvingProfile.set(true);
     this.routeResolutionFailed.set(false);
     this.profileNotFound.set(false);
-    void untracked(() => this.userService.resolveProfileUsername(route)).then(id => {
-      if (!active) return;
-      this.resolvedProfile.set(id ? {route, id} : undefined);
-      this.profileNotFound.set(!id);
-    }).catch(error => {
-      if (active) {reportError(error, 'profile-username'); this.routeResolutionFailed.set(true);}
-    }).finally(() => {if (active) this.resolvingProfile.set(false);});
+    void untracked(() => this.pendingTasks.run(async () => {
+      try {
+        const id = await this.userService.resolveProfileUsername(route);
+        if (!active) return;
+        this.resolvedProfile.set(id ? {route, id, session} : undefined);
+        this.profileNotFound.set(!id);
+      } catch (error) {
+        if (!active) return;
+        this.resolvedProfile.set(undefined);
+        reportError(error, 'profile-username');
+        this.routeResolutionFailed.set(true);
+      } finally {
+        if (active) this.resolvingProfile.set(false);
+      }
+    }));
   });
 
   readonly user = computed(() => {
@@ -1117,6 +1139,38 @@ export class UserProfileComponent {
 
   followList(tab: FollowListTab): FollowListState {
     return this.followLists()[tab];
+  }
+
+  async loadRequests(tab: FollowListTab): Promise<void> {
+    const owner = this.validUserID();
+    const page = this.requests();
+    if (!owner || !this.isOwnProfile() || tab !== this.activeFollowTab() || page.loading) return;
+    const session = this.apiService.sessionToken();
+    const sequence = ++this.requestSequence;
+    const current = () => sequence === this.requestSequence && session === this.apiService.sessionToken()
+      && this.isOwnProfile() && owner === this.validUserID() && tab === this.activeFollowTab();
+    this.requests.set({...page, loading: true, error: false});
+    try {
+      const result = await this.followService.listRequests(owner, tab, page.cursor ?? undefined);
+      if (!current()) return;
+      this.requests.set({...EMPTY_FOLLOW_LIST, loaded: true, cursor: result.cursor,
+        items: this.mergeFollowListItems(page.items, result.items)});
+      void this.loadMissingFollowProfiles(result.items);
+    } catch {
+      if (current()) this.requests.set({...page, error: true});
+    }
+  }
+
+  async resolveRequest(id: UserID, action: 'approve' | 'reject' | 'cancel'): Promise<void> {
+    if (!this.isOwnProfile() || this.decidingRequest() || !this.requests().items.some(item => item.userID === id)) return;
+    this.decidingRequest.set(id);
+    try {
+      await this.followService.resolveRequest(id, action);
+    } catch {
+      this.appNotifications.sendAppNotification({level:'error', message:'Could not update this follow request. Please try again.'});
+    } finally {
+      this.decidingRequest.set(null);
+    }
   }
 
   retryFollowList(tab: FollowListTab): void {

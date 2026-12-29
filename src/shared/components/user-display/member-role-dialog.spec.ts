@@ -24,9 +24,9 @@ describe('member role picker', () => {
     ]});
     const dialog = TestBed.inject(Dialog);
     const open = () => {
-      dialog.open(MemberRoleDialog, {data: {scope: 'community', member: 'rubie', name: 'rubie', initial: snapshot()}});
+      const ref = dialog.open(MemberRoleDialog, {data: {scope: 'community', member: 'rubie', name: 'rubie', initial: snapshot()}});
       TestBed.tick();
-      return document.querySelector<HTMLElement>('[role="dialog"]')!;
+      return ref.componentRef!.location.nativeElement as HTMLElement;
     };
     return {members, open, options};
   }

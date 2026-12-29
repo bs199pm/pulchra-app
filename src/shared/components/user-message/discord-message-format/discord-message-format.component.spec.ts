@@ -56,9 +56,9 @@ describe('DiscordMessageFormat', () => {
   });
 
   it('replaces a standalone invite with the standard accessible card and honors disabled link rendering', async () => {
-    const uri = 'https://pulchra.mors/join/Ab_9-';
+    const uri = 'https://pulchra.mors/join/shared-test';
     const previewCommunityInvite = vi.fn(async () => ({approval_required: true,
-      community_id: 'a'.repeat(64), community_name: 'Shared community', description: 'Come say hello',
+      community_id: 'scope_' + 'a'.repeat(52), community_name: 'Shared community', description: 'Come say hello',
       created_at_unix_ms: Date.UTC(2026, 10, 1), approximate_member_count: 2,
       avatar_data_url: null, banner_data_url: null}));
     TestBed.overrideProvider(PROTOTYPE_CLIENT, {useValue: {previewCommunityInvite}});
@@ -86,7 +86,7 @@ describe('DiscordMessageFormat', () => {
   });
 
   it('keeps an unavailable invitation clickable without inventing community details', async () => {
-    const uri = 'https://pulchra.mors/join/Ab_9-';
+    const uri = 'https://pulchra.mors/join/shared-test';
     TestBed.overrideProvider(PROTOTYPE_CLIENT, {useValue: {previewCommunityInvite: async () => { throw new Error('Offline'); }}});
     const receive = vi.fn();
     const inbox = TestBed.inject(DeepLinkInbox);
@@ -207,7 +207,10 @@ describe('DiscordMessageFormat', () => {
     fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
     await fixture.whenStable();
     const name = document.querySelector<HTMLElement>('.mini-profile-identity .display-name-fill');
-    expect(name?.style.animation).toBe('display-name-gradient-loop 4s linear infinite');
+    expect(name?.style.animationName).toBe('display-name-gradient-loop');
+      expect(name?.style.animationDuration).toBe('4s');
+      expect(name?.style.animationIterationCount).toBe('infinite');
+      expect(name?.style.animationTimingFunction).toBe('linear');
   });
 
   it('loads the author wallpaper on opening the card and covers it with the saved backdrop', async () => {
@@ -571,10 +574,26 @@ describe('DiscordMessageFormat', () => {
     await fixture.whenStable();
     expect(option().getAttribute('aria-pressed')).toBe('true');
     expect(search.value).toBe('  ArT ');
+    const done = async () => {
+      const panel = option().closest('[role="dialog"]')!;
+      [...panel.querySelectorAll('button')].find(button => button.textContent.trim() === 'Done')!.click();
+      await vi.waitFor(() => expect(panel.isConnected).toBe(false));
+      await fixture.whenStable();
+    };
+    expect(members).not.toHaveBeenCalled();
+    await done();
+    expect(assigned()).toBe(true);
+    fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]').click();
+    await fixture.whenStable();
+    edit()!.click();
+    await fixture.whenStable();
+    expect(option().getAttribute('aria-pressed')).toBe('true');
     option().click();
     await fixture.whenStable();
-    expect(members.mock.calls.map(([scope, op]) => [scope, op.kind])).toEqual([['alpha', 'assign_role'], ['alpha', 'unassign_role']]);
     expect(option().getAttribute('aria-pressed')).toBe('false');
+    await done();
+    expect(assigned()).toBe(false);
+    expect(members.mock.calls.map(([scope, op]) => [scope, op.kind])).toEqual([['alpha', 'assign_role'], ['alpha', 'unassign_role']]);
   });
 
   it('renders the PM reply preview and keeps the reply author visible after the same author', async () => {
@@ -701,7 +720,7 @@ describe('DiscordMessageFormat', () => {
     composer.componentInstance.messageSubmit.subscribe(value => sentText = value);
     (composer.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!.click();
     await composer.whenStable();
-    expect(sendMessage).toHaveBeenCalledWith('Hello **world**', null, [], [], false);
+    expect(sendMessage).toHaveBeenCalledWith('Hello **world**', null, [], [], false, undefined, undefined);
     expect(sentText).toBe('Hello **world**');
     const display = TestBed.createComponent(DiscordMessageFormat);
     display.componentRef.setInput('message', {...message, message: sentText});
@@ -792,7 +811,7 @@ describe('DiscordMessageFormat', () => {
   });
 
   it('shows the original author and only links to source channels the viewer can read', async () => {
-    const source = {userID: `profile05_${'a'.repeat(64)}`, channelID: `channel05_${'b'.repeat(64)}`,
+    const source = {userID: `pid_${'a'.repeat(51)}a`, channelID: `scope_${'b'.repeat(51)}a`,
       messageID: `post05_${'c'.repeat(64)}`, displayName: 'Original Alice', createdAtMs: 1788964200123};
     const channels = signal([{channelID: source.channelID, name: 'Original board', permissions: 1}]);
     TestBed.overrideProvider(MessageBoardService, {useValue: {userByID: (id: string) => id === source.userID ? null : user(),

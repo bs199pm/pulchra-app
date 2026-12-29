@@ -61,6 +61,7 @@ class MediaStub {
 }
 
 const messagePermissions = {
+  boardChannels:()=>[],
   prototype: {activeCommunity: signal(null),profile: signal(null)},
   ui: {unlocked: signal(false)},
   accountUsername: signal(null),
@@ -304,7 +305,7 @@ describe('rich message editing', () => {
   it('does not let a forwarder edit text still attributed to the original author', async () => {
     const fixture = TestBed.createComponent(UserMessage);
     fixture.componentRef.setInput('message', {...message, isForwarded: true, forwardSource: {
-      userID: `profile05_${'a'.repeat(64)}`, channelID: `channel05_${'b'.repeat(64)}`,
+      userID: `pid_${'a'.repeat(51)}a`, channelID: `scope_${'b'.repeat(51)}a`,
       messageID: `post05_${'c'.repeat(64)}`, createdAtMs: 1788964200123, displayName: 'Original author',
     }});
     await fixture.whenStable();
@@ -469,7 +470,7 @@ describe('rich message editing', () => {
     const pickerRoot = panel.nativeElement as HTMLElement;
     expect(pickerRoot.querySelector('.emoji-search .skin-tone-trigger--desktop')).not.toBeNull();
     expect(pickerRoot.querySelector('.skin-tone-addon')?.getAttribute('data-align')).toBe('inline-end');
-    expect(pickerRoot.querySelector('.emoji-search google-icon')?.textContent).toContain('search');
+    expect(pickerRoot.querySelector('.emoji-search ng-icon[name="lucideSearch"]')).not.toBeNull();
     expect(pickerRoot.querySelector('.category-button[title]')).toBeNull();
     const categories = panel.queryAll(By.css('.category-button'));
     expect(categories).toHaveLength(11);

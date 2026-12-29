@@ -336,7 +336,20 @@ it.runIf(typeof ResizeObserver !== 'undefined')('renders authorized global posts
   await vi.waitFor(() => expect(picker()).toBeNull());
   let released = 0;
   stories.addEventListener('pointerup', () => released = stories.scrollLeft, {once:true});
-  await userEvent.dragAndDrop(avatars[2], avatars[0]);
+  // A pause of 100 ms before release intentionally cancels momentum.
+  // Send one continuous flick, independent of Playwright scheduling.
+  const capture = vi.spyOn(stories, 'hasPointerCapture').mockReturnValue(true);
+  try {
+    const start = performance.now();
+    for (const [type, x, ms] of [['pointerdown', 200, 0], ['pointermove', 64, 36], ['pointerup', 64, 40]] as const) {
+      const event = new PointerEvent(type, {bubbles: true, pointerType: 'mouse', pointerId: 1,
+        button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x});
+      Object.defineProperty(event, 'timeStamp', {value: start + ms});
+      avatars[2].dispatchEvent(event);
+    }
+  } finally {
+    capture.mockRestore();
+  }
   expect(released).toBeGreaterThan(0);
   await vi.waitFor(() => expect(stories.scrollLeft).toBeGreaterThan(released + 10));
   stories.dispatchEvent(new WheelEvent('wheel', {deltaY:-1, cancelable:true}));

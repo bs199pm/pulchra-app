@@ -36,14 +36,34 @@ async function parallel(jobs, limit = jobs.length) {
   if (failure) throw failure;
 }
 
-function child(command, args, env = {}) {
+const {runTests}=process.env.PULCHRA_TEST_PROGRESS ?
+  await import(pathToFileURL(process.env.PULCHRA_TEST_PROGRESS)) : {};
+function child(command, args, env = {}, group) {
+  if(runTests && group)
+    return runTests(command,args,{...process.env,...env},group,
+      {'Installer tests':3,'Uninstaller tests':2,'Verify installer':1,recovery:8}[group],root);
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {cwd: root, windowsHide: true, stdio: 'inherit', env: {...process.env, ...env}});
     proc.once('error', reject);
     proc.once('close', code => code === 0 ? resolve() : reject(Error(`${command} ${args.slice(0,3).join(' ')} failed (${code})`)));
   });
 }
-const upload = (...args) => child('gh', args);
+export async function upload(...args) {
+  const route = process.env.PULCHRA_UPLOAD_COMMAND;
+  if (!route || (await stat(args[3])).size < 32_000_000) {
+    console.log('GitHub sending Local');
+    try { return await child('gh',args); }
+    finally { console.log('GitHub finished Local'); }
+  }
+  const [command,...prefix] = JSON.parse(route);
+  try {
+    await child(command,[...prefix,...args]);
+  } catch (error) {
+    // Let the existing inventory check reconcile an uncertain upload first.
+    delete process.env.PULCHRA_UPLOAD_COMMAND;
+    throw error;
+  }
+}
 const git = (...args) => run('git', args, {capture: true});
 const gh = (...args) => run('gh', args, {capture: true});
 const api = endpoint => JSON.parse(gh('api', `repos/${repository}/${endpoint}`));
@@ -101,6 +121,7 @@ export function frontendDraft(queue,directory,version,sourceRevision,github=gith
 
 export async function verifyAssets(directory, manifest, key) {
   if(manifest.offline)throw new Error('Offline builds have not passed release acceptance. Run the full release workflow before publishing.');
+  if (!manifest.verified?.includes('angular-tests')) throw Error('Angular tests have not been verified. Rebuild before publishing.');
   if (manifest.repository !== repository || !versionPattern.test(manifest.version)
     || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision) || typeof manifest.sourceDirty !== 'boolean') throw new Error('Invalid release manifest.');
   const expected = releaseAssets(manifest.version);
@@ -254,6 +275,17 @@ export async function upgradeCheck(directory, previous) {
   return {inputs, reused: previous?.inputs === inputs};
 }
 
+export async function angularChecks(run, queuePath = process.env.PULCHRA_TEST_QUEUE) {
+  if (!queuePath) {
+    console.log('Local starting Angular tests');
+    await run([]);
+    console.log('Local completed Angular tests');
+    return;
+  }
+  const {frontendAngular} = await import(pathToFileURL(queuePath));
+  await frontendAngular(batch => run(['--', '--release-batch=' + batch]));
+}
+
 async function build(version, revision, dirty, previous) {
   const browserCheck = process.env.PULCHRA_VERIFY_BROWSER_ACCESS;
   if (browserCheck !== undefined && !['0', '1'].includes(browserCheck)) throw new Error('PULCHRA_VERIFY_BROWSER_ACCESS must be 0 or 1.');
@@ -261,7 +293,8 @@ async function build(version, revision, dirty, previous) {
   const browserChecks = verifyBrowserAccess ? ['background-browser', 'browser-access-options'] : [];
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Use npm run package or npm run release.');
-  const task = (name, env = {}) => child(process.execPath, [npm, 'run', name], env);
+  const task = (name, env = {}) => child(process.execPath, [npm, 'run', name], env,
+    {test:'Unit tests','test:release':'Release tests'}[name]);
   async function local(name,run){
     console.log('Local starting '+name);
     await run();
@@ -274,6 +307,7 @@ async function build(version, revision, dirty, previous) {
   await parallel([
     ()=>local('Build UI',()=>task('package:ui', {PULCHRA_PACKAGE_VERSION: version})),
     ()=>local('Type check',()=>task('typecheck')),
+    ()=>angularChecks(args=>child(process.execPath,[npm,'run','test:angular',...args])),
     async()=>{
       if(!process.env.PULCHRA_TEST_QUEUE)return local('Unit tests',()=>task('test'));
       const {frontendUnits}=await import(pathToFileURL(process.env.PULCHRA_TEST_QUEUE));
@@ -284,8 +318,8 @@ async function build(version, revision, dirty, previous) {
       console.log(installerStress.reused ? 'Reusing 4096-icon stress result. Running upgrade with 129 icons.' :
         'Running full 4096-icon installer upgrade test.');
       await local('Installer tests',()=>child(process.execPath, ['--test', 'acceptance/installer-ui.mjs'],
-        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''}));
-      await local('Uninstaller tests',()=>child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs']));
+        {PULCHRA_SMALL_INSTALL_TEST: installerStress.reused ? '1' : ''},'Installer tests'));
+      await local('Uninstaller tests',()=>child(process.execPath, ['--test', 'acceptance/uninstall-data.mjs', 'acceptance/uninstall-ui.mjs'],{},'Uninstaller tests'));
     },
   ]);
   // Full packaging competes with the large incremental-install fixture for disk I/O.
@@ -298,7 +332,7 @@ async function build(version, revision, dirty, previous) {
     PULCHRA_7ZIP: await installerExtractor()};
   for (const check of browserChecks) await task(`test:${check}`, env);
   if (!verifyBrowserAccess) console.log('Interactive browser/certificate checks omitted. Set PULCHRA_VERIFY_BROWSER_ACCESS=1 to include them.');
-  await local('Verify installer',()=>run(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'], {env}));
+  await local('Verify installer',()=>child(process.execPath, ['--test', 'acceptance/installer-artifact.mjs'],env,'Verify installer'));
   if (git('rev-parse', 'HEAD') !== revision || (!dirty && git('status', '--porcelain'))) throw new Error('Source changed during packaging.');
   await cp(path.join(root, '.package-work', 'ui-manifest.json'), path.join(output, 'ui-manifest.json'));
   await mkdir(path.join(output, 'verification'));
@@ -316,7 +350,7 @@ async function build(version, revision, dirty, previous) {
   if(host.sha256!==hostFilePins('win32-x64')['pulchra-host-v2.exe'])throw Error('Packaged host does not match the qualified standalone executable.');
   const manifest = {version, repository, sourceRevision: revision, sourceDirty: dirty, builtAt: new Date().toISOString(), installerStress,
     platforms: ['win32-x64','darwin-arm64','linux-x64'], updateSignature: 'ML-DSA-65', sdkVersion: sdk.version, host, assets,
-    verified: ['sdk-binding', 'typecheck', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', 'mac-signed-upgrade', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
+    verified: ['sdk-binding', 'typecheck', 'angular-tests', 'runtime-tests', 'update-tests', 'release-tests', 'packaged-desktop', 'desktop-host-lifecycle', 'desktop-logging', 'desktop-updates', 'mac-signed-upgrade', ...browserChecks, 'installer-payload', 'installer-guided-ui', 'uninstall-options', 'uninstall-data'],
     skipped: verifyBrowserAccess ? [] : ['background-browser', 'browser-access-options']};
   await writeFile(path.join(output, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');
   const sums = [...assets, {name: 'release.json', sha256: await sha256(path.join(output, 'release.json'))}];
@@ -327,7 +361,7 @@ async function build(version, revision, dirty, previous) {
   return {directory, manifest};
 }
 function canResumeDraft(manifest, revision) {
-  if (!manifest || manifest.offline || manifest.sourceDirty || !versionPattern.test(manifest.version)
+  if (!manifest?.verified?.includes('angular-tests') || manifest.offline || manifest.sourceDirty || !versionPattern.test(manifest.version)
       || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) return false;
   const changed = git('diff', '--name-only', manifest.sourceRevision, revision, '--', '.',
     ':(exclude)scripts/release.mjs', ':(exclude)scripts/release.test.mjs');

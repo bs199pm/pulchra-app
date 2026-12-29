@@ -9,7 +9,6 @@ import {CommunityCaseActionsComponent} from './community-case-actions.component'
 import {CommunityManagementContext} from './community-management-context';
 import {CommunityReportsClient} from '@core/services/community-reports-client';
 import {CommunityAdminClient} from '@core/services/community-admin-client';
-import {SdkMessageBoardClient} from '@core/testing/sdk-message-board-client';
 import {COMMUNITY_PERMISSIONS} from '@core/interfaces/community-admin-api';
 import {CommunityModerationClient} from '@core/services/community-moderation-client';
 import {ModerationDefinition, ModerationOperation, ModerationResult} from '@core/interfaces/community-moderation-api';
@@ -24,7 +23,7 @@ describe('Case punishment controls', () => {
   beforeEach(() => {vi.restoreAllMocks(); request.mockReset(); request.mockImplementation(async (_id, op) => op.kind === 'punishments' ? {kind: 'punishments', report_id: id, rows: [], policy_revision: '9007199254740993', revision: '0'} : {kind: 'error', code: 'commit_ambiguous'});
     defaults.mockReset(); defaults.mockResolvedValue({kind: 'page', definition_kind: 'default', rows: [], catalog_revision: '1', policy_revision: '1', next_cursor: null});
     access.mockReset(); access.mockResolvedValue({kind: 'scopes', rows: [], next_cursor: null});
-    TestBed.configureTestingModule({providers: [{provide: SdkMessageBoardClient, useValue: {channelSettings: vi.fn().mockResolvedValue([])}}, {provide: CommunityManagementContext, useValue: {scope: signal({id: 'alpha'}), resyncs}}, {provide: CommunityReportsClient, useValue: {request}}, {provide: CommunityAdminClient, useValue: {access}}, {provide: CommunityModerationClient, useValue: {request: defaults}}]});
+    TestBed.configureTestingModule({providers: [{provide: CommunityManagementContext, useValue: {scope: signal({id: 'alpha'}), resyncs}}, {provide: CommunityReportsClient, useValue: {request}}, {provide: CommunityAdminClient, useValue: {access}}, {provide: CommunityModerationClient, useValue: {request: defaults}}]});
   });
   const button = (root: HTMLElement, text: string) => [...root.querySelectorAll('button')].find(b => b.textContent?.trim() === text)!;
   function input(root: HTMLElement, selector: string, value: string, event = 'input') {const el = root.querySelector<HTMLInputElement>(selector)!; el.value = value; el.dispatchEvent(new Event(event, {bubbles: true}));}
@@ -63,10 +62,7 @@ describe('Case punishment controls', () => {
   it('renders the uploaded channel icon in scope options and the selected scope', async () => {
     const loadMedia = vi.fn(async () => null);
     TestBed.configureTestingModule({providers: [{provide: MessageBoardService, useValue: {connected: signal(true), loadMedia}}]});
-    access.mockResolvedValue({kind:'scopes', rows:[{id, name:'General', category_id:null}], next_cursor:null});
-    vi.mocked(TestBed.inject(SdkMessageBoardClient).channelSettings).mockResolvedValue([
-      {channel_id:('channel05_' + id) as never, icon:('attachment05_' + id) as never, icon_still:('attachment05_' + head) as never, calling_enabled:true, nsfw_message:''},
-    ]);
+    access.mockResolvedValue({kind:'scopes', rows:[{id, name:'General', category_id:null,icon:'attachment05_'+head}], next_cursor:null});
     const f = await mount(true), root = f.nativeElement as HTMLElement;
     await chooseSelect(root, '#punishment-kind', 'restriction'); await f.whenStable();
     const options = await openSelect(root, '#punishment-channel');
@@ -75,8 +71,7 @@ describe('Case punishment controls', () => {
     expect(channel.querySelector('.channel-title')?.textContent).toBe('General');
     channel.click(); await f.whenStable();
     expect(root.querySelector('#punishment-channel media-display')).not.toBeNull();
-    expect(TestBed.inject(SdkMessageBoardClient).channelSettings).toHaveBeenCalledWith(['channel05_' + id]);
-    expect(loadMedia).toHaveBeenCalledWith('channel05_' + id, 'attachment05_' + head, false, undefined, false, expect.any(Function), undefined);
+    expect(loadMedia).toHaveBeenCalledWith(id, 'attachment05_' + head, false, undefined, true, expect.any(Function), undefined);
   });
   it('retries an authorized reversal using the original reason and operation ID', async () => {
     const row: CasePunishment = {id: head, report_id: id, actor: id, subject: head, action: {kind: 'warning'}, reason: 'Follow the community rules', private_note: '', default: null, starts_ms: '1000', expires_ms: null, state: 'active', head: id, reversal_reason: null};

@@ -14,7 +14,7 @@ import {CommunityReportsClient} from '@core/services/community-reports-client';
 import {CommunityModerationClient} from '@core/services/community-moderation-client';
 import {ReportDetail, ReportOperation, ReportResult, ReportRow} from '@core/interfaces/community-reports-api';
 
-const id = 'a'.repeat(64), head = 'b'.repeat(64);
+const id = 'a'.repeat(64), head = 'pid_' + 'b'.repeat(51) + 'a';
 const detail: ReportDetail = {kind: 'detail', case_report_id: id, case_head: head, row: {case_key: id, reporter: id, id, subject: head, offence: {id, version: '1'}, offence_name: 'Harassment', submitted_ms: '1000', state: 'pending', appeal_status: 'not_appealable', head}, reporter: id, information: 'Please review', images: [], sources: [{target: {kind: 'post', id, expected_revision: '1'}, channel: id, subject: head, revision: '1', text: '<script>private source</script>'}], notes: [], decision_reason: null, can_review: true};
 const cases = (rows: ReportRow[] = [detail.row], cursor: string | null = null, revision = '1'): ReportResult => ({kind: 'cases', rows, next_cursor: cursor, catalog_revision: revision});
 const sampleRows = (count: number): ReportRow[] => Array.from({length: count}, (_, i) => ({
@@ -261,7 +261,7 @@ describe('Community report workspace', () => {
     expect(client.request).not.toHaveBeenCalled(); expect(f.nativeElement.textContent).toContain('link is invalid');
     parameters.next(convertToParamMap({subject: head})); await f.whenStable();
     expect(f.nativeElement.querySelectorAll('.case-row')).toHaveLength(1);
-    parameters.next(convertToParamMap({subject: 'c'.repeat(64)})); await f.whenStable();
+    parameters.next(convertToParamMap({subject: 'pid_' + 'c'.repeat(51) + 'a'})); await f.whenStable();
     expect(f.nativeElement.querySelectorAll('.case-row')).toHaveLength(0);
     expect(f.nativeElement.textContent).toContain('No reports match these filters.');
     scope.set(null); await f.whenStable();

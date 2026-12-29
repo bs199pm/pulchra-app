@@ -25,6 +25,7 @@ describe('Message boards startup ownership', () => {
     const initialize = vi.fn(async () => {});
     TestBed.configureTestingModule({imports: [MessageBoards], providers: [
       provideRouter([]),
+      {provide: CommunityRulesService, useValue: {blocked: signal(false)}},
       {provide: RealtimeService, useValue: {onEvent: () => EMPTY}},
       {provide: UserService, useValue: {myUser: () => null}},
       {provide: MessageBoardService, useValue: {initialize, releaseMessageView: vi.fn(), cancelNsfwChannel: vi.fn(),
@@ -32,7 +33,7 @@ describe('Message boards startup ownership', () => {
         channelLoadState: signal('ready'), channelRecoveryAttempts: signal(0), ui: {unlocked: signal(true), changingCommunity: handoff, authenticatedTransition}, prototype: {activeCommunity: community,
           profile: () => ({identity_id: 'identity', device_id: 'device', network_id: 'network'})}}},
       ...[CommunityListPresence, AppNotificationService, CallRuntimeService, ChannelNotificationPreferencesService,
-        CommunityRoleIconsService, CommunityRulesService, NotificationCountService, PinnedChannelsService,
+        CommunityRoleIconsService, NotificationCountService, PinnedChannelsService,
         HlmSidebarService, TRUSTED_OPAQUE_HANDLE_PICKER].map(provide => ({provide, useValue: {}})),
     ]}).overrideComponent(MessageBoards, {set: {template: '', imports: []}});
     return {fixture: TestBed.createComponent(MessageBoards), handoff, community, authenticatedTransition, initialize};

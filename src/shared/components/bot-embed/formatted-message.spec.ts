@@ -12,9 +12,9 @@ import {BotCommandsService} from '@core/services/bot-commands.service';
 import {validateBotEmbed, type BotEmbedNode} from '@core/interfaces/bot-embed';
 
 const node = (tag: string, text = '', children: BotEmbedNode[] = []): BotEmbedNode => ({tag, text, children, styles: {}, arguments: {}, command: null});
-const channelID = `channel05_${'ab'.repeat(32)}`;
-const privateID = `channel05_${'cd'.repeat(32)}`;
-const raw = `**Hello** <@profile05_${'ef'.repeat(32)}> <#${channelID}> <#${privateID}> :custom_cat: [Link](https://example.com/a?b=1&c=2) ||Secret||\n\n\`\`\`js\n<script>alert(1)</script> **literal**\n\`\`\`\n[bad](javascript:alert(1))`;
+const channelID = `scope_${'a'.repeat(51)}a`;
+const privateID = `scope_${'c'.repeat(51)}a`;
+const raw = `**Hello** <@pid_${'e'.repeat(51)}a> <#${channelID}> <#${privateID}> :custom_cat: [Link](https://example.com/a?b=1&c=2) ||Secret||\n\n\`\`\`js\n<script>alert(1)</script> **literal**\n\`\`\`\n[bad](javascript:alert(1))`;
 const embed = (value: string) => node('div', '', [node('formatted-message', '', [node('text', value)])]);
 
 describe('formatted-message in the production embed component', () => {
@@ -25,8 +25,8 @@ describe('formatted-message in the production embed component', () => {
     TestBed.configureTestingModule({providers: [provideRouter([]),
       {provide: BotCommandsService, useValue: commands},
       {provide: MessageBoardService, useValue: {currentUser: () => null, userByID: () => ({displayName: 'Alice'}), boardChannels: channels,
-        prototype: {communityRealtime: () => []}}},
-      {provide: UserService, useValue: {getUserByID: () => undefined}},
+        prototype: {activeCommunity: () => ({community_id: 'test-community'}), communityRealtime: () => []}}},
+      {provide: UserService, useValue: {getUserByID: () => ({displayName: 'Alice'})}},
       {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
       {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
       {provide: CommunityEmojiService, useValue: {entries: () => [{id: 'cat', name: 'custom_cat'}], imageUrl: () => images()}},
@@ -36,9 +36,11 @@ describe('formatted-message in the production embed component', () => {
     const card = TestBed.createComponent(BotEmbed);
     const message = {messageID: 'post05_test', channelID, userID: 'profile05_bot', message: '', state: 'ready', validationState: 'committed', ephemeral};
     card.componentRef.setInput('message', {...message, embed: embed(raw)});
+    await chat.whenStable();
     await card.whenStable();
     const element = () => (card.nativeElement as HTMLElement).shadowRoot!.querySelector('embed-formatted-message')!.shadowRoot!.querySelector('markdown-renderer')!;
-    const normalized = (e: Element) => e.innerHTML.replace(/ _ngcontent-[^= ]+=""/gu, '');
+    const normalized = (e: Element) => e.innerHTML.replace(/ _ngcontent-[^= ]+=""/gu, '')
+      .replace(/--skeleton-shimmer-delay: -?\d+ms;/gu, '');
     expect(normalized(element())).toBe(normalized(chat.nativeElement));
     expect(element().querySelector('strong')?.textContent).toBe('Hello');
     expect(element().textContent).toContain('#private channel');

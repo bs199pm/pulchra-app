@@ -2,7 +2,7 @@
   "api_info": {
     "api_major": 0,
     "api_minor": 5,
-    "schema_sha256": "ef85b057b76ebd4d69f42c9bae8cd3f4e0d7d26a47ddf569df8ed0181d056fb4",
+    "schema_sha256": "07b7ce1f97e443a56b756591b9e693da6c9c6f042e473b8b39919f6bfff33548",
     "core_build_id": "mock-core-0.2",
     "protocol_profile": "0.5.0",
     "wire_registry_revision": 12,
@@ -58,7 +58,7 @@
         "value": {
           "api_major": 0,
           "api_minor": 5,
-          "schema_sha256": "ef85b057b76ebd4d69f42c9bae8cd3f4e0d7d26a47ddf569df8ed0181d056fb4",
+          "schema_sha256": "07b7ce1f97e443a56b756591b9e693da6c9c6f042e473b8b39919f6bfff33548",
           "core_build_id": "mock-core-0.2",
           "protocol_profile": "0.5.0",
           "wire_registry_revision": 12,

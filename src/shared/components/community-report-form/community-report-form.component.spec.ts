@@ -18,7 +18,7 @@ describe('Community report submission', () => {
     const id = 'a'.repeat(64), target = {kind: 'post' as const, id, expected_revision: '9007199254740993'};
     const request = vi.fn<(id: string, op: ReportOperation) => Promise<ReportResult>>(async (_id, op) => op.kind === 'offences' ? {kind: 'offences', rows: [{id, version: '2', name: 'Harassment', description: 'Unwanted conduct', targets: ['post']}]} : {kind: 'error', code: 'commit_ambiguous'});
     const unlocked = signal(true);
-    const selection = {kind: 'selected', handle: 'media_source05_' + id, declaredSize: '128', mediaType: 'image/webp', displayName: 'Evidence.webp'};
+    const selection = {kind: 'selected', sourceFile: new File([new Uint8Array(128)], 'Evidence.webp', {type: 'image/webp'}), declaredSize: '128', mediaType: 'image/webp', displayName: 'Evidence.webp'};
     const pickAttachment = vi.fn(async () => selection);
     TestBed.configureTestingModule({providers: [provideRouter([]), {provide: TRUSTED_OPAQUE_HANDLE_PICKER, useValue: {pickAttachment}}, {provide: CommunityReportsClient, useValue: {request}},
       {provide: PrototypeCoordinator, useValue: {profile: signal({state: 'ready', identity_id: 'person', device_id: 'device'}), activeCommunity: signal({community_id: 'alpha'})}},
@@ -32,7 +32,7 @@ describe('Community report submission', () => {
     expect(root.textContent).not.toContain('Evidence.webp');
     root.querySelector<HTMLButtonElement>('[aria-label="Add images"]')!.click(); await f.whenStable();
     root.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); await f.whenStable();
-    const op = request.mock.calls.at(-1)![1]; expect(op).toMatchObject({kind: 'submit', target, offence: {id, version: '2'}, evidence: [], images: [{source_handle: selection.handle, declared_size: '128', media_type: 'image/webp', display_name: 'Evidence.webp'}]}); expect(op).not.toHaveProperty('snapshot');
+    const op = request.mock.calls.at(-1)![1]; expect(op).toMatchObject({kind: 'submit', target, offence: {id, version: '2'}, evidence: [], images: [{source_file: selection.sourceFile, declared_size: '128', media_type: 'image/webp', display_name: 'Evidence.webp'}]}); expect(op).not.toHaveProperty('snapshot');
     expect(root.querySelector<HTMLButtonElement>('[aria-label="Remove Evidence.webp"]')!.disabled).toBe(true);
     root.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); await f.whenStable(); expect(request.mock.calls.at(-1)![1]).toEqual(op);
     unlocked.set(false); await f.whenStable(); expect(root.textContent).not.toContain('Harassment'); expect(root.textContent).not.toContain('Evidence.webp');
@@ -104,7 +104,7 @@ describe('Community report submission', () => {
     root.querySelector<HTMLButtonElement>('button[type=submit]')!.click(); await f.whenStable();
     expect(request).toHaveBeenCalledTimes(2);
     const submitted = request.mock.calls.at(-1)![1];
-    expect(submitted).toMatchObject({kind: 'submit', information: information.textContent});
+    expect(submitted).toMatchObject({kind: 'submit', information: '\u{1F600}'.repeat(1000)});
     expect(information.getAttribute('aria-disabled')).toBe('true');
     expect(root.querySelector<HTMLButtonElement>('#report-offence')!.disabled).toBe(true);
     nativeChanges.next(); await f.whenStable();

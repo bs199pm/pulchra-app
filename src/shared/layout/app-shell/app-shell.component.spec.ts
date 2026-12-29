@@ -85,7 +85,7 @@ class CompletedLockedPrototypeClient implements PrototypeClient {
       state: 'ready',
       disposable: true,
       community_name: this.activeId === 'community_legacy' ? 'Test community' : 'Second community',
-      network_id: 'network_public-shell',
+      network_id: this.activeId,
       identity_id: 'identity_public-shell',
       device_id: 'device_public-shell',
       default_channel_id: `resource_${'a'.repeat(64)}`,
@@ -159,7 +159,6 @@ class CompletedLockedPrototypeClient implements PrototypeClient {
     };
   }
   async startAutomaticConnection(): Promise<DirectConnectionDiagnostics> {
-    this.connectAttempts += 1;
     return this.connectionDiagnostics();
   }
 
@@ -205,6 +204,7 @@ class CompletedLockedPrototypeClient implements PrototypeClient {
   }
   prepareRelay(): Promise<PrototypeNodeStatus> { return Promise.reject(); }
   async connect(): Promise<PrototypeNodeStatus> {
+    this.connectAttempts++;
     this.node = {...this.node, phase: 'authenticated', transport: 'quic_v1'};
     return this.node;
   }
@@ -625,18 +625,22 @@ describe('App shell', () => {
   });
 
   it('uses an accessible alert dialog for one-use confirmation and keeps native buttons keyboard operable', async () => {
+    vi.mocked(document.hasFocus).mockReturnValue(true);
     TestBed.configureTestingModule({
       imports: [AppShell],
       providers: [
         CompletedLockedPrototypeClient,
-        provideRouter([{path: 'message-boards', component: TestCommunityHome}]),
+        provideRouter([{path: 'message-boards', component: TestCommunityHome}, {path: 'community-hub', component: TestCommunityHome}]),
         ...provideFixtureAuthenticationClient(),
         {provide: PULCHRA_APP_CLIENT, useClass: ConfirmationClient},
         {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT), 'prepareRendererSession').mockResolvedValue({kind: 'authenticated', username: 'alice'});
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
+    TestBed.inject(MessageBoardService).accountUsername.set('alice');
+    await TestBed.inject(Router).navigateByUrl('/community-hub');
     await TestBed.inject(UiCoordinator).beginConfirmed({kind: 'begin_recovery'});
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -664,6 +668,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(MessageBoardService), 'initialize').mockResolvedValue();
     const fixture = TestBed.createComponent(AppShell);
     const client = TestBed.inject(LockedUnlockClient);
     const ui = TestBed.inject(UiCoordinator);
@@ -864,17 +869,22 @@ describe('App shell', () => {
   });
 
   it('keeps the signed-in header and community content mounted during selection', async () => {
+    vi.mocked(document.hasFocus).mockReturnValue(true);
     TestBed.configureTestingModule({imports: [AppShell], providers: [
       CompletedLockedPrototypeClient, RequiredAuthenticationClient,
-      provideRouter([{path: 'message-boards', component: TestCommunityHome}]),
+      provideRouter([{path: 'message-boards', component: TestCommunityHome}, {path: 'community-hub', component: TestCommunityHome}]),
       {provide: PULCHRA_APP_CLIENT, useClass: FixturePresentationClient},
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT), 'prepareRendererSession').mockResolvedValue({kind: 'authenticated', username: 'alice'});
+    TestBed.inject(MessageBoardService).accountUsername.set('alice');
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     const ui = TestBed.inject(UiCoordinator);
     const router = TestBed.inject(Router);
+    await router.navigateByUrl('/community-hub');
+    await fixture.whenStable();
     const route = router.url;
     expect(ui.unlocked()).toBe(true);
     const header = fixture.nativeElement.querySelector('site-header');
@@ -959,6 +969,7 @@ describe('App shell', () => {
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(MessageBoardService), 'initialize').mockResolvedValue();
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -997,6 +1008,7 @@ describe('App shell', () => {
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     const refresh=vi.spyOn(TestBed.inject(PrototypeCoordinator),'refresh');
@@ -1030,6 +1042,7 @@ describe('App shell', () => {
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     const renew = TestBed.inject(RequiredAuthenticationClient).keepSessionAlive;
@@ -1054,6 +1067,7 @@ describe('App shell', () => {
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     await fixture.whenStable();
     window.dispatchEvent(new Event('blur'));
@@ -1083,6 +1097,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const prototype = TestBed.inject(CompletedLockedPrototypeClient);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
@@ -1118,7 +1133,7 @@ describe('App shell', () => {
     window.dispatchEvent(new Event('focus'));
     await fixture.whenStable();
     expect(ui.shielded()).toBe(false);
-    expect(prototype.connectAttempts).toBe(2);
+    expect(prototype.connectAttempts).toBe(1);
     expect(fixture.nativeElement.querySelector('main.authenticated-main')).toBe(retainedPage);
     expect(TestBed.inject(PrototypeCoordinator).profile()).toBe(retainedProfile);
     expect(fixture.nativeElement.textContent).toContain('Community home');
@@ -1136,6 +1151,7 @@ describe('App shell', () => {
       {provide: PROTOTYPE_CLIENT, useExisting: CompletedLockedPrototypeClient},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
     ]});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     const ui = TestBed.inject(UiCoordinator);
@@ -1206,6 +1222,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     const presentation = TestBed.inject(ExpiringFocusPresentationClient);
@@ -1241,6 +1258,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     authentication.focusAttempts = [{kind: 'sign_in_required'}];
@@ -1272,6 +1290,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     await fixture.whenStable();
@@ -1346,6 +1365,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const ui = TestBed.inject(UiCoordinator);
     await fixture.whenStable();
@@ -1425,7 +1445,7 @@ describe('App shell', () => {
     expect(root.textContent).toContain('Own profile');
     expect(root.textContent).not.toContain('Pulchra is currently locked');
     expect(root.textContent).not.toContain('Sign in');
-    expect(TestBed.inject(UiCoordinator).unlocked()).toBe(false);
+    expect(TestBed.inject(UiCoordinator).unlocked()).toBe(true);
     expectOneToolbar();
     expect(root.querySelector('.account-titlebar')).toBeNull();
     expect(authentication.attempts).toHaveLength(1);
@@ -1532,6 +1552,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     authentication.focusPolicy = {windows_hello: true, pin: true};
@@ -1577,6 +1598,7 @@ describe('App shell', () => {
         {provide: PULCHRA_AUTHENTICATION_CLIENT, useExisting: RequiredAuthenticationClient},
       ],
     });
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession').mockResolvedValue({kind:'authenticated',username:'alice'});
     const fixture = TestBed.createComponent(AppShell);
     const authentication = TestBed.inject(RequiredAuthenticationClient);
     authentication.focusPolicyFailures = 1;

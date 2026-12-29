@@ -61,11 +61,12 @@ export class NsfwWarningPreferencesService {
     return this.read;
   }
 
-  async update(change: {disableAll?: boolean; channelID?: string; disableChannel?: boolean}): Promise<boolean> {
+  async update(change: {disableAll?: boolean; channelID?: string; disableChannel?: boolean; removeChannelIDs?: ReadonlySet<string>}): Promise<boolean> {
     if (this.destroyRef.destroyed || !this.ready() || this.saving() || this.session !== this.api.sessionToken()
       || change.channelID !== undefined && !CHANNEL_ID.test(change.channelID)) return false;
     const previous = this.values();
     const ids = new Set(previous.channelIDs);
+    change.removeChannelIDs?.forEach(id => ids.delete(id));
     if (change.channelID !== undefined && change.disableChannel !== undefined) {
       if (change.disableChannel) ids.add(change.channelID);
       else ids.delete(change.channelID);

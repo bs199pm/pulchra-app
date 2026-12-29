@@ -55,7 +55,7 @@ describe('channel media mosaic', () => {
     await fixture.whenStable();
     expect(fixture.componentInstance.mediaIDs()).toEqual(['photo', 'gif']);
     expect(loadMedia.mock.calls).toEqual([
-      ['channel', 'photo', false, expect.any(Function), true], ['channel', 'gif', false, expect.any(Function), true],
+      ['channel', 'photo', false, expect.any(Function), true, expect.any(Function), undefined], ['channel', 'gif', false, expect.any(Function), true, expect.any(Function), undefined],
     ]);
     expect(fixture.nativeElement.querySelectorAll('.channel-media-tile')).toHaveLength(2);
     expect(fixture.nativeElement.querySelectorAll('[aria-label="Uploaded by Author"]')).toHaveLength(2);
@@ -111,6 +111,7 @@ describe('channel media mosaic', () => {
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
         0, 0, 1, 64, 0, 0, 2, 128,
       ]) : new Uint8Array([1]),
+      thumbnailUrl: id==='landscape'?'blob:video-poster':undefined,
       presentation: {media_type: id === 'landscape' ? 'video/webm' : 'image/png', display_name: id},
     }));
     vi.stubGlobal('URL', class extends URL {

@@ -10,7 +10,7 @@
   @if (tableError()) {<p class="error" role="alert">{{ tableError() }}</p>}
 
   <div class="table-frame overflow-hidden rounded-md border">
-    <div hlmTableContainer class="table-viewport" role="region" aria-label="Reports">
+    <div hlmTableContainer class="table-viewport" role="region" aria-label="Reports table">
       <table hlmTable aria-labelledby="reports-heading" [attr.aria-busy]="loading()">
         <thead hlmTHead>
           @for (group of table.getHeaderGroups(); track group.id) {

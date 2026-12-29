@@ -8,6 +8,33 @@ import {ContentWarningSettingsComponent} from './content-warning-settings.compon
 const first = `scope_${'a'.repeat(52)}`;
 const saved = `scope_${'b'.repeat(51)}a`;
 describe('content warning settings', () => {
+  it('removes saved exceptions after the last community is gone and preserves the global setting', async () => {
+    const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
+      get: vi.fn().mockResolvedValue({disableAll:true, channelIDs:[first, saved]}), put: vi.fn().mockResolvedValue({})};
+    const host = {community:{list:async () => ({communities:[]})}};
+    TestBed.configureTestingModule({providers:[{provide:ApiService, useValue:api}, {provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
+    const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    expect(api.put).toHaveBeenCalledExactlyOnceWith('/users/me/preferences/nsfw-warnings',{disableAll:true,channelIDs:[]});
+    expect(fixture.nativeElement.textContent).toContain('No channel exceptions.');
+  });
+
+  it('retains channels awaiting keys on later pages while cleaning up departed communities', async () => {
+    const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
+      get: vi.fn().mockResolvedValue({disableAll:false, channelIDs:[first, saved]}), put: vi.fn().mockResolvedValue({})};
+    const host = {community:{list:async () => ({communities:[{scopeId:'photos', kind:'community', status:'accepted', name:'Photos'}]})},
+      channel:{list:async ({after}:{after:number}) => after === 0 ? {channels:[],next:1,hasMore:true}
+        : {channels:[{scopeId:saved,keyStatus:'pending'}],hasMore:false}}};
+    TestBed.configureTestingModule({providers:[{provide:ApiService, useValue:api}, {provide:COMMUNITY_CATALOG_HOST,useValue:()=>host}]});
+    const fixture = TestBed.createComponent(ContentWarningSettingsComponent);
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    expect(api.put).toHaveBeenCalledExactlyOnceWith('/users/me/preferences/nsfw-warnings',{disableAll:false,channelIDs:[saved]});
+    expect(fixture.nativeElement.textContent).not.toContain(first);
+    expect(fixture.nativeElement.textContent).toContain(saved);
+  });
+
   it('groups same-named channels by community and restores only the chosen warning', async () => {
     const api = {sessionToken: () => 'alice', sessionChanged: new Subject<void>(),
       get: vi.fn().mockResolvedValue({disableAll: false, channelIDs: [first, saved]}), put: vi.fn().mockResolvedValue({})};
@@ -82,6 +109,7 @@ describe('content warning settings', () => {
     await vi.waitFor(() => expect(root.querySelector('details')).toBeTruthy());
     const details = root.querySelector('details')!;
     expect(details.textContent).toContain('Unavailable channels (1)');
+    expect(api.put).not.toHaveBeenCalled();
     details.open = true;
     details.querySelector('button')!.click();
     await fixture.whenStable();

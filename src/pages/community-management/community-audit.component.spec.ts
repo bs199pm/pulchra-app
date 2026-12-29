@@ -166,7 +166,7 @@ describe('Community History',()=>{
     read.mockResolvedValue({...page,rows:[{...page.rows[0],action:'channel.create',target_id:id,target_label:'Message board: General'}]});
     channels.set([{channelID,kind:'board',name:'General',description:null,nsfw:false,mediaID:'animated-icon',stillMediaID:'still-icon'} as BoardChannel]);
     const f=TestBed.createComponent(CommunityAuditComponent);await f.whenStable();
-    expect(loadMedia).toHaveBeenCalledWith(channelID,'still-icon',false,undefined,false,expect.any(Function),undefined);
+    expect(loadMedia).toHaveBeenCalledWith(channelID,'still-icon',false, undefined, true, expect.any(Function), undefined);
     expect(f.nativeElement.querySelector('tbody td:nth-child(4) media-display')).not.toBeNull();
     channels.set([]);await f.whenStable();
     expect(f.nativeElement.querySelector('tbody td:nth-child(4) media-display')).toBeNull();

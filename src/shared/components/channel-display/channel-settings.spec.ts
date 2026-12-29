@@ -87,10 +87,11 @@ describe('channel settings ownership', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:channel-icon');
   });
 
-  it('clears drafts, feedback, and icon previews when the channel changes', () => {
+  it('clears drafts, feedback, and icon previews when the channel changes', async () => {
     const {settings, channel} = setup();
     settings.setName('Unsaved');
     pickIcon(settings);
+    await vi.waitFor(() => expect(settings.iconPreviewUrl()).toBe('blob:channel-icon'));
     settings.openDeleteDialog();
     settings.error.set('Old error');
     channel.set({...channel()!, channelID: mediaID, name: 'Other' as Channel['name']});

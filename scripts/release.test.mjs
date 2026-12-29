@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {nextVersion, expiredReleases, expiredTags, generatedPath, promoteBuild, sha256, repository,verifyDesktopUi} from './release-files.mjs';
 import {hostFilePins,stageHostFiles} from '@pulchra/standard-library/host-files';
-import {publishBuild as publish, verifyAssets as verify, upgradeCheck, frontendDraft} from './release.mjs';
+import {publishBuild as publish, verifyAssets as verify, upgradeCheck, frontendDraft, angularChecks} from './release.mjs';
 import {pathToFileURL} from 'node:url';
 import {releaseAssets} from './release-files.mjs';
 import {signatureMessage} from '../desktop/update-metadata.mjs';
@@ -14,6 +14,26 @@ import {generateKeyPairSync,sign} from 'node:crypto';
 const {publicKey,privateKey}=generateKeyPairSync('ml-dsa-65');
 const verifyAssets=(directory,manifest)=>verify(directory,manifest,publicKey);
 const publishBuild=(directory,manifest,github)=>publish(directory,manifest,github,publicKey);
+
+test('Angular release gate runs the full suite offline and propagates failures', async () => {
+  const calls = [];
+  await assert.rejects(angularChecks(async args => {
+    calls.push(args);
+    throw Error('Angular test failure');
+  }, ''), /Angular test failure/);
+  assert.deepEqual(calls, [[]]);
+});
+
+test('Angular release gate awaits the distributed batches and propagates a failed batch', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'angular-queue-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const queue = path.join(dir, 'queue.mjs');
+  await writeFile(queue, "export const frontendAngular = run => run('unit-2-of-4');");
+  await assert.rejects(angularChecks(async args => {
+    assert.deepEqual(args, ['--', '--release-batch=unit-2-of-4']);
+    throw Error('Failed batch');
+  }, queue), /Failed batch/);
+});
 
 async function temporary(t) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pulchra-release-test-')));
@@ -179,12 +199,19 @@ async function artifact(t) {
     await writeFile(file,bytes);
     assets.push({name,bytes:bytes.length,sha256:await sha256(file)});
   }
-  const manifest = {version: '0.1.7', repository, sourceRevision: 'a'.repeat(40), sourceDirty: false, assets};
+  const manifest = {version: '0.1.7', repository, sourceRevision: 'a'.repeat(40), sourceDirty: false, verified:['angular-tests'], assets};
   await writeFile(path.join(directory, 'release.json'), JSON.stringify(manifest));
   const all = [...assets, {name: 'release.json', sha256: await sha256(path.join(directory, 'release.json'))}];
   await writeFile(path.join(directory, 'SHA256SUMS'), all.map(a => `${a.sha256}  ${a.name}\n`).join(''));
   return {directory, manifest};
 }
+test('publication blocks older artifacts without Angular verification before contacting GitHub', async t => {
+  const {directory, manifest} = await artifact(t);
+  const {github, calls} = fakeGitHub(manifest);
+  delete manifest.verified;
+  await assert.rejects(publishBuild(directory, manifest, github), /Angular tests have not been verified/);
+  assert.deepEqual(calls, []);
+});
 function fakeGitHub(manifest, options = {}) {
   let created = false, published = false, uploaded = [];
   const calls = [], previous = [1,2,3,4,5,6].map(n => release(n));

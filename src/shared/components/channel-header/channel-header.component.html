@@ -7,7 +7,7 @@
       <div class="channel-header-center"><ng-container [ngTemplateOutlet]="content" /></div>
     }
 
-    <div class="channel-header-actions">
+    <div class="channel-header-actions" [attr.inert]="loading() ? '' : null">
     <div hlmTabsList variant="line" class="channel-actions" aria-label="Channel views">
       @for (page of enabledPages(); track page.id) {
         <button

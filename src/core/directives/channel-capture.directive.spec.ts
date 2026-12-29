@@ -47,18 +47,15 @@ it.each(['overlay', 'cdk-overlay'])('mirrors the %s backdrop and clears it on cl
   container.getBoundingClientRect = () => new DOMRect(0, 0, innerWidth, innerHeight);
   container.append(backdrop, panel);
   document.body.append(container);
-  // jsdom omits backdrop-filter from computed styles.
-  const style = getComputedStyle(backdrop);
-  Object.defineProperty(style, 'backdropFilter', {value:'blur(4px)'});
-  const computed = vi.spyOn(window, 'getComputedStyle').mockReturnValueOnce(style);
+  backdrop.style.backdropFilter = 'blur(4px)';
   try {
     expect(syncChannelBackdrop(background)).toBe(true);
     expect(background.style.filter).toBe('blur(4px)');
     expect(Number(background.style.opacity)).toBeCloseTo(0.3);
-    expect(background.style.clipPath).toContain('M20 10H120V90H20Z');
-    expect(background.style.clipPath.match(/M0 0/g)).toHaveLength(1);
+    const path = background.style.clipPath.replaceAll(' ', '');
+    expect(path).toContain('M2010H120V90H20Z');
+    expect(path.match(/M00/g)).toHaveLength(1);
   } finally {
-    computed.mockRestore();
     container.remove();
   }
   expect(syncChannelBackdrop(background)).toBe(false);
@@ -133,10 +130,13 @@ it('keeps older messages and day dividers in order across separate insertions in
   }
 });
 
-it('keeps the same panel while messages scroll and the draft changes', async () => {
+it('keeps the same panel while messages scroll and the draft changes', async ({onTestFinished}) => {
   const source = document.createElement('section');
-  source.innerHTML = '<div><span>First</span></div><div contenteditable="true"></div>';
-  const doc = document.implementation.createHTMLDocument();
+  source.innerHTML = '<div style="height:32px;overflow:auto;overflow-anchor:none"><span style="display:block;height:160px">First</span></div><div contenteditable="true"></div>';
+  const frame = document.createElement('iframe');
+  document.body.append(source, frame);
+  onTestFinished(() => {source.remove(); frame.remove();});
+  const doc = frame.contentDocument!;
   const mirror = mirrorChannelPanel(source, doc);
   doc.body.append(mirror.panel);
   const first = mirror.panel.querySelector('span');

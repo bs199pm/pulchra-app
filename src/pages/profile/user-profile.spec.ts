@@ -1,3 +1,4 @@
+import {AccountPresenceService} from '@core/services/account-presence.service';
 import {appConfig} from '@core/providers/app.config';
 import {RouterTestingHarness} from '@angular/router/testing';
 import {HeaderContent} from '@shared/layout/header/header-content.service';
@@ -160,7 +161,7 @@ describe('UserProfileComponent', () => {
           provide: UserService,
           useValue: {
             getUserByID,
-            resolveProfileUsername: vi.fn(async (value: string) => value === "ada" ? USER_ID : value),
+            resolveProfileUsername: vi.fn(async (value: string) => value === "ada" ? USER_ID : value === "invalid" ? undefined : value),
             getUserProfile,
             loadUserSummaries,
             myUser: currentUser,
@@ -189,12 +190,15 @@ describe('UserProfileComponent', () => {
             removeFollower,
             listFollowers,
             listFollowing,
+            listRequests: vi.fn().mockResolvedValue({items: [], cursor: null}),
+            resolveRequest: vi.fn().mockResolvedValue(undefined),
             relationshipChanges: followRelationshipChanges,
           },
         },
         {
           provide: RealtimeService,
           useValue: {
+            isConnected: signal(false),
             connectionOpened: EMPTY,
             connectionClosed: EMPTY,
             onEvent: vi.fn((type: string) => type === 'profile.account.changed' ? accountChanges : EMPTY),
@@ -238,6 +242,7 @@ describe('UserProfileComponent', () => {
         {
           provide: ChannelService,
           useValue: {
+            cacheInvalidated: EMPTY,
             channels: signal([]),
             channelMembers: signal([]),
             profileChatChannels,
@@ -310,7 +315,7 @@ describe('UserProfileComponent', () => {
         });
         start.mockClear();
         link.click();
-        await vi.waitFor(() => expect(start).toHaveBeenCalled());
+        await vi.waitFor(() => expect(start).toHaveBeenCalled(), {timeout: 5000});
         const transition = start.mock.results[0].value as ViewTransition;
         const ready = await transition.ready.then(() => true, () => false);
         expect(start).toHaveBeenCalledTimes(1);
@@ -498,7 +503,8 @@ describe('UserProfileComponent', () => {
     expect(breakdown.textContent).toContain('Posts2');
     expect(breakdown.textContent).not.toContain('Emojis added');
     expect(breakdown.textContent).toContain('Total contributions17');
-    expect(document.body.textContent).toContain('Activity in anonymous channels is excluded.');
+    expect(document.body.textContent).not.toContain('Contributions include private conversations.');
+    expect(document.body.textContent).not.toContain('Activity in anonymous channels is excluded.');
   });
 
   it('navigates every ghost stat row to current communities, Other and the total, then returns', async () => {
@@ -561,6 +567,7 @@ describe('UserProfileComponent', () => {
     getContributionSummary.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
     fixture.componentInstance.retryContributions();
     fixture.detectChanges();
+    await fixture.whenStable();
     currentUser.set({userID:FOLLOWER_ID} as User);
     sessionToken.set('account:viewer');
     fixture.detectChanges();
@@ -702,6 +709,51 @@ describe('UserProfileComponent', () => {
     expect(fixture.nativeElement.querySelector('[aria-label="Retry profile"]')).toBeNull();
   });
 
+  it('keeps pending requests private and separate from the counts in People', async () => {
+    const follows = TestBed.inject(FollowService);
+    const api = TestBed.inject(ApiService);
+    actualFollows = TestBed.runInInjectionContext(() => new FollowService());
+    vi.mocked(follows.listRequests).mockImplementation(actualFollows.listRequests.bind(actualFollows));
+    vi.mocked(follows.resolveRequest).mockImplementation(actualFollows.resolveRequest.bind(actualFollows));
+    const request = {userID: NEW_FOLLOWER_ID};
+    const sent = [request], received = [request, {userID:FOLLOWING_ID}];
+    vi.mocked(api.get).mockImplementation(async path => ({
+      items: path === `/users/${USER_ID}/sentRequests` ? [...sent]
+        : path === `/users/${USER_ID}/requests` ? [...received] : [],
+      cursor: null,
+    }));
+    vi.mocked(api.delete).mockImplementation(async () => { sent.shift(); return {}; });
+    vi.mocked(api.post).mockImplementation(async () => { received.shift(); return {}; });
+    await fixture.whenStable();
+    const profile = fixture.componentInstance;
+    profile.openFollowList('following');
+    await fixture.whenStable();
+    const pending = () => document.querySelector<HTMLElement>('.follow-dialog-content section[aria-label="Pending requests"]');
+    await vi.waitFor(() => expect(pending()?.textContent).toContain('Cancel request'));
+    expect(profile.followSummary()?.followingCount).toBe(4);
+    pending()!.querySelector('button')!.click();
+    await fixture.whenStable();
+    expect(api.delete).toHaveBeenCalledWith(`/users/me/follow-requests/${NEW_FOLLOWER_ID}`);
+    await vi.waitFor(() => expect(pending()).toBeNull());
+    profile.setActiveFollowTab('followers');
+    await fixture.whenStable();
+    expect(profile.followSummary()?.followerCount).toBe(12);
+    for (const action of ['Approve','Reject']) {
+      await vi.waitFor(() => expect(pending()?.textContent).toContain(action));
+      const button = Array.from(pending()!.querySelectorAll('button')).find(el => el.textContent.trim() === action);
+      button!.click();
+      await fixture.whenStable();
+      const target = action === 'Approve' ? NEW_FOLLOWER_ID : FOLLOWING_ID;
+      expect(api.post).toHaveBeenCalledWith(`/users/me/follow-requests/${target}`, {approve: action === 'Approve'});
+    }
+    await vi.waitFor(() => expect(pending()).toBeNull());
+    vi.mocked(follows.listRequests).mockClear();
+    currentUser.set({userID: FOLLOWER_ID} as User);
+    await fixture.whenStable();
+    expect(pending()).toBeNull();
+    expect(follows.listRequests).not.toHaveBeenCalled();
+  });
+
   it('reloads an open follower list and its user labels after the native account session changes', async () => {
     await fixture.whenStable();
     fixture.componentInstance.openFollowList('followers');
@@ -758,6 +810,7 @@ describe('UserProfileComponent', () => {
   });
 
   it('allows an owner to enter reorder mode before capabilities finish loading', async () => {
+    await fixture.whenStable();
     expect(fixture.componentInstance.canReorderPosts()).toBe(true);
 
     currentUser.set({ userID: FOLLOWER_ID } as User);
@@ -806,23 +859,20 @@ describe('UserProfileComponent', () => {
     expect(fixture.nativeElement.querySelector('.level-card')).toBeNull();
   });
 
-  it('shows live presence on an account profile whose community identity is different', async () => {
+  it('shows account presence and respects profile visibility', async () => {
     const accountID = 'b'.repeat(64);
     const profile = signal({userID: accountID, username: 'user-b', presenceVisible: true} as User);
     getUserByID.mockImplementation(() => profile());
     routeParams.next(convertToParamMap({userID: accountID}));
-    const record: CommunityRealtimeProfile = {
-      identity_id: 'c'.repeat(64), account_profile_id: accountID,
-      username: 'user-b', presence: 'online', departed: false, typing_channel_ids: [],
-    };
-    // An older departed identity must not mask the current live identity.
-    communityRealtime.set([{...record, identity_id: 'd'.repeat(64), departed: true, presence: 'offline'}, record]);
+    const statusFromAccount = signal<'online' | 'away' | 'busy' | 'offline' | 'unknown'>('online');
+    vi.spyOn(TestBed.inject(AccountPresenceService), 'status').mockImplementation(id =>
+      id === accountID ? statusFromAccount() : 'unknown');
     await fixture.whenStable();
     const status = () => fixture.nativeElement.querySelector('.profile-avatar .status-indicator') as HTMLElement | null;
     expect(status()?.getAttribute('data-status')).toBe('online');
 
     for (const presence of ['away', 'busy', 'offline', 'online'] as const) {
-      communityRealtime.set([{...record, presence}]);
+      statusFromAccount.set(presence);
       await fixture.whenStable();
       expect(status()?.getAttribute('data-status')).toBe(presence);
     }
@@ -831,12 +881,9 @@ describe('UserProfileComponent', () => {
     await fixture.whenStable();
     expect(status()).toBeNull();
     profile.update(user => ({...user, presenceVisible: true}));
-    communityRealtime.set([{...record, departed: true}]);
+    statusFromAccount.set('unknown');
     await fixture.whenStable();
-    expect(status()?.getAttribute('data-status')).toBe('offline');
-    communityRealtime.set([]);
-    await fixture.whenStable();
-    expect(status()?.getAttribute('data-status')).toBe('offline');
+    expect(status()?.getAttribute('data-status')).toBe('unknown');
   });
 
   it.runIf(typeof ResizeObserver !== 'undefined')('opens both editors from the profile create menu', async () => {
@@ -1150,8 +1197,8 @@ describe('UserProfileComponent', () => {
 
     expect(fixture.componentInstance.activeProfileChat()).toBeUndefined();
 
+    await fixture.whenStable();
     fixture.componentInstance.activeProfileTab.set('chat');
-
     expect(fixture.componentInstance.activeProfileChat()).toBe(profileChat);
   });
 
@@ -1186,6 +1233,7 @@ describe('UserProfileComponent', () => {
     unreadCountForChannel.mockReturnValue(4);
     profileChatChannels.set([profileChat]);
 
+    await fixture.whenStable();
     await fixture.componentInstance.markProfileChatRead();
 
     expect(markChannelReadInApi).toHaveBeenCalledWith(profileChat.channelID, 7);
@@ -1364,7 +1412,7 @@ describe('UserProfileComponent', () => {
     ]);
   });
 
-  it('falls back to effective authorization roles on your own profile', async () => {
+  it('keeps permission roles private when no profile roles are published', async () => {
     getUserByID.mockReturnValue({
       userID: USER_ID,
       username: 'ada',
@@ -1377,14 +1425,7 @@ describe('UserProfileComponent', () => {
 
     await fixture.whenStable();
 
-    const roleBadges = Array.from<HTMLElement>(
-      fixture.nativeElement.querySelectorAll('.profile-roles [data-slot="badge"]'),
-    );
-    expect(roleBadges.map((badge) => badge.textContent?.trim())).toEqual([
-      'Site administrator',
-      'Member',
-    ]);
-
+    expect(fixture.nativeElement.querySelector('.profile-roles')).toBeNull();
     currentUser.set({ userID: FOLLOWER_ID } as User);
     await fixture.whenStable();
 

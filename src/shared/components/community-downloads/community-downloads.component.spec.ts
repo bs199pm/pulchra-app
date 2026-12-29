@@ -5,7 +5,7 @@ import {CommunityDownloadsComponent} from './community-downloads.component';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 
 describe('Community downloads', () => {
-  const row: DownloadView = {community_id: 'community_' + 'a'.repeat(32), name: 'Sharps', connected: true,
+  const row: DownloadView = {community_id: 'scope_' + 'a'.repeat(52), name: 'Sharps', connected: true,
     records: {phase: 'downloading', completed: 12, total: 24},
     media: {phase: 'downloading', completed: 2, total: 8}, ready: false, waiting: false, percent: 50};
   it('shows only file progress and supports keyboard dismissal', async () => {

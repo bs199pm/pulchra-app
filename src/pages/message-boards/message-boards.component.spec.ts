@@ -1,3 +1,5 @@
+import {boardHost,boardMessage,closeBoardHost,boardId,communityId,memberId} from '@core/testing/board-host';
+import {provideSdkAuthenticationClient} from '@core/services/authentication-client';
 import {CommunityCapabilitiesClient} from '@core/services/community-capabilities-client';
 import {CommunityAdminClient} from '@core/services/community-admin-client';
 import {CommunityRules, CommunityRulesService} from '@core/services/community-rules.service';
@@ -11,41 +13,21 @@ import {afterEach, vi} from 'vitest';
 import {Subject} from 'rxjs';
 import {ApiService} from '@core/services/api.service';
 import {CommandOutcome, CommandRequest, QueryRequest, QueryResult, ResourceId, SafeLabel} from '@core/interfaces/app-api';
-import type {PostId, ProfileId} from '@core/interfaces/app-api-0.5';
-import type {
-  CancelRequest as V05CancelRequest,
-  CancellationOutcome as V05CancellationOutcome,
-  ChannelGroupId,
-  ChannelId as V05ChannelId,
-  CommandOutcome as V05CommandOutcome,
-  CommandRequest as V05CommandRequest,
-  EventBatch as V05EventBatch,
-  HandshakeRequest as V05HandshakeRequest,
-  PulchraV05AppClient,
-  QueryRequest as V05QueryRequest,
-  QueryResult as V05QueryResult,
-  SubscribeRequest as V05SubscribeRequest,
-} from '@core/interfaces/app-api-0.5';
+import type {PostId} from '@core/interfaces/app-api-0.5';
 import {PULCHRA_APP_CLIENT} from '@core/services/client-port';
-import {SDK_REQUEST} from '@core/services/standard-library-bridge';
 
 import {FixturePresentationClient} from '@core/services/fixture-client';
 import {TRUSTED_OPAQUE_HANDLE_PICKER} from '@core/services/file-access/opaque-handle-picker';
 import {PrototypeCoordinator} from '@core/services/orchestration/prototype-coordinator';
 import {UiCoordinator} from '@core/services/orchestration/ui-coordinator';
 import {synthetic} from '@core/services/synthetic';
-import {PULCHRA_V05_APP_CLIENT, SdkMessageBoardClient, V05_EXACT_HANDSHAKE} from '@core/testing/sdk-message-board-client';
 import {MessageBoards} from '@pages/message-boards/message-boards.component';
 import {ChannelNotificationPreferencesService} from '@core/services/channel-notification-preferences.service';
 import {OverlayHostComponent} from '@shared/overlay/overlay-host';
 import {CdkVirtualScrollViewport} from '@angular/cdk/scrolling';
 
 const CHANNEL_ID = synthetic<ResourceId>('resource_message-board-channel');
-const V05_GROUP_ID = `channel_group05_${'4'.repeat(64)}` as ChannelGroupId;
-const V05_CHANNEL_ID = `channel05_${'5'.repeat(64)}` as V05ChannelId;
-const RICH_CHANNEL_ID = V05_CHANNEL_ID;
-const RICH_PROFILE_ID = `profile05_${'6'.repeat(64)}` as ProfileId;
-const RICH_POST_ID = `post05_${'7'.repeat(64)}` as PostId;
+const RICH_POST_ID = boardMessage.operationId as PostId;
 
 class MessageBoardPresentationClient extends FixturePresentationClient {
   readonly commands: CommandRequest[] = [];
@@ -115,23 +97,26 @@ class MessageBoardPresentationClient extends FixturePresentationClient {
 
 describe('MessageBoards', () => {
   let presentation: MessageBoardPresentationClient;
-  let current: MessageBoardV05Client;
+  let central: ReturnType<typeof boardHost>;
   const rules = signal<CommunityRules | null>(null);
 
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {closeBoardHost();vi.restoreAllMocks();});
 
   beforeEach(() => {
+    central=boardHost();
+    central.row.permissions=65535;
+    Object.assign(central.host.channel,{capabilities:async()=>({permissions:8193,communityRevision:1})});
     rules.set(null);
     presentation = new MessageBoardPresentationClient();
-    current = new MessageBoardV05Client();
-    current.channelName = 'announcements';
-    current.manage = false;
     TestBed.configureTestingModule({
       providers: [
+      ...provideSdkAuthenticationClient(),
+        {provide:UiCoordinator,useValue:{unlockReceipt:signal(1),unlocked:signal(true),changingCommunity:signal(false),
+          authenticatedTransition:signal(0),view:{lock:signal({phase:'unlocked'})},initialize:async()=>{}}},
         {provide: CommunityCapabilitiesClient, useValue: {read: async () => ({kind: 'capabilities', effective_permissions: '1099503239167'})}},
         {provide: CommunityAdminClient, useValue: {roles: async () => ({kind: 'roles', rows: [], delegable_permissions: '511'})}},
         {provide: CommunityDownloads, useValue: {rows: () => [], unavailable: () => false}},
-      {provide: CommunityRulesService, useValue: {blocked: () => false, rules}},
+      {provide: CommunityRulesService, useValue: {blocked: () => false, rules, result: rules}},
         {provide:CommunityInvitePolicyClient,useValue:{request:async()=>({kind:'invite_policy',value:{enabled:true,allow_approval_required:true,allow_automatic:false,maximum_duration_ms:null,maximum_uses:null,default_duration_ms:86400000,default_uses:1,allow_no_expiry:true,allow_unlimited_uses:true},policy_revision:'1',can_manage:true,public:false})}},
         {provide: ChannelNotificationPreferencesService, useValue: {
           ready: signal(true), saving: signal(false), error: signal(''), mutedUntil: () => undefined,
@@ -139,26 +124,16 @@ describe('MessageBoards', () => {
         }},
         provideRouter([]),
         {provide: PULCHRA_APP_CLIENT, useValue: presentation},
-        {provide: PULCHRA_V05_APP_CLIENT, useValue: current},
-        {
-          provide: SDK_REQUEST,
-          useValue: async (command: string) => {
-            if (command !== 'channel.anonymousBoard') throw new Error(`Unexpected native command: ${command}`);
-            return ({contract: 'anonymous-board/1', value: {
-              enabled: false, keys_ready: false, route_ready: false, can_post: false, small_community: false,
-              readiness: 'disabled', posts: [],
-            }});
-          },
-        },
         {
           provide: PrototypeCoordinator,
           useValue: {
-            activeCommunity: signal({community_id: 'test', community_name: 'Pulchras Corner', active: true}).asReadonly(),
+            communities: signal([]),
+            activeCommunity: signal({community_id: communityId, community_name: 'Pulchras Corner', active: true}).asReadonly(),
             profile: signal({
               state: 'ready',
               community_name: 'Pulchras Corner',
               default_channel_id: `resource_${'a'.repeat(64)}`,
-              identity_id: 'identity_current-user',
+              identity_id: memberId,
             }).asReadonly(),
             isAuthenticated: signal(true).asReadonly(),
             busy: signal(false).asReadonly(),
@@ -357,7 +332,7 @@ describe('MessageBoards', () => {
     expect(root.querySelector('channel-name')?.textContent).toContain('announcements');
     expect(root.querySelector('community-card')?.textContent).toContain('Pulchras Corner');
     expect(root.textContent).not.toContain('general');
-    expect(current.queries.some(request => request.query.kind === 'channels')).toBe(true);
+    expect(central.list).toHaveBeenCalledWith({parentScopeId:communityId,after:0});
     expect(presentation.channelQueries).toEqual([]);
     expect(presentation.feedQueries).toEqual([]);
     expect(root.querySelector('message-text-editor')).not.toBeNull();
@@ -365,13 +340,9 @@ describe('MessageBoards', () => {
   });
 
   it('uses the shared conversation skeleton until the channel catalog arrives', async () => {
-    const query = current.query.bind(current);
     let release!: () => void;
     const pending = new Promise<void>(resolve => release = resolve);
-    vi.spyOn(current, 'query').mockImplementation(async request => {
-      if (request.query.kind === 'channels') await pending;
-      return query(request);
-    });
+    central.list.mockImplementationOnce(async()=>{await pending;return {channels:[central.row],hasMore:false};});
     const fixture = TestBed.createComponent(MessageBoards); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('app-skeleton-layout[layout="conversation"]')).not.toBeNull();
@@ -385,32 +356,6 @@ describe('MessageBoards', () => {
       expect(fixture.componentInstance.boards.channelLoadState()).toBe('ready');
       expect(root.querySelector('channel-name')?.textContent).toContain('announcements');
     });
-  });
-
-  it('shows a quiet loading placeholder without mounting a named composer before posting mode is known', async () => {
-    let complete!: (value: unknown) => void;
-    TestBed.overrideProvider(SDK_REQUEST, {useValue: (command: string) => {
-      if (command !== 'channel.anonymousBoard') return Promise.reject(new Error(`Unexpected native command: ${command}`));
-      return new Promise<unknown>(resolve => { complete = resolve; });
-    }});
-    const fixture = TestBed.createComponent(MessageBoards);
-    await fixture.whenStable();
-    const root = fixture.nativeElement as HTMLElement;
-    await vi.waitFor(() => expect(root.querySelector('.channel-opening')).not.toBeNull());
-    expect(root.querySelector('.channel-opening')?.getAttribute('aria-label')).toBe('Loading messages');
-    expect(root.textContent).not.toContain('Checking channel posting mode');
-    expect(root.querySelector('channel-messages-tab')).toBeNull();
-    expect(root.querySelector('message-text-editor')).toBeNull();
-    expect((await axe.run(root)).violations).toEqual([]);
-    complete(({contract: 'anonymous-board/1', value: {
-      enabled: false, keys_ready: false, route_ready: false, can_post: false, small_community: false, readiness: 'disabled', posts: [],
-    }}));
-    await vi.waitFor(async () => {
-      await fixture.whenStable();
-      expect(root.querySelector('.channel-opening')).toBeNull();
-      expect(root.querySelector('channel-messages-tab')).not.toBeNull();
-    });
-    fixture.destroy();
   });
 
   it('keeps the message-board surface accessible', async () => {
@@ -433,7 +378,7 @@ describe('MessageBoards', () => {
     await fixture.whenStable();
 
     expect(setInterval).not.toHaveBeenCalledWith(expect.any(Function), 2_000);
-    expect(current.queries.filter(request => request.query.kind === 'channels')).toHaveLength(1);
+    expect(central.list).toHaveBeenCalledTimes(1);
     expect(presentation.channelQueries).toEqual([]);
     expect(presentation.feedQueries).toEqual([]);
   });
@@ -441,9 +386,11 @@ describe('MessageBoards', () => {
   it('shows the conversation skeleton when a channel refresh fails', async () => {
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
+    await vi.waitFor(()=>expect(fixture.componentInstance.boards.channelLoadState()).toBe('ready'));
+    await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('announcements');
 
-    current.failChannelQueries = true;
+    central.list.mockRejectedValue(new Error('Catalog unavailable'));
     await fixture.componentInstance.boards.refreshChannels();
     await fixture.whenStable();
 
@@ -456,8 +403,6 @@ describe('MessageBoards', () => {
   });
 
   it.each(['committed', 'rejected'] as const)('keeps Send focused through refreshes and submits through the native client: %s', async outcome => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
     Object.assign(TestBed.inject(UiCoordinator), {unlocked: signal(true)});
     const fixture = TestBed.createComponent(MessageBoards);
     const root = fixture.nativeElement as HTMLElement;
@@ -473,18 +418,10 @@ describe('MessageBoards', () => {
     send.focus();
     expect(document.activeElement).toBe(send);
 
-    const originalQuery = rich.query.bind(rich);
     let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    vi.spyOn(rich, 'query').mockImplementation(async request => {
-      if (request.query.kind === 'channels') await pending;
-      return originalQuery(request);
-    });
-    const originalCommand = rich.command.bind(rich);
-    const command = vi.spyOn(rich, 'command').mockImplementation(async request => {
-      if (outcome === 'rejected' && request.command.kind === 'create_post') throw new Error('Permission revoked');
-      return originalCommand(request);
-    });
+    const pending = new Promise<void>(resolve => {release = resolve;});
+    central.list.mockImplementation(async()=>{await pending;return {channels:[central.row],hasMore:false};});
+    if(outcome==='rejected')central.send.mockRejectedValueOnce(Error('Permission revoked'));
     const boards = fixture.componentInstance.boards;
     const first = boards.refreshChannels();
     const second = boards.refreshChannels();
@@ -497,8 +434,11 @@ describe('MessageBoards', () => {
       (document.activeElement as HTMLButtonElement).click();
       await vi.waitFor(async () => {
         await fixture.whenStable();
-        expect(command.mock.calls.filter(([request]) => request.command.kind === 'create_post')).toHaveLength(1);
-        expect(editor.textContent).toBe(outcome === 'committed' ? '' : 'Send with keyboard focus');
+        expect(central.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          scopeId:boardId,text:'Send with keyboard focus',
+        }));
+        expect(editor.textContent).toBe('');
+        expect(boards.messages().some(message=>message.state==='failed')).toBe(outcome==='rejected');
       });
     } finally { release(); await Promise.all([first, second]); }
     await fixture.whenStable();
@@ -509,8 +449,6 @@ describe('MessageBoards', () => {
   it.each(['allowed', 'revoked', 'failed'] as const)('keeps the draft and emoji picker stable during a permission refresh: %s', async outcome => {
     // jsdom does not implement the element scrollTo used by the emoji viewport.
     vi.spyOn(CdkVirtualScrollViewport.prototype, 'scrollToIndex').mockImplementation(() => {});
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
     Object.assign(TestBed.inject(UiCoordinator), {unlocked: signal(true)});
     const prototype = TestBed.inject(PrototypeCoordinator);
     Object.assign(prototype, {profile: signal({...prototype.profile(), device_id: 'device_current', network_id: 'network_current'})});
@@ -534,20 +472,12 @@ describe('MessageBoards', () => {
     search.dispatchEvent(new Event('input', {bubbles: true}));
     await fixture.whenStable();
 
-    const originalQuery = rich.query.bind(rich);
-    const response = await originalQuery({query: {kind: 'channels', args: {page: {cursor: null, limit: 100}}}});
     let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    vi.spyOn(rich, 'query').mockImplementation(async request => {
-      if (request.query.kind !== 'channels') return originalQuery(request);
+    const pending = new Promise<void>(resolve => {release = resolve;});
+    central.list.mockImplementation(async()=>{
       await pending;
-      if (outcome === 'failed') throw new Error('Permission refresh unavailable');
-      if (outcome === 'revoked' && response.kind === 'channels') {
-        return {...response, args: {value: {...response.args.value,
-          rows: response.args.value.rows.map(row => ({...row, permissions: 1})),
-        }}};
-      }
-      return response;
+      if(outcome==='failed')throw Error('Permission refresh unavailable');
+      return {hasMore:false,channels:[{...central.row,permissions:outcome==='revoked'?1:3}]};
     });
     const boards = fixture.componentInstance.boards;
     const refresh = boards.refreshChannels();
@@ -571,14 +501,15 @@ describe('MessageBoards', () => {
       expect(root.querySelector('send-message [role="textbox"]')).toBeNull();
       expect(boards.canSendMessages()).toBe(false);
     }
-    expect(rich.commands.some(request => request.command.kind === 'create_post')).toBe(false);
+    expect(central.send).not.toHaveBeenCalled();
     fixture.destroy();
     overlays.destroy();
   });
 
-  it('renders verified app-api 0.5 profiles and messages when the rich adapter is available', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
+  it('renders verified central host profiles and messages', async () => {
+    Object.assign(central.host.channel,{capabilities:async()=>({permissions:8209,communityRevision:1})});
+    central.row.name='general';
+    central.history.mockResolvedValue({messages:[{...boardMessage,text:'Welcome to Pulchra'}],localThrough:'1',nextBefore:null});
     Object.assign(TestBed.inject(UiCoordinator), {unlocked: signal(true)});
     const prototype = TestBed.inject(PrototypeCoordinator);
     Object.assign(prototype, {profile: signal({...prototype.profile(), device_id: 'device_current', network_id: 'network_current'})});
@@ -593,7 +524,7 @@ describe('MessageBoards', () => {
     });
 
     expect(root.textContent).toContain('general');
-    expect(fixture.componentInstance.boards.messages()[0]?.userID).toBe(RICH_PROFILE_ID);
+    expect(fixture.componentInstance.boards.messages()[0]?.userID).toBe(memberId);
     expect(root.textContent).toContain('Welcome to Pulchra');
     expect(root.querySelector('message-text-editor')).not.toBeNull();
     expect(root.querySelector('[data-slot="collapsible"]')).not.toBeNull();
@@ -623,14 +554,18 @@ describe('MessageBoards', () => {
     expect(presentation.channelQueries).toEqual([]);
   });
 
-  it('renders and creates permission-controlled shared channel groups through app-api 0.5', async () => {
-    const successor = new MessageBoardV05Client();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: successor});
+  it('renders and creates permission-controlled shared channel groups through central host', async () => {
+    Object.assign(central.host.channel,{capabilities:async()=>({permissions:8209,communityRevision:1})});
+    const items=[{id:'cg_'+'1'.repeat(32),name:'Planning',description:'',position:0}];
+    const change=vi.fn(async({change}:{change:{group:typeof items[number]}})=>{items.push(change.group);});
+    Object.assign(central.host.groups,{change,read:async()=>({items,communityRevision:'1',next:null})});
+    Object.assign(central.row,{groupId:items[0].id,name:'roadmap'});
 
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
 
+    await vi.waitFor(async()=>{await fixture.whenStable();expect(fixture.nativeElement.querySelector('channel-messages-tab')).not.toBeNull();});
     expect(root.textContent).toContain('Planning');
     expect(root.textContent).toContain('roadmap');
     expect(findButton(root, 'Create message board in Planning')).toBeTruthy();
@@ -644,25 +579,23 @@ describe('MessageBoards', () => {
     await fixture.componentInstance.createChannelGroup();
     await fixture.whenStable();
 
-    const command = successor.commands.at(-1)?.command;
-    expect(command?.kind).toBe('create_channel_group');
-    if (command?.kind !== 'create_channel_group') throw new Error('Missing group command');
-    expect(command.args.name).toBe('Operations');
-    expect(command.args.description).toBe('Shared operations boards');
-    expect(command.args.channel_group_id).toMatch(/^channel_group05_[0-9a-f]{64}$/);
+    expect(change).toHaveBeenCalledWith(expect.objectContaining({
+      scopeId:communityId,change:{kind:'put',group:expect.objectContaining({
+        name:'Operations',description:'Shared operations boards',id:expect.stringMatching(/^cg_/),
+      })},
+    }));
     expect(fixture.nativeElement.textContent).toContain('Operations');
   });
 
   it('restores a linked message from the URL and highlights it in the messages tab', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
+    central.history.mockResolvedValue({messages:[{...boardMessage,text:'Welcome to Pulchra'}],localThrough:'1',nextBefore:null});
     Object.assign(TestBed.inject(UiCoordinator), {unlocked: signal(true)});
     const prototype = TestBed.inject(PrototypeCoordinator);
     Object.assign(prototype, {profile: signal({...prototype.profile(), device_id: 'device_current', network_id: 'network_current'})});
     const router = TestBed.inject(Router);
     await router.navigate([], {
       queryParams: {
-        selectedChannelID: RICH_CHANNEL_ID,
+        selectedChannelID: boardId,
         tab: 'settings',
         selectedMessageID: RICH_POST_ID,
       },
@@ -677,7 +610,7 @@ describe('MessageBoards', () => {
       expect(root.querySelector('channel-messages-tab')).not.toBeNull();
     });
 
-    expect(fixture.componentInstance.boards.selectedChannel()?.channelID).toBe(RICH_CHANNEL_ID);
+    expect(fixture.componentInstance.boards.selectedChannel()?.channelID).toBe(boardId);
     expect(fixture.componentInstance.channelTab()).toBe('messages');
     expect(fixture.componentInstance.selectedMessageID()).toBe(RICH_POST_ID);
     expect(root.querySelector('.message-container.jump-highlighted')?.textContent).toContain(
@@ -686,12 +619,11 @@ describe('MessageBoards', () => {
   });
 
   it('persists PM channel-view selections in the URL', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
     const router = TestBed.inject(Router);
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
 
+    await vi.waitFor(async()=>{await fixture.whenStable();expect(fixture.nativeElement.querySelector('channel-messages-tab')).not.toBeNull();});
     findButton(fixture.nativeElement as HTMLElement, 'Channel Media').click();
     await fixture.whenStable();
 
@@ -700,8 +632,6 @@ describe('MessageBoards', () => {
   });
 
   it('returns pinned-message selections to the highlighted channel message URL', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
     const router = TestBed.inject(Router);
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
@@ -716,23 +646,20 @@ describe('MessageBoards', () => {
   });
 
   it('hides disabled channel calls and returns an open call tab to messages when disabled', async () => {
-    let callingEnabled = false;
-    TestBed.configureTestingModule({providers: [{provide: SdkMessageBoardClient, useValue: {
-      channelSidebar: async (ids: string[]) => ids.map(channel_id => ({channel_id, unread_count: '0', icon_presentation: null, calling_enabled: callingEnabled,
-        icon: null, icon_still: null, nsfw_message: '', mention_color: null, revision: '1'})),
-    }}]});
+    central.row.callingEnabled = false;
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
     const page = fixture.componentInstance;
+    await vi.waitFor(async()=>{await fixture.whenStable();expect(fixture.nativeElement.querySelector('channel-messages-tab')).not.toBeNull();});
     const voiceTab = () => fixture.nativeElement.querySelector('[role="tab"][aria-label="Voice Chat"]');
     expect(page.boards.selectedChannel()?.callingEnabled).toBe(false);
     expect(voiceTab()).toBeNull();
-    callingEnabled = true;
+    central.row.callingEnabled = true;
     await page.boards.refreshChannels(); await fixture.whenStable();
     expect(voiceTab()).not.toBeNull();
     voiceTab()!.click(); await fixture.whenStable();
     expect(page.channelTab()).toBe('vc');
-    callingEnabled = false;
+    central.row.callingEnabled = false;
     await page.boards.refreshChannels(); await fixture.whenStable();
     expect(voiceTab()).toBeNull();
     expect(page.channelTab()).toBe('messages');
@@ -752,7 +679,7 @@ describe('MessageBoards', () => {
     const page = fixture.componentInstance;
     await page.pickChannelIcon();
     expect(page.createChannelOptions().icon).toBeNull();
-    expect(page.createChannelError()).toContain('Choose a PNG, JPG, GIF or WebP');
+    expect(page.createChannelError()).toContain('Choose a supported image no larger than');
     const previewDataUrl = 'data:image/webp;base64,aWNvbg==';
     pickAttachment.mockResolvedValue({kind: 'selected', handle: 'opaque', declaredSize: '120', mediaType: 'image/webp', displayName: 'icon.webp', previewDataUrl});
     await page.pickChannelIcon();
@@ -768,16 +695,14 @@ describe('MessageBoards', () => {
   });
 
   it('warns before automatic NSFW selection and does not fetch or mount content until confirmation', async () => {
-    const successor = new MessageBoardV05Client();
-    successor.nsfw = true;
-    const query = vi.spyOn(successor, 'query');
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: successor});
+    central.row.nsfw = true;
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
+    await vi.waitFor(async()=>{await fixture.whenStable();expect(document.body.textContent).toContain('Sensitive content ahead');});
     const page = fixture.componentInstance;
     expect(page.boards.selectedChannel()).toBeNull();
     expect(fixture.nativeElement.querySelector('channel-display')).toBeNull();
-    expect(query.mock.calls.some(([request]) => request.query.kind === 'posts')).toBe(false);
+    expect(central.history).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('Sensitive content ahead');
     findButton(document.body, 'Go back').click();
     await fixture.whenStable();
@@ -788,18 +713,19 @@ describe('MessageBoards', () => {
     await fixture.whenStable();
     findButton(document.body, 'Enter channel').click();
     await fixture.whenStable();
-    expect(page.boards.selectedChannel()?.channelID).toBe(V05_CHANNEL_ID);
-    expect(query.mock.calls.some(([request]) => request.query.kind === 'posts')).toBe(true);
+    expect(page.boards.selectedChannel()?.channelID).toBe(boardId);
+    expect(central.history).toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('channel-display')).not.toBeNull();
   });
 
   it('saves popup exemptions only on entry, keeps the gate on save failure, and restores them on reentry', async () => {
-    current.nsfw = true;
+    central.row.nsfw = true;
     const api = {sessionToken: () => 'account', sessionChanged: new Subject<void>(),
       get: vi.fn().mockResolvedValue({disableAll: false, channelIDs: []}), put: vi.fn().mockResolvedValue({})};
     TestBed.overrideProvider(ApiService, {useValue: api});
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
+    await vi.waitFor(async()=>{await fixture.whenStable();expect(document.body.textContent).toContain('Sensitive content ahead');});
     const page = fixture.componentInstance;
     document.querySelector<HTMLElement>('#nsfw-disable-channel')!.click();
     await fixture.whenStable();
@@ -818,25 +744,17 @@ describe('MessageBoards', () => {
     expect(document.body.textContent).toContain('Could not save content warning settings');
     await page.enterNsfwChannel();
     await fixture.whenStable();
-    expect(api.put).toHaveBeenLastCalledWith('/users/me/preferences/nsfw-warnings', {disableAll: false, channelIDs: [V05_CHANNEL_ID]});
-    expect(page.boards.selectedChannel()?.channelID).toBe(V05_CHANNEL_ID);
+    expect(api.put).toHaveBeenLastCalledWith('/users/me/preferences/nsfw-warnings', {disableAll: false, channelIDs: [boardId]});
+    expect(page.boards.selectedChannel()?.channelID).toBe(boardId);
     await page.boards.initialize();
     expect(page.boards.nsfwWarningChannel()).toBeNull();
-    expect(page.boards.selectedChannel()?.channelID).toBe(V05_CHANNEL_ID);
+    expect(page.boards.selectedChannel()?.channelID).toBe(boardId);
   });
 
   it('keeps the previous channel on cancellation and warns again after leaving an NSFW channel', async () => {
-    const successor = new MessageBoardV05Client();
-    const original = successor.query.bind(successor);
-    const sensitiveID = `channel05_${'6'.repeat(64)}`;
-    vi.spyOn(successor, 'query').mockImplementation(async request => {
-      const result = await original(request);
-      if (result.kind === 'channels') return {...result, args: {value: {...result.args.value, rows: [
-        ...result.args.value.rows, {...result.args.value.rows[0], channel_id: sensitiveID as never, name: 'Sensitive', nsfw: true},
-      ]}}};
-      return result;
-    });
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: successor});
+    const sensitiveID = 'scope_'+'g'.repeat(51)+'a';
+    central.list.mockResolvedValue({hasMore:false,channels:[central.row,
+      {...central.row,scopeId:sensitiveID,name:'Sensitive',position:1,nsfw:true}]});
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
     const page = fixture.componentInstance;
@@ -857,9 +775,10 @@ describe('MessageBoards', () => {
     expect(page.boards.selectedChannel()?.channelID).toBe(safe.channelID);
   });
 
-  it('creates a message board through the app-api 0.5 command contract', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
+  it('creates a message board through the central host command contract', async () => {
+    Object.assign(central.host.channel,{capabilities:async()=>({permissions:8209,communityRevision:1})});
+    const create=vi.fn(async()=>({scopeId:boardId}));
+    Object.assign(central.host.channel,{create});
 
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
@@ -868,21 +787,15 @@ describe('MessageBoards', () => {
     await fixture.componentInstance.createChannel();
     await fixture.whenStable();
 
-    expect(rich.commands.at(-1)?.command).toEqual({
-      kind: 'create_channel',
-      args: expect.objectContaining({
-        operation_id: expect.stringMatching(/^op05_[0-9a-f]{64}$/),
-        channel_id: expect.stringMatching(/^channel05_[0-9a-f]{64}$/),
-        name: 'Updates', description: 'Community news', nsfw: false, minimum_role: 'member',
-      }),
-    });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      parentScopeId:communityId,name:'Updates',description:'Community news',nsfw:false,private:false
+    }));
   });
 
-  it('uses the app-api 0.5 post, reply, edit, and delete commands', async () => {
-    const rich = richMessageBoardClient();
-    TestBed.overrideProvider(PULCHRA_V05_APP_CLIENT, {useValue: rich});
-
-    Object.assign(TestBed.inject(PrototypeCoordinator), {profile: signal({state: 'ready', identity_id: '6'.repeat(64)})});
+  it('uses the central host post, reply, edit, and delete commands', async () => {
+    const edit=vi.fn(),remove=vi.fn();
+    Object.assign(central.host.message,{edit,remove});
+    central.history.mockResolvedValue({messages:[boardMessage],localThrough:'1',nextBefore:null});
     const fixture = TestBed.createComponent(MessageBoards);
     await fixture.whenStable();
     const boards = fixture.componentInstance.boards;
@@ -892,21 +805,11 @@ describe('MessageBoards', () => {
     await expect(boards.editMessage(RICH_POST_ID, 'Edited post')).resolves.toBe(true);
     await expect(boards.deleteMessage(RICH_POST_ID)).resolves.toBe(true);
 
-    expect(rich.commands.slice(-4).map((request) => request.command)).toEqual([
-      {kind: 'create_post', args: expect.objectContaining({channel_id: RICH_CHANNEL_ID, body: 'A new post', reply_to_post_id: null, attachments: []})},
-      {kind: 'create_post', args: expect.objectContaining({channel_id: RICH_CHANNEL_ID, body: 'A reply', reply_to_post_id: RICH_POST_ID})},
-      {kind: 'edit_post', args: expect.objectContaining({post_id: RICH_POST_ID, body: 'Edited post', expected_revision: '1'})},
-      {kind: 'delete_post', args: expect.objectContaining({post_id: RICH_POST_ID, expected_revision: '1'})},
-    ]);
+    expect(central.send).toHaveBeenLastCalledWith(expect.objectContaining({scopeId:boardId,text:'A reply',replyTo:RICH_POST_ID}));
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({scopeId:boardId,operationId:RICH_POST_ID,objectRevision:1,text:'Edited post'}));
+    expect(remove).toHaveBeenCalledWith(expect.objectContaining({scopeId:boardId,operationId:RICH_POST_ID,objectRevision:1}));
   });
 });
-
-function richMessageBoardClient(): MessageBoardV05Client {
-  const client = new MessageBoardV05Client();
-  client.channelName = 'general';
-  client.rich = true;
-  return client;
-}
 
 function findButton(root: HTMLElement, copy: string): HTMLButtonElement {
   const button = Array.from(root.querySelectorAll('button')).find(
@@ -914,128 +817,4 @@ function findButton(root: HTMLElement, copy: string): HTMLButtonElement {
   );
   if (button === undefined) throw new Error(`Missing button: ${copy}`);
   return button;
-}
-
-class MessageBoardV05Client implements PulchraV05AppClient {
-  nsfw = false;
-  manage = true;
-  rich = false;
-  channelName = 'roadmap';
-  failChannelQueries = false;
-  readonly queries: V05QueryRequest[] = [];
-  readonly commands: V05CommandRequest[] = [];
-  private readonly groups = [{
-    channel_group_id: V05_GROUP_ID,
-    community_id: `community05_${'3'.repeat(64)}` as never,
-    name: 'Planning',
-    description: 'Shared planning boards',
-    position: '0' as never,
-    revision: '1' as never,
-  }];
-
-  async handshake(request: V05HandshakeRequest) {
-    return {
-      binding: request,
-      core_instance_id: `core05_${'1'.repeat(64)}` as never,
-      core_build_id: 'test-v05',
-      platform_capabilities: this.manage ? ['read_messaging', 'create_post', 'manage_channel'] as const : ['read_messaging', 'create_post'] as const,
-      state_revision: '1' as never,
-    };
-  }
-
-  async command(request: V05CommandRequest): Promise<V05CommandOutcome> {
-    this.commands.push(request);
-    if (request.command.kind === 'create_channel_group') {
-      this.groups.push({
-        channel_group_id: request.command.args.channel_group_id,
-        community_id: `community05_${'3'.repeat(64)}` as never,
-        name: request.command.args.name,
-        description: request.command.args.description,
-        position: String(this.groups.length) as never,
-        revision: '1' as never,
-      });
-      return {
-        kind: 'committed',
-        args: {receipt: {
-          operation_id: request.command.args.operation_id,
-          revision: '2' as never,
-          entity: {kind: 'channel_group', args: {channel_group_id: request.command.args.channel_group_id}},
-          exact_replay: false,
-        }},
-      };
-    }
-    const command = request.command;
-    if (command.kind === 'create_channel' || command.kind === 'create_post' || command.kind === 'edit_post' || command.kind === 'delete_post') {
-      return {kind: 'committed', args: {receipt: {
-        operation_id: command.args.operation_id, revision: '2' as never, exact_replay: false,
-        entity: command.kind === 'create_channel'
-          ? {kind: 'channel', args: {channel_id: command.args.channel_id}}
-          : {kind: 'post', args: {post_id: command.args.post_id}},
-      }}};
-    }
-    throw new Error(`Unexpected v0.5 command: ${request.command.kind}`);
-  }
-
-  async query(request: V05QueryRequest): Promise<V05QueryResult> {
-    this.queries.push(request);
-    switch (request.query.kind) {
-      case 'channel_groups':
-        return {kind: 'channel_groups', args: {value: {
-          rows: this.groups,
-          next_cursor: null,
-          revision: '1' as never,
-        }}};
-      case 'channels':
-        if (this.failChannelQueries) throw new Error('channel query unavailable');
-        return {kind: 'channels', args: {value: {
-          rows: [{
-            channel_id: V05_CHANNEL_ID,
-            internal: false,
-            community_id: `community05_${'3'.repeat(64)}` as never,
-            channel_group_id: V05_GROUP_ID,
-            name: this.channelName,
-            description: 'Roadmap discussion',
-            nsfw: this.nsfw,
-            position: '0' as never,
-            minimum_role: 'member',
-            revision: '1' as never,
-            permissions: this.manage ? 511 : 7,
-          }],
-          next_cursor: null,
-          revision: '1' as never,
-        }}};
-      case 'posts':
-        return {kind: 'posts', args: {value: {rows: this.rich ? [{
-          post_id: RICH_POST_ID, channel_id: RICH_CHANNEL_ID, author_profile_id: RICH_PROFILE_ID,
-          reply_to_post_id: null, body: 'Welcome to Pulchra', content_warning: null, attachments: [],
-          revision: '1' as never, created_at_ms: '1000' as never, updated_at_ms: '1000' as never,
-        }] : [], next_cursor: null, revision: '1' as never}}};
-      case 'channel_members':
-        return {kind: 'channel_members', args: {value: {rows: [], next_cursor: null, revision: '1' as never}}};
-      case 'reactions':
-        return {kind: 'reactions', args: {value: {rows: [], next_cursor: null, revision: '1' as never}}};
-      case 'pins':
-        return {kind: 'pins', args: {value: {rows: [], next_cursor: null, revision: '1' as never}}};
-      case 'unread_state':
-        return {kind: 'unread_state', args: {value: {
-          channel_id: request.query.args.channel_id,
-          last_read_post_id: null,
-          unread_count: '0' as never,
-          mention_count: '0' as never,
-          revision: '1' as never,
-        }}};
-      case 'api_info':
-        return {kind: 'api_info', args: {value: await this.handshake(V05_EXACT_HANDSHAKE)}};
-      case 'media_presentation':
-        throw new Error('No media in the v0.5 organization fixture');
-    }
-  }
-
-  async events(_request: V05SubscribeRequest): Promise<V05EventBatch> {
-    return {events: []};
-  }
-
-  async cancel(_request: V05CancelRequest): Promise<V05CancellationOutcome> {
-    return 'not_found';
-  }
 }

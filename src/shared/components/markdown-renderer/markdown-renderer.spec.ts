@@ -228,12 +228,12 @@ describe('Profile chat markdown', () => {
     const accountID = '12345678-1234-4234-8234-123456789012';
     const bot = signal(false);
     const displayName = signal('Alice');
-    const channelID = `channel05_${'b'.repeat(64)}`;
+    const channelID = `scope_${'b'.repeat(51)}a`;
     const channels = signal([{channelID, name: 'General', permissions: 1, mentionColor: '#e879f9' as string | null}]);
     TestBed.configureTestingModule({providers: [provideRouter([]),
       {provide: MessageBoardService, useValue: {currentUser: () => null, userByID: () => ({displayName: 'bot-username'}), boardChannels: channels,
         prototype: {activeCommunity: () => ({community_id: "test-community"}), communityRealtime: () => [{identity_id: identity, account_profile_id: accountID, departed: false, is_bot: bot()}]}}},
-      {provide: UserService, useValue: {getUserByID: () => ({displayName: displayName()})}},
+      {provide: UserService, useValue: {getUserByID: () => ({displayName: displayName()}), getUserProfile: async () => ({username: "alice"})}},
       {provide: ChannelService, useValue: {getChannelByID: () => undefined}},
       {provide: RoleCatalogService, useValue: {getRole: () => undefined}},
     ]});
@@ -255,7 +255,8 @@ describe('Profile chat markdown', () => {
       else expect(fill).toBe('');
     }
     root.querySelector<HTMLElement>('[data-user-id]')!.click();
-    expect(navigate).toHaveBeenLastCalledWith(['/a/u', accountID]);
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenLastCalledWith(['/a/u', 'alice']);
     bot.set(true);
     await fixture.whenStable();
     const botMention = root.querySelector<HTMLElement>('[data-user-id]')!;

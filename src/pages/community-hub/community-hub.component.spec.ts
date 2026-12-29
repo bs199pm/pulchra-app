@@ -205,7 +205,8 @@ class FakePrototypeClient implements PrototypeClient {
   async updateCommunityTyping(_channelId: string, _active: boolean): Promise<void> {}
   async updateCommunityPresence(_presence: 'online' | 'away' | 'busy' | 'offline'): Promise<void> {}
   async beginAddCommunity(): Promise<PrototypeProfileState> {
-    this.profile = {...this.profile, state: 'missing', community_name: null};
+    this.node={...this.node,phase:'authenticated'};
+    this.profile={...this.profile,state:'ready',community_name:null};
     return this.profile;
   }
   beginAddAccount(): Promise<PrototypeProfileState> {
@@ -484,10 +485,8 @@ describe('CommunityHub', () => {
     expect(root.querySelector('details.technical-details')).toBeNull();
     expect(root.querySelector('.onboarding-content')?.getAttribute('data-slot')).not.toBe('card');
     expect(root.querySelector('.hub-action[data-slot="card"]')).toBeNull();
-    expect(getComputedStyle(root).overflowY).toBe('auto');
-    expect(getComputedStyle(root).scrollbarGutter).toBe('auto');
-    expect(getComputedStyle(root).scrollbarWidth).toBe('auto');
-    expect(getComputedStyle(root).overflowX).toBe('hidden');
+    expect(getComputedStyle(root).overflow).toBe('hidden');
+    expect(getComputedStyle(root.querySelector('.community-hub')!).overflowY).toBe('auto');
     expect(getComputedStyle(root.querySelector('.discovery-section')!).display).toBe('grid');
     expect(findOptionalButton(root, 'Connect to a private community')).toBeUndefined();
     expect(findOptionalButton(root, 'Start a community')).toBeUndefined();
@@ -886,12 +885,13 @@ describe('CommunityHub', () => {
     fake.automatic = {...fake.automatic, phase: 'complete'};
     await TestBed.inject(PrototypeCoordinator).pollAutomaticSetup(true);
     await TestBed.inject(PrototypeCoordinator).pollAutomaticSetup(true);
-    expect(startListeners).toHaveBeenCalled();
+    expect(startListeners).not.toHaveBeenCalled();
     expect(TestBed.inject(PrototypeCoordinator).error()).toBeNull();
   });
 
   it('opens a durably created community when an optional status refresh is unavailable', async () => {
-    fake.nodeStatus = async () => Promise.reject(new Error('status unavailable'));
+    const status=fake.nodeStatus.bind(fake);
+    fake.nodeStatus=async()=>{if(fake.communities.length)throw Error('status unavailable');return status();};
     const fixture = TestBed.createComponent(CreateCommunity);
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -1024,7 +1024,7 @@ describe('CommunityHub', () => {
     finishSelection?.({kind: 'unavailable'});
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     await fixture.whenStable();
-    expect(root.textContent).toContain('Choose a PNG, JPG, GIF or WebP');
+    expect(root.textContent).toContain('Choose a supported image within the size limit');
     expect(root.querySelector('.image-status[data-state="failed"]')).not.toBeNull();
   });
 
@@ -1075,10 +1075,10 @@ describe('CommunityHub', () => {
     const fixture = createHubWithHeader();
     await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
-    submitCommunityDiscovery(root, `https://pulchra.mors/join/${'a'.repeat(128)}`);
+    submitCommunityDiscovery(root, `https://pulchra.mors/join/${'test-invite'}`);
     await fixture.whenStable();
     expect(fake.automaticJoins).toBe(0);
-    expect(TestBed.inject(Router).url).toBe('/join/' + 'a'.repeat(128));
+    expect(TestBed.inject(Router).url).toBe('/join/' + 'test-invite');
     expect(root.textContent).not.toContain('Request to join');
     expect(root.querySelector('input[type="file"]')).toBeNull();
   });

@@ -1,3 +1,4 @@
+import {PendingJoinRequests} from './pending-join-requests';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {Component, input, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
@@ -53,6 +54,7 @@ describe('Invite management', () => {
     });
     request.mockReset().mockResolvedValue({kind: 'invite_policy', value: policy, policy_revision: '1', can_manage: true, public: false});
     TestBed.configureTestingModule({providers: [
+      PendingJoinRequests,
       provideRouter([]),
       {provide: CommunityManagementContext, useValue: {scope, community: () => scope() ? community : null,
         resyncs, capabilities: access}},

@@ -174,9 +174,21 @@ export class FollowService {
     return this.listUserFollows(userID, 'following', request);
   }
 
+  listRequests(userID: string, tab: 'followers' | 'following', cursor?: string) {
+    return this.listUserFollows(userID, tab === 'followers' ? 'requests' : 'sentRequests', {cursor, limit: 4});
+  }
+
+  async resolveRequest(userID: UserID, action: 'approve' | 'reject' | 'cancel'): Promise<void> {
+    const path = `/users/me/follow-requests/${toUUID(userID)}`;
+    if (action === 'cancel') await this.apiService.delete(path);
+    else await this.apiService.post(path, {approve: action === 'approve'});
+    this.clearCache();
+    this.ownFollowVersion.update(version => version + 1);
+  }
+
   private async listUserFollows(
     userID: string,
-    relationship: 'followers' | 'following',
+    relationship: 'followers' | 'following' | 'requests' | 'sentRequests',
     request: ListUserFollowsRequest,
   ): Promise<ListUserFollowsResponse> {
     const normalizedUserID = toUUID(userID);

@@ -12,16 +12,16 @@ import {CommunityRoleIconsService} from '@core/services/community-role-icons.ser
 import {MessageBoardService} from '@core/services/message-board.service';
 import {BotCommandsService} from '@core/services/bot-commands.service';
 import {validateBotEmbed, type BotEmbedNode} from '@core/interfaces/bot-embed';
-import {toUUIDv4} from '@core/utils/uuid.utils';
+import {embedProfileId,toUUID} from '@core/utils/uuid.utils';
 
-const member = 'ab'.repeat(32), account = toUUIDv4('11111111-1111-4111-8111-111111111111');
+const member = 'ab'.repeat(32), account = toUUID(embedProfileId(member));
 const node = (tag: string, children: BotEmbedNode[] = [], attributes?: Record<string, string>): BotEmbedNode =>
   ({tag, text: '', children, styles: {}, arguments: {}, command: null, ...(attributes ? {attributes} : {})});
 const embed = (id: string) => node('div', [node('member-name', [], {'data-member-id': id})]);
 
 describe('member-name uses the normal author component', () => {
   it.each([false, true])('follows profile changes, access, navigation and fallback (ephemeral=%s)', async ephemeral => {
-    const profile = signal<UserDisplaySnapshot | undefined>({userID: account, displayName: 'Alice',
+    const profile = signal<UserDisplaySnapshot | undefined>({userID: account, username:'alice', displayName: 'Alice',
       displayNameStyle: {effect: 'gradient', type: 'horizontal', colorStop1: '#22d3ee', colorStop2: '#f472b6', animationSpeed: 8, letterSpacing: 0}});
     const blocked = signal(false), linked = signal(true), release = vi.fn();
     const bot = signal(false);
@@ -29,14 +29,14 @@ describe('member-name uses the normal author component', () => {
     TestBed.configureTestingModule({providers: [provideRouter([]),
       {provide: MessageBoardService, useValue: {currentUser: () => null, userByID: () => null}},
       {provide: UserService, useValue: {myUser: () => null, getUserByID: () => profile()}},
-      {provide: CommunityProfileService, useValue: {retain, isBot: bot, accountID: (id: string) => linked() && id === member ? account : undefined}},
+      {provide: CommunityProfileService, useValue: {retain, isBot: bot, accountID: (id: string) => linked() && id === account ? account : undefined}},
       {provide: CommunityRoleIconsService, useValue: {forMember: () => null}},
       {provide: PresenceService, useValue: {statusForUser: () => 'offline'}},
       {provide: BlockService, useValue: {isInteractionBlocked: () => blocked()}},
       {provide: BotCommandsService, useValue: {submit}},
     ]});
     const normal = TestBed.createComponent(UserDisplay);
-    for (const [key, value] of Object.entries({userID: `profile05_${member}`, animateDisplayName: true, showProfilePicture: false, showUsername: false, showActivityStatus: false})) normal.componentRef.setInput(key, value);
+    for (const [key, value] of Object.entries({userID: account, animateDisplayName: true, showProfilePicture: false, showUsername: false, showActivityStatus: false})) normal.componentRef.setInput(key, value);
     const card = TestBed.createComponent(BotEmbed);
     const message = {messageID: 'post05_card', userID: 'profile05_bot', channelID: `channel05_${'cd'.repeat(32)}`, message: '', state: 'ready', validationState: 'committed', ephemeral};
     card.componentRef.setInput('message', {...message, embed: embed(member)});
@@ -53,7 +53,7 @@ describe('member-name uses the normal author component', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     root().querySelector<HTMLAnchorElement>('a.display-name')!.click();
     expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate.mock.calls[0][0].toString()).toContain(account);
+    expect(navigate.mock.calls[0][0].toString()).toContain('/a/u/alice');
     bot.set(true); await card.whenStable();
     expect(describe(root()).href).toBeNull();
     expect(describe(root()).fill).toContain('linear-gradient');
@@ -62,7 +62,7 @@ describe('member-name uses the normal author component', () => {
     root().querySelector<HTMLAnchorElement>('a.display-name')!.click();
     expect(navigate).not.toHaveBeenCalled();
     bot.set(false); await card.whenStable();
-    expect(describe(root()).href).toContain(account);
+    expect(describe(root()).href).toContain('/a/u/alice');
     profile.set({...profile(), displayName: 'Alice renamed', displayNameStyle: {effect: 'solid', colorStop1: '#abcdef', letterSpacing: 1}});
     await card.whenStable();
     expect(describe(root())).toEqual(describe(normal.nativeElement));
@@ -76,7 +76,7 @@ describe('member-name uses the normal author component', () => {
     expect(describe(root()).href).toBeNull();
     expect(describe(root())).toEqual(describe(normal.nativeElement));
     card.componentRef.setInput('message', {...message, embed: embed(`profile05_${'ef'.repeat(32)}`)}); await card.whenStable();
-    expect(retain).toHaveBeenCalledWith('ef'.repeat(32));
+    expect(retain).toHaveBeenCalledWith(embedProfileId('ef'.repeat(32)));
     card.componentRef.setInput('message', {...message, embed: embed(member), state: 'locked'}); await card.whenStable();
     expect((card.nativeElement as HTMLElement).shadowRoot!.querySelector('embed-member-name')).toBeNull();
     expect(release).toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
@@ -87,6 +87,6 @@ describe('member-name uses the normal author component', () => {
     for (const value of ['', 'Alice', account, '0'.repeat(64), '../users/me', `profile05_${'0'.repeat(64)}`]) expect(() => validateBotEmbed(embed(value))).toThrow();
     const tree = embed(member); tree.children[0].children = [{...node('text'), text: 'Forged'}];
     expect(() => validateBotEmbed(tree)).toThrow();
-    expect(() => validateBotEmbed(embed(`profile05_${member}`))).not.toThrow();
+    expect(() => validateBotEmbed(embed('profile05_'+member))).not.toThrow();
   });
 });

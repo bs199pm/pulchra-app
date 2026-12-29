@@ -28,18 +28,27 @@ import {UserService as AccountUserService} from '@core/services/user.service';
 import {ChannelService} from '@core/services/channel.service';
 import {RoleCatalogService} from '@core/services/role-catalog.service';
 import {CommunityRoleCatalogService} from '@core/services/community-role-catalog.service';
-import {SDK_REQUEST} from '@core/services/standard-library-bridge';
 
 import {toast} from '@spartan-ng/brain/sonner';
 
 @Component({selector: 'user-display', template: '{{userID()}}'})
 class MentionUserStub {
+  readonly previewChannel = input(false);
+  readonly miniProfile = input(true);
   readonly animateDisplayName = input(true);
   readonly userSnapshot = input<unknown>(null); readonly showDisplayName = input(true);
   readonly userID = input(''); readonly profilePictureSize = input(24);
   readonly showUsername = input(false); readonly showActivityStatus = input(false);
   readonly clickable = input(false); readonly displayNameSize = input('text-sm');
   readonly showProfilePicture = input(true); readonly contentGap = input(0.5);
+}
+
+// These tests drive receipt transitions explicitly via timeline.refresh().
+const quietReceiptStreams = {catalog: async () => ({commands: [], canUse: true}), async *watch() {}, async *watchSubmitted() {}};
+
+function commandRequest(operation_id: string) {
+  return {operation_id,kind:'write',channel_id:'scope_'+'d'.repeat(51)+'a',
+    action:{kind:'invoke',bot:'a'.repeat(64),name:'ping',catalog_revision:'b'.repeat(64),arguments:{},expires_at_ms:Date.now()+60000}};
 }
 
 describe('SendMessage PM parity', () => {
@@ -101,10 +110,10 @@ describe('SendMessage PM parity', () => {
     vi.stubGlobal('MediaRecorder', class {});
     try {
       const fixture = TestBed.createComponent(SendMessage);
-      fixture.componentRef.setInput('channelID', 'channel05_audio');
+      fixture.componentRef.setInput('channelID', 'scope_'+'j'.repeat(51)+'a');
       await fixture.whenStable();
       const pending = (fixture.debugElement.query(By.directive(MessageComposer)).componentInstance as MessageComposer).recorder.startRecording();
-      fixture.componentRef.setInput('channelID', 'channel05_other');
+      fixture.componentRef.setInput('channelID', 'scope_'+'h'.repeat(51)+'a');
       await fixture.whenStable();
       grant({getTracks: () => [{stop}]} as unknown as MediaStream);
       await pending;
@@ -127,7 +136,7 @@ describe('SendMessage PM parity', () => {
     vi.stubGlobal('MediaRecorder', class {});
     try {
       const fixture = TestBed.createComponent(SendMessage);
-      fixture.componentRef.setInput('channelID', 'channel05_audio');
+      fixture.componentRef.setInput('channelID', 'scope_'+'j'.repeat(51)+'a');
       await fixture.whenStable();
       await (fixture.debugElement.query(By.directive(MessageComposer)).componentInstance as MessageComposer).recorder.startRecording();
       await fixture.whenStable();
@@ -149,20 +158,20 @@ describe('SendMessage PM parity', () => {
     const catalog=vi.fn(async()=>({commands:[],canUse:true}));
     TestBed.overrideProvider(BotCommandsService,{useValue:{catalog}});
     const fixture=TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID',`channel05_${'a'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID',`scope_${'a'.repeat(51)}a`);
     await fixture.whenStable();
     expect(catalog).toHaveBeenCalledTimes(1);
     changing.set(true);await fixture.whenStable();
     changes.next();
-    fixture.componentRef.setInput('channelID',`channel05_${'b'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID',`scope_${'b'.repeat(51)}a`);
     await fixture.whenStable();
     expect(catalog).toHaveBeenCalledTimes(1);
     changing.set(false);await fixture.whenStable();
     expect(catalog).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(catalog).mock.calls.at(-1)).toEqual([`channel05_${'b'.repeat(64)}`,expect.any(Function),false,expect.any(AbortSignal)]);
+    expect(vi.mocked(catalog).mock.calls.at(-1)).toEqual([`scope_${'b'.repeat(51)}a`,expect.any(Function),false,expect.any(AbortSignal)]);
   });
 
-  it('refreshes only on catalog events, never ordinary commits, typing, reopening or sorting', async () => {
+  it('refreshes on catalog changes, reopening and sorting but not on ordinary commits or typing', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     TestBed.overrideProvider(BotCommandTimelineService, {useValue: {status: () => null, timeline: () => []}});
     const changes = new Subject<void>();
@@ -178,40 +187,40 @@ describe('SendMessage PM parity', () => {
     TestBed.overrideProvider(MESSAGE_BOARD_NATIVE_CHANGES, {useValue: changes});
     TestBed.overrideProvider(BotCommandsService, {useValue: {catalog,withUsage}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     await fixture.whenStable();
     expect(catalog).toHaveBeenCalledTimes(1);
-    expect(catalog).toHaveBeenLastCalledWith(`channel05_${'d'.repeat(64)}`, expect.any(Function), false, expect.any(AbortSignal));
+    expect(catalog).toHaveBeenLastCalledWith(`scope_${'d'.repeat(51)}a`, expect.any(Function), false, expect.any(AbortSignal));
     changes.next(); changes.next();
     await fixture.whenStable();
     expect(catalog).toHaveBeenCalledTimes(1);
     fixture.componentInstance.updateMessageText('/');
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(catalog).toHaveBeenCalledTimes(2);
     for (const text of ['/', '/p', '/pi', '/']) {
       changes.next(); changes.next();
       fixture.componentInstance.updateMessageText(text);
       await fixture.whenStable();
-      expect(catalog).toHaveBeenCalledTimes(1);
+      expect(catalog).toHaveBeenCalledTimes(2);
     }
     fixture.componentInstance.updateMessageText('');
     await fixture.whenStable();
     changes.next();
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(catalog).toHaveBeenCalledTimes(2);
     fixture.componentInstance.updateMessageText('/');
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(catalog).toHaveBeenCalledTimes(3);
     fixture.componentInstance.sortCommands('used');
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(1);
-    expect(withUsage).toHaveBeenCalledOnce();
+    expect(catalog).toHaveBeenCalledTimes(4);
+    expect(catalog).toHaveBeenLastCalledWith(expect.any(String),expect.any(Function),true,expect.any(AbortSignal));
     expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/ping');
     definitions=[{...definitions[0],revision:'c'.repeat(64),name:'pong'}];
     changed();
     await catalog.mock.results.at(-1)!.value;
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(2);
+    expect(catalog).toHaveBeenCalledTimes(5);
     expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/pong');
     unavailable();
     await fixture.whenStable();
@@ -219,85 +228,46 @@ describe('SendMessage PM parity', () => {
     changed();
     await catalog.mock.results.at(-1)!.value;
     await fixture.whenStable();
-    expect(catalog).toHaveBeenCalledTimes(3);
+    expect(catalog).toHaveBeenCalledTimes(6);
     fixture.destroy();
     expect(subscription.aborted).toBe(true);
     changed();
-    expect(catalog).toHaveBeenCalledTimes(3);
+    expect(catalog).toHaveBeenCalledTimes(6);
   });
-  it('finishes one paginated catalog load without restarting for commits during or after the read', async () => {
-    TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
-    TestBed.overrideProvider(BotCommandTimelineService, {useValue: {status: () => null, timeline: () => []}});
-    const changes = new Subject<void>();
-    TestBed.overrideProvider(MESSAGE_BOARD_NATIVE_CHANGES, {useValue: changes});
-    let finishPage!: (value: unknown) => void;
-    const lastPage = new Promise(resolve => {finishPage = resolve;});
-    const invoke = vi.fn(async (_name: string, request: {kind: string; after: string}) => {
-      if (request.kind !== 'catalog') throw new Error('Unexpected request');
-      if (request.after === '26') return lastPage;
-      return {kind: 'page', can_use: true, next: '26', rows: [{actor: 'a'.repeat(64), id: 'b'.repeat(64),
-        action: {kind: 'register', commands: [{name: 'morsbot ping', description: 'Ping', options: []}]}}]};
+  it('shows partial catalog results and coalesces reopening during a pending read',async()=>{
+    TestBed.overrideComponent(SendMessage,{remove:{imports:[UserDisplay]},add:{imports:[MentionUserStub]}});
+    const command={bot:'a'.repeat(64),revision:'1',name:'ping',description:'Ping',options:[]};
+    let finish!:()=>void;
+    const pending=new Promise<void>(done=>finish=done);
+    const catalog=vi.fn(async(_scope:string,ready:(commands:BotCommand[],complete:boolean)=>void)=>{
+      ready([command],false);
+      await pending;
+      return {commands:[command],canUse:true};
     });
-    TestBed.overrideProvider(SDK_REQUEST, {useValue: invoke});
-    const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
-    await fixture.whenStable();
-    fixture.componentInstance.updateMessageText('/');
-    await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/morsbot ping');
-    changes.next(); changes.next();
-    finishPage({kind: 'page', can_use: true, next: '26', rows: []});
-    await fixture.whenStable();
-    for (const text of ['/m', '/morsbot', '/']) {
-      changes.next();
-      fixture.componentInstance.updateMessageText(text);
-      await fixture.whenStable();
-    }
-    expect(invoke.mock.calls.map(([, request]) => request.after)).toEqual(['0', '26']);
-    fixture.componentInstance.updateMessageText('');
-    await fixture.whenStable();
-    fixture.componentInstance.updateMessageText('/');
-    await fixture.whenStable();
-    expect(invoke.mock.calls.map(([, request]) => request.after)).toEqual(['0', '26']);
-    expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/morsbot ping');
-  });
-  it.each(['catalog', 'usage'])('renders commands while %s is pending and reuses them across slash searches', async pendingKind => {
-    TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
-    let finishUsage!: (value: unknown) => void;
-    const usage = new Promise(resolve => {finishUsage = resolve;});
-    const invoke = vi.fn(async (_name: string, request: {kind: string; after: string}) => {
-      if (request.kind === 'catalog' && request.after === '0') return {
-        kind: 'page', can_use: true, next: pendingKind === 'catalog' ? '1' : '0',
-        rows: [{actor: 'a'.repeat(64), id: 'b'.repeat(64),
-          action: {kind: 'register', commands: [{name: 'ping', description: 'Ping', options: []}]}}]};
-      if (request.kind === pendingKind) return usage;
-      return {kind: 'usage', next: '0', rows: []};
-    });
-    TestBed.overrideProvider(SDK_REQUEST, {useValue: invoke});
-    const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
-    fixture.componentInstance.commandSort.set('used');
-    await fixture.whenStable();
-    try {
-      for (const text of ['/', '/p', '', '/']) {
-        ui(fixture).replaceRange(0, fixture.componentInstance.messageText().length, text);
+    TestBed.overrideProvider(BotCommandsService,{useValue:{catalog}});
+    const fixture=TestBed.createComponent(SendMessage);
+    fixture.componentRef.setInput('channelID','scope_'+'d'.repeat(51)+'a');
+    try{
+      for(const text of ['/','/p','','/']){
+        fixture.componentInstance.updateMessageText(text);
         await fixture.whenStable();
-        if (text) expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/ping');
+        if(text)expect(fixture.nativeElement.querySelector('[role="option"]')?.textContent).toContain('/ping');
       }
-      expect(invoke.mock.calls.filter(([, request]) => request.kind === 'catalog' && request.after === '0')).toHaveLength(1);
-    } finally {
-      finishUsage(pendingKind === 'usage' ? {kind: 'usage', next: '0', rows: []}
-        : {kind: 'page', can_use: true, next: '1', rows: []});
+      expect(catalog).toHaveBeenCalledOnce();
+    }finally{
+      finish();
       await fixture.whenStable();
     }
+    await vi.waitFor(()=>expect(catalog).toHaveBeenCalledTimes(2));
   });
+
   it('clears the composer on failure so the timeline owns recovery', async () => {
     const error=vi.spyOn(toast,'error');
     TestBed.overrideProvider(MessageBoardService,{useValue:{...boards,
       lastWriteError:signal('Storage is full. Free up space or increase your storage limit.'),
       sendMessage:vi.fn().mockResolvedValue(false)}});
     const fixture=TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID','channel05_storage');
+    fixture.componentRef.setInput('channelID','scope_'+'i'.repeat(51)+'a');
     await fixture.whenStable();
     fixture.componentInstance.updateMessageText('Keep this draft');
     await fixture.componentInstance.submitMessage();
@@ -310,34 +280,34 @@ describe('SendMessage PM parity', () => {
     const sendMessage = vi.fn(() => new Promise<boolean>(resolve => {finish = resolve;}));
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, sendMessage}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', 'channel05_draft'); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await fixture.whenStable();
     const composer = fixture.componentInstance;
     composer.updateMessageText('First'); composer.silentMentions.set(true);
     const sending = composer.submitMessage();
     expect(composer.sending()).toBe(false);
     expect(composer.messageText()).toBe('');
     composer.updateMessageText('Next'); composer.silentMentions.set(false);
-    fixture.componentRef.setInput('channelID', 'channel05_other'); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', 'scope_'+'h'.repeat(51)+'a'); await fixture.whenStable();
     composer.updateMessageText('Other channel');
     finish(true); await sending; await fixture.whenStable();
     expect(composer.messageText()).toBe('Other channel');
-    fixture.componentRef.setInput('channelID', 'channel05_draft'); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await fixture.whenStable();
     expect(composer.messageText()).toBe('Next');
     expect(composer.silentMentions()).toBe(false);
     expect(composer.sending()).toBe(false);
-    expect(sendMessage).toHaveBeenCalledExactlyOnceWith('First', null, [], [], true);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith('First', null, [], [], true, undefined, undefined);
   });
 
   it('hands silent mentions to the outgoing message and clears them from the next draft', async () => {
     const sendMessage = vi.fn().mockResolvedValue(false);
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, sendMessage}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', 'channel05_draft');
+    fixture.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a');
     await fixture.whenStable();
     const composer = fixture.componentInstance;
     composer.updateMessageText('<@&member>'); composer.silentMentions.set(true);
     await composer.submitMessage();
-    expect(sendMessage).toHaveBeenCalledWith('<@&member>', null, [], [], true);
+    expect(sendMessage).toHaveBeenCalledWith('<@&member>', null, [], [], true, undefined, undefined);
     expect(composer.messageText()).toBe('');
     expect(composer.silentMentions()).toBe(false);
   });
@@ -351,9 +321,9 @@ describe('SendMessage PM parity', () => {
       {name: 'range', description: 'Reporting period', kind: 'integer', required: false, choices: [{label: 'Last 7 days', value: 7}, {label: 'Last 30 days', value: 30}]},
     ]};
     const api = {submit: vi.fn()};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const triggers = [...root.querySelectorAll<HTMLButtonElement>('.command-input hlm-select-trigger button')];
@@ -388,19 +358,17 @@ describe('SendMessage PM parity', () => {
   });
   it.each(['failed', 'expired', 'unconfirmed'] as const)('dismisses a %s command from the channel without restoring it on refresh or unlock', async state => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
-    const channel = `channel05_${'d'.repeat(64)}`;
+    const channel = `scope_${'d'.repeat(51)}a`;
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const invoke = vi.fn(async (_name: string, bytes: {kind: string; operation_id: string}) => {
-      const request = (bytes);
-      if (state !== 'failed' && request.kind === 'write') {
-        return ({kind: 'accepted', id: request.operation_id});
-      }
-      if (state === 'expired' && request.kind === 'status') {
-        return ({kind: 'status', state: 'expired', response_id: null});
-      }
-      return ({contract: 'bot-commands/1', error: {code: 'forbidden'}});
-    });
-    TestBed.overrideProvider(SDK_REQUEST, {useValue: invoke});
+    TestBed.overrideProvider(BotCommandsService,{useValue:{
+      ...quietReceiptStreams,
+      prepare:()=>commandRequest('e'.repeat(64)),
+      submit:async(request:unknown)=>{
+        if(state==='failed')throw Error('This command is unavailable or your permissions have changed.');
+        return 'private-scope';
+      },
+      status:async()=>{if(state!=='expired')throw Error('Offline');return {state:'expired',reply:null};},
+    }});
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards,
       selectedChannel: () => ({name: 'General'}), messageLoadState: () => 'ready', typingUsers: () => [],
       hasOlderMessages: () => false, olderMessagesLoading: () => false, olderMessagesError: () => null,
@@ -443,19 +411,18 @@ describe('SendMessage PM parity', () => {
   it('replaces a rejected command with an inline bot error, preserves it during polling, and retries the same request', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const channelID = `channel05_${'d'.repeat(64)}`;
+    const channelID = `scope_${'d'.repeat(51)}a`;
     let accepted = false;
     const writes: unknown[] = [];
-    const invoke = vi.fn(async (_name: string, bytes: {kind: string; operation_id: string}) => {
-      const request = (bytes);
-      if (request.kind === 'write') {
-        writes.push(request);
-        if (accepted) return ({kind: 'accepted', id: request.operation_id});
-      }
-      if (request.kind === 'status' && accepted) return ({kind: 'status', state: 'pending', response_id: null});
-      return ({contract: 'bot-commands/1', error: {code: 'forbidden'}});
-    });
-    TestBed.overrideProvider(SDK_REQUEST, {useValue: invoke});
+    TestBed.overrideProvider(BotCommandsService,{useValue:{
+      ...quietReceiptStreams,
+      prepare:()=>commandRequest('e'.repeat(64)),
+      submit:async(request:unknown)=>{
+        writes.push(request);if(!accepted)throw Error('This command is unavailable or your permissions have changed.');
+        return 'private-scope';
+      },
+      status:async()=>{if(!accepted)throw Error('Rejected');return {state:'pending',reply:null};},
+    }});
     const toastError = vi.spyOn(toast, 'error');
     try {
       const fixture = TestBed.createComponent(SendMessage);
@@ -465,7 +432,7 @@ describe('SendMessage PM parity', () => {
       const timeline = TestBed.inject(BotCommandTimelineService);
       await timeline.refresh(); await fixture.whenStable();
       const error = timeline.timeline(channelID)[0];
-      expect(error).toMatchObject({userID: `profile05_${command.bot}`, localCommandState: 'failed',
+      expect(error).toMatchObject({userID: command.bot, localCommandState: 'failed',
         message: 'This command is unavailable or your permissions have changed.'});
       expect(toastError).not.toHaveBeenCalled();
       const rendered = TestBed.createComponent(DiscordMessageFormat);
@@ -491,7 +458,7 @@ describe('SendMessage PM parity', () => {
   });
   it('keeps the draft editor and focus during permission refreshes, but applies a confirmed denial', async () => {
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     await fixture.whenStable();
     fixture.componentInstance.updateMessageText('Keep this draft');
     await fixture.whenStable();
@@ -534,7 +501,7 @@ describe('SendMessage PM parity', () => {
       uses: index === 14 ? 3n : 0n, lastUsed: index === 13 ? 9n : index === 14 ? 8n : 0n}));
     TestBed.overrideProvider(BotCommandsService, {useValue: {catalog: async () => ({commands: [...commands].reverse(), canUse: true})}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.updateMessageText('/sort'); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const labels = () => [...root.querySelectorAll('[role="option"] strong')].map(e => e.textContent);
@@ -555,7 +522,7 @@ describe('SendMessage PM parity', () => {
   });
 
   it('restores unsent text and attachments after lock and composer recreation, isolated by channel and account', async () => {
-    const channel = `channel05_${'d'.repeat(64)}`;
+    const channel = `scope_${'d'.repeat(51)}a`;
     const first = TestBed.createComponent(SendMessage);
     first.componentRef.setInput('channelID', channel); await first.whenStable();
     first.componentInstance.updateMessageText('Unsent **draft**');
@@ -569,7 +536,7 @@ describe('SendMessage PM parity', () => {
     restored.componentRef.setInput('channelID', channel); await restored.whenStable();
     expect(restored.componentInstance.messageText()).toBe('Unsent **draft**');
     expect(restored.componentInstance.attachments()[0]).toMatchObject({displayName: 'draft.txt', spoilered: true});
-    restored.componentRef.setInput('channelID', 'channel05_other'); await restored.whenStable();
+    restored.componentRef.setInput('channelID', 'scope_'+'h'.repeat(51)+'a'); await restored.whenStable();
     expect(restored.componentInstance.messageText()).toBe('');
     restored.componentRef.setInput('channelID', channel);
     boards.prototype.profile.set({identity_id: 'other', device_id: 'device', network_id: 'community'});
@@ -589,15 +556,15 @@ describe('SendMessage PM parity', () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'level manage users reset', description: 'Reset',
       options: [{name: 'user', description: 'User', kind: 'string', required: true}]};
     const api = {submit: vi.fn()};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const first = TestBed.createComponent(SendMessage);
-    first.componentRef.setInput('channelID', 'channel05_draft'); await first.whenStable();
+    first.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await first.whenStable();
     first.componentInstance.selectCommand(command);
     first.componentInstance.setCommandOption('user', 'Alice'); await first.whenStable();
     boards.ui.unlocked.set(false); await first.whenStable(); first.destroy();
     boards.ui.unlocked.set(true);
     const restored = TestBed.createComponent(SendMessage);
-    restored.componentRef.setInput('channelID', 'channel05_draft'); await restored.whenStable();
+    restored.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await restored.whenStable();
     expect(restored.componentInstance.selectedCommand()).toEqual(command);
     expect(restored.nativeElement.querySelector('.command-value input').value).toBe('Alice');
     expect(api.submit).not.toHaveBeenCalled();
@@ -606,7 +573,7 @@ describe('SendMessage PM parity', () => {
   it('focuses Send instead of highlighting the whole row for a command without arguments', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', 'channel05_draft'); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await fixture.whenStable();
     fixture.componentInstance.selectCommand({bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'welcome_leave manage', description: 'Manage', options: []});
     await fixture.whenStable();
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('[aria-label="Send message"]'));
@@ -616,13 +583,13 @@ describe('SendMessage PM parity', () => {
     let finish!: (sent: boolean) => void;
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, sendMessage: () => new Promise<boolean>(resolve => finish = resolve)}});
     const first = TestBed.createComponent(SendMessage);
-    first.componentRef.setInput('channelID', 'channel05_draft'); await first.whenStable();
+    first.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await first.whenStable();
     first.componentInstance.updateMessageText('First message');
     const sending = first.componentInstance.submitMessage();
     boards.ui.unlocked.set(false); await first.whenStable(); first.destroy();
     boards.ui.unlocked.set(true);
     const restored = TestBed.createComponent(SendMessage);
-    restored.componentRef.setInput('channelID', 'channel05_draft'); await restored.whenStable();
+    restored.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await restored.whenStable();
     expect(restored.componentInstance.sending()).toBe(false);
     restored.componentInstance.updateMessageText('Next message');
     finish(true); await sending; await restored.whenStable();
@@ -633,24 +600,24 @@ describe('SendMessage PM parity', () => {
     finish(true); await next;
     boards.ui.unlocked.set(true);
     const empty = TestBed.createComponent(SendMessage);
-    empty.componentRef.setInput('channelID', 'channel05_draft'); await empty.whenStable();
+    empty.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await empty.whenStable();
     expect(empty.componentInstance.messageText()).toBe('');
   });
 
   it('keeps the same command operation for an uncertain send retried after lock', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
-    const request = {operation_id: 'f'.repeat(64)};
+    const request = commandRequest('f'.repeat(64));
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
     const api = {prepare: vi.fn(() => request), submit: vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(request.operation_id),
       status: vi.fn(async () => ({state: 'pending', responseID: null, reply: null}))};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const first = TestBed.createComponent(SendMessage);
-    first.componentRef.setInput('channelID', 'channel05_draft'); await first.whenStable();
+    first.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await first.whenStable();
     first.componentInstance.selectCommand(command); await first.componentInstance.submitMessage();
     boards.ui.unlocked.set(false); await first.whenStable(); first.destroy();
     boards.ui.unlocked.set(true);
     const restored = TestBed.createComponent(SendMessage);
-    restored.componentRef.setInput('channelID', 'channel05_draft'); await restored.whenStable();
+    restored.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await restored.whenStable();
     await restored.componentInstance.submitMessage(); await restored.whenStable();
     expect(api.prepare).toHaveBeenCalledTimes(1);
     expect(api.submit.mock.calls.map(call => call[0])).toEqual([request, request]);
@@ -659,15 +626,15 @@ describe('SendMessage PM parity', () => {
 
   it('hides replies on lock, ignores late reads, and rechecks receipts for the same account after unlock', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'private', description: 'Private', options: []};
-    const invocation = 'c'.repeat(64), channel = `channel05_${'d'.repeat(64)}`;
+    const invocation = 'c'.repeat(64), channel = `scope_${'d'.repeat(51)}a`;
     const reply = {id: 'e'.repeat(64), bot: command.bot, body: 'Protected settings',
       embed: {tag: 'div', text: '', styles: {}, command: null, arguments: {}, children: []},
       commandInvocation: {userID: 'owner', name: 'private'}};
     let resolve!: (value: unknown) => void;
-    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: () => ({operation_id: invocation}), submit: vi.fn(async () => invocation),
+    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: () => (commandRequest(invocation)), submit: vi.fn(async () => invocation),
       status: vi.fn().mockImplementationOnce(() => new Promise(done => resolve = done))
-        .mockResolvedValue({state: 'completed', responseID: `post05_${reply.id}`, reply})};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+        .mockResolvedValue({state: 'completed', responseID: reply.id, reply})};
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
     fixture.componentRef.setInput('channelID', channel); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.componentInstance.submitMessage();
@@ -675,7 +642,7 @@ describe('SendMessage PM parity', () => {
     const reading = timeline.refresh();
     boards.ui.unlocked.set(false); await fixture.whenStable();
     expect(fixture.componentInstance.timelineMessages()).toEqual([]);
-    resolve({state: 'completed', responseID: `post05_${reply.id}`, reply}); await reading;
+    resolve({state: 'completed', responseID: reply.id, reply}); await reading;
     expect(fixture.componentInstance.timelineMessages()).toEqual([]);
     boards.prototype.profile.set({identity_id: 'someone-else', device_id: 'device', network_id: 'community'});
     boards.ui.unlocked.set(true); await fixture.whenStable();
@@ -690,15 +657,15 @@ describe('SendMessage PM parity', () => {
     restored.componentRef.setInput('channelID', channel); await restored.whenStable();
     expect(restored.componentInstance.timelineMessages()[0].message).toBe(reply.body);
     expect(api.submit).toHaveBeenCalledTimes(1);
-    restored.componentInstance.dismissEphemeralReply(`post05_${reply.id}`);
+    restored.componentInstance.dismissEphemeralReply(reply.id);
     boards.ui.unlocked.set(false); await restored.whenStable();
     boards.ui.unlocked.set(true); await restored.whenStable();
     expect(restored.componentInstance.timelineMessages()).toEqual([]);
   });
   it('restores a pending command when the composer is recreated', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const invocation = 'c'.repeat(64), channel = `channel05_${'d'.repeat(64)}`;
-    TestBed.overrideProvider(BotCommandsService, {useValue: {prepare: () => ({operation_id: invocation}),
+    const invocation = 'c'.repeat(64), channel = `scope_${'d'.repeat(51)}a`;
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,prepare: () => (commandRequest(invocation)),
       submit: async () => invocation, status: async () => ({state: 'pending', responseID: null, reply: null})}});
     const first = TestBed.createComponent(SendMessage);
     first.componentRef.setInput('channelID', channel); await first.whenStable();
@@ -715,12 +682,12 @@ describe('SendMessage PM parity', () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name, description: 'Create a poll',
       options: [{name: 'question', description: 'What to ask', kind: 'string', required: true},
         {name: 'count', description: 'Number of choices', kind: 'integer', required: true}]};
-    const submission = {operation_id: 'c'.repeat(64)};
+    const submission = commandRequest('c'.repeat(64));
     const api = {catalog: vi.fn(async () => ({commands: [command], canUse: true})), prepare: vi.fn(() => submission),
       submit: vi.fn(async () => submission.operation_id), status: vi.fn(async () => ({state: 'completed', reply: null}))};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     await fixture.whenStable();
     fixture.componentInstance.updateMessageText('/' + name.slice(0,-1)); await fixture.whenStable();
     const option: HTMLButtonElement = fixture.nativeElement.querySelector('[role="option"]');
@@ -747,7 +714,7 @@ describe('SendMessage PM parity', () => {
     expect(fixture.componentInstance.canSend()).toBe(true);
     count.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
     await fixture.whenStable();
-    expect(api.prepare).toHaveBeenCalledWith(`channel05_${'d'.repeat(64)}`, command, {question: 'Where?', count: 3});
+    expect(api.prepare).toHaveBeenCalledWith(`scope_${'d'.repeat(51)}a`, command, {question: 'Where?', count: 3});
     expect(api.submit).toHaveBeenCalledWith(submission);
     expect(fixture.componentInstance.commandStatus()?.state).toBe('pending');
     expect(fixture.nativeElement.querySelector('.command-status')).toBeNull();
@@ -762,7 +729,7 @@ describe('SendMessage PM parity', () => {
     }));
     TestBed.overrideProvider(BotCommandsService, {useValue: {catalog: async () => ({commands, canUse: true})}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     await fixture.whenStable();
     fixture.componentInstance.updateMessageText('/'); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
@@ -792,11 +759,11 @@ describe('SendMessage PM parity', () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'card', description: 'Show a card',
       options: [{name: 'private', description: 'Only show this to you', kind: 'boolean', required}]};
-    const submission = {operation_id: 'c'.repeat(64)};
+    const submission = commandRequest('c'.repeat(64));
     const api = {prepare: vi.fn(() => submission), submit: vi.fn(async () => submission.operation_id)};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     // The popup is real; only browser layout APIs are supplied for JSDOM.
@@ -835,7 +802,7 @@ describe('SendMessage PM parity', () => {
     expect(api.submit).not.toHaveBeenCalled();
     expect(fixture.componentInstance.selectedCommand()).toBe(command);
     root.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click(); await fixture.whenStable();
-    expect(api.prepare).toHaveBeenCalledWith(`channel05_${'d'.repeat(64)}`, command, {private: false});
+    expect(api.prepare).toHaveBeenCalledWith(`scope_${'d'.repeat(51)}a`, command, {private: false});
     expect(api.submit).toHaveBeenCalledWith(submission);
   });
 
@@ -844,7 +811,7 @@ describe('SendMessage PM parity', () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'card', description: 'Show a card', options: []};
     TestBed.overrideProvider(BotCommandsService, {useValue: {catalog: vi.fn(async () => ({commands: [command], canUse: true}))}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.whenStable();
     const root = fixture.nativeElement as HTMLElement;
     const send = root.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!;
@@ -860,9 +827,9 @@ describe('SendMessage PM parity', () => {
 
   it('does not turn edited slash text into a bot invocation', async () => {
     const api = {catalog: vi.fn(), submit: vi.fn()};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     fixture.componentRef.setInput('editing', true);
     fixture.componentRef.setInput('initialText', '/ping'); await fixture.whenStable();
     const emitted = vi.fn(); fixture.componentInstance.messageSubmit.subscribe(emitted);
@@ -873,10 +840,10 @@ describe('SendMessage PM parity', () => {
 
   it('confirms a bot reply that arrives after the dispatch deadline', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const api = {prepare: () => ({operation_id: 'c'.repeat(64)}), submit: async () => 'c'.repeat(64), status: vi.fn().mockResolvedValueOnce({state:'expired',reply:null}).mockResolvedValue({state:'completed',reply:null})};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    const api = {prepare: () => (commandRequest('c'.repeat(64))), submit: async () => 'c'.repeat(64), status: vi.fn().mockResolvedValueOnce({state:'expired',reply:null}).mockResolvedValue({state:'completed',reply:null})};
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`);
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`);
     await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.componentInstance.submitMessage();
     await TestBed.inject(BotCommandTimelineService).refresh();
@@ -894,12 +861,12 @@ describe('SendMessage PM parity', () => {
 
   it('replaces Thinking in the channel flow with a private reply and requests its dismissal', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
-    const channel = `channel05_${'d'.repeat(64)}`, invocation = 'c'.repeat(64);
+    const channel = `scope_${'d'.repeat(51)}a`, invocation = 'c'.repeat(64);
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'demo greet', description: 'Greet', options: []};
     const reply = {id: 'e'.repeat(64), bot: command.bot, body: 'Hello, test!', commandInvocation: {userID: 'profile_invoker', name: command.name}};
-    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: () => ({operation_id: invocation}), submit: async () => invocation,
+    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: () => (commandRequest(invocation)), submit: async () => invocation,
       status: vi.fn(async () => ({state: 'completed', reply}))};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards,
       selectedChannel: () => ({name: 'General'}), messageLoadState: () => 'ready', typingUsers: () => [],
       hasOlderMessages: () => false, olderMessagesLoading: () => false, olderMessagesError: () => null,
@@ -922,7 +889,7 @@ describe('SendMessage PM parity', () => {
     boards.messages.update(rows => [...rows, publicMessage('Later message', Date.now() + 1000)]);
     await TestBed.inject(BotCommandTimelineService).refresh();
     await fixture.whenStable();
-    expect(root.querySelector(`[data-message-id="post05_${reply.id}"]`)).toBe(row);
+    expect(root.querySelector(`[data-message-id="${reply.id}"]`)).toBe(row);
     const card = root.querySelector('[aria-label="Channel messages"] [aria-label="Private bot reply"]')!;
     expect(card.textContent).toContain(reply.body);
     expect(card.textContent).toContain('Only you can see this');
@@ -933,22 +900,22 @@ describe('SendMessage PM parity', () => {
     expect(boards.messages().map(message => message.message)).toEqual(['Earlier message', 'Later message']);
     expect((await axe.run(card, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
     card.querySelector<HTMLButtonElement>('.ephemeral-footer button')!.click(); await fixture.whenStable();
-    expect(api.dismiss).toHaveBeenCalledWith(channel,`post05_${reply.id}`);
+    expect(api.dismiss).toHaveBeenCalledWith(channel,reply.id,invocation);
     expect(root.querySelector('[aria-label="Private bot reply"]')).toBeNull();
     expect(composer.timelineMessages().map(message => message.message)).toEqual(['Earlier message', 'Later message']);
   });
 
   it('refreshes the original private card when a callback completes after unlock', async () => {
-    const channel = `channel05_${'d'.repeat(64)}`, invocation = 'c'.repeat(64), response = 'e'.repeat(64);
+    const channel = `scope_${'d'.repeat(51)}a`, invocation = 'c'.repeat(64), response = 'e'.repeat(64);
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'private', description: 'Private', options: []};
     let completed = false;
     const embed = () => ({tag: 'div', text: '', command: null, styles: {}, arguments: {}, children: [
       {tag: 'text', text: completed ? 'Saved settings' : 'Original settings', command: null, styles: {}, arguments: {}, children: []}]});
-    const api = {prepare: () => ({operation_id: invocation}), submit: async () => invocation,
+    const api = {prepare: () => (commandRequest(invocation)), submit: async () => invocation,
       status: vi.fn(async (id: string) => id === 'f'.repeat(64)
         ? {state: completed ? 'completed' : 'pending', responseID: completed ? 'updated' : null, reply: null}
         : {state: 'completed', reply: {id: response, bot: command.bot, body: 'Settings', embed: embed(), commandInvocation: {userID: 'profile_invoker', name: 'private'}}})};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
     fixture.componentRef.setInput('channelID', channel); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.componentInstance.submitMessage();
@@ -957,7 +924,7 @@ describe('SendMessage PM parity', () => {
     const interaction: BotInteractionSubmission = {kind: 'write', operation_id: 'f'.repeat(64), channel_id: 'd'.repeat(64),
       action: {kind: 'interact', bot: command.bot, action_id: 'settings.save', arguments: {}, expires_at_ms: Date.now() + 60_000,
         source: {post_id: response, button: 0, revision: '1'.repeat(64)}}};
-    timeline.trackInteraction(interaction, `post05_${response}`);
+    timeline.trackInteraction(interaction, response);
     expect(timeline.timeline(channel)).toHaveLength(1);
     boards.ui.unlocked.set(false); await fixture.whenStable();
     expect(timeline.timeline(channel)).toEqual([]);
@@ -966,7 +933,7 @@ describe('SendMessage PM parity', () => {
     completed = true;
     await timeline.refresh(); await fixture.whenStable();
     expect(timeline.timeline(channel)).toHaveLength(1);
-    expect(timeline.timeline(channel)[0].messageID).toBe(`post05_${response}`);
+    expect(timeline.timeline(channel)[0].messageID).toBe(response);
     expect(timeline.timeline(channel)[0].embed?.children[0].text).toBe('Saved settings');
   });
 
@@ -975,31 +942,31 @@ describe('SendMessage PM parity', () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'private', description: 'Private', options: []};
     const ids = ['c'.repeat(64), 'e'.repeat(64)];
     let prepared = 0;
-    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: vi.fn(() => ({operation_id: ids[prepared++]})), submit: vi.fn(async (request: {operation_id: string}) => request.operation_id),
+    const api = {dismiss:vi.fn().mockResolvedValue(undefined),prepare: vi.fn(() => (commandRequest(ids[prepared++]))), submit: vi.fn(async (request: {operation_id: string}) => request.operation_id),
       status: vi.fn(async (id: string) => ({state: 'completed', reply: {id, bot: command.bot, body: `Private ${id[0]}`, commandInvocation: {userID: 'profile_invoker', name: 'private'}}}))};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command); await fixture.componentInstance.submitMessage();
     fixture.componentInstance.selectCommand(command); await fixture.componentInstance.submitMessage();
     await TestBed.inject(BotCommandTimelineService).refresh();
     await fixture.whenStable();
     expect(fixture.componentInstance.timelineMessages().filter(message => message.ephemeral)).toHaveLength(2);
-    fixture.componentInstance.dismissEphemeralReply(`post05_${ids[0]}`);
+    fixture.componentInstance.dismissEphemeralReply(ids[0]);
     await TestBed.inject(BotCommandTimelineService).refresh();
     await fixture.whenStable();
     expect(fixture.componentInstance.timelineMessages().map(message => message.message)).toEqual(['Private e']);
-    fixture.componentRef.setInput('channelID', `channel05_${'f'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'f'.repeat(51)}a`); await fixture.whenStable();
     expect(fixture.componentInstance.timelineMessages()).toEqual([]);
   });
 
   it('keeps an uncertain command retry bound to the original invocation', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const submission = {operation_id: 'c'.repeat(64)};
+    const submission = commandRequest('c'.repeat(64));
     const api = {prepare: vi.fn(() => submission), submit: vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(submission.operation_id)};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     fixture.componentInstance.selectCommand(command);
     await fixture.componentInstance.submitMessage();
     expect(fixture.componentInstance.timelineMessages()).toHaveLength(1);
@@ -1010,16 +977,16 @@ describe('SendMessage PM parity', () => {
 
   it('keeps a thinking message until the exact reply is visible, then replaces it in place', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const invocation = 'c'.repeat(64), responseID = `post05_${'e'.repeat(64)}`, channelID = `channel05_${'d'.repeat(64)}`;
-    const api = {prepare: () => ({operation_id: invocation}), submit: async () => invocation,
+    const invocation = 'c'.repeat(64), responseID = 'e'.repeat(64), channelID = `scope_${'d'.repeat(51)}a`;
+    const api = {prepare: () => (commandRequest(invocation)), submit: async () => invocation,
       status: vi.fn(async () => ({state: 'completed', responseID, reply: null}))};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
     fixture.componentRef.setInput('channelID', channelID); await fixture.whenStable();
     const composer = fixture.componentInstance;
     composer.selectCommand(command); await composer.submitMessage(); await fixture.whenStable();
     const thinking = composer.timelineMessages()[0];
-    expect(thinking).toMatchObject({userID: `profile05_${command.bot}`, message: 'Thinking…', localCommandState: 'pending'});
+    expect(thinking).toMatchObject({userID: command.bot, message: 'Thinking…', localCommandState: 'pending'});
     const key = composer.timelineKey(thinking);
     await TestBed.inject(BotCommandTimelineService).refresh();
     await fixture.whenStable();
@@ -1037,12 +1004,12 @@ describe('SendMessage PM parity', () => {
   it('tracks overlapping invocations separately and removes private and channel-switched placeholders', async () => {
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
     const ids = ['c'.repeat(64), 'e'.repeat(64)]; let prepared = 0;
-    const api = {prepare: () => ({operation_id: ids[prepared++]}), submit: async (request: {operation_id: string}) => request.operation_id,
+    const api = {prepare: () => (commandRequest(ids[prepared++])), submit: async (request: {operation_id: string}) => request.operation_id,
       status: vi.fn(async (id: string) => id === ids[0] ? {state: 'expired', responseID: null, reply: null} :
-        {state: 'completed', responseID: `post05_${id}`, reply: {id, bot: command.bot, body: 'Private result', commandInvocation: {userID: 'profile_invoker', name: command.name}}})};
-    TestBed.overrideProvider(BotCommandsService, {useValue: api});
+        {state: 'completed', responseID: id, reply: {id, bot: command.bot, body: 'Private result', commandInvocation: {userID: 'profile_invoker', name: command.name}}})};
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
     const fixture = TestBed.createComponent(SendMessage);
-    fixture.componentRef.setInput('channelID', `channel05_${'d'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
     const composer = fixture.componentInstance;
     composer.selectCommand(command); await composer.submitMessage();
     composer.selectCommand(command); await composer.submitMessage(); await fixture.whenStable();
@@ -1052,7 +1019,7 @@ describe('SendMessage PM parity', () => {
     expect(composer.timelineMessages()).toHaveLength(2);
     expect(composer.timelineMessages()[0]).toMatchObject({messageID: `bot-command_${ids[0]}`, localCommandState: 'expired'});
     expect(composer.timelineMessages()[1]).toMatchObject({message: 'Private result', ephemeral: true, localCommandState: undefined});
-    fixture.componentRef.setInput('channelID', `channel05_${'f'.repeat(64)}`); await fixture.whenStable();
+    fixture.componentRef.setInput('channelID', `scope_${'f'.repeat(51)}a`); await fixture.whenStable();
     expect(composer.timelineMessages()).toEqual([]);
   });
   const ui = (fixture: ComponentFixture<SendMessage>) => fixture.debugElement.query(By.directive(MessageComposer)).componentInstance as MessageComposer;
@@ -1070,6 +1037,9 @@ describe('SendMessage PM parity', () => {
     importAttachment: () => Promise.resolve(null),
     userByID: () => null,
     communityUsers: signal([]), users: signal([]), boardChannels: signal([{channelID:'scope_'+'b'.repeat(51)+'a'}]), currentUser: () => null,
+    accountUsername: signal('owner'),
+    readingPosition: () => undefined,
+    rememberReadingPosition: vi.fn(),
     messages: signal<readonly BoardMessage[]>([]),
     updateTyping: vi.fn(),
   };
@@ -1132,7 +1102,7 @@ describe('SendMessage PM parity', () => {
     expect(editor.querySelector('.editor-mention')?.textContent).toBe(user.username);
     profile.set({userID:accountID,displayName:'Mörs'});await fixture.whenStable();
     editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await fixture.whenStable();
-    expect(sendMessage).toHaveBeenCalledWith(source,null,[],[],false);
+    expect(sendMessage).toHaveBeenCalledWith(source,null,[],[],false,undefined,undefined);
   });
 
   it('discovers a newly admitted bot when opening commands in an already mounted composer', async () => {
@@ -1296,7 +1266,7 @@ describe('SendMessage PM parity', () => {
     ui(fixture).replaceRange(0, 1, `Hi <@${userID}> see <#${otherID}>`); await fixture.whenStable();
     editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
     await fixture.whenStable();
-    expect(sendMessage).toHaveBeenCalledWith(`Hi <@${userID}> see <#${otherID}>`, null, [], [], false);
+    expect(sendMessage).toHaveBeenCalledWith(`Hi <@${userID}> see <#${otherID}>`, null, [], [], false, undefined, undefined);
   });
 
   it('publishes bounded typing start, idle stop, and teardown stop events', async () => {
@@ -1340,21 +1310,16 @@ describe('SendMessage PM parity', () => {
     expect(actions?.querySelector('button[aria-label="Add files"]')).not.toBeNull();
     expect(actions?.querySelector('button[aria-label="Send message"]')).not.toBeNull();
     expect(actions?.querySelector('button[aria-label="Insert emoji"]')).not.toBeNull();
-    expect(root.querySelectorAll('.action-buttons button[data-size="icon-sm"]')).toHaveLength(4);
+    expect(actions?.querySelector('button[aria-label="Record audio message"]')).not.toBeNull();
+    expect(actions?.querySelector('button[aria-label="Message privacy"]')).not.toBeNull();
   });
 
   it('shows the imported image in the draft and releases its preview when removed', async () => {
     const id = `attachment05_${'a'.repeat(64)}`;
-    const selection = {kind: 'selected', handle: `media_source05_${'b'.repeat(64)}`, declaredSize: '8', displayName: 'photo.webp', mediaType: 'image/webp'};
-    const importAttachment = vi.fn(async () => id);
-    const loadMedia = vi.fn(async () => ({bytes: new Uint8Array([1, 2, 3]), presentation: {media_type: 'image/webp', display_name: 'photo.webp'}}));
-    const revoke = vi.fn();
-    vi.stubGlobal('URL', class extends URL {
-      static override createObjectURL = vi.fn(() => 'blob:composer-image');
-      static override revokeObjectURL = revoke;
-    });
-    try {
-      TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, importAttachment, loadMedia}});
+    const selection={kind:'selected',sourceFile:new File(['12345678'],'photo.webp',{type:'image/webp'}),
+      displayName:'photo.webp',mediaType:'image/webp',declaredSize:'8',previewDataUrl:'data:image/webp;base64,UklGRg=='};
+    const importAttachment=vi.fn(async()=>({id,displayName:selection.displayName,mediaType:selection.mediaType}));
+    TestBed.overrideProvider(MessageBoardService,{useValue:{...boards,importAttachment,discardStagedAttachment:vi.fn(async()=>true)}});
       TestBed.overrideProvider(TRUSTED_OPAQUE_HANDLE_PICKER, {useValue: {pickAttachments: async () => [{displayName: selection.displayName, upload: async () => selection}]}});
       const fixture = TestBed.createComponent(SendMessage);
       fixture.componentRef.setInput('channelID', 'channel04_test');
@@ -1362,22 +1327,20 @@ describe('SendMessage PM parity', () => {
       const root = fixture.nativeElement as HTMLElement;
       root.querySelector<HTMLButtonElement>('button[aria-label="Add files"]')!.click();
       await fixture.whenStable();
-      expect(importAttachment).toHaveBeenCalledWith(selection.handle, '8', 'photo.webp', 'image/webp', 'channel04_test');
-      expect(loadMedia).toHaveBeenCalledWith('channel04_test', id, false, undefined, true);
-      expect(root.querySelector('.attachment img')?.getAttribute('src')).toBe('blob:composer-image');
+      expect(importAttachment).toHaveBeenCalledWith(selection.sourceFile,'8','photo.webp','image/webp','channel04_test',
+        expect.any(AbortSignal),expect.any(Function),expect.any(Function),false);
+      expect(root.querySelector('.attachment img')?.getAttribute('src')).toBe(selection.previewDataUrl);
       expect(root.querySelector('.attachment img')?.getAttribute('alt')).toBe('photo.webp');
       root.querySelector<HTMLButtonElement>('button[aria-label="Remove photo.webp"]')!.click();
       await fixture.whenStable();
-      expect(root.querySelector('.attachment')).toBeNull();
-      expect(revoke).toHaveBeenCalledWith('blob:composer-image');
-      fixture.destroy();
-    } finally {vi.unstubAllGlobals();}
+      expect(fixture.componentInstance.attachments()).toEqual([]);
+      await vi.waitFor(()=>expect(root.querySelector('.attachment')).toBeNull());
   });
 
   it('prevents duplicate dialogs and keeps uploads in their original channel draft', async () => {
     let finish!: (value: unknown) => void;
     const importAttachment = vi.fn(() => new Promise<unknown>(resolve => finish = resolve));
-    const selection = {kind: 'selected', handle: 'file_test', declaredSize: '1', displayName: 'test.txt', mediaType: 'text/plain'};
+    const selection = {kind: 'selected', sourceFile:new File(['x'],'test.txt'), declaredSize: '1', displayName: 'test.txt', mediaType: 'text/plain'};
     let choose!: (value: typeof selection) => void;
     const pickAttachment = vi.fn(() => new Promise<typeof selection>(resolve => choose = resolve));
     TestBed.overrideProvider(MessageBoardService, {useValue: {...boards, importAttachment}});
@@ -1396,7 +1359,7 @@ describe('SendMessage PM parity', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('button[aria-label="Add files"]').disabled).toBe(false);
     fixture.componentRef.setInput('channelID', 'channel_other');
-    finish('attachment_test');
+    finish({id:'attachment_test',displayName:'test.txt',mediaType:'text/plain'});
     await pending;
     await fixture.whenStable();
     expect(fixture.componentInstance.attachments()).toEqual([]);
@@ -1495,8 +1458,8 @@ describe('SendMessage PM parity', () => {
     let uploadSignal!: AbortSignal;
     const upload = vi.fn((signal: AbortSignal) => {uploadSignal = signal; return new Promise(resolve => complete = resolve);});
     const pickAttachments = vi.fn().mockResolvedValueOnce([{displayName:'first.txt', upload}])
-      .mockResolvedValueOnce([{displayName:'second.txt', upload:async () => ({kind:'selected', handle:'file_second', declaredSize:'1', displayName:'second.txt', mediaType:'text/plain'})}]);
-    const importAttachment = vi.fn(async () => 'attachment_second');
+      .mockResolvedValueOnce([{displayName:'second.txt', upload:async () => ({kind:'selected', sourceFile:new File(['x'],'second.txt'), declaredSize:'1', displayName:'second.txt', mediaType:'text/plain'})}]);
+    const importAttachment = vi.fn(async () => ({id:'attachment_second',displayName:'second.txt',mediaType:'text/plain'}));
     TestBed.overrideProvider(TRUSTED_OPAQUE_HANDLE_PICKER, {useValue:{pickAttachments}});
     TestBed.overrideProvider(MessageBoardService, {useValue:{...boards, importAttachment}});
     const fixture = TestBed.createComponent(SendMessage);
@@ -1538,7 +1501,7 @@ describe('SendMessage PM parity', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('button[aria-label="Send message"]').disabled).toBe(false);
     await composer.submitMessage();
-    expect(sendMessage).toHaveBeenLastCalledWith('', null, ['image'], ['image'], false);
+    expect(sendMessage).toHaveBeenLastCalledWith('', null, ['image'], ['image'], false, undefined, undefined);
     expect(composer.attachments()).toHaveLength(0);
     await composer.submitMessage();
     expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -1566,7 +1529,7 @@ describe('SendMessage PM parity', () => {
     root.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')!.click();
     await fixture.whenStable();
     expect(composer.messageText()).toBe('**hello**');
-    expect(ui(fixture).markdownSelection()).toBeNull();
+    expect(ui(fixture).markdownSelection()).toEqual({start:2,end:7});
     expect(root.querySelector('[role="toolbar"]')).not.toBeNull();
     await composer.submitMessage();
     await fixture.whenStable();
@@ -1725,7 +1688,7 @@ describe('SendMessage PM parity', () => {
       effectButton.click();
       await fixture.whenStable();
       expect(composer.messageText()).toBe(`hello [${effect}]world[/${effect}]`);
-      expect(ui(fixture).markdownSelection()).toBeNull();
+      expect(ui(fixture).markdownSelection()).toEqual({start:8+effect.length,end:13+effect.length});
       let sent = '';
       composer.messageSubmit.subscribe(value => sent = value);
       await composer.submitMessage();

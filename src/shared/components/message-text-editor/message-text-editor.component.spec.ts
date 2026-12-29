@@ -1,3 +1,5 @@
+import {onTestFinished} from 'vitest';
+import {MentionUserAvatars} from '../user-display/mention-user-avatars';
 import {TestBed} from '@angular/core/testing';
 import {signal} from '@angular/core';
 import {CommunityEmojiService} from '@core/services/community-emoji.service';
@@ -83,7 +85,7 @@ describe('rich message editor', () => {
   });
 
   it('updates channel mention color without changing its canonical source', async () => {
-    const channelID = `channel05_${'b'.repeat(64)}`;
+    const channelID = `scope_${'b'.repeat(51)}a`;
     const source = `<#${channelID}>`;
     const {root, fixture, value} = await setup(source);
     for (const color of ['#e879f9', '#282524', null, 'url(https://example.com)']) {
@@ -99,10 +101,11 @@ describe('rich message editor', () => {
       expect(value()).toBe(source);
     }
   });
-  it.each(['12345678-1234-4234-8234-123456789012', `profile05_${'a'.repeat(64)}`])('preserves %s mentions as atoms through effects, copy, edits and undo', async (id) => {
+  it.each(['12345678-1234-4234-8234-123456789012', `pid_${'a'.repeat(51)}a`])('preserves %s mentions as atoms through effects, copy, edits and undo', async (id) => {
     const source = `[explode]<@${id}>![/explode]`;
-    const {root, fixture, value} = await setup(source);
-    fixture.componentRef.setInput('mentionUsers', [{userID: id, displayName: 'Alex'}]);
+    const avatar = vi.spyOn(MentionUserAvatars.prototype, 'get').mockImplementation(() => document.createElement('span'));
+    onTestFinished(() => avatar.mockRestore());
+    const {root, fixture, value} = await setup(source, [{userID: id, displayName: 'Alex'}]);
     await fixture.whenStable();
     const chip = root.querySelector<HTMLElement>('.editor-mention')!;
     expect(chip.textContent).toBe('Alex');
@@ -190,8 +193,9 @@ describe('rich message editor', () => {
     root.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
     expect(submitted).toBe(source);
   });
-  async function setup(value = '') {
+  async function setup(value = '', users: {userID: string, displayName: string}[] = []) {
     const fixture = TestBed.createComponent(MessageTextEditor);
+    fixture.componentRef.setInput('mentionUsers', users);
     fixture.componentRef.setInput('value', value);
     await fixture.whenStable();
     const root = fixture.nativeElement.querySelector('[role="textbox"]') as HTMLElement;

@@ -1,6 +1,6 @@
 import {TestBed} from '@angular/core/testing';
 import {EMPTY, Subject} from 'rxjs';
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, onTestFinished, vi} from 'vitest';
 const host={file:{contentPiece:vi.fn()}};
 import {ApiService} from '../api.service';
 import {MediaService} from '../media.service';
@@ -123,6 +123,12 @@ describe('Account-scoped profile uploads', () => {
 
   it('cancels all active photo uploads before starting queued attachments or publishing', async () => {
     const {upload} = setup();
+    // Poster encoding has separate browser coverage. The draft fixture uses synthetic bytes.
+    vi.stubGlobal('createImageBitmap', async () => ({width: 1, height: 1, close() {}}));
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({drawImage() {}} as unknown as CanvasRenderingContext2D);
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,AAAA');
+    onTestFinished(() => { context.mockRestore(); encode.mockRestore(); });
     TestBed.overrideProvider(MediaService, {useValue:{
       prepareUploadFile: async (file: File) => file, uploadCentralFile: upload,
     }});

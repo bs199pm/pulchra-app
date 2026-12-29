@@ -123,7 +123,8 @@
     <section hlmSidebarInset appSidebarSwipe transparentBackground class="workspace-main" aria-label="Community management workspace">
       <h1 class="sr-only">Manage {{ community.community_name }}</h1>
       <button hlmSidebarTrigger type="button" class="management-sidebar-trigger" srOnlyText="Toggle management sidebar"></button>
-    <section #content id="management-content" class="workspace-content" tabindex="-1" aria-label="Management content">
+    <section #content id="management-content" class="workspace-content" tabindex="-1" aria-labelledby="management-content-heading">
+      <h2 id="management-content-heading" class="sr-only">Management content</h2>
       @if (capabilities(); as access) {
         @if (access.kind === 'error' && access.code !== 'activation_required') {<p role="status">Your management access could not be verified. Waiting for an update.</p>}
         @if (contentAllowed()) {@for (scope of context.scopes(); track scope) { <router-outlet (activate)="sectionOpened()" /> }}

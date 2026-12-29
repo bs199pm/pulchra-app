@@ -54,8 +54,9 @@
           <details open>
             <summary><ng-icon name="lucideChevronRight" size="18px" aria-hidden="true" />Communities</summary>
             @for (community of matchingMemberships(); track community.community_id) {
-              <button type="button" (click)="showSuggestions.set(false); navigation.openCommunity(community.community_id)">
-                <span>{{ community.community_name }}</span><small>Joined community</small>
+              <button type="button" class="joined-suggestion" (click)="showSuggestions.set(false); navigation.openCommunity(community.community_id)">
+                <community-avatar [communityName]="community.community_name" [avatarUrl]="community.avatar_url ?? null" />
+                <span>{{ community.community_name }}</span>
               </button>
             }
             @for (community of publicMatches(); track community.listing_id) {

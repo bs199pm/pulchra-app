@@ -876,23 +876,28 @@ export class ApiService {
       const [followers,following]=await Promise.all(['followers','following'].map(kind=>host.social.edges({identityId:targetIdentity,kind,after:'',limit:1},requestOptions)));current();
       return {follow:{userID:targetIdentity,isFollowing:pair?.following??false,requestPending:pair?.outgoingPending??false,followerCount:Number(followers.totalCount),followingCount:Number(following.totalCount)}} as T;
     }
-    const socialList=route.match(/^\/users\/(pid_[a-z2-7]{52})\/(followers|following)$/);
+    const socialList=route.match(/^\/users\/(pid_[a-z2-7]{52})\/(followers|following|requests|sentRequests)$/);
     if(socialList&&method==='GET'){
       const limit=Number(query.get('limit')??50),after=query.get('cursor')??'';
       if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new ApiError('Invalid list limit.',400,'invalid_input',route,null);
+      if((socialList[2]==='requests'||socialList[2]==='sentRequests')&&socialList[1]!==await this.ownIdentity({signal:options.signal}))throw new ConversationReadSupersededError();
       const result=await centralHost().social.edges({identityId:socialList[1],kind:socialList[2],after,limit:Math.min(limit,4)},{signal:options.signal});
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      return {items:result.items.map(userID=>({userID})),cursor:result.next??null} as T;
+      const lastPage=result.items.length<Math.min(limit,4)||(!after&&result.items.length===Number(result.totalCount));
+      return {items:result.items.map(userID=>({userID})),cursor:lastPage?null:result.next??null} as T;
     }
     const followRequest=route.match(/^\/users\/me\/follow-requests\/(pid_[a-z2-7]{52})$/);
-    if(followRequest&&method==='POST') {
+    if(followRequest&&(method==='POST'||method==='DELETE')) {
+      const cancel=method==='DELETE';
       const body=options.body as {approve?:unknown}|null;
-      if(!body||Object.keys(body).length!==1||typeof body.approve!=='boolean')throw new ApiError('Invalid follow decision.',400,'invalid_input',route,null);
+      const value=cancel?false:body?.approve;
+      if(typeof value!=='boolean'||(!cancel&&Object.keys(body??{}).length!==1))throw new ApiError('Invalid follow decision.',400,'invalid_input',route,null);
       const host=centralHost(),requestOptions={signal:options.signal},targetIdentity=followRequest[1];
       const pair=await host.social.pair(targetIdentity,requestOptions);
-      if(!pair.incomingPending||session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
+      // A late cancellation must never unfollow an already approved request.
+      if(!(cancel?pair.outgoingPending:pair.incomingPending)||session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const revision=Number(pair.revision);if(!Number.isSafeInteger(revision))throw new ApiError('Invalid relationship revision.',502,'invalid_response',route,null);
-      const result=await host.social.change({requestId:newRequestId(),kind:'follow.decide',targetIdentity,revision,value:body.approve},requestOptions);
+      const result=await host.social.change({requestId:newRequestId(),kind:cancel?'follow.set':'follow.decide',targetIdentity,revision,value},requestOptions);
       if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       this.realtime.publish({type:'profile.notifications.changed',occurredAt:Math.floor(Date.now()/1000),payload:{}});return result as T;
     }

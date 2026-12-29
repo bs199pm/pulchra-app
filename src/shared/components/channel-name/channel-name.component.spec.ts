@@ -10,7 +10,7 @@ describe('channel icon playback', () => {
     const channel: BoardChannel = {channelID: 'channel', kind: 'board', name: 'Fitness', description: '', nsfw: false,
       mediaID: 'animation' as never, stillMediaID: 'still' as never};
     const loaded = {bytes: new Uint8Array([1]), presentation: {media_type: 'image/png', display_name: 'icon'}};
-    const loadMedia = vi.fn().mockResolvedValueOnce(loaded).mockImplementation(() => new Promise(() => {}));
+    const loadMedia = vi.fn().mockResolvedValueOnce(loaded).mockResolvedValue(null);
     if (simultaneous) loadMedia.mockResolvedValueOnce(loaded);
     const selectedChannel = signal<BoardChannel | null>(null);
     const revoke = vi.fn();
@@ -94,10 +94,10 @@ describe('channel icon playback', () => {
     const fixture = TestBed.createComponent(ChannelName);
     fixture.componentRef.setInput('channelID', 'channel');
     await fixture.whenStable();
-    expect(loadMedia).toHaveBeenCalledExactlyOnceWith('channel', 'still', false, undefined, false, expect.any(Function), undefined);
+    expect(loadMedia).toHaveBeenCalledExactlyOnceWith('channel', 'still', false, undefined, true, expect.any(Function), undefined);
     selectedChannel.set(channel);
     await fixture.whenStable();
-    expect(loadMedia).toHaveBeenLastCalledWith('channel', 'animation', false, undefined, false, expect.any(Function), undefined);
+    expect(loadMedia).toHaveBeenLastCalledWith('channel', 'animation', false, undefined, true, expect.any(Function), undefined);
     selectedChannel.set(null);
     await fixture.whenStable();
     expect(loadMedia).toHaveBeenCalledTimes(2);

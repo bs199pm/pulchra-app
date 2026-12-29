@@ -1,3 +1,6 @@
+import {EMPTY} from 'rxjs';
+import {PULCHRA_APP_CLIENT} from '@core/services/client-port';
+import {FixturePresentationClient} from '@core/services/fixture-client';
 import {PostNotificationService} from '@core/services/posts/post-notification.service';
 import {PostService} from '@core/services/posts/post.service';
 import {ApiService} from '@core/services/api.service';
@@ -8,6 +11,8 @@ import {PostShareDestinations} from '@core/services/posts/post-share-destination
 import {MessageForwardingService} from '@core/services/message-forwarding';
 import {PostComposerState} from '@core/services/posts/post-composer-state';
 import {DesktopUpdates} from '@core/services/desktop-updates';
+import {FeedPreferences} from '@pages/my-feed/feed-preferences';
+import {ActiveStories} from '@core/services/posts/active-stories';
 import {CommunityRoleIconsService} from '@core/services/community-role-icons.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
 import {UserService as AccountUserService} from '@core/services/user.service';
@@ -43,6 +48,8 @@ import {communityTheme} from '@core/utils/community-theme';
 beforeEach(() => {TestBed.overrideComponent(SiteHeader,{add:{providers:[
   {provide:CommunityListPresence,useValue:{show:vi.fn(),counts:signal(new Map())}},
 ]}});TestBed.configureTestingModule({providers: [
+      {provide: PULCHRA_APP_CLIENT, useClass: FixturePresentationClient},
+      {provide: LoginService, useValue: {account: signal(null), sessionActive: signal(false), authenticated: signal(false), authStateChanges: EMPTY}},
   {provide: PostNotificationService, useValue: {uploading: signal(false), uploadProgress: signal(0)}},
   {provide: PostComposerState, useValue: {model: signal({}), files: signal([])}},
   {provide: ChannelService, useValue: {dmChannels: () => []}},
@@ -85,9 +92,10 @@ describe('SiteHeader shared user presentation', () => {
       expect(serverStatus.mock.calls).toEqual([[active]]);
       expect(link?.querySelector('button, a')).toBeNull();
       link!.querySelector<HTMLElement>('[aria-label="Primary \u00b7 85 ms"]')!.click();
-      await vi.waitFor(() => expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Server configuration'));
-      expect(serverList).toHaveBeenCalledTimes(2);
-      harness.routeNativeElement!.querySelector<HTMLButtonElement>('main > button')!.click();
+      await header.whenStable();
+      expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Server configuration');
+      await vi.waitFor(() => expect(serverList).toHaveBeenCalledTimes(2));
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('main button[aria-label="Back"]')!.click();
       await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(origin));
     } finally {
       vi.unstubAllGlobals();
@@ -184,7 +192,7 @@ describe('SiteHeader shared user presentation', () => {
     try {
       expect(accountLocked).toHaveBeenCalledOnce();
       expect(shieldImmediately).toHaveBeenCalledOnce();
-      expect(lockAccount).not.toHaveBeenCalled();
+      expect(lockAccount).toHaveBeenCalledOnce();
     } finally {
       closeEvents(); finishLock(); await logout;
     }
@@ -343,9 +351,15 @@ describe('SiteHeader shared user presentation', () => {
   it.each(['/a/dm', '/my-feed'])('closes the account sheet when navigating to %s', async destination => {
     const messages = signal(3), requests = signal(2);
     const account = signal<User | null>(null);
+    let ranking: string | undefined;
     TestBed.configureTestingModule({providers: [
+      {provide: FeedPreferences, useValue: {
+        read: async () => ranking,
+        save: async (_account: string, value: string) => { ranking = value; },
+      }},
       {provide: ChannelService, useValue: {dmChannels: () => [{channelID:'chat'}], unreadCountForChannel: messages}},
       {provide: NotificationCountService, useValue: {unreadDirectRequests: requests, unread: signal(2)}},
+      ActiveStories,
       provideRouter([{path: 'a/dm', children: []}, routes.find(route => route.path === 'my-feed')!]),
       {provide: PostService, useValue: {listFeed: vi.fn().mockResolvedValue({items: [], cursor: null})}},
       {provide: ApiService, useValue: {sessionToken: signal('test')}},
@@ -403,7 +417,8 @@ describe('SiteHeader shared user presentation', () => {
         profilePicture: {backgroundColor: '#9333ea'}} as User);
     }
     sheet.querySelector<HTMLAnchorElement>(`a[href="${destination}"]`)!.click();
-    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe(destination));
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe(destination);
     if (destination === '/my-feed') {
       expect(harness.routeNativeElement?.matches('app-my-feed')).toBe(true);
       await vi.waitFor(() => expect(root.querySelector('.header-search input')?.getAttribute('placeholder'))
@@ -411,7 +426,7 @@ describe('SiteHeader shared user presentation', () => {
       expect(root.querySelector('.header-search .feed-tools')).toBeNull();
       const sort = () => harness.routeNativeElement!.querySelector<HTMLButtonElement>('.feed-tools button[aria-label^="Sort posts"]')!;
       const source = () => harness.routeNativeElement!.querySelector<HTMLButtonElement>('.feed-tools button[aria-label^="Feed source"]')!;
-      await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenCalledWith({scope:'global', cursor:null}));
+      await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenCalledWith({scope:'global', cursor:null}, expect.any(Function)));
       expect(sort().ariaLabel).toBe('Sort posts: Newest');
       expect(source().ariaLabel).toBe('Feed source: Global');
       for (const [control, label, scope] of [
@@ -425,7 +440,7 @@ describe('SiteHeader shared user presentation', () => {
       ] as const) {
         control().click();
         await fixture.whenStable();
-        await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenLastCalledWith({scope, cursor:null}));
+        await vi.waitFor(() => expect(TestBed.inject(PostService).listFeed).toHaveBeenLastCalledWith({scope, cursor:null}, expect.any(Function)));
         expect(control().textContent?.trim()).toBe(label);
         expect(control().ariaLabel).toBe((control === sort ? 'Sort posts: ' : 'Feed source: ') + label);
       }
@@ -608,7 +623,7 @@ describe('SiteHeader shared user presentation', () => {
     TestBed.configureTestingModule({providers: [
       provideRouter([]),
       {provide: AccountUserService, useValue: {myUser: profile}},
-      {provide: LoginService, useValue: {authenticated: () => true, account: () => 'alice'}},
+      {provide: LoginService, useValue: {authenticated: () => true, account: () => 'alice', sessionActive: () => true, authStateChanges: EMPTY}},
       {provide: PrototypeCoordinator, useValue: {communityRealtime: () => []}},
       {provide: BlockService, useValue: {isInteractionBlocked: () => false}},
       {provide: PULCHRA_AUTHENTICATION_CLIENT, useValue: {}},

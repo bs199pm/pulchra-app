@@ -16,26 +16,32 @@ it('timestamps the final ping report locally without requesting legacy host stat
   const traceStats=vi.fn().mockResolvedValue('Your native host\n17 | 52 | 8 | replication.capture');
   const result={state:'completed',responseID:null,reply:{id:'12'.repeat(32),bot:command.bot,scopeId:'private-reply',
     body:'Waiting for your client to confirm this response is visible.',commandInvocation:{userID:'owner',name:command.name}}};
-  const status=vi.fn().mockResolvedValue(result);
+  let publishEdit!: () => void;
+  const edited = new Promise<void>(resolve => { publishEdit = resolve; });
+  async function* watchSubmitted() {
+    yield structuredClone(result);
+    await edited;
+    yield structuredClone(result);
+  }
   const displayed=vi.fn(()=>new Promise<void>(()=>{}));
   const boards={prototype:{profile:signal({identity_id:'owner',device_id:'device',network_id:'network'})},
     ui:{unlocked:signal(true),unlockReceipt:signal(1)},messages:signal([]),currentUser:()=>({userID:'owner'})};
   TestBed.configureTestingModule({providers:[{provide:BOT_COMMAND_EVENT_LISTEN,useValue:async()=>()=>{}},
-    {provide:BotCommandsService,useValue:{submit,status,traceStats,displayed}},
+    {provide:BotCommandsService,useValue:{submit,watchSubmitted,traceStats,displayed}},
     {provide:MessageBoardService,useValue:boards},{provide:MESSAGE_BOARD_NATIVE_CHANGES,useValue:new Subject<void>()}]});
   try {
     const service=TestBed.inject(BotCommandTimelineService);
     await TestBed.inject(ApplicationRef).whenStable();
     await service.submit(request,'channel',command);
-    await service.refresh();
-    await TestBed.inject(ApplicationRef).whenStable();
+    await vi.waitFor(() => expect(service.timeline('channel')[0]?.message).toContain('Waiting for your client'));
     expect(service.timeline('channel')).toHaveLength(1);
     service.displayed(service.timeline('channel')[0]);
     const first=service.timeline('channel')[0];
     expect(first.message).toMatch(/Total request to first reply visible: \d+ ms/);
     expect(displayed).toHaveBeenCalledOnce();
     result.reply.body=first.message.trim();
-    await service.refresh();
+    publishEdit();
+    await vi.waitFor(() => expect(service.timeline('channel')[0]?.message).toContain('Final report received'));
     const reply=service.timeline('channel')[0];
     expect(reply.message).toContain('Final report received by your client:');
     expect(reply.message).not.toContain('Your renderer:');

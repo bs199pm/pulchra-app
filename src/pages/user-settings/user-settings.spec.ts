@@ -214,7 +214,13 @@ describe('profile settings loading', () => {
     return {fixture, component: fixture.componentInstance, session, user, reads, update};
   }
 
-  it('opens desktop setup from the installation tab without saving the profile', async () => {
+  it('opens desktop setup from the installation tab without saving the profile', async ({onTestFinished}) => {
+    if (innerWidth < 1024) {
+      const {page} = await import('vitest/browser');
+      const original = [innerWidth, innerHeight] as const;
+      onTestFinished(async () => { await page.viewport(...original); });
+      await page.viewport(1280, 800);
+    }
     const open = vi.fn().mockResolvedValue(undefined);
     const state = {currentVersion:'1.2.3',latestVersion:null,phase:'idle',available:false,revision:1,checking:false,checkResult:null,error:null};
     const check = vi.fn()

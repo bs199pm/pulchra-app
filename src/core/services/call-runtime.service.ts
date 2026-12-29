@@ -11,7 +11,7 @@ import {CallViewState} from './call-view-state.service';
 import type {CallActivity} from '@core/interfaces/call-activity-view';
 import {reportError} from '@core/services/report-error';
 import {CallAudioPlaybackService} from './call-audio-playback.service';
-import {computed, inject, Injectable, Injector, OnDestroy, signal} from '@angular/core';
+import {computed, inject, Injectable, InjectionToken, Injector, OnDestroy, signal} from '@angular/core';
 import {
   WEBRTC_PLATFORM,
   type CallLifecycleUpdate,
@@ -66,6 +66,10 @@ function callInitializationFailure(error: unknown): string {
   return 'The call handshake failed (calls_handshake_failed). See background.log for the underlying error.';
 }
 
+export const CENTRAL_VOICE = new InjectionToken<typeof openCentralVoice>('Central voice transport', {
+  providedIn:'root', factory:()=>openCentralVoice,
+});
+
 @Injectable({providedIn: 'root'})
 export class CallRuntimeService implements OnDestroy {
   // Boards depend on call lifecycle through UiCoordinator; resolve access after construction.
@@ -73,6 +77,7 @@ export class CallRuntimeService implements OnDestroy {
   readonly canReact = computed(() => this.inCall() && this.injector.get(MessageBoardService).hasChannelPermission(this.activeChannelID(), 2048));
   readonly canUseSoundboard = computed(() => this.inCall() && this.injector.get(MessageBoardService).hasChannelPermission(this.activeChannelID(), 4096));
   // Central media transport is a separate track. Never bind the legacy peer client.
+  private readonly openVoice = inject(CENTRAL_VOICE);
   private voice:Awaited<ReturnType<typeof openCentralVoice>>|null=null;
   private readonly musicStreams=new Map<string,MediaStream>();
   private readonly activityPeers=signal<readonly CallPeerView[]>([]);
@@ -402,7 +407,7 @@ export class CallRuntimeService implements OnDestroy {
     try {
       if (attempt !== this.callAttempt) { stopStream(stream); return false; }
       if (!microphone) for (const track of stream.getAudioTracks()) track.enabled = false;
-      const voice=await openCentralVoice(centralHost(),channelID,kind=>kind==='audio'
+      const voice=await this.openVoice(centralHost(),channelID,kind=>kind==='audio'
         ? this.outgoingAudio?.track??stream.getAudioTracks()[0]??null
         : this.screenStream?.getVideoTracks()[0]??stream.getVideoTracks()[0]??null,{
         onPeers:rows=>{

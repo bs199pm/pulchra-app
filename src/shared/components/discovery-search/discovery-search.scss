@@ -54,6 +54,12 @@
   @media (prefers-reduced-motion: reduce) { summary ng-icon { transition: none; } }
   summary:hover, summary:focus-visible { color: var(--foreground); }
   .person-suggestion pm-user-display { width: 100%; min-width: 0; }
+  .joined-suggestion {
+    --community-avatar-size: 2rem;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.625rem;
+  }
   small, p { color: var(--muted-foreground); font-size: 0.8125rem; }
   p { padding: 0.5rem 0.625rem; }
 }
