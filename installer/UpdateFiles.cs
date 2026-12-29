@@ -19,6 +19,21 @@ internal static class UpdateFiles {
                 if (!process.HasExited) throw new IOException("Could not stop the background host for " + expected + ". " + e.Message, e);
             }
         }
+        // Process exit can precede release of the image or a scanner's read handle.
+        // Probe without truncating the binary. Setup may still reuse it unchanged.
+        var wait = Stopwatch.StartNew();
+        while (true) {
+            try {
+                using (File.Open(expected, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) {}
+                return;
+            } catch (FileNotFoundException) {
+                return;
+            } catch (IOException e) {
+                int code = e.HResult & 0xffff;
+                if ((code != 32 && code != 1224) || wait.ElapsedMilliseconds >= 5000) throw;
+                System.Threading.Thread.Sleep(100);
+            }
+        }
     }
     static string PackagePath(string root, string relative, HashSet<string> checkedDirectories) {
         if (String.IsNullOrEmpty(relative) || Path.IsPathRooted(relative) || relative.IndexOf(':') >= 0)
