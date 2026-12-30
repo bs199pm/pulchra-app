@@ -267,6 +267,7 @@ describe('ProfilePostsComponent mobile post actions', () => {
     await fixture.whenStable();
     await userEvent.upload(document.querySelector<HTMLInputElement>('.composer-add input')!, videoPath!);
     await vi.waitFor(() => expect(composer.composerFiles()[0]?.processing).toBe(false), {timeout:85000});
+    await fixture.whenStable();
     expect(document.querySelector('.composer-video'), document.querySelector('.composer-media')?.textContent).toBeTruthy();
     expect(composer.composerFiles()[0].tooLarge).toBe(true);
     expect(upload).not.toHaveBeenCalled();

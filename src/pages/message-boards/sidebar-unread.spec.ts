@@ -49,13 +49,23 @@ it.runIf(typeof ResizeObserver !== 'undefined').each([false, true])('floats offs
     }},
   ]});
   const fixture = TestBed.createComponent(MessageBoards);
-  try {
-    const animations: string[] = [];
-    fixture.nativeElement.addEventListener('animationstart', (event: AnimationEvent) => {
-      if (event.target instanceof HTMLElement && event.target.matches('.home-board-unread-indicator')) {
-        animations.push(event.animationName);
+  // Angular's animationsEnabled does not control native scrollIntoView.
+  const media = window.matchMedia.bind(window);
+  const reducedMotion = !animated ? vi.spyOn(window, 'matchMedia').mockImplementation(query =>
+    media(query === '(prefers-reduced-motion: reduce)' ? 'all' : query)) : undefined;
+  // A busy browser can detach the leaving button before animationstart bubbles.
+  // Inspect the CSS animations when Angular attaches the enter and leave classes.
+  const animations = new Set<string>();
+  const observer = new MutationObserver(records => {
+    for (const {target} of records) {
+      if (!(target instanceof HTMLElement) || !target.matches('.home-board-unread-indicator')) continue;
+      for (const animation of target.getAnimations()) {
+        if (animation instanceof CSSAnimation) animations.add(animation.animationName);
       }
-    });
+    }
+  });
+  if (animated) observer.observe(fixture.nativeElement, {subtree:true, attributeFilter:['class']});
+  try {
     await fixture.whenStable();
     const root: HTMLElement = fixture.nativeElement;
     const viewport = root.querySelector<HTMLElement>('.home-board-channel-scroll-window')!;
@@ -93,8 +103,8 @@ it.runIf(typeof ResizeObserver !== 'undefined').each([false, true])('floats offs
       expect(getComputedStyle(above()!).color).toBe('rgb(255, 255, 255)');
       await vi.waitFor(()=>expect(below()).toBeNull());
       await vi.waitFor(()=>expect(fadeSizes()).toEqual(['100% 34px', '100% 0px']));
-      expect(animations.some(name => name.includes('unread-in'))).toBe(true);
-      expect(animations.some(name => name.includes('unread-out'))).toBe(true);
+      expect([...animations]).toContainEqual(expect.stringContaining('unread-in'));
+      expect([...animations]).toContainEqual(expect.stringContaining('unread-out'));
       await checkHover(above()!);
       above()!.click();
       await vi.waitFor(()=>expect(above()?.textContent).toContain('3 unread messages'), {timeout:2000});
@@ -127,6 +137,8 @@ it.runIf(typeof ResizeObserver !== 'undefined').each([false, true])('floats offs
     counts.set(new Map());
     await vi.waitFor(()=>expect(root.querySelector('.home-board-unread-indicator')).toBeNull());
   } finally {
+    observer.disconnect();
+    reducedMotion?.mockRestore();
     fixture.destroy();
     await page.viewport(...original);
   }
