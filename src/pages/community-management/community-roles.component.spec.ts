@@ -285,7 +285,8 @@ describe('Community roles editor', () => {
     expect(root.textContent).not.toContain('Role changes saved');
   });
 
-  it('orders only editable custom roles and filters permissions without dropping selections', async () => {
+  // Includes a full axe scan after restoring the entire permission list.
+  it('orders only editable custom roles and filters permissions without dropping selections', {timeout: 20_000}, async () => {
     const f = await mount(), root: HTMLElement = f.nativeElement;
     root.querySelector<HTMLButtonElement>('[aria-label="Move Helpers higher"]')!.click(); await f.whenStable();
     expect(client.roles.mock.calls.find(([, op]) => op.kind === 'reorder_roles')![1]).toMatchObject({roles: [{id: '3'.repeat(64), expected_revision: '7'}, {id: '2'.repeat(64), expected_revision: '7'}]});

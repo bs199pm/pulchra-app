@@ -223,6 +223,9 @@ if (batch) {
   const match = /^--release-batch=(browser|unit)-(\d+)-of-(\d+)$/.exec(batch);
   if (!match) throw Error('Invalid Angular release batch');
   const browser = match[1] === 'browser';
+  // Release workers share Windows with packaging and other test processes.
+  // Avoid running a separate jsdom application on every available core.
+  if (!browser && process.platform === 'win32') process.env.VITEST_MAX_WORKERS ??= '3';
   const selected = globSync('src/**/*.spec.ts', {cwd: projectRoot, withFileTypes: true})
     .filter(entry => entry.isFile())
     .map(entry => path.relative(projectRoot, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
@@ -236,7 +239,7 @@ if (batch) {
   const report = 'test-results/' + batch.split('=')[1] + '.json';
   rmSync(path.join(projectRoot, report), {force:true});
   process.exitCode = await run(['--watch=false','--reporters=default','--reporters=json','--output-file='+report,
-    ...(browser ? ['--runner-config=scripts/angular-browser.config.mjs'] : []),
+    browser ? '--runner-config=scripts/angular-browser.config.mjs' : '--runner-config=scripts/angular-unit.config.mjs',
     ...files.map(file => '--include='+file)]);
   if (!process.exitCode) {
     const results = JSON.parse(readFileSync(path.join(projectRoot, report), 'utf8'));

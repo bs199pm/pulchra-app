@@ -380,6 +380,9 @@ describe('ProfilePostsComponent mobile post actions', () => {
     expect(sizeInMB()).toBeLessThan(100);
     const marker = document.querySelector<HTMLElement>('.timeline .playhead')!;
     expect(preview.controls).toBe(false);
+    // A completed seek can land just inside the end of the trimmed range.
+    preview.currentTime = seconds('end') - .001;
+    await vi.waitFor(() => expect(preview.seeking).toBe(false), {timeout:5000});
     await userEvent.click(preview);
     await vi.waitFor(() => {
       expect(preview.paused).toBe(false);

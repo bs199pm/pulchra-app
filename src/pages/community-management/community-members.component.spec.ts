@@ -537,6 +537,10 @@ describe('Community member management', () => {
     expect(root.querySelector('#members-heading')?.parentElement?.contains(root.querySelector('#member-search'))).toBe(true);
     expect(root.querySelector('th[aria-sort]')?.getAttribute('aria-sort')).toBe('none');
     const search = root.querySelector<HTMLInputElement>('#member-search')!; search.value = 'Ada'; search.dispatchEvent(new Event('input', {bubbles: true}));
+    // Let the debounced search finish before immediate filter changes can
+    // produce the same rows and leave another table refresh pending.
+    await vi.waitFor(() => expect(f.componentInstance['page']()?.rows.map(row => row.display_name)).toEqual(['Ada']));
+    await f.whenStable();
     let popup = await openFilter(root, 'Roles');
     popup.querySelector<HTMLElement>('[role=checkbox][aria-label=Helpers]')!.click(); await closeFilter(popup);
     popup = await openFilter(root, 'Status');
@@ -562,6 +566,7 @@ describe('Community member management', () => {
     expect(root.textContent).not.toContain('/ 20 selected');
     expect(root.textContent).not.toContain('Membership status is separate from online presence.');
     root.querySelector<HTMLButtonElement>('[aria-label="View Ada"]')!.click(); await f.whenStable();
+    await vi.waitFor(() => expect(details()).not.toBeNull());
     expect(root.textContent).not.toContain('Role assignments');
     expect([...root.querySelectorAll('button')].some(button => /Assign role|Remove role/.test(button.textContent ?? ''))).toBe(false);
     expect(client.members.mock.calls.every(([, operation]) => operation.kind === 'list_members')).toBe(true);

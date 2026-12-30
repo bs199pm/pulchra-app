@@ -462,8 +462,9 @@ export class PostVideoEditor {
   }
 
   async playSelection(video: HTMLVideoElement, showFeedback: boolean): Promise<void> {
-    // Chromium truncates fractional seeks to microseconds, including the end handle.
-    if (video.currentTime < this.start() || this.end() - video.currentTime <= .000001) {
+    // A seek to the end handle can settle slightly early. Restart if the
+    // remaining media would finish within one 60 Hz preview frame.
+    if (video.currentTime < this.start() || this.end() - video.currentTime <= video.playbackRate / 60) {
       video.currentTime = this.start();
     }
     try {

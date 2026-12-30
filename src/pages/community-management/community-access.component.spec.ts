@@ -101,7 +101,8 @@ describe('Channel and category access editor', () => {
       expect(f.nativeElement.querySelector('.error')?.textContent).toContain('Access management could not be reached');
     });
   });
-  it('keeps one toggle position selected and saves the matching permission override', async () => {
+  // Includes a full axe scan of the expanded permissions editor in jsdom.
+  it('keeps one toggle position selected and saves the matching permission override', {timeout: 20_000}, async () => {
     const f = await mount(), root = f.nativeElement as HTMLElement;
     expect(root.querySelectorAll('.rule-expand')).toHaveLength(0);
     await chooseSelect(root, '#access-role', role);

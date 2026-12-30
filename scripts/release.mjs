@@ -374,16 +374,18 @@ async function build(version, revision, dirty, previous) {
   await writeFile(path.join(output, 'SHA256SUMS'), sums.map(a => `${a.sha256}  ${a.name}\n`).join(''));
   await verifyAssets(output, manifest);
   const directory = await promoteBuild(root, version);
+  cache?.record('Verified draft',manifest);
   console.log(`Verified build ready: ${directory}`);
   return {directory, manifest};
 }
-function canResumeDraft(manifest, revision) {
+export function canResumeDraft(manifest, revision, cache, diff=git, lookup=findRelease) {
   if (!manifest?.verified?.includes('angular-tests') || manifest.offline || manifest.sourceDirty || !versionPattern.test(manifest.version)
       || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) return false;
-  const changed = git('diff', '--name-only', manifest.sourceRevision, revision, '--', '.',
+  if (cache && !cache.hit('Verified draft',manifest)) return false;
+  const changed = diff('diff', '--name-only', manifest.sourceRevision, revision, '--', '.',
     ':(exclude)scripts/release.mjs', ':(exclude)scripts/release.test.mjs');
   if (changed) return false;
-  const draft = findRelease(`v${manifest.version}`);
+  const draft = lookup(`v${manifest.version}`);
   return draft?.draft && draft.target_commitish === manifest.sourceRevision;
 }
 
@@ -398,6 +400,8 @@ async function main() {
   try {
     await lock.writeFile(`${process.pid}\n`);
     const local = await currentBuild(root);
+    const previousChecks = args[0]==='--prepare-release' && local && process.env.PULCHRA_CHECKPOINTS
+      ? (await import(process.env.PULCHRA_CHECKPOINTS)).checkpoints('pulchra-app',local.manifest.version) : null;
     const revision = git('rev-parse', 'HEAD');
     const packageOnly = args[0] === '--package-only';
     if (!packageOnly) publishPreflight(args[0] === '--publish-only' && local ? local.manifest.sourceRevision : revision);
@@ -405,7 +409,7 @@ async function main() {
     if (args[0] === '--publish-only') {
       if (!local) throw new Error('No completed build. Run npm run package or npm run release first.');
       result = local;
-    } else if (!packageOnly && canResumeDraft(local?.manifest, revision)) {
+    } else if (!packageOnly && canResumeDraft(local?.manifest, revision, previousChecks)) {
       await verifyAssets(local.directory, local.manifest);
       console.log(`Resuming verified Pulchra Desktop draft v${local.manifest.version}.`);
       result = local;
