@@ -210,10 +210,10 @@
       <summary><ng-icon class="section-chevron" name="lucideChevronRight" size="18px" aria-hidden="true" />Advanced</summary>
       <div class="settings-content">
         @if (editable() && displayChannel.historyDays !== undefined) {
-          <div hlmField class="settings-field">
+          <div hlmField class="settings-field history-setting">
             <label hlmFieldLabel for="channel-history">Message history</label>
             <p class="text-sm text-muted-foreground">Choose how much earlier history people can read when they gain access to this channel. Rejoining starts a new access period.</p>
-            <hlm-select class="w-64 max-w-full" [value]="historyChoice()" [disabled]="busy()"
+            <hlm-select class="w-full min-w-0" [value]="historyChoice()" [disabled]="busy()"
               [itemToString]="historyLabel" (valueChange)="setHistory($event)">
               <hlm-select-trigger buttonId="channel-history" class="w-full"><hlm-select-value /></hlm-select-trigger>
               <hlm-select-content *hlmSelectPortal aria-label="Message history">
@@ -224,12 +224,11 @@
             </hlm-select>
             @if (draft().customHistory) {
               <label hlmFieldLabel for="channel-history-days">Days before getting access</label>
-              <input hlmInput #days id="channel-history-days" class="w-40" type="number" min="1" max="36500" step="1"
+              <input hlmInput #days id="channel-history-days" class="w-full" type="number" min="1" max="36500" step="1"
                 [disabled]="busy()" [value]="draft().historyDays" [attr.aria-invalid]="!historyValid()"
                 (input)="change({historyDays: days.valueAsNumber})" />
-              @if (!historyValid()) { <p role="alert">Enter a whole number from 1 to 36,500.</p> }
+              @if (!historyValid()) { <p class="col-span-full" role="alert">Enter a whole number from 1 to 36,500.</p> }
             }
-            <p class="text-sm text-muted-foreground">This setting cannot restore deleted messages or remove copies people already saved.</p>
           </div>
         }
         <app-channel-retention [channelID]="channelID()" [active]="active()" [disabled]="pending() || uploading()" />
@@ -254,7 +253,7 @@
               [disabled]="busy()"
               (click)="deleteDialogState.set('open')"
             >
-              Delete message board
+              Delete channel
             </button>
           </div>
         }
@@ -332,9 +331,9 @@
 >
   <hlm-alert-dialog-content *hlmAlertDialogPortal>
     <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Delete {{ channel()?.name ?? 'this message board' }}?</h2>
+      <h2 hlmAlertDialogTitle>Delete {{ channel()?.name ?? 'this channel' }}?</h2>
       <p hlmAlertDialogDescription>
-        This permanently deletes the message board and its content. This cannot be undone.
+        This permanently deletes the channel and its content. This cannot be undone.
       </p>
     </hlm-alert-dialog-header>
     <hlm-alert-dialog-footer>
@@ -347,9 +346,9 @@
         (click)="remove()"
       >
         @if (pending() || retention()?.busy() || retention()?.pending()) {
-          <hlm-spinner aria-label="Deleting message board" />
+          <hlm-spinner aria-label="Deleting channel" />
         }
-        Delete message board
+        Delete channel
       </button>
     </hlm-alert-dialog-footer>
   </hlm-alert-dialog-content>

@@ -247,7 +247,7 @@ describe('ChannelSettingsTab', () => {
 
     root.querySelector<HTMLElement>('.advanced-settings summary')!.click();
     await fixture.whenStable();
-    findButton(root, 'Delete message board').click();
+    findButton(root, 'Delete channel').click();
     await fixture.whenStable();
 
     expect(fixture.componentInstance.deleteDialogState()).toBe('open');

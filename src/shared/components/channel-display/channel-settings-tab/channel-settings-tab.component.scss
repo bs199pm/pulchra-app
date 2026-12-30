@@ -25,12 +25,13 @@ h3 { font-size: .875rem; font-weight: 500; }
 .collapsible-settings summary { cursor: pointer; padding-block: .25rem; }
 .collapsible-settings summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
 .settings-content { display: grid; gap: 1.25rem; padding-top: 1.25rem; }
+.history-setting { grid-template-columns: minmax(0, 1fr) min(16rem, 45%); column-gap: 1.5rem; align-items: center; }
+.history-setting > hlm-select { grid-column: 2; grid-row: 1 / span 2; }
 .anonymous-setting { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; }
 .anonymous-setting > span, .anonymous-setting > p { grid-column: 1; }
 .anonymous-setting > button { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: end; width: auto; }
 .anonymous-setting > .anonymous-enabled { grid-column: 2; grid-row: 1; align-self: center; justify-self: end; }
 .anonymous-enabled { display: inline-flex; padding: .25rem .625rem; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); font-size: .75rem; font-weight: 600; line-height: 1.25rem; }
-.delete-setting { border-top: 1px solid var(--border); padding-top: 1.25rem; }
 .delete-setting h3 { margin-bottom: .25rem; }
 .settings-actions { flex: none; width: calc(100% - 2 * clamp(1rem, 4%, 3rem)); max-width: 48rem; margin-inline: auto; display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding-block: 1rem; border-top: 1px solid var(--border); }
 .settings-boundary { background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); display: grid; gap: .375rem; padding: 1rem; }
