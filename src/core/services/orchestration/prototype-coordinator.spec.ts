@@ -595,6 +595,27 @@ describe('PrototypeCoordinator community switching', () => {
     expect(coordinator.communities()).toEqual([]);
   });
 
+  it('keeps the selected community artwork and color through partial catalog refreshes during sync', async () => {
+    const {coordinator, client} = setup();
+    const original = {...community, branding_revision:'1', has_avatar:true, has_banner:true,
+      theme_color:'#771111', can_edit_branding:true};
+    const avatar = 'data:image/png;base64,YQ==';
+    const banner = 'data:image/png;base64,Yg==';
+    client.listCommunities.mockResolvedValue([original]);
+    client.communityImage.mockResolvedValueOnce({kind:'available', data_url:avatar})
+      .mockResolvedValueOnce({kind:'available', data_url:banner});
+    await coordinator.selectCommunity(community.community_id);
+    client.listCommunities.mockResolvedValue([{...community, unread_count:9}]);
+    await coordinator.refreshCommunityUnreadCounts();
+    await coordinator.refreshCommunityUnreadCounts();
+    expect(coordinator.activeCommunity()).toMatchObject({avatar_url:avatar, banner_url:banner,
+      theme_color:original.theme_color, unread_count:9});
+    expect(coordinator.activeCommunity()?.can_edit_branding).toBeFalsy();
+    client.listCommunities.mockResolvedValue([{...community, branding_revision:'2', theme_color:null}]);
+    await coordinator.refreshCommunityUnreadCounts();
+    expect(coordinator.activeCommunity()).toMatchObject({avatar_url:null, banner_url:null, theme_color:null});
+  });
+
   it('refreshes changed branding, retries arriving image bytes, and clears removed images', async () => {
     const {coordinator, client} = setup();
     const original = {...community, branding_revision:'a'.repeat(64), has_avatar:true};

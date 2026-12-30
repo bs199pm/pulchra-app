@@ -161,6 +161,22 @@ export class CommunityBranding {
     // never asked to decode several multi-megabyte data URLs at once.
     for (const community of communities) {
       const previous = currentById.get(community.community_id);
+      // Partial catalog reads omit the branding revision. Even an explicit
+      // removal has a revision, so only reuse presentation on incomplete reads.
+      if (community.admission_state === 'active' && previous?.admission_state === 'active' &&
+          community.branding_revision === undefined && previous.branding_revision !== undefined) {
+        hydrated.push({
+          ...community,
+          branding_revision: previous.branding_revision,
+          theme_color: previous.theme_color,
+          has_avatar: previous.has_avatar,
+          has_banner: previous.has_banner,
+          avatar_url: previous.avatar_url,
+          banner_url: previous.banner_url,
+          visibility: community.visibility ?? 'private',
+        });
+        continue;
+      }
       const unchanged = previous !== undefined && community.branding_revision === previous.branding_revision;
       const avatar = !community.has_avatar ? null : unchanged && previous?.avatar_url ? previous.avatar_url : await this.loadCommunityImage(community.community_id, 'avatar');
       const banner = !community.has_banner ? null : unchanged && previous?.banner_url ? previous.banner_url : await this.loadCommunityImage(community.community_id, 'banner');
