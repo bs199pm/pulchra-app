@@ -3,7 +3,7 @@ import {mediaDuration} from '@core/utils/gallery-duration';
 import {MAX_MESSAGE_ATTACHMENT_COUNT} from '@core/constants/message.constants';
 import {reportError} from '@core/services/report-error';
 import {BOT_COMMAND_CATALOG_CHANGES} from '@core/services/bot-command-catalog-changes';
-import {afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, OnDestroy, output, signal, untracked, viewChild} from '@angular/core';
+import {afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, OnDestroy, output, signal, untracked, viewChild} from '@angular/core';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
@@ -21,7 +21,7 @@ import {roleIconUrl} from '@core/interfaces/role-icon';
 import {MediaDisplay} from '../media-display/media-display.component';
 import {UserDisplay} from '../user-display/user-display.component';
 import {GoogleIcon} from '../google-icon/google-icon.component';
-import {BotCommandsService, isEntityOption, type BotCommand, type BotCommandArguments, type BotCommandSubmission} from '@core/services/bot-commands.service';
+import {BotCommandsService, isEntityOption, type BotCommand, type BotCommandArguments} from '@core/services/bot-commands.service';
 import {CommandChoicePicker} from './command-choice-picker.component';
 import {BotCommandTimelineService} from '@core/services/bot-command-timeline.service';
 import {BoardMessageDraft, MessageDraftsService} from '@core/services/message-drafts.service';
@@ -110,8 +110,6 @@ export class SendMessage implements OnDestroy {
   readonly commandStatus = computed(() => this.timeline.status(this.channelID()));
   timelineMessages(channelID = this.channelID()): readonly BoardMessage[] { return this.timeline.timeline(channelID); }
   timelineKey(message: BoardMessage): string { return this.timeline.key(message); }
-  private get pendingCommand(): BotCommandSubmission | null { return this.draft().pendingCommand; }
-  private set pendingCommand(value: BotCommandSubmission | null) { this.draft().pendingCommand = value; }
   readonly commandArguments = computed<BotCommandArguments | null>(() => {
     const selected = this.selectedCommand();
     if (!selected) return null;
@@ -203,7 +201,6 @@ export class SendMessage implements OnDestroy {
       .map(group => ({...group, options: options.filter(entry => entry.option.kind === group.kind)}))
       .filter(group => group.options.length > 0);
   });
-  private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly picker = inject(TRUSTED_OPAQUE_HANDLE_PICKER);
@@ -434,14 +431,14 @@ export class SendMessage implements OnDestroy {
   selectCommand(command: BotCommand): void {
     if (this.disabled() || this.editing()) return;
     this.catalogRead?.abort();
-    this.selectedCommand.set(command); this.commandValues.set({}); this.pendingCommand = null;
+    this.selectedCommand.set(command); this.commandValues.set({});
     this.messageText.set(`/${command.name}`); this.mentionQuery.set(null); this.stopTyping();
     this.focusedCommandOption.set(null);
     this.focusCommandEditor();
   }
 
   cancelCommand(): void {
-    this.selectedCommand.set(null); this.commandValues.set({}); this.pendingCommand = null;
+    this.selectedCommand.set(null); this.commandValues.set({});
     this.focusedCommandOption.set(null);
     this.focusCommandEditor();
   }
@@ -504,25 +501,19 @@ export class SendMessage implements OnDestroy {
   }
 
   setCommandOption(name: string, value: string): void {
-    this.commandValues.update(values => ({...values, [name]: value})); this.pendingCommand = null;
+    this.commandValues.update(values => ({...values, [name]: value}));
   }
 
   private async submitCommand(): Promise<void> {
     console.log("[TRACE] send-message.component - submitCommand()");
     const command = this.selectedCommand(), values = this.commandArguments(), channel = this.channelID();
     if (!command || !values) return;
-    const draft = this.draft();
-    this.pendingCommand ??= this.botCommands.prepare(channel, command, values);
-    const request = this.pendingCommand;
-    draft.sending.set(true);
-    try {
-      if (!await this.timeline.submit(request, channel, command)) return;
-      if (draft.pendingCommand === request) {
-        draft.text.set(''); draft.command.set(null); draft.commandValues.set({});
-        draft.focusedCommandOption.set(null); draft.pendingCommand = null;
-      }
-      if (!this.destroyRef.destroyed && this.draft() === draft) { this.focusCommandEditor(); this.stopTyping(); }
-    } finally {draft.sending.set(false);}
+    const request = this.botCommands.prepare(channel, command, values);
+    const sending = this.timeline.submit(request, channel, command);
+    this.messageText.set('');
+    this.cancelCommand();
+    this.stopTyping();
+    await sending;
   }
 
   stopTyping(): void {

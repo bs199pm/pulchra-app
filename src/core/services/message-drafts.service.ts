@@ -2,7 +2,7 @@ import {DestroyRef, effect, inject, Injectable, Injector, signal} from '@angular
 import type {AttachmentUpload} from './file-access/opaque-handle-picker';
 import type {BoardMessage} from '../interfaces/message-board';
 import type {ComposerAttachment} from '../../shared/components/message-composer/message-composer.component';
-import type {BotCommand, BotCommandSubmission} from './bot-commands.service';
+import type {BotCommand} from './bot-commands.service';
 import {MessageBoardService} from './message-board.service';
 import {ComposerDraft, ComposerDraftStore} from './composer-draft';
 import {ChannelService} from './channel.service';
@@ -44,7 +44,6 @@ export class BoardMessageDraft extends ComposerDraft<ComposerAttachment, BoardMe
   readonly command = signal<BotCommand | null>(null);
   readonly commandValues = signal<Partial<Record<string, string>>>({});
   readonly focusedCommandOption = signal<string | null>(null);
-  pendingCommand: BotCommandSubmission | null = null;
 }
 
 /** Owns all unsent message drafts in memory; nothing is persisted to browser storage. */

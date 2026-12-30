@@ -408,20 +408,15 @@ describe('SendMessage PM parity', () => {
     expect(boards.messages()).toEqual([publicMessage]);
   });
 
-  it('replaces a rejected command with an inline bot error, preserves it during polling, and retries the same request', async () => {
+  it('replaces a rejected command with an inline bot error, preserves it during polling, and leaves the composer empty', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
     const channelID = `scope_${'d'.repeat(51)}a`;
-    let accepted = false;
-    const writes: unknown[] = [];
+    const submit = vi.fn().mockRejectedValue(Error('This command is unavailable or your permissions have changed.'));
     TestBed.overrideProvider(BotCommandsService,{useValue:{
       ...quietReceiptStreams,
-      prepare:()=>commandRequest('e'.repeat(64)),
-      submit:async(request:unknown)=>{
-        writes.push(request);if(!accepted)throw Error('This command is unavailable or your permissions have changed.');
-        return 'private-scope';
-      },
-      status:async()=>{if(!accepted)throw Error('Rejected');return {state:'pending',reply:null};},
+      prepare:()=>commandRequest('e'.repeat(64)), submit,
+      status:async()=>{throw Error('Rejected');},
     }});
     const toastError = vi.spyOn(toast, 'error');
     try {
@@ -446,12 +441,9 @@ describe('SendMessage PM parity', () => {
       expect((await axe.run(rendered.nativeElement, {rules: {'color-contrast': {enabled: false}}})).violations).toEqual([]);
       await timeline.refresh();
       expect(timeline.timeline(channelID)[0]).toEqual(error);
-      accepted = true;
-      await fixture.componentInstance.submitMessage(); await timeline.refresh();
-      expect(writes).toHaveLength(2);
-      expect(writes[1]).toEqual(writes[0]);
-      expect(timeline.timeline(channelID)).toHaveLength(1);
-      expect(timeline.timeline(channelID)[0].localCommandState).toBe('pending');
+      expect(fixture.componentInstance.messageText()).toBe('');
+      await fixture.componentInstance.submitMessage();
+      expect(submit).toHaveBeenCalledTimes(1);
       expect(fixture.componentInstance.selectedCommand()).toBeNull();
       expect(toastError).not.toHaveBeenCalled();
     } finally { toastError.mockRestore(); }
@@ -604,7 +596,7 @@ describe('SendMessage PM parity', () => {
     expect(empty.componentInstance.messageText()).toBe('');
   });
 
-  it('keeps the same command operation for an uncertain send retried after lock', async () => {
+  it('does not restore or resend a failed command after unlock', async () => {
     TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
     const request = commandRequest('f'.repeat(64));
     const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
@@ -620,7 +612,7 @@ describe('SendMessage PM parity', () => {
     restored.componentRef.setInput('channelID', 'scope_'+'g'.repeat(51)+'a'); await restored.whenStable();
     await restored.componentInstance.submitMessage(); await restored.whenStable();
     expect(api.prepare).toHaveBeenCalledTimes(1);
-    expect(api.submit.mock.calls.map(call => call[0])).toEqual([request, request]);
+    expect(api.submit.mock.calls.map(call => call[0])).toEqual([request]);
     expect(restored.componentInstance.selectedCommand()).toBeNull();
   });
 
@@ -960,19 +952,33 @@ describe('SendMessage PM parity', () => {
     expect(fixture.componentInstance.timelineMessages()).toEqual([]);
   });
 
-  it('keeps an uncertain command retry bound to the original invocation', async () => {
-    const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'ping', description: 'Ping', options: []};
-    const submission = commandRequest('c'.repeat(64));
-    const api = {prepare: vi.fn(() => submission), submit: vi.fn().mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(submission.operation_id)};
-    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,...api}});
+  it.each(['success', 'unavailable'])('clears a slash command immediately and keeps the next draft on %s', async outcome => {
+    TestBed.overrideComponent(SendMessage, {remove: {imports: [UserDisplay]}, add: {imports: [MentionUserStub]}});
+    const command: BotCommand = {bot: 'a'.repeat(64), revision: 'b'.repeat(64), name: 'morsbot ping', description: 'Ping', options: []};
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const submit = vi.fn(async () => {
+      await pending;
+      if (outcome === 'unavailable') throw Object.assign(Error('Unavailable'), {status: 503});
+      return 'private-scope';
+    });
+    TestBed.overrideProvider(BotCommandsService, {useValue: {...quietReceiptStreams,prepare: () => commandRequest('c'.repeat(64)),submit}});
     const fixture = TestBed.createComponent(SendMessage);
     fixture.componentRef.setInput('channelID', `scope_${'d'.repeat(51)}a`); await fixture.whenStable();
-    fixture.componentInstance.selectCommand(command);
-    await fixture.componentInstance.submitMessage();
-    expect(fixture.componentInstance.timelineMessages()).toHaveLength(1);
-    await fixture.componentInstance.submitMessage();
-    expect(api.prepare).toHaveBeenCalledTimes(1);
-    expect(api.submit.mock.calls[0][0]).toBe(api.submit.mock.calls[1][0]);
+    const composer = fixture.componentInstance;
+    composer.selectCommand(command); await fixture.whenStable();
+    fixture.nativeElement.querySelector('[aria-label="Send message"]').click();
+    fixture.detectChanges();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(composer.selectedCommand()).toBeNull();
+    expect(composer.messageText()).toBe('');
+    expect(fixture.nativeElement.querySelector('message-text-editor [role="textbox"]')).not.toBeNull();
+    composer.updateMessageText('next draft');
+    expect(composer.canSend()).toBe(true);
+    finish();
+    await fixture.whenStable();
+    expect(composer.messageText()).toBe('next draft');
+    if (outcome === 'unavailable') expect(composer.timelineMessages()[0].message).toContain('Bot unavailable');
   });
 
   it('keeps a thinking message until the exact reply is visible, then replaces it in place', async () => {
