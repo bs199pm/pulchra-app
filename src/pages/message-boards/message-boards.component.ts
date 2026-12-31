@@ -161,7 +161,7 @@ export class MessageBoards implements OnDestroy {
     computation: (scope, previous) => scope && scope === previous?.source ? previous.value : 'closed',
   });
   readonly warningChoices = linkedSignal({
-    source: () => this.boards.nsfwWarningChannel()?.channelID,
+    source: computed(() => this.boards.nsfwWarningChannel()?.channelID),
     computation: () => ({disableAll: false, disableChannel: false}),
   });
 

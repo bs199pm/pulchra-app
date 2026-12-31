@@ -332,7 +332,7 @@ describe('MessageBoards', () => {
     expect(root.querySelector('channel-name')?.textContent).toContain('announcements');
     expect(root.querySelector('community-card')?.textContent).toContain('Pulchras Corner');
     expect(root.textContent).not.toContain('general');
-    expect(central.list).toHaveBeenCalledWith({parentScopeId:communityId,after:0});
+    expect(central.list).toHaveBeenCalledWith({parentScopeId:communityId,after:0,unread:true});
     expect(presentation.channelQueries).toEqual([]);
     expect(presentation.feedQueries).toEqual([]);
     expect(root.querySelector('message-text-editor')).not.toBeNull();
@@ -728,6 +728,8 @@ describe('MessageBoards', () => {
     await vi.waitFor(async()=>{await fixture.whenStable();expect(document.body.textContent).toContain('Sensitive content ahead');});
     const page = fixture.componentInstance;
     document.querySelector<HTMLElement>('#nsfw-disable-channel')!.click();
+    // Background metadata can replace the channel object while the dialog is open.
+    await page.boards.refreshChannels(true);
     await fixture.whenStable();
     expect(page.warningChoices().disableChannel).toBe(true);
     findButton(document.body, 'Go back').click();

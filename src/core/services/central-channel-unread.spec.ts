@@ -1,6 +1,7 @@
 import {signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {MessageBoardService} from './message-board.service';
+import {readChannelIcon} from './channel-icon-queue';
 import {ChannelName} from '../../shared/components/channel-name/channel-name.component';
 
 const host={channel:{list:vi.fn(),capabilities:vi.fn(),postingMode:vi.fn()},message:{sync:vi.fn()},readState:{get:vi.fn(),set:vi.fn()}};
@@ -43,14 +44,28 @@ it('loads unread state for background-synced channels and renders empty ones mut
   expect(rows()).toHaveLength(2);
   expect(host.channel.postingMode).not.toHaveBeenCalled();
   expect(host.readState.get).not.toHaveBeenCalled();
-  rendered();
-  await routeReady;
-  expect(host.readState.get.mock.calls.map(([input]) => input.scopeId)).toEqual(['unread']);
+  // Rendering starts the icon reads. The missing count should wait for them,
+  // then run before posting badges without refetching the known zero count.
+  let finishIcon!: () => void;
+  const icon = readChannelIcon(() => new Promise<void>(resolve => { finishIcon = resolve; }));
+  try {
+    rendered();
+    await routeReady;
+    expect(host.readState.get).not.toHaveBeenCalled();
+    expect(host.channel.postingMode).not.toHaveBeenCalled();
+  } finally {
+    finishIcon();
+    await icon;
+  }
+  await vi.waitFor(() => expect(host.channel.postingMode).toHaveBeenCalled());
   expect(host.readState.get.mock.invocationCallOrder[0]).toBeLessThan(host.channel.postingMode.mock.invocationCallOrder[0]);
   expect(service.channelRecoveryAttempts()).toBe(0);
   await vi.waitFor(()=>expect(service.isChannelRead('empty')).toBe(true));
   await vi.waitFor(()=>expect(rows().find(row=>row.channelID==='empty')?.anonymousEnabled).toBe(true));
   await vi.waitFor(()=>expect(service.unreadCountForChannel('unread')).toBe(2));
+  // The first read is pending. Only that channel needs another read after sync.
+  expect(host.readState.get.mock.calls.map(([input]) => input.scopeId)).toEqual(['unread','unread']);
+  expect(host.message.sync.mock.invocationCallOrder[1]).toBeLessThan(host.readState.get.mock.invocationCallOrder[1]);
   expect(host.message.sync.mock.calls.map(([id])=>id)).toEqual(['unread','unread']);
   expect(host.readState.set).not.toHaveBeenCalled();
   TestBed.configureTestingModule({providers:[{provide:MessageBoardService,useValue:service}]});
