@@ -1,5 +1,7 @@
 import {NO_ERRORS_SCHEMA, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
+import {DeepLinkInbox} from '@core/services/deep-link-inbox';
 import {serverConfigurationLink, readServerConfiguration} from '@core/utils/server-configuration-link';
 import {firstPreviewUrl} from '@core/utils/link-preview';
 import {By} from '@angular/platform-browser';
@@ -49,6 +51,29 @@ describe('direct message shared presentation', () => {
         MobileForwardMessageDrawerComponent, MarkdownRendererComponent, PostEmbedCardComponent, MessageComposer]},
       add: {schemas: [NO_ERRORS_SCHEMA]},
     });
+  });
+
+  it('renders a standalone DM invite as a community card and opens the original invite', async () => {
+    const uri = 'https://pulchra.mors/join/#' + 'a'.repeat(21) + 'Q';
+    const previewCommunityInvite = vi.fn(async () => ({community_name:'Garden',description:'Welcome'}));
+    const open = vi.fn();
+    TestBed.overrideProvider(PROTOTYPE_CLIENT,{useValue:{previewCommunityInvite}});
+    TestBed.overrideProvider(DeepLinkInbox,{useValue:{open}});
+    const fixture = TestBed.createComponent(DiscordMessageFormatComponent);
+    fixture.componentRef.setInput('message',{...message,message:'  '+uri+'  '});
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('community-card h3')?.textContent).toBe('Garden');
+    expect(root.querySelector('.message-text,link-preview-card')).toBeNull();
+    root.querySelector<HTMLAnchorElement>('community-invite-card a')!.click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(uri);
+    fixture.componentRef.setInput('message',{...message,message:'join '+uri});
+    await fixture.whenStable();
+    expect(root.querySelector('community-invite-card')).toBeNull();
+    fixture.componentRef.setInput('message',{...message,message:uri,isBlocked:true});
+    await fixture.whenStable();
+    expect(root.querySelector('community-invite-card')).toBeNull();
+    expect(previewCommunityInvite).toHaveBeenCalledTimes(1);
   });
 
   it('reviews a shared server in a DM and only saves after Apply', async () => {

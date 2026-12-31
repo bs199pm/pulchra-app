@@ -6,6 +6,11 @@ import {NgIcon, provideIcons} from '@ng-icons/core';
 import {lucideUnlink} from '@ng-icons/lucide';
 import {HlmSpinnerImports} from '@spartan-ng/helm/spinner';
 
+export function standaloneCommunityInvite(text: string): string | null {
+  const uri = text.trim();
+  return uri.length <= 12 * 1024 && /^https:\/\/pulchra\.mors\/join\/(?:central-v1\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]{21}[AQgw]|[a-z0-9-]{3,32})$/u.test(uri) ? uri : null;
+}
+
 @Component({
   selector: 'community-invite-card',
   imports: [CommunityCard, NgIcon, HlmSpinnerImports],

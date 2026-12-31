@@ -432,6 +432,7 @@ export class ChannelDisplayComponent implements AfterViewInit, OnDestroy {
   });
 
   private readonly loadMessageAuthorSummariesEffect = effect(() => {
+    if (this.channel()?.archivedDirect) return;
     const messages = this.channelMessages();
 
     untracked(() => this.loadMessageAuthorSummaries(messages));

@@ -47,6 +47,7 @@ export interface Channel {
   /** Other participant, derived by the native backend from current membership. */
   directPeerUserID?: UserID | null;
   awaitingDirectPeer?: boolean;
+  archivedDirect?: boolean;
   groupPictureUserIDs?: readonly UserID[];
   profileUserID?: UserID;
   channelGroupID?: UUIDv4;
@@ -336,6 +337,7 @@ export class ChannelService implements OnDestroy {
     dmType?: DMType;
     directPeerUserID?: string | null;
     awaitingDirectPeer?: boolean;
+    archivedDirect?: boolean;
     groupPictureUserIDs?: readonly string[];
     profileUserID?: string;
     channelGroupID?: string;
@@ -386,6 +388,7 @@ export class ChannelService implements OnDestroy {
     if (params.directPeerUserID !== undefined) {
       if (kind !== 'dm' || params.dmType !== 'direct') throw new Error('Only direct conversations have a direct peer.');
       channel.directPeerUserID = params.directPeerUserID === null ? null : toUUID(params.directPeerUserID);
+      if (params.archivedDirect) channel.archivedDirect = true;
       if (params.awaitingDirectPeer) channel.awaitingDirectPeer = true;
     }
     if (params.profileUserID !== undefined) {
@@ -486,7 +489,7 @@ export class ChannelService implements OnDestroy {
   }
 
   directMessagePictureUserID(channel: Channel, viewer: UserID | undefined): UserID | undefined {
-    if (channel.kind !== 'dm' || channel.dmType !== 'direct') return undefined;
+    if (channel.kind !== 'dm' || channel.dmType !== 'direct' || channel.archivedDirect) return undefined;
     const peer = channel.directPeerUserID ?? this.invitedDirectPeers().get(channel.channelID)
       ?? (viewer && this.channelMembers().find(member => member.channelID === channel.channelID && member.userID !== viewer)?.userID);
     return peer !== viewer ? peer : undefined;
@@ -2441,6 +2444,7 @@ export class ChannelService implements OnDestroy {
       kind: channel.kind ?? 'board',
       ...(channel.dmType !== undefined ? { dmType: channel.dmType } : {}),
       ...(channel.directPeerUserID !== undefined ? {directPeerUserID: channel.directPeerUserID} : {}),
+      ...(channel.archivedDirect ? {archivedDirect:true} : {}),
       ...(channel.awaitingDirectPeer ? {awaitingDirectPeer:true} : {}),
       ...(channel.groupPictureUserIDs ? {groupPictureUserIDs: channel.groupPictureUserIDs} : {}),
       ...(channel.profileUserID !== undefined

@@ -57,6 +57,11 @@ describe('central public user presentation',()=>{
    let active=0,peak=0;get.mockImplementation(async(identity:string)=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,1));active--;return profile(identity);});
    const values=await service.loadUserSummaries(Array.from({length:9},(_,i)=>id(i)));expect(values).toHaveLength(9);expect(peak).toBe(4);
  });
+ it('loads later inbox peers even when an earlier profile is unavailable',async()=>{
+   get.mockRejectedValueOnce(Object.assign(Error('Unavailable'),{status:403}));
+   await expect(service.loadUserSummaries(Array.from({length:5},(_,i)=>id(i)))).rejects.toThrow('Unavailable');
+   expect(service.getUserByID(toUUID(id(4)))?.displayName).toBe('Person');
+ });
  it('rejects wrong identities and unverified key bindings',async()=>{
    get.mockResolvedValue(profile(id(1)));await expect(service.getUserProfile(id())).rejects.toThrow('Invalid verified');
    get.mockResolvedValue({...profile(),keyBindingVerified:false});await expect(service.getUserProfile(id())).rejects.toThrow('Invalid verified');

@@ -29,7 +29,7 @@ import {
   UserService,
   type UserID
 } from '@core/services/user.service';
-import type {Message} from '@core/services/message.service';
+import {MessageService, type Message} from '@core/services/message.service';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {toUUID,toUUIDv4} from '@core/utils/uuid.utils';
 import { RoleCatalogService } from '@core/services/role-catalog.service';
@@ -173,10 +173,8 @@ export class ChannelListComponent {
 
         if (
           latestSequence === 0
-          || (
-            latestSequence !== undefined
-            && cachedMessage?.messageSequence === latestSequence
-          )
+          || (cachedMessage && (latestSequence === undefined
+            || (cachedMessage.messageSequence ?? 0) >= latestSequence))
         ) {
           return;
         }
@@ -230,7 +228,7 @@ export class ChannelListComponent {
   private readonly loadDMParticipantSummaries = effect(() => {
     if (this.kind() !== 'dm') return;
     this.api.sessionToken();
-    const channels = this.channelService.dmChannels();
+    const channels = this.channelService.dmChannels().filter(channel => !channel.archivedDirect);
     const channelIDs = new Set(channels.map(channel => channel.channelID));
     const users = new Set<string>();
     for (const channel of channels) {
@@ -255,6 +253,15 @@ export class ChannelListComponent {
       this.failedDMPreviews.set(new Set());
     };
     this.api.sessionChanged.pipe(takeUntilDestroyed()).subscribe(clearPreviews);
+    inject(MessageService).messageSent.pipe(takeUntilDestroyed()).subscribe(message => {
+      const id = message.channelID;
+      if (this.kind() !== 'dm' || !this.channelService.dmChannels().some(row => row.channelID === id)) return;
+      const current = this.loadedDMPreviews().get(id);
+      if (current && (current.messageSequence ?? 0) >= (message.messageSequence ?? 0)) return;
+      // The host history read may still predate this receipt. Ignore its late result.
+      this.previewRevisions.set(id, (this.previewRevisions.get(id) ?? 0) + 1);
+      this.loadedDMPreviews.update(previews => new Map(previews).set(id, message));
+    });
     this.realtime.onEvent('direct.channel.changed').pipe(takeUntilDestroyed()).subscribe(clearPreviews);
     this.realtime.onEvent('direct.inbox.changed').pipe(takeUntilDestroyed()).subscribe(event => {
       const channel = event.channelID;
@@ -350,7 +357,7 @@ export class ChannelListComponent {
       || latestMessage.isOwnMessage === true;
     const sender = sentByCurrentUser
       ? 'you'
-      : this.messageSenderName(latestMessage);
+      : this.messageSenderName(latestMessage, channel.archivedDirect);
 
     return `${sender}: ${this.messagePreviewText(latestMessage)}`;
   }
@@ -443,13 +450,14 @@ export class ChannelListComponent {
       }, undefined);
   }
 
-  private messageSenderName(message: MessagePreview): string {
+  private messageSenderName(message: MessagePreview, archivedDirect = false): string {
     if (message.isBlocked) {
       return 'Blocked user';
     }
     if (message.isAnonymous) {
       return 'Anonymous';
     }
+    if (archivedDirect) return 'Deleted account';
     if (!message.userID) {
       return 'Unknown user';
     }

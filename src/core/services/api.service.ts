@@ -223,18 +223,19 @@ export class ApiService {
       linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),...(row.expiresAtMs ? {expiresAtMs:row.expiresAtMs} : {}),...(row.viewOnce?{galleryIDs:row.attachments}:{attachmentIDs:row.attachments}),isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
   }
 
-  private conversationChannel(scopeId:string,name:string,state:Awaited<ReturnType<ReturnType<typeof centralHost>['conversation']['state']>>,own:string,requestedPeerIdentity?:string|null){
+  private conversationChannel(scopeId:string,name:string,state:Awaited<ReturnType<ReturnType<typeof centralHost>['conversation']['state']>>,own:string,catalog?:{requestedPeerIdentity?:string|null;archivedDirect?:boolean|null}){
     const member=state.members.find(row=>row.identityId===own);
     if(!member)throw new ApiError('Invalid conversation membership.',502,'invalid_response','/channels',null);
-    return {channelID:scopeId,kind:'dm',dmType:state.kind,name,creationTimestamp:null,position:0,
+    const archived=state.kind==='direct' && catalog?.archivedDirect===true;
+    return {channelID:scopeId,kind:'dm',dmType:state.kind,name:archived?'Deleted account':name,creationTimestamp:null,position:0,
       restricted:true,callingEnabled:false,anonymousMode:false,nsfw:false,
       ...(state.kind==='direct'
-        ? {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??requestedPeerIdentity??null,
+        ? archived ? {archivedDirect:true,directPeerUserID:null} : {directPeerUserID:state.members.find(row=>row.identityId!==own)?.identityId??catalog?.requestedPeerIdentity??null,
            ...(state.members.length === 1 ? {awaitingDirectPeer:true} : {})}
         : {groupPictureUserIDs:state.members.slice(0,4).map(row=>row.identityId)}),
       ownerUserID:state.members.find(row=>row.role==='owner')?.identityId,
       currentUserAccepted:member.accepted,...(member.ignoredAt==null?{}:{currentUserIgnoredAtMessageSequence:Number(member.ignoredAt)}),
-      currentUserPermissions:centralConversationPermissions(member.accepted,member.role==='owner')};
+      currentUserPermissions:centralConversationPermissions(member.accepted && !archived,member.role==='owner')};
   }
 
   async request<T>(method: string, path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -639,7 +640,7 @@ export class ApiService {
         const page=await conversationPage(host,own,after,options.signal);
         options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
         const item=page.items.find(row=>row.scopeId===conversationDetail[1]);
-        if(item)return {channel:this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity)} as T;
+        if(item)return {channel:this.conversationChannel(item.scopeId,item.name,item.state,own,item)} as T;
         if(!page.next)throw new ApiError('Conversation unavailable.',404,'not_found',route,null);
         after=page.next;
       }
@@ -814,7 +815,7 @@ export class ApiService {
       const page=await conversationPage(host,own,query.get('cursor')??'',options.signal);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       const items=await Promise.all(page.items.map(async item=>{
-        const channel=this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity);
+        const channel=this.conversationChannel(item.scopeId,item.name,item.state,own,item);
         // Only ignored requests need a message sequence to decide visibility.
         // The sidebar loads previews independently once the catalog is visible.
         if(channel.currentUserIgnoredAtMessageSequence===undefined)return channel;

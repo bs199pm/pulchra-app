@@ -445,11 +445,18 @@ export class UserService implements OnDestroy {
   async loadUserSummaries(userIDs: readonly string[]): Promise<User[]> {
     const ids=[...new Set(userIDs.map(id=>toUUID(id)))];
     const generation=this.cacheGeneration;
-    // Reuse the existing per-profile read coalescing; bound host concurrency.
-    for(let start=0;start<ids.length;start+=4){
-      await Promise.all(ids.slice(start,start+4).map(id=>this.getUserProfile(id)));
-      if(generation!==this.cacheGeneration)throw new ConversationReadSupersededError();
-    }
+    // Keep the other slots moving when a peer is slow or unavailable.
+    const pending=ids.values();
+    let failure: {error: unknown} | undefined;
+    const load=async()=>{
+      for(const id of pending){
+        try {await this.getUserProfile(id);}
+        catch(error){failure ??= {error};}
+        if(generation!==this.cacheGeneration)throw new ConversationReadSupersededError();
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(ids.length,4)},load));
+    if(failure)throw failure.error;
     return ids.map(id=>this.getUserByID(id)).filter((user):user is User=>user!==undefined);
   }
 

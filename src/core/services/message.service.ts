@@ -3,7 +3,7 @@ import {readLinkPreview, type LinkPreview} from '@core/utils/link-preview';
 import {reportError} from './report-error';
 import { Injectable, OnDestroy, Optional, type Signal, computed, signal } from '@angular/core';
 import { DateTime } from 'luxon';
-import { merge, Subscription } from 'rxjs';
+import { merge, Subject, Subscription } from 'rxjs';
 
 import { ApiError, ApiService, ConversationReadSupersededError } from './api.service';
 import { RealtimeEvent, RealtimeService } from './realtime.service';
@@ -235,6 +235,8 @@ export class MessageService implements OnDestroy {
   private readonly accessEpochs = new Map<string, number>();
 
   readonly messages = this.messagesSignal.asReadonly();
+  private readonly acceptedSends = new Subject<Message>();
+  readonly messageSent = this.acceptedSends.asObservable();
 
   readonly messageCount = computed(() => this.messagesSignal().length);
 
@@ -978,6 +980,7 @@ export class MessageService implements OnDestroy {
       this.upsertMessage(message);
     }
 
+    this.acceptedSends.next(message);
     return this.cloneMessage(message);
   }
 

@@ -3,6 +3,7 @@ import {readServerConfiguration} from '@core/utils/server-configuration-link';
 import {MediaService} from '@core/services/media.service';
 import {OnceGallery} from '../once-gallery';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
+import {CommunityInviteCard, standaloneCommunityInvite} from '../../community-invite-card/community-invite-card';
 import {reportError} from '@core/services/report-error';
 import {MessageActions} from '../../message-actions/message-actions.component';
 import {MessageSurface} from '../../message-surface/message-surface.component';
@@ -82,6 +83,7 @@ interface DisplayedReaction {
     UserDisplayComponent,
     MediaDisplayComponent,
     LinkPreviewCard,
+    CommunityInviteCard,
     NgTemplateOutlet,
     MessageRow,
     GoogleIconComponent,
@@ -231,6 +233,7 @@ export class DiscordMessageFormatComponent
 
   readonly forwardedMessage = computed(() => this.message()?.forwardedMessage);
   readonly sharedServer = computed(() => readServerConfiguration(this.message()?.message ?? ''));
+  readonly communityInvite = computed(() => standaloneCommunityInvite(this.message()?.message ?? ''));
   readonly sharedPostID = computed(() => this.message()?.sharedPostID);
 
   readonly shareableMessage = computed<ShareableContent | undefined>(() => {

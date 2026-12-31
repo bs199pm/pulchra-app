@@ -2,7 +2,7 @@ import {ServerConfigurationCard} from '@shared/components/server-configuration-c
 import {readServerConfiguration} from '@core/utils/server-configuration-link';
 import {LinkPreviewCard} from '../../link-preview/link-preview.component';
 import {HlmSkeletonImports} from '@spartan-ng/helm/skeleton';
-import {CommunityInviteCard} from '../../community-invite-card/community-invite-card';
+import {CommunityInviteCard, standaloneCommunityInvite} from '../../community-invite-card/community-invite-card';
 import {MediaDisplay} from '../../media-display/media-display.component';
 import {ChangeDetectionStrategy, Component, computed, inject, input, output} from '@angular/core';
 import {MessageRow} from '../../message-row/message-row.component';
@@ -22,8 +22,7 @@ export class DiscordMessageFormat {
   readonly message = input.required<BoardMessage>();
   readonly communityInvite = computed(() => {
     const message = this.message();
-    const uri = message.message.trim();
-    return message.renderLinks === true && uri.length <= 12 * 1024 && /^https:\/\/pulchra\.mors\/join\/(?:central-v1\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]{21}[AQgw]|[a-z0-9-]{3,32})$/u.test(uri) ? uri : null;
+    return message.renderLinks === true ? standaloneCommunityInvite(message.message) : null;
   });
   readonly sharedServer = computed(() => this.message().renderLinks === true ? readServerConfiguration(this.message().message) : null);
   readonly sharedPost = computed(() => readSharedProfilePost(this.message().contentWarning));
