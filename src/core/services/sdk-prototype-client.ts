@@ -365,7 +365,7 @@ export class SdkPrototypeClient implements PrototypeClient {
     // Retain this UI operation identity through lost acknowledgements and a
     // failed list refresh. Signed durable requests remain owned by the host.
     const receipt=await host.invite.change(pending.input);
-    if(!('revision' in receipt)||receipt.scopeId!==communityId||receipt.revision!==String(pending.input.revision+1))throw new PrototypeBoundaryError('unavailable');
+    if(!('revision' in receipt)||receipt.scopeId!==communityId||!Number.isSafeInteger(Number(receipt.revision))||String(Number(receipt.revision))!==receipt.revision||Number(receipt.revision)<=pending.input.revision)throw new PrototypeBoundaryError('unavailable');
     if(transition!==accountTransition)throw new PrototypeBoundaryError('unavailable');
     const rows=await this.listCommunityInvites(communityId);
     if(this.inviteMutations.get(key)===pending)this.inviteMutations.delete(key);
@@ -442,11 +442,11 @@ export class SdkPrototypeClient implements PrototypeClient {
     const transition=accountTransition,selection=this.selectionRevision,host=this.realtimeHost();
     const scopeId=selectedScope ?? (await savedSelection(host)).scopeId;
     if(!scopeId)return [];
-    const rows:CommunityRealtimeProfile[]=[],seen=new Set<string>();let after='',revision:string|undefined;
+    const rows:CommunityRealtimeProfile[]=[],seen=new Set<string>();let after='',total:number|undefined;
     for(let pageIndex=0;pageIndex<256;pageIndex++){
       const page=await host.community.members({scopeId,after});
-      if(revision!==undefined&&revision!==page.communityRevision)throw new PrototypeBoundaryError('unavailable');
-      revision=page.communityRevision;
+      if(page.scopeId!==scopeId||total!==undefined&&total!==page.totalMatches)throw new PrototypeBoundaryError('unavailable');
+      total=page.totalMatches;
       for(const member of page.items){
         if(seen.has(member.identityId))throw new PrototypeBoundaryError('unavailable');seen.add(member.identityId);
         const registered = "registeredAtUnixMs" in member ? member.registeredAtUnixMs : null;
@@ -455,6 +455,7 @@ export class SdkPrototypeClient implements PrototypeClient {
       if(!page.hasMore)break;
       if(!page.next||page.next===after||pageIndex===255)throw new PrototypeBoundaryError('unavailable');after=page.next;
     }
+    if(total!==undefined&&rows.length!==total)throw new PrototypeBoundaryError('unavailable');
     if(transition!==accountTransition||selection!==this.selectionRevision)throw new PrototypeBoundaryError('unavailable');
     return rows;
   }

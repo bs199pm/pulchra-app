@@ -33,6 +33,8 @@ describe('Independent conversation list reconciliation', () => {
     const login=service.refreshDirectChannels({backgroundReadStates:true});
     const inbox=service.refreshDirectChannels({backgroundReadStates:true});
     await vi.waitFor(()=>expect(service.dmChannels().map(row=>row.channelID)).toEqual([channel.channelID]));
+    expect((await service.loadChannelByID(channel.channelID)).channelID).toBe(channel.channelID);
+    expect(get).toHaveBeenCalledTimes(2);
     complete();
     await Promise.all([login,inbox]);
     expect(service.dmChannels()).toHaveLength(2);

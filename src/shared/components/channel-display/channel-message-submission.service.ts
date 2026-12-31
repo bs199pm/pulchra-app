@@ -26,7 +26,8 @@ export class ChannelMessageSubmissionService implements OnDestroy {
     return this.deliver(event, onMessageVisible);
   }
 
-  private async deliver(event: ConversationMessageDraft, onMessageVisible: () => void, retry?: Message): Promise<void> {
+  private async deliver(event: ConversationMessageDraft, onMessageVisible: () => void, retry?: Message,
+                        requestId = event.channelID.startsWith('scope_') ? newRequestId() : undefined): Promise<void> {
     const draft = this.drafts.forConversation(event.channelID);
     const content = {text: event.messageText, attachments: event.attachments,
       replyTo: event.replyToMessageID ?? null, silentMentions: event.silentMentions ?? false};
@@ -70,7 +71,7 @@ export class ChannelMessageSubmissionService implements OnDestroy {
           ...(attachmentIDs.length > 0 ? { attachmentIDs } : {}),
           ...(event.replyToMessageID ? { parentMessageID: event.replyToMessageID } : {})
         }, {
-          upsert: !pendingMessage
+          upsert: !pendingMessage, idempotencyKey: requestId
         });
 
         if (pendingMessage) {
@@ -106,7 +107,7 @@ export class ChannelMessageSubmissionService implements OnDestroy {
         const failed: Message = {...pendingMessage, deliveryStatus: 'failed', retryDelivery: async () => {
           // Replacing the row synchronously also guards against a second click.
           if (!this.messageService.messages().includes(failed)) return;
-          await this.deliver(event, () => {}, failed);
+          await this.deliver(event, () => {}, failed, requestId);
         }};
         this.messageService.replaceMessage(pendingMessage, failed);
       } else {

@@ -107,6 +107,8 @@ describe('SdkPrototypeClient', () => {
   });
   it('sends requested approval, use and expiry limits to the authorized scope',async()=>{
     const {client,host}=catalogClient();
+    // A host-verified receipt can advance from a newer signed base.
+    host.invite.change.mockResolvedValue({scopeId:scope,revision:'5'});
     const expiry=(Math.floor(Date.now()/1000)+120)*1000;
     await client.createCommunityInvite(scope,5,expiry,'automatic');
     expect(host.invite.change.mock.calls[0][0]).toMatchObject({scopeId:scope,revision:1,change:{kind:'create',maxUses:5,automatic:true}});
@@ -136,6 +138,13 @@ describe('SdkPrototypeClient', () => {
     it('does not subscribe to every account in a community roster',async()=>{
       const {host,client}=setup();await client.communityRealtimeSnapshot();
       expect(host.signals.list).not.toHaveBeenCalled();
+    });
+    it('keeps paging across unrelated community changes',async()=>{
+      const {host,client}=setup(),page=await host.community.members();
+      const roster={...page,totalMatches:2};
+      host.community.members.mockResolvedValueOnce({...roster,items:[page.items[0]],next:'pid_alice',hasMore:true})
+        .mockResolvedValueOnce({...roster,items:[page.items[1]],communityRevision:'2'});
+      expect((await client.communityRealtimeSnapshot()).map(row=>row.identity_id)).toEqual(['pid_alice','pid_bob']);
     });
     it('rejects an unstable membership snapshot rather than presenting a partial roster',async()=>{
       const {host,client}=setup();const page=await host.community.members();host.community.members.mockResolvedValueOnce({...page,hasMore:true}).mockResolvedValueOnce({...page,communityRevision:'2'});

@@ -39,10 +39,11 @@ const counter=(value:string):number=>{const n=Number(value);if(!Number.isSafeInt
 export class CommunityModerationClient {
  private readonly api=inject(COMMUNITY_OFFENCES_API);
  private epoch=accountTransition;
+ private readonly continuations=new Map<string,{contents:string;offset:number;revision:string}>();
  private readonly attempts=new Map<string,{fingerprint:string;requestId:string}>();
  async request(communityId:string,operation:ModerationOperation):Promise<ModerationResult>{
   const epoch=accountTransition;
-  if(this.epoch!==epoch){this.epoch=epoch;this.attempts.clear();}
+  if(this.epoch!==epoch){this.epoch=epoch;this.attempts.clear();this.continuations.clear();}
   try{
    if(!/^scope_[a-z2-7]{51}[aq]$/.test(communityId)||jsonByteLength(operation)>16384)return {kind:'error',code:'invalid_input'};
    const kind=operation.kind==='save'?operation.value.details.kind:operation.definition_kind;
@@ -52,7 +53,7 @@ export class CommunityModerationClient {
    if(operation.kind==='save'){
     if(!isModerationDefinition(operation.value))return {kind:'error',code:'invalid_input'};
     const v=operation.value;
-    if(BigInt(v.version)!==BigInt(operation.expected_version??'0')+1n||operation.expected_catalog_revision!==operation.expected_policy_revision)return {kind:'error',code:'conflict'};
+    if(BigInt(v.version)!==BigInt(operation.expected_version??'0')+1n)return {kind:'error',code:'conflict'};
     const fingerprint=JSON.stringify([communityId,operation]);let pending=this.attempts.get(operation.operation_id);
     if(pending&&pending.fingerprint!==fingerprint)return {kind:'error',code:'conflict'};
     if(!pending){if(this.attempts.size>=128)return {kind:'error',code:'limit'};pending={fingerprint,requestId:newRequestId()};this.attempts.set(operation.operation_id,pending);}
@@ -85,11 +86,17 @@ export class CommunityModerationClient {
    }
    if(!Number.isInteger(operation.limit)||operation.limit<1||operation.limit>100)return {kind:'error',code:'invalid_input'};
    const selected=rows.filter(row=>operation.enabled===null||row.enabled===operation.enabled).sort((a,b)=>a.id.localeCompare(b.id));
-   const cursor=operation.cursor?.match(/^offences:([1-9][0-9]*):([1-9][0-9]*)$/);
-   if(operation.cursor&&(!cursor||cursor[1]!==value.revision))return {kind:'error',code:'conflict'};
-   const start=cursor?Number(cursor[2]):0;if(!Number.isSafeInteger(start)||start>selected.length)return {kind:'error',code:'invalid_input'};
-   const next=start+operation.limit;
-   return {kind:'page',definition_kind:kind,catalog_revision:value.revision,policy_revision:value.revision,next_cursor:next<selected.length?`offences:${value.revision}:${next}`:null,rows:selected.slice(start,next)};
+   // Host reads include the entire catalog. Check the visible versions and links on each page.
+   const contents=JSON.stringify([communityId,kind,operation.enabled,selected.map(row=>[row.id,row.version,row.details.kind==='offence'?row.details.default:null])]);
+   const prior=operation.cursor?this.continuations.get(operation.cursor):undefined;
+   if(operation.cursor&&prior?.contents!==contents)return {kind:'error',code:'conflict'};
+   const start=prior?.offset??0,next=start+operation.limit,revision=prior?.revision??value.revision;
+   const cursor=next<selected.length?newRequestId():null;
+   if(cursor){
+    if(this.continuations.size>=32)this.continuations.delete(this.continuations.keys().next().value!);
+    this.continuations.set(cursor,{contents,offset:next,revision});
+   }
+   return {kind:'page',definition_kind:kind,catalog_revision:revision,policy_revision:revision,next_cursor:cursor,rows:selected.slice(start,next)};
   }catch(error){reportError(error,'community-moderation:central');const status=(error as {status?:number}).status;return {kind:'error',code:status===403?'unauthorized':status===409?'conflict':status===429?'limit':'unavailable'};}
  }
 }

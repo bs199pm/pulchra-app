@@ -197,7 +197,8 @@ export class CommunityAccessComponent {
       return;
     }
     const epoch = this.refreshEpoch, selected = this.selected(), target = this.target(), preserveDraft = this.hasUnsavedChanges();
-    this.refreshQueued = false; this.busy.set(true); this.error.set(null);
+    const saveConflict = preserveDraft && this.error() === 'conflict';
+    this.refreshQueued = false; this.busy.set(true); this.error.set(saveConflict ? 'conflict' : null);
     try {
       const [scopes, page, roles] = await Promise.all([
         this.readScopes(scope, epoch),
@@ -216,6 +217,12 @@ export class CommunityAccessComponent {
         }
         const targetPage = !preserveDraft && updatedTarget ? await this.client.access(scope.id, {kind: 'read_overwrites', scope: page.scope, target: updatedTarget, cursor: null, limit: 1}) : null;
         if (!this.current(scope) || epoch !== this.refreshEpoch) return;
+        const previous = this.page(), original = this.original();
+        const fresh = page.rows.find(row => row.target.kind === target?.kind && row.target.id === target.id);
+        const sameTarget = updatedTarget && (updatedTarget.kind !== 'role' || target?.kind === 'role' && updatedTarget.revision === target.revision)
+          && fresh?.value.allow === original?.value.allow && fresh?.value.deny === original?.value.deny
+          && previous?.synced === page.synced && previous.category?.id === page.category?.id
+          && (!page.synced || previous.category?.revision === page.category?.revision);
         this.page.set(page);
         if (!preserveDraft) {
           this.clearEditor();
@@ -223,7 +230,7 @@ export class CommunityAccessComponent {
             this.applyTarget(updatedTarget, targetPage.rows[0] ?? null);
           else if (targetPage) this.error.set(targetPage.kind === 'error' ? targetPage.code : 'conflict');
         }
-        this.stale.set(preserveDraft);
+        this.stale.set(saveConflict || preserveDraft && !sameTarget);
       } else if (page) {
         this.page.set(null);
         const code = page.kind === 'error' ? page.code : 'unavailable'; this.error.set(code);
@@ -395,7 +402,7 @@ export class CommunityAccessComponent {
     if (page.synced && !await this.confirm('Editing this channel will copy category overrides and stop syncing. Continue?', {title: 'Change channel syncing?', action: 'Apply changes'})) return;
     await this.mutate({kind: 'set_overwrite', operation_id: operationId(), expected_policy_revision: page.policy_revision,
       scope_id: page.scope.id, expected_scope_revision: page.scope_revision, expected_category_revision: page.synced ? page.category?.revision ?? null : null,
-      target, expected_overwrite_revision: this.original()?.revision ?? null,
+      target, expected_overwrite_revision: this.original()?.revision ?? null, expected_value: this.original()?.value ?? null,
       value: reset || this.allow() === 0n && this.deny() === 0n ? null : {allow: this.allow().toString(), deny: this.deny().toString()}});
   }
   protected canRemove(row: OverwriteRow): boolean {
@@ -413,7 +420,7 @@ export class CommunityAccessComponent {
     await this.mutate({kind: 'set_overwrite', operation_id: operationId(), expected_policy_revision: page.policy_revision,
       scope_id: page.scope.id, expected_scope_revision: page.scope_revision,
       expected_category_revision: page.synced ? page.category?.revision ?? null : null,
-      target: row.target, expected_overwrite_revision: row.revision, value: null});
+      target: row.target, expected_overwrite_revision: row.revision, expected_value: row.value, value: null});
   }
   protected async sync(): Promise<void> {
     const page = this.page();

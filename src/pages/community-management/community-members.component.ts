@@ -321,6 +321,7 @@ export class CommunityMembersComponent {
     const operation: CommunityRemovalOperation = this.removalPending() ?? {
       kind: 'moderate_member', operation_id: Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join(''),
       expected_policy_revision: page.policy_revision, member_id: member.id, action, reason,
+      expected_joined_at_ms: member.state === 'active' ? member.joinedAtMs ?? undefined : undefined,
       block_ip: action === 'ban' && !!member.can_block_ip && this.blockIp.value,
     };
     this.removalPending.set(operation); this.busy.set(true);
@@ -448,6 +449,8 @@ export class CommunityMembersComponent {
       this.dateDirectory={...first,rows,next_cursor:null};
       this.botRoleFilters.set(rows.filter(member=>member.managedBotRole).map(member=>({id:'bot:'+member.id,name:member.display_name})));
     }
+    // Use the role definitions from which these assignments were calculated.
+    catalog=this.dateDirectory.role_catalog??catalog;
     if(this.dateDirectory.policy_revision!==catalog.policy_revision)return {kind:'error',code:'conflict'};
     const sort=this.sorting()[0],states=this.form.controls.state.value,selectedRoles=this.form.controls.role.value;
     const names=new Map(catalog.rows.map(role=>[role.id,role.name]));
@@ -486,11 +489,12 @@ export class CommunityMembersComponent {
     this.refreshRequested = false;
     this.busy.set(true); this.error.set(null);
     try {
-      const roles = reuseSnapshot && this.catalog() ? this.catalog()! : await this.client.roles(scope.id, {kind:'list_roles'});
+      let roles = reuseSnapshot && this.catalog() ? this.catalog()! : await this.client.roles(scope.id, {kind:'list_roles'});
       if(this.destroyRef.destroyed||this.context.scope()!==scope||generation!==this.loadGeneration)return;
       const members:CommunityMemberResult=roles.kind==='roles'?await this.memberPage(scope.id,cursor,generation,roles,reuseSnapshot):{kind:'error',code:roles.kind==='error'?roles.code:'unavailable'};
       if (this.destroyRef.destroyed || this.context.scope() !== scope || generation !== this.loadGeneration) return;
       if (epoch !== this.policyEpoch) return;
+      if (members.kind === 'members' && members.role_catalog) roles = members.role_catalog;
       if (members.kind === 'members' && roles.kind === 'roles' && members.policy_revision === roles.policy_revision) {
         this.loadRetry.reset();
         this.page.set(members); this.catalog.set(roles); this.cursor = cursor; this.history.set(history);

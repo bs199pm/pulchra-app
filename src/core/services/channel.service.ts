@@ -702,6 +702,15 @@ export class ChannelService implements OnDestroy {
       }
 
       channels.push(...response.items);
+      // The DM catalog carries the same authorized state as a detail lookup.
+      // Opening a row need not scan the catalog again from page one.
+      if (request.kind === 'dm' && (openingInbox || !response.cursor)) {
+        for (const channel of openingInbox ? response.items : channels) {
+          if ((this.channelEventRevisions.get(channel.channelID) ?? 0) <= readRevision) {
+            this.channelDetailLoadedAt.set(channel.channelID, Date.now());
+          }
+        }
+      }
       cursor = response.cursor ?? undefined;
       // Show authorized pages as they arrive. Only the complete scan can
       // establish removals, and newer realtime changes always take precedence.

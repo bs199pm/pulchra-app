@@ -32,6 +32,17 @@ describe('central channel access adapter',()=>{
   expect(await client.access(community,{...change(),expected_scope_revision:'3',expected_overwrite_revision:'7',value:null})).toMatchObject({kind:'saved',policy_revision:'1'});
   expect(host.channel.access.mock.calls[0][0]).toMatchObject({revision:3,allow:0,deny:0});
  });
+ it('saves across unrelated edits but rejects changes to the same subject',async()=>{
+  const {host,client}=setup();
+  host.channel.postingMode.mockResolvedValue({scopeId:channel,scopeRevision:'3'});
+  host.channel.access.mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'4'});
+  const op={...change(),expected_value:null};
+  expect(await client.access(community,op)).toMatchObject({kind:'saved'});
+  expect(host.channel.access.mock.calls[0][0].revision).toBe(3);
+  host.channel.policy.mockResolvedValue({scopeId:channel,parentScopeId:community,categorySynced:false,groupId:null,position:0,confirmedThrough:'7',overwrites:{[subject]:{allow:0,deny:4}}});
+  expect(await client.access(community,{...op,operation_id:'c'.repeat(64)})).toMatchObject({code:'conflict'});
+  expect(host.channel.access).toHaveBeenCalledTimes(1);
+ });
  it('rejects stale revisions and denied authority before sending a mutation',async()=>{
   const {host,client}=setup();
   expect(await client.access(community,{...change(),expected_scope_revision:'2'})).toEqual({kind:'error',code:'conflict'});

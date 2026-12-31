@@ -1222,17 +1222,28 @@ export class MessageBoardService {
   private async readChannelGroups(community: string, signal?: AbortSignal) {
     const groups: ChannelGroupRowV05[] = [];
     let after = '', revision = '';
+    const prior: {after:string;next:string;items:string;revision:string}[] = [];
+    const contents = (items: {id:string;name:string;description:string;position:number}[]) =>
+      JSON.stringify(items.map(({id,name,description,position})=>[id,name,description,position]));
     for (let page = 0; page < 8; page++) {
       const result = await centralHost().groups.read(community, after, {signal});
-      if (revision && revision !== result.communityRevision) throw new CentralHostError('catalog_changed');
       revision = result.communityRevision;
       for (const group of result.items) groups.push({
         channel_group_id: group.id as ChannelGroupIdV05, community_id: community as ChannelGroupRowV05['community_id'],
         name: group.name, description: group.description, position: String(group.position) as DecimalU64V05,
         revision: revision as DecimalU64V05,
       });
-      if (result.next == null) return {groups, revision: Number(revision)};
+      if (result.next == null) {
+        // Check only earlier pages that could have changed during the scan.
+        for (const saved of prior) {
+          if (saved.revision === revision) continue;
+          const current = await centralHost().groups.read(community, saved.after, {signal});
+          if (current.next !== saved.next || contents(current.items) !== saved.items) throw new CentralHostError('catalog_changed');
+        }
+        return {groups, revision: Number(revision)};
+      }
       if (result.next <= after) break;
+      prior.push({after,next:result.next,items:contents(result.items),revision});
       after = result.next;
     }
     throw new Error('Channel group catalog exceeded its bounded continuation.');

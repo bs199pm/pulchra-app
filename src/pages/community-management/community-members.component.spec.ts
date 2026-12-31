@@ -494,6 +494,12 @@ describe('Community member management', () => {
     expect(f.componentInstance.isPending()).toBe(false);
     expect(details().textContent).toContain('Role added.');
   });
+  it('renders the role view bundled with members when the earlier read is older', async () => {
+    client.members.mockResolvedValue({...page(),policy_revision:'11',role_catalog:{...catalog(),policy_revision:'11'}});
+    const f=await mount();
+    expect(f.nativeElement.querySelector('[aria-label="View Ada"]')).toBeTruthy();
+    expect(f.nativeElement.textContent).not.toContain('Membership or roles changed');
+  });
   it('refreshes stale revisions after a conflict and requires a new user action', async () => {
     const f = await mount();
     f.nativeElement.querySelector('[aria-label="View Ada"]').click(); await f.whenStable();

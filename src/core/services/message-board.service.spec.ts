@@ -200,6 +200,19 @@ describe('MessageBoardService local identity presentation', () => {
     });
     afterEach(closeBoardHost);
 
+    it('keeps category pages across unrelated community changes',async()=>{
+      const first={id:'cg_'+'1'.repeat(32),name:'First',description:'',position:0};
+      const second={...first,id:'cg_'+'2'.repeat(32),name:'Second',position:1};
+      const read=vi.fn().mockResolvedValueOnce({items:[first],next:first.id,communityRevision:'3'})
+        .mockResolvedValueOnce({items:[second],next:null,communityRevision:'4'})
+        .mockResolvedValueOnce({items:[first],next:first.id,communityRevision:'4'});
+      Object.assign(central.host.groups,{read});
+      const boards=TestBed.inject(MessageBoardService);
+      await boards.ensureChannelCatalog();
+      expect(boards.channelGroups().map(group=>group.name)).toEqual(['First','Second']);
+      expect(read).toHaveBeenCalledTimes(3);
+    });
+
     it('shares a catalog for forwards without loading the messages',async()=>{
       const boards=TestBed.inject(MessageBoardService);
       await Promise.all([boards.ensureChannelCatalog(),boards.ensureChannelCatalog()]);

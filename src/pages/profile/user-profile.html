@@ -634,7 +634,7 @@
   <ng-template #pendingRequests>
     @let pending = requests();
     @let incoming = activeFollowTab() === 'followers';
-    @if (pending.items.length || pending.error || pending.loading) {
+    @if (pending.items.length || pending.error || pending.cursor) {
       <section class="follow-list" aria-label="Pending requests">
         <h3 class="text-sm font-semibold text-muted-foreground">Pending requests</h3>
         @for (item of pending.items; track item.userID) {
@@ -651,12 +651,10 @@
             }
           </div>
         }
-        @if (pending.loading) {
-          <hlm-spinner aria-label="Loading pending requests" />
-        } @else if (pending.error || pending.cursor) {
+        @if (pending.error || pending.cursor) {
           @if (pending.error) { <p role="alert">Could not load pending requests.</p> }
-          <button hlmBtn type="button" size="sm" variant="outline" (click)="loadRequests(activeFollowTab())">
-            {{ pending.error ? 'Try again' : 'Show more requests' }}
+          <button hlmBtn type="button" size="sm" variant="outline" [disabled]="pending.loading" (click)="loadRequests(activeFollowTab())">
+            {{ pending.loading ? 'Loading…' : pending.error ? 'Try again' : 'Show more requests' }}
           </button>
         }
         @if (followList(activeFollowTab()).items.length) {

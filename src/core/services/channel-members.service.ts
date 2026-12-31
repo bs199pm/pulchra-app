@@ -41,12 +41,12 @@ export class ChannelMembersService {
         const run=++generation;this.loading.set(true);
         const current=()=>!controller.signal.aborted&&run===generation;
         try{
-          let after='',revision:string|undefined;const users=new Map<string,BoardUser>();
+          let after='',total:number|undefined;const users=new Map<string,BoardUser>();
           do{
             const page=await this.host().community.members({scopeId:channel,after},options);
             if(!current())return;
-            if(page.scopeId!==channel||revision&&revision!==page.communityRevision)throw Error('Channel roster changed during loading');
-            revision=page.communityRevision;
+            if(page.scopeId!==channel||total!==undefined&&total!==page.totalMatches)throw Error('Channel roster changed during loading');
+            total=page.totalMatches;
             for(const row of page.items)if(row.state==='active'&&!row.banned)users.set(row.identityId,{
               userID:row.identityId,username:row.profile?.username??'',displayName:row.profile?.displayName||row.profile?.username||'',status:'unknown',
             });
@@ -54,6 +54,7 @@ export class ChannelMembersService {
             if(!page.next||page.next===after)throw Error('Channel roster continuation did not advance');
             after=page.next;
           }while(current());
+          if(total!==undefined&&users.size!==total)throw Error('Incomplete channel roster');
           if(current()){
             this.rows.set([...users.values()]);
             this.failed.set(false);

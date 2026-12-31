@@ -7,6 +7,7 @@ import {inject, Injectable, InjectionToken} from '@angular/core';
 import {SDK_REQUEST,accountTransition} from './standard-library-bridge';
 import {centralBotForm,centralCardPresentation,cardPresentationReader} from '../interfaces/central-bot-form';
 import {centralHost} from '@core/runtime/central-host.mjs';
+import {currentRoleAccess} from './current-role-access';
 export const CENTRAL_BOT_API=new InjectionToken<Pick<ReturnType<typeof centralHost>['bot'],'list'|'call'|'status'|'replyAction'|'openCatalog'|'watchStatus'>>('CENTRAL_BOT_API',{providedIn:'root',factory:()=>({watchStatus:(...args)=>centralHost().bot.watchStatus(...args),list:(...args)=>centralHost().bot.list(...args),call:(...args)=>centralHost().bot.call(...args),status:(...args)=>centralHost().bot.status(...args),replyAction:(...args)=>centralHost().bot.replyAction(...args),openCatalog:(...args)=>centralHost().bot.openCatalog(...args)})});
 
 import type {BoardMessage} from '../interfaces/message-board';
@@ -395,9 +396,9 @@ export class BotCommandsService {
   async viewer(channelID: string,communityId?:string): Promise<EmbedViewer | null> {
     if(!communityId)return null;
     const host=centralHost(),epoch=accountTransition;
-    const [session,capabilities,roles]=await Promise.all([host.server.session(),host.channel.capabilities(channelID),host.roles.list(communityId)]);
-    if(epoch!==accountTransition || !session.authenticated || capabilities.scopeId!==channelID ||
-      roles.scopeId!==communityId || roles.revision!==capabilities.communityRevision)return null;
+    const [session,access]=await Promise.all([host.server.session(),currentRoleAccess(host,communityId,channelID)]);
+    if(epoch!==accountTransition || !session.authenticated || !access)return null;
+    const {roles,capabilities}=access;
     return validateEmbedViewer({member_id:embedIdentityHex(session.identityId),permissions:String(capabilities.permissions),
       role_ids:Object.entries(roles.roles).filter(([id,role])=>id.startsWith('role_') && role.members.includes(session.identityId)).map(([id])=>embedIdentityHex(id))});
   }

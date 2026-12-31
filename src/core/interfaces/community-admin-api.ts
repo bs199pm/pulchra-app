@@ -106,12 +106,13 @@ export interface CommunityMember {
 }
 export interface CommunityMemberFilter { sort_by?: 'identity' | 'member' | 'membership' | 'roles'; sort_descending?: boolean; search: string; search_labels?: {member_id: string; text: string}[]; role_id: string | null; state: CommunityMemberState | null }
 export interface CommunityMemberPage {
+  role_catalog?: CommunityRoleCatalog;
   kind: 'members'; rows: CommunityMember[]; next_cursor: string | null; total_matches: number;
   policy_revision: string; governance_revision: string; highest_position: number; delegable_permissions: string;
 }
 export type CommunityAssignmentOperation = Mutation & {role_id: string; member_id: string; expected_role_revision: string}
   & ({kind: 'assign_role'} | {kind: 'unassign_role'; expected_assignment_revision: string});
-export type CommunityRemovalOperation = Mutation & {kind: 'moderate_member'; member_id: string; action: 'kick' | 'ban' | 'unban'; reason: string; block_ip: boolean};
+export type CommunityRemovalOperation = Mutation & {kind: 'moderate_member'; member_id: string; expected_joined_at_ms?: number; action: 'kick' | 'ban' | 'unban'; reason: string; block_ip: boolean};
 export type CommunityMemberOperation = {kind: 'list_members'; filter: CommunityMemberFilter; cursor: string | null; limit: number} | CommunityAssignmentOperation | CommunityRemovalOperation;
 export type CommunityMemberResult = CommunityMemberPage | Exclude<CommunityRoleResult, CommunityRoleCatalog>;
 export type CommunityAdminOperation = CommunityRoleOperation | CommunityMemberOperation | CommunityAccessOperation;
@@ -133,7 +134,7 @@ export interface AccessInspection { effective: string; required: string; policy_
 export interface CommunityInspectionResult {kind: 'inspection'; before: AccessInspection; after_conversion: AccessInspection | null}
 export type CommunityAccessMutation = Mutation & (
   {kind: 'set_overwrite'; scope_id: string; expected_scope_revision: string; expected_category_revision: string | null;
-   target: OverwriteSubject; expected_overwrite_revision: string | null; value: PermissionOverwrite | null}
+   target: OverwriteSubject; expected_overwrite_revision: string | null; expected_value?: PermissionOverwrite | null; value: PermissionOverwrite | null}
   | {kind: 'sync_channel'; channel_id: string; expected_scope_revision: string; expected_category_revision: string; synced: boolean}
   | {kind: 'convert_channel'; channel_id: string; expected_scope_revision: string});
 export type CommunityAccessOperation = CommunityAccessMutation

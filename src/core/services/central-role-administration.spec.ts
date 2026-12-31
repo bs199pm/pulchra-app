@@ -40,6 +40,21 @@ describe('central role administration adapter',()=>{
   expect(await client.memberRoleOptions(scope,other)).toBeNull();
   expect(host.community.members).not.toHaveBeenCalled();
  });
+ it('finishes member pages across unrelated updates but detects reassignment',async()=>{
+  const {client,host}=setup(),page=await host.community.members(),roles=await host.roles.list(),caps=await host.channel.capabilities();
+  const request={kind:'list_members',filter:{search:'',role_id:null,state:'active'},cursor:null,limit:100} as const;
+  for(const changed of [false,true]){
+   host.roles.list.mockResolvedValue(roles);host.channel.capabilities.mockResolvedValue(caps);
+   host.community.members.mockResolvedValueOnce({...page,items:[page.items[0]],hasMore:true,next:owner})
+    .mockResolvedValueOnce({...page,items:[page.items[1]],communityRevision:'2'});
+   const first=await client.members(scope,request);
+   if(first.kind!=='members'||!first.next_cursor)throw Error('Missing continuation');
+   const updated=structuredClone(roles);updated.revision='2';
+   if(changed)updated.roles[newCentralRoleId()]={revision:1,position:1,permissions:0,name:'Artist',appearance,members:[other]};
+   host.roles.list.mockResolvedValue(updated);host.channel.capabilities.mockResolvedValue({...caps,communityRevision:'2'});
+   expect(await client.members(scope,{...request,cursor:first.next_cursor})).toMatchObject(changed?{kind:'error',code:'conflict'}:{kind:'members',rows:[{id:other}],policy_revision:'1'});
+  }
+ });
  it('offers the owner their own custom roles and locks ownership',async()=>{
   const {client,host}=setup(),roleId=newCentralRoleId();
   const roles=await host.roles.list();
@@ -79,7 +94,15 @@ describe('central role administration adapter',()=>{
   expect(host.roles.change.mock.calls[0][0]).toMatchObject({scopeId:scope,revision:1,change:{kind:'put',position:2147483647,roleRevision:0,appearance:{description:'Retained description',color:'#123ABC',iconImage:null,mentionable:true,displaySeparately:true}}});
   expect(await client.roles(scope,{...operation,role:{...operation.role,name:'Different'}})).toEqual({kind:'error',code:'invalid_input'});
  });
- it('rejects stale policy revisions and mismatched receipt scopes',async()=>{
+ it('saves against current role state despite unrelated changes before and during submission',async()=>{
+  const {client,host}=setup();
+  (await host.roles.list()).revision='3';
+  (await host.channel.capabilities()).communityRevision='3';
+  host.roles.change.mockResolvedValueOnce({scope:btoa('\0'.repeat(32)),revision:'5'});
+  expect(await client.roles(scope,create())).toMatchObject({kind:'saved',policy_revision:'5'});
+  expect(host.roles.change.mock.calls[0][0].revision).toBe(3);
+ });
+ it('rejects future policy revisions and mismatched receipt scopes',async()=>{
   const {client,host}=setup();expect(await client.roles(scope,{...create(),expected_policy_revision:'2'})).toEqual({kind:'error',code:'conflict'});expect(host.roles.change).not.toHaveBeenCalled();
   host.roles.change.mockResolvedValueOnce({scope:btoa('b'.repeat(32)),revision:'2'});
   expect(await client.roles(scope,create())).toEqual({kind:'error',code:'unavailable'});
@@ -132,7 +155,25 @@ describe('central role administration adapter',()=>{
   expect(await client.members(scope,{...operation,expected_assignment_revision:'1'})).toEqual({kind:'error',code:'unauthorized'});expect(host.roles.change).not.toHaveBeenCalled();
   host.channel.capabilities.mockResolvedValue({scopeId:scope,communityRevision:'1',highestRolePosition:2,permissions:1<<20});
   expect(await client.members(scope,{...operation,expected_assignment_revision:'1'})).toMatchObject({kind:'saved'});
+  catalog.revision='2';
+  host.channel.capabilities.mockResolvedValue({scopeId:scope,communityRevision:'2',highestRolePosition:2,permissions:1<<20});
+  host.roles.change.mockResolvedValue({...host.roles.change.mock.calls[0][0],scope:btoa('\0'.repeat(32)),revision:'3'});
+  expect(await client.members(scope,{...operation,operation_id:'6'.repeat(64),expected_assignment_revision:'1'})).toMatchObject({kind:'saved'});
+  expect(host.roles.change.mock.calls[1][0].revision).toBe(1);
   expect(host.roles.change.mock.calls[0][0].change).toEqual({kind:'unassign',roleId,roleRevision:1,identityId:other});
+ });
+ it('allows moderation after unrelated edits but never carries it across a rejoin',async()=>{
+  const {client,host}=setup(),roles=await host.roles.list(),caps=await host.channel.capabilities();
+  host.roles.list.mockResolvedValue({...roles,revision:'2'});
+  host.channel.capabilities.mockResolvedValue({...caps,communityRevision:'2'});
+  const page=await host.community.members();
+  host.community.members.mockResolvedValue({...page,communityRevision:'2',items:[{...page.items[1],joinedAtMs:123}]});
+  host.member.remove.mockResolvedValue({scope:btoa('\0'.repeat(32)),revision:'3'});
+  const operation={kind:'moderate_member' as const,operation_id:'2'.repeat(64),expected_policy_revision:'1',member_id:other,action:'kick' as const,reason:'Rule',block_ip:false};
+  expect(await client.members(scope,{...operation,expected_joined_at_ms:100})).toMatchObject({kind:'error',code:'conflict'});
+  expect(host.member.remove).not.toHaveBeenCalled();
+  expect(await client.members(scope,{...operation,expected_joined_at_ms:123})).toMatchObject({kind:'saved'});
+  expect(host.member.remove.mock.calls[0][0].revision).toBe(2);
  });
  it('generates canonical central role identifiers',()=>{for(let i=0;i<32;i++)expect(newCentralRoleId()).toMatch(/^role_[a-z2-7]{51}[aq]$/);});
 });

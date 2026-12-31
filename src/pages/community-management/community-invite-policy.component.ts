@@ -98,7 +98,7 @@ export class CommunityInvitePolicyComponent {
       if (this.destroy.destroyed || scope !== this.context.scope() || epoch !== this.epoch) {this.readAgain = true; return;}
       if (result.kind === 'invite_policy') {
         const previous = this.state();
-        const changed = previous?.policy_revision !== result.policy_revision || JSON.stringify(previous?.value) !== JSON.stringify(result.value);
+        const changed = previous?.public !== result.public || previous?.listing_revision !== result.listing_revision || JSON.stringify(previous?.value) !== JSON.stringify(result.value);
         this.state.set(result); this.error.set(''); this.changed.emit(result.value);
         if (!this.hasUnsavedChanges()) {this.reset(); this.stale.set(false);}
         else if (changed || !result.can_manage) this.stale.set(true);

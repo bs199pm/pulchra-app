@@ -1,9 +1,24 @@
+import {boardHost,boardId,communityId,memberId,closeBoardHost} from '@core/testing/board-host';
 import {TestBed} from '@angular/core/testing';
 import {BotCommandsService, CENTRAL_BOT_API, parseCommandChoices} from './bot-commands.service';
 import {SDK_REQUEST} from './standard-library-bridge';
 
 
 describe('Bot command attribution transport', () => {
+  it('uses verified membership when the local role list lags channel access',async()=>{
+    const {host}=boardHost();
+    try{
+      TestBed.configureTestingModule({providers:[{provide:SDK_REQUEST,useValue:vi.fn()}]});
+      Object.assign(host.server,{session:async()=>({authenticated:true,identityId:memberId})});
+      Object.assign(host.channel,{capabilities:async()=>({scopeId:boardId,permissions:3,communityRevision:'8'})});
+      const sync=vi.fn().mockResolvedValue({hasMore:false});
+      Object.assign(host.message,{sync});
+      Object.assign(host.roles,{list:vi.fn().mockResolvedValueOnce({scopeId:communityId,revision:'7',roles:{}})
+        .mockResolvedValue({scopeId:communityId,revision:'8',roles:{['role_'+'a'.repeat(52)]:{members:[memberId]}}})});
+      expect(await TestBed.inject(BotCommandsService).viewer(boardId,communityId)).toMatchObject({permissions:'3',role_ids:['0'.repeat(64)]});
+      expect(sync).toHaveBeenCalledOnce();
+    }finally{closeBoardHost();}
+  });
   it('validates fixed choices without coercing integer values or accepting boolean choices', () => {
     expect(parseCommandChoices([{label: 'Week', value: 7}, {label: 'Zero', value: 0}], 'integer')).toEqual([{label: 'Week', value: 7}, {label: 'Zero', value: 0}]);
     for (const value of [null, [], [{label: ' ', value: 7}], [{label: 'Week', value: '7'}], [{label: 'Week', value: 7.5}],

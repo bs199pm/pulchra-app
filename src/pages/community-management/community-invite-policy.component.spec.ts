@@ -45,6 +45,15 @@ describe('Community invite limits',()=>{
   const f=TestBed.createComponent(CommunityInvitePolicyComponent);await openSettings(f);const input=dialog().querySelector('#invite-default-uses') as HTMLInputElement;input.value='6';input.dispatchEvent(new Event('input'));await f.whenStable();dialog().querySelector<HTMLButtonElement>('button[type=submit]')!.click();await f.whenStable();expect(request).toHaveBeenCalledTimes(1);expect(dialog().textContent).toContain('Defaults must fit');scope.set(null);await f.whenStable();expect(dialog().querySelector('form')).toBeNull();expect(f.componentInstance.hasUnsavedChanges()).toBe(false);
  });
 
+ it('keeps an invite draft editable through an unrelated update',async()=>{
+  const f=TestBed.createComponent(CommunityInvitePolicyComponent);await openSettings(f);
+  const input=dialog().querySelector('#invite-default-uses') as HTMLInputElement;
+  input.value='3';input.dispatchEvent(new Event('input'));await f.whenStable();
+  request.mockResolvedValueOnce({kind:'invite_policy',value,policy_revision:'2',can_manage:true,public:true});
+  resyncs.next();await f.whenStable();
+  expect(dialog().querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBe(false);
+  expect(input.value).toBe('3');
+ });
  it('refreshes clean settings but preserves and blocks a stale draft',async()=>{
   const f=TestBed.createComponent(CommunityInvitePolicyComponent);await openSettings(f);
   resyncs.next();await f.whenStable();expect(request).toHaveBeenCalledTimes(2);

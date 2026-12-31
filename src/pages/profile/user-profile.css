@@ -551,6 +551,7 @@
 }
 
 .follow-list-panel {
+  scrollbar-gutter: stable;
   width: 100%;
   min-width: 0;
   min-height: 0;

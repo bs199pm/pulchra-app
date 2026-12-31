@@ -20,16 +20,28 @@ function setup(){
     open:vi.fn(async ({sequence}:{sequence?:number})=>sequence===2?{files:[file]}:{
       sources:[{kind:'message'}],offence:{name:'Spam'},submittedAtMs:'1800000000000'}),
     download:vi.fn(),content:vi.fn().mockResolvedValue({fileId:file,mimeType:'image/png',contentBase64:'AQID'}),
+    action:vi.fn().mockResolvedValue({status:'submitted',revision:'3'}),
     catalog:vi.fn(),
   };
   const read=vi.fn().mockResolvedValue({kind:'capabilities',effective_permissions:'0'});
   TestBed.configureTestingModule({providers:[
     {provide:COMMUNITY_REPORTS_API,useValue:api},{provide:CommunityCapabilitiesClient,useValue:{read}},
   ]});
-  return {client:TestBed.inject(CommunityReportsClient),api,item};
+  return {client:TestBed.inject(CommunityReportsClient),api,item,read};
 }
 
 describe('Community report host operations',()=>{
+  it('checks current warning permission and submits the observed case head',async()=>{
+    const {client,api,read}=setup();
+    const op={kind:'apply_punishment',operation_id:operation,action_id:'d'.repeat(64),report_id:report,expected_head:'2',subject:undefined,
+      expected_policy_revision:'1',action:{kind:'warning'},reason:'Example',private_note:'',default:null} as const;
+    read.mockResolvedValue({kind:'capabilities',policy_revision:'5',effective_permissions:'0'});
+    expect(await client.request(scope,op)).toMatchObject({kind:'error',code:'unauthorized'});
+    expect(api.action).not.toHaveBeenCalled();
+    read.mockResolvedValue({kind:'capabilities',policy_revision:'5',effective_permissions:String(1<<29)});
+    expect(await client.request(scope,op)).toMatchObject({kind:'action_saved'});
+    expect(api.action).toHaveBeenCalledWith(expect.objectContaining({revision:2,kind:'warning',reportId:report}));
+  });
   it('opens a discussion only for the requested report',async()=>{
     const {client,api}=setup();
     expect(await client.request(scope,discussion)).toEqual({kind:'discussion',report_id:report,channel_id:channel});

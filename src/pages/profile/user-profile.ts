@@ -406,18 +406,13 @@ export class UserProfileComponent {
   retryProfile(): void { this.profileRetry.update(value => value + 1); }
   readonly followDialogState = signal<BrnDialogState>('closed');
   readonly activeFollowTab = signal<FollowListTab>('followers');
-  readonly requests = signal<FollowListState>(EMPTY_FOLLOW_LIST);
+  private readonly requestPages = {
+    followers: signal(EMPTY_FOLLOW_LIST),
+    following: signal(EMPTY_FOLLOW_LIST),
+  };
+  readonly requests = computed(() => this.requestPages[this.activeFollowTab()]());
   readonly decidingRequest = signal<UserID | null>(null);
   private requestSequence = 0;
-  private readonly watchRequests = effect(() => {
-    this.apiService.sessionToken();
-    const tab = this.activeFollowTab();
-    this.requestSequence++;
-    this.requests.set(EMPTY_FOLLOW_LIST);
-    if (this.followDialogState() !== 'open' || !this.loginService.authenticated() || !this.isOwnProfile()) return;
-    this.followService.ownFollowRevision();
-    untracked(() => void this.loadRequests(tab));
-  });
   readonly followLists = signal<Record<FollowListTab, FollowListState>>({
     followers: { ...EMPTY_FOLLOW_LIST },
     following: { ...EMPTY_FOLLOW_LIST },
@@ -1000,6 +995,12 @@ export class UserProfileComponent {
 
     if (authenticated && userID && dialogState === 'open') {
       void this.ensureFollowListLoaded(tab);
+      if (this.isOwnProfile()) {
+        const page = this.requests();
+        if (!page.loaded && !page.loading && !page.error) {
+          untracked(() => void this.loadRequests(tab));
+        }
+      }
     }
   });
 
@@ -1143,21 +1144,22 @@ export class UserProfileComponent {
 
   async loadRequests(tab: FollowListTab): Promise<void> {
     const owner = this.validUserID();
-    const page = this.requests();
+    const requests = this.requestPages[tab];
+    const page = requests();
     if (!owner || !this.isOwnProfile() || tab !== this.activeFollowTab() || page.loading) return;
     const session = this.apiService.sessionToken();
-    const sequence = ++this.requestSequence;
+    const sequence = this.requestSequence;
     const current = () => sequence === this.requestSequence && session === this.apiService.sessionToken()
-      && this.isOwnProfile() && owner === this.validUserID() && tab === this.activeFollowTab();
-    this.requests.set({...page, loading: true, error: false});
+      && this.isOwnProfile() && owner === this.validUserID();
+    requests.set({...page, loading: true, error: false});
     try {
       const result = await this.followService.listRequests(owner, tab, page.cursor ?? undefined);
       if (!current()) return;
-      this.requests.set({...EMPTY_FOLLOW_LIST, loaded: true, cursor: result.cursor,
+      requests.set({...EMPTY_FOLLOW_LIST, loaded: true, cursor: result.cursor,
         items: this.mergeFollowListItems(page.items, result.items)});
       void this.loadMissingFollowProfiles(result.items);
     } catch {
-      if (current()) this.requests.set({...page, error: true});
+      if (current()) requests.set({...page, error: true});
     }
   }
 
@@ -1358,6 +1360,9 @@ export class UserProfileComponent {
   }
 
   private resetFollowLists(): void {
+    this.requestSequence++;
+    this.requestPages.followers.set(EMPTY_FOLLOW_LIST);
+    this.requestPages.following.set(EMPTY_FOLLOW_LIST);
     this.followListLoadSequence.followers += 1;
     this.followListLoadSequence.following += 1;
     this.followLists.set({

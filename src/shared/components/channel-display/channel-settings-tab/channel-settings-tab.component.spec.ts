@@ -69,13 +69,25 @@ describe('ChannelSettingsTab', () => {
     });
   });
 
-  it('keeps the captured basic metadata revision when a newer channel arrives', async () => {
+  it('preserves an unrelated rename while editing slowmode', async () => {
+    const before={...channel,revision:'4',settingsAvailable:true,slowmodeSeconds:0};
+    boards.boardChannels.set([before]);
+    const fixture=TestBed.createComponent(ChannelSettingsTab);fixture.componentRef.setInput('channelID',channel.channelID);await fixture.whenStable();
+    fixture.componentInstance.change({slowmodeSeconds:60});
+    boards.boardChannels.set([{...before,name:'Renamed',revision:'5'}]);await fixture.whenStable();
+    await fixture.componentInstance.save();
+    expect(boards.updateChannel).toHaveBeenCalledWith(channel.channelID,'Renamed',channel.description,true,
+      expect.objectContaining({slowmodeSeconds:60,expectedRevision:'5'}));
+  });
+
+  it('preserves the draft when another editor changed the same field', async () => {
     boards.boardChannels.set([{...channel,revision:'4',settingsAvailable:false}]);
     const fixture=TestBed.createComponent(ChannelSettingsTab);fixture.componentRef.setInput('channelID',channel.channelID);await fixture.whenStable();
     fixture.componentInstance.change({name:'Draft name'});
     boards.boardChannels.set([{...channel,name:'Newer name',revision:'5',settingsAvailable:false}]);await fixture.whenStable();
     boards.updateChannel.mockResolvedValue(false);await fixture.componentInstance.save();
-    expect(boards.updateChannel).toHaveBeenCalledWith(channel.channelID,'Draft name',channel.description,true,undefined,'4');
+    expect(boards.updateChannel).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.error()).toContain('A setting you edited has changed');
     expect(fixture.componentInstance.draft().name).toBe('Draft name');fixture.componentInstance.reset();
     expect(fixture.componentInstance.draft().name).toBe('Newer name');
   });
@@ -283,7 +295,7 @@ describe('ChannelSettingsTab', () => {
     );
   });
 
-  it('preserves unsaved changes and their original revision across a remote refresh', async () => {
+  it('keeps all draft edits and blocks a conflicting rename before submission', async () => {
     boards.boardChannels.set([{...channel, revision: '4', settingsAvailable: true, callingEnabled: true}]);
     const fixture = TestBed.createComponent(ChannelSettingsTab);
     fixture.componentRef.setInput('channelID', channel.channelID);
@@ -294,8 +306,8 @@ describe('ChannelSettingsTab', () => {
     boards.updateChannel.mockResolvedValue(false);
     await fixture.componentInstance.save();
     await fixture.whenStable();
-    expect(boards.updateChannel).toHaveBeenCalledWith(channel.channelID, 'My edit', channel.description, true,
-      {icon: null, iconStill: null, callingEnabled: false, expectedRevision: '4', nsfwMessage: '', mentionColor: null});
+    expect(boards.updateChannel).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.draft()).toMatchObject({revision:'4',callingEnabled:false});
     expect(fixture.componentInstance.draft().name).toBe('My edit');
     expect((fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent).toContain('Your edits are still here');
     fixture.componentInstance.reset();

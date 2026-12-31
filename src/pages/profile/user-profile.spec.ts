@@ -709,6 +709,40 @@ describe('UserProfileComponent', () => {
     expect(fixture.nativeElement.querySelector('[aria-label="Retry profile"]')).toBeNull();
   });
 
+  it('keeps People rows in place and reuses empty request pages across tabs and reopens', async () => {
+    const profile = fixture.componentInstance;
+    const requests = vi.mocked(TestBed.inject(FollowService).listRequests);
+    let finish!: () => void;
+    requests.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({items: [], cursor: null});
+    }));
+    profile.openFollowList('followers');
+    await fixture.whenStable();
+    const dialog = document.querySelector<HTMLElement>('.follow-dialog-content')!;
+    const row = dialog.querySelector<HTMLElement>('.remove-follower-button')!.closest('.follow-list-row')!;
+    const rowTop = () => row.getBoundingClientRect().top - dialog.getBoundingClientRect().top;
+    const before = rowTop();
+    expect(profile.requests().loading).toBe(true);
+    expect(dialog.querySelector('[aria-label="Pending requests"], hlm-spinner')).toBeNull();
+    finish();
+    await fixture.whenStable();
+    expect(profile.requests().loaded).toBe(true);
+    expect(rowTop()).toBeCloseTo(before, 0);
+    profile.setActiveFollowTab('following');
+    await fixture.whenStable();
+    profile.setActiveFollowTab('followers');
+    await fixture.whenStable();
+    profile.onFollowDialogStateChanged('closed');
+    await fixture.whenStable();
+    profile.openFollowList('followers');
+    await fixture.whenStable();
+    expect(requests.mock.calls.map(call => call[1])).toEqual(['followers', 'following']);
+    expect(listFollowers).toHaveBeenCalledTimes(1);
+    sessionToken.set('account:2');
+    await fixture.whenStable();
+    expect(requests).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps pending requests private and separate from the counts in People', async () => {
     const follows = TestBed.inject(FollowService);
     const api = TestBed.inject(ApiService);

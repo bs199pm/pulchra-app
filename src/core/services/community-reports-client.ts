@@ -157,7 +157,11 @@ export class CommunityReportsClient {
       if(operation.kind==='revoke_punishment'){
         if(!ref||!await write('revoke',operation.operation_id.slice(0,32),operation.reason,{decision:Number(ref[2])}))return {kind:'error',code:'commit_ambiguous'};
       }else{
-        if(!id(operation.action_id)||!status.canReview||permissions.policy_revision!==operation.expected_policy_revision)return {kind:'error',code:'conflict'};
+        if(!id(operation.action_id)||status.reportId!==reportId||!decimal(operation.expected_policy_revision)||
+          BigInt(operation.expected_policy_revision)>BigInt(permissions.policy_revision))return {kind:'error',code:'conflict'};
+        // The case head is checked on every write, including replay of a partially submitted action.
+        const required=operation.action.kind==='warning'?29n:['request_suspension','request_removal'].includes(operation.action.kind)?31n:30n;
+        if(!status.canReview||status.ownSubject||(BigInt(permissions.effective_permissions)&(1n<<required))===0n)return {kind:'error',code:'unauthorized'};
         if(!['warning','hide_content','restriction','channel_ban','request_suspension','request_removal'].includes(operation.action.kind))return {kind:'error',code:'unavailable'};
         let note:number|undefined,source:number|undefined;
         if(operation.private_note){if(!await write('note',operation.operation_id.slice(32),operation.private_note))return {kind:'error',code:'commit_ambiguous'};note=revision;}

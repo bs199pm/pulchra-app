@@ -7,7 +7,8 @@ import {centralHost} from '@core/runtime/central-host.mjs';
 import {accountTransition} from './standard-library-bridge';
 import {newRequestId} from '@pulchra/standard-library/browser';
 export const ADMIN_HOST=new InjectionToken<typeof centralHost>('ADMIN_HOST',{providedIn:'root',factory:()=>centralHost});
-import {centralId} from '../utils/uuid.utils';
+import {centralId,embedIdentityHex,embedProfileId} from '../utils/uuid.utils';
+import {currentRoleAccess} from './current-role-access';
 export function newCentralRoleId():string{return centralId('role_',crypto.getRandomValues(new Uint8Array(32)));}
 const safeCounter=(value:string|number):number=>{const n=Number(value);if(!Number.isSafeInteger(n)||n<0||String(n)!==String(value))throw Error('Unsafe central counter');return n;};
 export interface MemberRoleOptions {
@@ -73,12 +74,15 @@ export class CommunityAdminClient {
   private readonly invoke = inject(SDK_REQUEST);
   private readonly host=inject(ADMIN_HOST);
   private epoch=accountTransition;
+  private memberScan?: {epoch:number;scope:string;cursor:string;owner:string;total:number;
+    snapshot:Awaited<ReturnType<CommunityAdminClient['roleCatalog']>>};
   private readonly pending=new Map<string,{fingerprint:string;input:Parameters<ReturnType<typeof centralHost>['roles']['change']>[0]|Parameters<ReturnType<typeof centralHost>['member']['remove']>[0]|Parameters<ReturnType<typeof centralHost>['channel']['access']>[0]|Parameters<ReturnType<typeof centralHost>['channel']['setPlacement']>[0]}>();
   private async roleCatalog(scope:string,sync=true){
     const epoch=accountTransition;
     if(sync){for(let i=0;i<8;i++){const page=await this.host().message.sync(scope);if(!('hasMore' in page))throw Error('Community is no longer available');if(!page.hasMore)break;if(i===7)throw Error('Role history is still pending');}}
-    const [roles,capabilities]=await Promise.all([this.host().roles.list(scope),this.host().channel.capabilities(scope)]);
-    if(epoch!==accountTransition||roles.scopeId!==scope||capabilities.scopeId!==scope||roles.revision!==capabilities.communityRevision)throw Error('Role authority changed or history is pending');
+    const access=await currentRoleAccess(this.host(),scope,scope);
+    if(epoch!==accountTransition||!access)throw Error('Role authority changed or history is pending');
+    const {roles,capabilities}=access;
     const rows:CommunityRole[]=Object.entries(roles.roles).map<CommunityRole>(([id,row])=>{
       if(!/^role_[a-z2-7]{51}[aq]$/.test(id)&&!['protected:1','protected:5'].includes(id)&&!/^bot:pid_[a-z2-7]{51}[aq]$/.test(id))throw Error('Invalid central role');
       const appearance=row.appearance;
@@ -100,7 +104,7 @@ export class CommunityAdminClient {
     const epoch = accountTransition;
     const {catalog, roles} = await this.roleCatalog(scope);
     const [ownership, session] = await Promise.all([this.host().community.ownership(scope), this.host().server.session()]);
-    if (epoch !== accountTransition || ownership.revision !== catalog.policy_revision) return null;
+    if (epoch !== accountTransition) return null;
     const assigned = catalog.rows.filter(role => role.kind !== 'everyone' && roles.roles[role.id].members.includes(member));
     const rank = Math.max(0, ...assigned.map(role => role.position));
     if (!canAssignMemberRoles(catalog.delegable_permissions, session.identityId, member, ownership.owner, rank, catalog.highest_position)) return null;
@@ -123,7 +127,10 @@ export class CommunityAdminClient {
       if(saved&&saved.fingerprint!==fingerprint)return {kind:'error',code:'invalid_input'};
       if(!saved){
         const {catalog,roles}=await this.roleCatalog(communityId);
-        if(catalog.policy_revision!==operation.expected_policy_revision)return {kind:'error',code:'conflict'};
+        // Check the affected roles below. Unrelated community writes can
+        // advance the catalog while the user has the editor open.
+        const expected=safeCounter(operation.expected_policy_revision);
+        if(expected<1||expected>safeCounter(catalog.policy_revision))return {kind:'error',code:'conflict'};
         const assignment=operation.kind==='assign_role'||operation.kind==='unassign_role';
         if(assignment?(BigInt(catalog.delegable_permissions)&(1n<<20n))===0n:!catalog.can_manage)return {kind:'error',code:'unauthorized'};
         let change:Parameters<ReturnType<typeof centralHost>['roles']['change']>[0]['change'];
@@ -133,7 +140,7 @@ export class CommunityAdminClient {
           if(prior.kind!=='custom'||prior.position>=catalog.highest_position)return {kind:'error',code:'unauthorized'};
           if(!/^pid_[a-z2-7]{51}[aq]$/.test(operation.member_id))return {kind:'error',code:'invalid_input'};
           const assigned=roles.roles[prior.id].members.includes(operation.member_id);
-          if(operation.kind==='assign_role'?assigned:!assigned||operation.expected_assignment_revision!==catalog.policy_revision)return {kind:'error',code:'conflict'};
+          if(operation.kind==='assign_role'?assigned:!assigned||safeCounter(operation.expected_assignment_revision)<1||safeCounter(operation.expected_assignment_revision)>expected)return {kind:'error',code:'conflict'};
           change={kind:operation.kind==='assign_role'?'assign':'unassign',roleId:prior.id,roleRevision:safeCounter(prior.revision),identityId:operation.member_id};
         }else if(operation.kind==='create_role'||operation.kind==='update_role'){
           const role=operation.role,appearance={description:role.description,color:role.color,iconImage:role.icon_image??null,mentionable:role.mentionable,displaySeparately:role.display_separately};
@@ -166,14 +173,18 @@ export class CommunityAdminClient {
           change={kind:'reorder',roles};
         }else return {kind:'error',code:'invalid_input'};
         if(this.pending.size>=128)return {kind:'error',code:'limit'};
-        saved={fingerprint,input:{requestId:newRequestId(),scopeId:communityId,revision:safeCounter(catalog.policy_revision),change}};
+        // Preserve the observation point so the host can detect a later re-grant.
+        const revision=operation.kind==='unassign_role'?safeCounter(operation.expected_assignment_revision):safeCounter(catalog.policy_revision);
+        saved={fingerprint,input:{requestId:newRequestId(),scopeId:communityId,revision,change}};
         this.pending.set(key,saved);
       }
       if(epoch!==accountTransition)return {kind:'error',code:'unavailable'};
       if(!('change' in saved.input))return {kind:'error',code:'invalid_input'};
       const receipt=await this.host().roles.change(saved.input);
       const receiptScope=Uint8Array.from(atob(receipt.scope),character=>character.charCodeAt(0));
-      if(epoch!==accountTransition||receiptScope.length!==32||centralId('scope_',receiptScope)!==communityId||receipt.revision!==String(saved.input.revision+1))return {kind:'error',code:'unavailable'};
+      // The host verifies the exact receipt against its signed base, which
+      // can be newer than the catalog read above.
+      if(epoch!==accountTransition||receiptScope.length!==32||centralId('scope_',receiptScope)!==communityId||safeCounter(receipt.revision)<=saved.input.revision)return {kind:'error',code:'unavailable'};
       return {kind:'saved',operation_id:operation.operation_id,policy_revision:receipt.revision};
     }catch(error){
       if(epoch!==accountTransition)return {kind:'error',code:'unavailable'};
@@ -192,8 +203,19 @@ export class CommunityAdminClient {
       if(!saved){
         if(operation.block_ip||!operation.reason.trim()||new TextEncoder().encode(operation.reason).length>2048||!/^pid_[a-z2-7]{51}[aq]$/.test(operation.member_id))return {kind:'error',code:'invalid_input'};
         const {catalog}=await this.roleCatalog(communityId);
-        if(catalog.policy_revision!==operation.expected_policy_revision)return {kind:'error',code:'conflict'};
         if((BigInt(catalog.delegable_permissions)&(1n<<31n))===0n)return {kind:'error',code:'unauthorized'};
+        if(catalog.policy_revision!==operation.expected_policy_revision){
+          const expected=safeCounter(operation.expected_policy_revision);
+          if(expected<1||expected>safeCounter(catalog.policy_revision)||operation.action==='unban'||!operation.expected_joined_at_ms)return {kind:'error',code:'conflict'};
+          // Members are ordered by their raw identity bytes. Seek immediately before
+          // this identity so a removal needs one page, even in a large community.
+          const id=BigInt('0x'+embedIdentityHex(operation.member_id));
+          const after=id===0n?'':embedProfileId((id-1n).toString(16).padStart(64,'0'));
+          const page=await this.host().community.members({scopeId:communityId,after});
+          const target=page.items[0];
+          if(epoch!==accountTransition||page.scopeId!==communityId||target?.identityId!==operation.member_id||
+            target.state!=='active'||target.joinedAtMs!==operation.expected_joined_at_ms)return {kind:'error',code:'conflict'};
+        }
         if(this.pending.size>=128)return {kind:'error',code:'limit'};
         saved={fingerprint,input:{requestId:newRequestId(),scopeId:communityId,revision:safeCounter(catalog.policy_revision),identityId:operation.member_id,action:operation.action,reason:operation.reason,blockIp:false}};
         this.pending.set(key,saved);
@@ -241,14 +263,23 @@ export class CommunityAdminClient {
     try{
       const filter=operation.filter;
       if(filter.search||filter.state&&filter.state!=='active'||filter.sort_descending||filter.sort_by&&filter.sort_by!=='identity')return {kind:'error',code:'unavailable'};
-      const {catalog,roles}=await this.roleCatalog(communityId,false);
       const cursor=operation.cursor?.match(/^central-members:([0-9]+):(pid_[a-z2-7]{51}[aq])$/);
-      if(operation.cursor&&(!cursor||cursor[1]!==catalog.policy_revision))return {kind:'error',code:'conflict'};
+      const scan=cursor?this.memberScan:undefined;
+      if(operation.cursor&&(!scan||scan.epoch!==epoch||scan.scope!==communityId||scan.cursor!==operation.cursor))return {kind:'error',code:'conflict'};
+      const snapshot=scan?.snapshot??await this.roleCatalog(communityId,false);
+      const {catalog,roles}=snapshot;
       const canRemove=(BigInt(catalog.delegable_permissions)&(1n<<31n))!==0n;
       const [page,ownership,session]=await Promise.all([
         this.host().community.members({scopeId:communityId,after:cursor?.[2]??'',includeRemoved:canRemove && filter.state !== 'active',details:true}),this.host().community.ownership(communityId),this.host().server.session()
       ]);
-      if(epoch!==accountTransition||page.scopeId!==communityId||page.communityRevision!==catalog.policy_revision||ownership.revision!==catalog.policy_revision)return {kind:'error',code:'conflict'};
+      if(epoch!==accountTransition||page.scopeId!==communityId||scan&&(scan.owner!==ownership.owner||scan.total!==page.totalMatches))return {kind:'error',code:'conflict'};
+      // Keep one assignment view for the table. Check for relevant changes before completing the scan.
+      if(!page.hasMore&&(page.communityRevision!==catalog.policy_revision||ownership.revision!==catalog.policy_revision)){
+        const latest=await this.roleCatalog(communityId);
+        if(epoch!==accountTransition||BigInt(latest.catalog.policy_revision)<BigInt(page.communityRevision)||
+          latest.catalog.highest_position!==catalog.highest_position||latest.catalog.delegable_permissions!==catalog.delegable_permissions||
+          JSON.stringify(latest.roles.roles)!==JSON.stringify(roles.roles))return {kind:'error',code:'conflict'};
+      }
       const selected=filter.role_id?catalog.rows.find(row=>row.id===filter.role_id):null;
       if(filter.role_id&&!selected)return {kind:'error',code:'invalid_input'};
       const rows:CommunityMember[]=page.items.map<CommunityMember>(member=>{
@@ -261,7 +292,10 @@ export class CommunityAdminClient {
           can_assign_roles:member.state==='active'&&canAssignMemberRoles(catalog.delegable_permissions,session.identityId,member.identityId,ownership.owner,rank,catalog.highest_position)};
       }).filter(member=>!selected||selected.kind==='everyone'||member.assignments.some(role=>role.role_id===selected.id));
       const total=selected&&selected.kind!=='everyone'?(selected.kind==='owner'?(ownership.ownerActive?1:0):roles.roles[selected.id].members.length):page.totalMatches;
-      return {kind:'members',rows,next_cursor:page.hasMore?'central-members:'+catalog.policy_revision+':'+page.next:null,total_matches:total,
+      const next_cursor=page.hasMore?'central-members:'+catalog.policy_revision+':'+page.next:null;
+      if(next_cursor)this.memberScan={epoch,scope:communityId,cursor:next_cursor,owner:ownership.owner,total:page.totalMatches,snapshot};
+      else if(scan===this.memberScan)this.memberScan=undefined;
+      return {kind:'members',rows,role_catalog:catalog,next_cursor,total_matches:total,
         policy_revision:catalog.policy_revision,governance_revision:catalog.policy_revision,highest_position:catalog.highest_position,delegable_permissions:catalog.delegable_permissions};
     }catch(error){
       if(epoch===accountTransition){
@@ -381,9 +415,16 @@ export class CommunityAdminClient {
         if(saved&&saved.fingerprint!==fingerprint)return {kind:'error',code:'invalid_input'};
         if(!saved){
           const {page,roles}=await this.accessPage(communityId,operation.scope_id);
-          if((page.synced?page.category?.revision??null:null)!==operation.expected_category_revision||page.policy_revision!==operation.expected_policy_revision||page.scope_revision!==operation.expected_scope_revision)return {kind:'error',code:'conflict'};
           const prior=page.rows.find(row=>row.target.kind===operation.target.kind&&row.target.id===operation.target.id);
-          if((prior?.revision??null)!==operation.expected_overwrite_revision)return {kind:'error',code:'conflict'};
+          // Detaching a synced channel copies the whole inherited policy. Other
+          // edits replace only one subject, so compare that subject's old bits.
+          const expected=operation.expected_value;
+          const exact=page.policy_revision===operation.expected_policy_revision&&page.scope_revision===operation.expected_scope_revision
+            &&(prior?.revision??null)===operation.expected_overwrite_revision;
+          if((page.synced?page.category?.revision??null:null)!==operation.expected_category_revision
+            ||(!exact&&(page.synced||expected===undefined||safeCounter(operation.expected_scope_revision)>safeCounter(page.scope_revision)
+              ||safeCounter(operation.expected_policy_revision)>safeCounter(page.policy_revision)))
+            ||(expected!==undefined&&(prior?.value.allow!==expected?.allow||prior?.value.deny!==expected?.deny)))return {kind:'error',code:'conflict'};
           if(!page.can_manage)return {kind:'error',code:'unauthorized'};
           let subject:Parameters<ReturnType<typeof centralHost>['channel']['access']>[0]['subject'];
           if(operation.target.kind==='role'){
@@ -407,7 +448,7 @@ export class CommunityAdminClient {
         const input=saved.input,category=/^cg_[a-f0-9]{32}$/.test(operation.scope_id);
         const receipt=category?await this.host().groups.change({scopeId:communityId,requestId:input.requestId,revision:input.revision,change:{kind:'overwrite',groupId:operation.scope_id,subject:input.subject,allow:input.allow,deny:input.deny}}):await this.host().channel.access(input),bytes=Uint8Array.from(atob(receipt.scope),v=>v.charCodeAt(0));
         if(epoch!==accountTransition||bytes.length!==32||centralId('scope_',bytes)!==(category?communityId:operation.scope_id)||receipt.revision!==String(saved.input.revision+1))return {kind:'error',code:'unavailable'};
-        return {kind:'saved',operation_id:operation.operation_id,policy_revision:operation.expected_policy_revision};
+        return {kind:'saved',operation_id:operation.operation_id,policy_revision:String(input.communityRevision)};
       }catch(error){
         if(epoch!==accountTransition)return {kind:'error',code:'unavailable'};
         if((error as {uncertain?:boolean}).uncertain)return {kind:'error',code:'commit_ambiguous'};

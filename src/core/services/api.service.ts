@@ -1,4 +1,5 @@
 import {readLinkPreview} from '@core/utils/link-preview';
+import {centralId} from '@core/utils/uuid.utils';
 import {watchCentralSignals} from './watch-central-signals';
 import {sharedPostMessage,readSharedPostMessage} from './shared-profile-post';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -216,7 +217,7 @@ export class ApiService {
       }catch(error){if(!(error&&typeof error==='object'&&'status' in error&&[403,404,410].includes(Number(error.status))))throw error;}
       if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
     }
-    return {...(forwardedMessage?{forwardedMessage}:{}),...(!row.anonymous?{reactions:await this.namedReactions(scope,row.operationId)}:{}),messageID:row.operationId,messageSequence:this.centralSequence(row.sequence),channelID:scope,
+    return {...(forwardedMessage?{forwardedMessage}:{}),...(!row.anonymous?{reactions:row.lastReactionSequence==='0'?{}:await this.namedReactions(scope,row.operationId)}:{}),messageID:row.operationId,messageSequence:this.centralSequence(row.sequence),channelID:scope,
       ...(row.anonymous?{}:{userID:row.authorIdentity}),isAnonymous:row.anonymous,isOwnMessage:row.anonymous?row.anonymousOwned:row.authorIdentity===own,
       acceptedAtMs:row.acceptedAtMs,timestamp:Math.floor(row.acceptedAtMs!/1000),message:shared?.text??row.text,...(shared?{sharedPostID:shared.postID,sharedPostOwnerID:shared.ownerID}:{}),isEdited:row.editedSequence!=null,
       linkPreview:readLinkPreview(row.linkPreview,row.text,row.attachments),...(row.expiresAtMs ? {expiresAtMs:row.expiresAtMs} : {}),...(row.viewOnce?{galleryIDs:row.attachments}:{attachmentIDs:row.attachments}),isPinned:row.pinState?.active===true,...(row.replyTo?{parentMessageID:row.replyTo}:{}),deliveryStatus:'delivered'};
@@ -496,7 +497,8 @@ export class ApiService {
             input={requestId:newRequestId(),scopeId:scope,operationId:operation,revision:this.centralSequence(state.ownReaction.revision),reaction:reaction.emoji,active:reaction.active};this.pendingMessageReactions.set(key,input);
           }
           await host.message.react(input,requestOptions);current();
-          const message=await this.conversationMessage(scope,own,row);current();this.pendingMessageReactions.delete(key);return {message} as T;
+          // The row predates this reaction, so its zero marker is stale.
+          const message=await this.conversationMessage(scope,own,{...row,lastReactionSequence:undefined});current();this.pendingMessageReactions.delete(key);return {message} as T;
         }
         const pinBody=options.body as {isPinned?:unknown}|null;
         if(pinBody&&Object.keys(pinBody).length===1&&typeof pinBody.isPinned==='boolean'){
@@ -575,26 +577,46 @@ export class ApiService {
         ||(body.parentMessageID!==undefined&&typeof body.parentMessageID!=='string'))throw new ApiError('Unsupported message payload.',400,'invalid_input',route,null);
       const shared=body.sharedPostID!==undefined||body.sharedPostOwnerID!==undefined;
       if(shared&&(typeof body.sharedPostID!=='string'||typeof body.sharedPostOwnerID!=='string'||body.parentMessageID||(body.attachmentIDs as string[]|undefined)?.length))throw new ApiError('Invalid shared post.',400,'invalid_input',route,null);
-      const key=JSON.stringify([session,scope,body]);
-      let pending=this.pendingConversationMessages.get(key);
-      if(!pending){if(this.pendingConversationMessages.size>=32)throw new ApiError('Too many pending messages.',429,'limit',route,null);
-        pending={requestId:newRequestId(),scopeId:scope,text:shared?sharedPostMessage(body.sharedPostOwnerID as string,body.sharedPostID as string,body.message):body.message,attachments:(body.attachmentIDs??[]) as string[],...(body.expiresInSeconds?{expiresInSeconds:body.expiresInSeconds}:{}),...(body.viewOnce?{viewOnce:body.viewOnce}:{}),...(body.linkPreview?{linkPreview:readLinkPreview(body.linkPreview,body.message,(body.attachmentIDs??[]) as string[])}:{}),...(body.parentMessageID?{replyTo:body.parentMessageID as string}:{})};this.pendingConversationMessages.set(key,pending);}
-      const receipt=await host.message.send(pending,requestOptions);current();
-      if(receipt.status!=='accepted'||!receipt.sequence)throw new ApiError('Message is still pending.',503,'pending',route,null);
-      // File operations can put the accepted message beyond the first sync window.
-      const target=this.centralSequence(receipt.sequence);
-      let synced=await host.message.sync(scope,requestOptions);current();
-      for(let i=0;i<16 && 'hasMore' in synced && synced.hasMore && this.centralSequence(synced.cursor)<target;i++){
-        const previous=this.centralSequence(synced.cursor);
-        synced=await host.message.sync(scope,{...requestOptions,catchUp:true});current();
-        if(this.centralSequence(synced.cursor)<=previous)break;
+      const requestId=new Headers(options.headers).get('Idempotency-Key');
+      const key=requestId && /^[a-f0-9]{32}$/.test(requestId) ? null : JSON.stringify([session,scope,body]);
+      let pending=key===null ? undefined : this.pendingConversationMessages.get(key);
+      if(!pending){
+        if(key!==null && this.pendingConversationMessages.size>=32)throw new ApiError('Too many pending messages.',429,'limit',route,null);
+        const attachments=(body.attachmentIDs??[]) as string[];
+        pending={requestId:key===null ? requestId! : newRequestId(),scopeId:scope,attachments,
+          text:shared?sharedPostMessage(body.sharedPostOwnerID as string,body.sharedPostID as string,body.message):body.message,
+          ...(body.expiresInSeconds?{expiresInSeconds:body.expiresInSeconds}:{}),
+          ...(body.viewOnce?{viewOnce:body.viewOnce}:{}),
+          ...(body.linkPreview?{linkPreview:readLinkPreview(body.linkPreview,body.message,attachments)}:{}),
+          ...(body.parentMessageID?{replyTo:body.parentMessageID as string}:{})};
+        if(key!==null)this.pendingConversationMessages.set(key,pending);
       }
-      if(this.centralSequence(synced.cursor)<target)throw new ApiError('Sent message is still synchronizing.',503,'history_pending',route,null);
-      const page=await host.message.page({scopeId:scope,after:String(target-1)},requestOptions);current();
-      const row=page.messages.find(row=>row.sequence===receipt.sequence);
-      if(!row)throw new ApiError('Sent message is still synchronizing.',503,'history_pending',route,null);
-      const message=await this.conversationMessage(scope,own,row);this.pendingConversationMessages.delete(key);
-      return {message} as T;
+      const sentAt=Date.now();
+      let receipt;
+      try {
+        receipt=await host.message.send(pending,requestOptions);
+      } catch(error) {
+        current();
+        if(!(error && typeof error==='object' && 'uncertain' in error && error.uncertain))throw error;
+        const status=await host.message.status(pending.requestId,requestOptions).catch(()=>null);
+        if(status?.status!=='accepted')throw error;
+        receipt=status;
+      }
+      current();
+      if(receipt.status!=='accepted'||!receipt.sequence)throw new ApiError('Message is still pending.',503,'pending',route,null);
+      // The receipt and the watch carry the same operation in base64 and op_ form.
+      // The watch supplies the authoritative timestamp and subsequent edits.
+      const operation=Uint8Array.from(atob(receipt.operationId),c=>c.charCodeAt(0));
+      if(operation.length!==32||receipt.scopeId!==scope||receipt.requestId!==pending.requestId)
+        throw new ApiError('Invalid message receipt.',502,'invalid_response',route,null);
+      if(key!==null)this.pendingConversationMessages.delete(key);
+      return {message:{messageID:centralId('op_',operation),messageSequence:this.centralSequence(receipt.sequence),
+        channelID:scope,userID:own,isOwnMessage:true,timestamp:Math.floor(sentAt/1000),deliveryStatus:'delivered',
+        message:body.message,isEdited:false,linkPreview:pending.linkPreview,
+        ...(shared?{sharedPostID:body.sharedPostID,sharedPostOwnerID:body.sharedPostOwnerID}:{}),
+        ...(pending.replyTo?{parentMessageID:pending.replyTo}:{}),
+        ...(pending.expiresInSeconds?{expiresAtMs:sentAt+pending.expiresInSeconds*1000}:{}),
+        ...(pending.viewOnce?{galleryIDs:pending.attachments}:{attachmentIDs:pending.attachments})}} as T;
     }
     const conversationWatch=route.match(/^\/channels\/(scope_[a-z2-7]{51}[aq])\/(watch|typing)$/);
     if(conversationWatch&&method==='POST'){
@@ -614,7 +636,7 @@ export class ApiService {
       const host=centralHost(),requestOptions={signal:options.signal},own=await this.ownIdentity(requestOptions);
       let after='';
       for(let pageNumber=0;pageNumber<64;pageNumber++){
-        const page=await host.conversation.list({after,includeRequestedPeer:true},requestOptions);
+        const page=await conversationPage(host,own,after,options.signal);
         options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
         const item=page.items.find(row=>row.scopeId===conversationDetail[1]);
         if(item)return {channel:this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity)} as T;
@@ -791,17 +813,14 @@ export class ApiService {
       const own=await this.ownIdentity(requestOptions);
       const page=await conversationPage(host,own,query.get('cursor')??'',options.signal);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      const items=[];
-      for(const item of page.items){
+      const items=await Promise.all(page.items.map(async item=>{
         const channel=this.conversationChannel(item.scopeId,item.name,item.state,own,item.requestedPeerIdentity);
         // Only ignored requests need a message sequence to decide visibility.
         // The sidebar loads previews independently once the catalog is visible.
-        if(channel.currentUserIgnoredAtMessageSequence===undefined)items.push(channel);
-        else {
-          const messages=await host.conversation.messages(item.scopeId,requestOptions);
-          items.push({...channel,latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')});
-        }
-      }
+        if(channel.currentUserIgnoredAtMessageSequence===undefined)return channel;
+        const messages=await host.conversation.messages(item.scopeId,requestOptions);
+        return {...channel,latestMessageSequence:this.centralSequence(messages.messages.at(-1)?.sequence??'0')};
+      }));
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
       return {items,cursor:page.next} as T;
     }

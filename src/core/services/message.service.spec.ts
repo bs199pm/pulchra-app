@@ -20,6 +20,24 @@ function fixture() {
 }
 
 describe('Profile chat bounded batch responses', () => {
+  it('merges an accepted send with its live echo across an inbox refresh', async () => {
+    const events = new Subject<RealtimeEvent>();
+    let finish!: (response: unknown) => void;
+    const api = {post:() => new Promise(resolve => {finish = resolve;}), get:() => new Promise(() => {}),
+      sessionToken:() => 'alice', sessionChanged:new Subject<void>()};
+    const realtime = {onEvent:(type: string) => events.pipe(filter(event => event.type === type))};
+    const channels = {selectedChannel:() => ({channelID}), recordSentMessageRead:vi.fn()};
+    const service = new MessageService(api as unknown as ApiService, realtime as unknown as RealtimeService, channels as unknown as ChannelService);
+    const draft = service.createMessage({...message(0), messageID:undefined, deliveryStatus:'pending'});
+    service.addMessage(draft);
+    const sending = service.createMessageInApi(channelID,{message:draft.message},{upsert:false});
+    events.next({type:'direct.inbox.changed',channelID,occurredAt:1,payload:{revision:2}});
+    service.addMessage(service.createMessage({...message(0), deliveryStatus:'delivered',timestamp:105,acceptedAtMs:105000}));
+    finish({message:message(0)});
+    service.replaceMessage(draft,await sending);
+    expect(service.messages()).toMatchObject([{messageID:refs[0].messageID,deliveryStatus:'delivered',timestamp:105}]);
+    service.ngOnDestroy();
+  });
   it('preserves silent mentions in outgoing and incoming API messages', async () => {
     const {service, post} = fixture();
     post.mockResolvedValue({message: {...message(0), silentMentions: true}});

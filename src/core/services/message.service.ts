@@ -232,6 +232,7 @@ export class MessageService implements OnDestroy {
   private readonly profileRefreshes = new Map<string, string>();
   private cacheEpoch = 0;
   private readonly channelEpochs = new Map<string, number>();
+  private readonly accessEpochs = new Map<string, number>();
 
   readonly messages = this.messagesSignal.asReadonly();
 
@@ -614,6 +615,7 @@ export class MessageService implements OnDestroy {
   clearMessages(): void {
     this.cacheEpoch += 1;
     this.channelEpochs.clear();
+    this.accessEpochs.clear();
     this.pendingProfileRefreshes.clear();
     this.profileRefreshes.clear();
     this.messagesSignal.set([]);
@@ -634,6 +636,7 @@ export class MessageService implements OnDestroy {
   private invalidateChannel(channel: string, retainVisibleHistory = false): void {
     this.channelEpochs.set(channel, (this.channelEpochs.get(channel) ?? 0) + 1);
     if (!retainVisibleHistory) {
+      this.accessEpochs.set(channel, (this.accessEpochs.get(channel) ?? 0) + 1);
       this.messagesSignal.update(messages => messages.filter(message => message.channelID !== channel));
       this.channelMessagePagesSignal.update(pages => {
         const next = {...pages}; delete next[channel]; return next;
@@ -953,14 +956,22 @@ export class MessageService implements OnDestroy {
     options: { upsert?: boolean; idempotencyKey?: string } = {}
   ): Promise<Message> {
     const normalizedChannelID = toUUIDv4(channelID);
-    const stamp = this.channelStamp(normalizedChannelID);
+    // An inbox update can supersede a history read while our own send is in flight.
+    const epoch = this.cacheEpoch;
+    const access = this.accessEpochs.get(normalizedChannelID);
     const payload = await this.apiService.post<{ message: unknown }>(
       `/channels/${normalizedChannelID}/messages`,
       this.toCreateMessagePayload(request),
       options.idempotencyKey ? {headers: {'Idempotency-Key': options.idempotencyKey}} : undefined
     );
-    this.assertChannelStamp(normalizedChannelID, stamp);
-    const message = this.toMessageFromApi(payload.message);
+    if (epoch !== this.cacheEpoch || access !== this.accessEpochs.get(normalizedChannelID)) {
+      throw new ConversationReadSupersededError();
+    }
+    const sent = this.toMessageFromApi(payload.message);
+    // A watch echo can beat the local receipt. Keep its confirmed timestamp and reactions.
+    const message = sent.acceptedAtMs == null
+      ? this.messagesSignal().find(row => row.acceptedAtMs != null && this.messagesHaveSamePersistedID(row, sent)) ?? sent
+      : sent;
     this.recordSentMessageRead(message);
 
     if (options.upsert ?? true) {

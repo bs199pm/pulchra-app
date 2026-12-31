@@ -44,7 +44,7 @@ export class CommunityInvitePolicyClient {
    if([p.maximum_duration_ms,p.default_duration_ms].some(v=>v!==null&&v%1000!==0))return {kind:'error',code:'invalid_input'};
    const seconds=(v:number|null)=>v===null?null:v/1000;
    const receipt=await this.host.invite.change({requestId:op.operation_id.slice(0,32),scopeId:id,revision:Number(op.expected_policy_revision),...(op.make_private?{withdrawListingRevision:Number(op.expected_listing_revision)}:{}),change:{kind:'policy',enabled:p.enabled,approval:p.allow_approval_required,automatic:p.allow_automatic,maxDuration:seconds(p.maximum_duration_ms),maxUses:p.maximum_uses,defaultDuration:seconds(p.default_duration_ms),defaultUses:p.default_uses,noExpiry:p.allow_no_expiry,unlimited:p.allow_unlimited_uses}});
-   if(session!==accountTransition||!('revision' in receipt)||receipt.scopeId!==id||!receipt.revision||!decimal(receipt.revision)||BigInt(receipt.revision)!==BigInt(op.expected_policy_revision)+1n)return {kind:'error',code:'unavailable'};
+   if(session!==accountTransition||!('revision' in receipt)||receipt.scopeId!==id||!receipt.revision||!decimal(receipt.revision)||!Number.isSafeInteger(Number(receipt.revision))||BigInt(receipt.revision)<=BigInt(op.expected_policy_revision))return {kind:'error',code:'unavailable'};
    // The host returns the same receipt on replay; the UI needs only confirmed
    // success, not an invented indication of whether this call committed it.
    return {kind:'saved',operation_id:op.operation_id,policy_revision:receipt.revision};

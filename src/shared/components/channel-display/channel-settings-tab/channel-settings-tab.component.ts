@@ -33,6 +33,7 @@ import {AnonymousBoardService} from '@core/services/anonymous-board.service';
 import {DEFAULT_CHANNEL_MENTION_COLOR, channelMentionColor, channelMentionPalette} from '@shared/utils/message-mentions';
 
 interface SettingsDraft {
+  original?: SettingsDraft;
   channelID: string;
   revision: string;
   name: string;
@@ -60,6 +61,21 @@ function draftFor(channel: BoardChannel | null): SettingsDraft {
     mentionColor: channelMentionColor(channel?.mentionColor) ?? null,
     icon: channel?.mediaID ?? null, iconStill: channel?.stillMediaID ?? null, callingEnabled: channel?.callingEnabled ?? true, slowmodeSeconds: channel?.slowmodeSeconds ?? 0, dirty: false,
     extended: channel?.settingsAvailable === true};
+}
+
+// Keep paired fields together when merging a draft with a refreshed channel.
+function mergeDraft(draft: SettingsDraft, latest: SettingsDraft): SettingsDraft | null {
+  const original = draft.original;
+  if (!original || !latest.revision || latest.revision === original.revision) return draft;
+  if (latest.channelID !== original.channelID || latest.extended !== original.extended) return null;
+  const result = {...latest, dirty: true};
+  for (const keys of [['name'], ['description'], ['nsfw','nsfwMessage'], ['icon','iconStill'],
+    ['captureProtection'], ['mentionColor'], ['callingEnabled'], ['slowmodeSeconds'], ['historyDays']] as const) {
+    if (!keys.some(key => draft[key] !== original[key])) continue;
+    if (keys.some(key => latest[key] !== original[key]) && keys.some(key => latest[key] !== draft[key])) return null;
+    for (const key of keys) Object.assign(result, {[key]: draft[key]});
+  }
+  return result;
 }
 
 function parseMentionColor(value: string): string | undefined {
@@ -203,7 +219,7 @@ export class ChannelSettingsTab {
   });
 
   change(values: Partial<SettingsDraft>): void {
-    this.draft.update(draft => ({...draft, ...values, dirty: true}));
+    this.draft.update(draft => ({...draft, ...values, original: draft.original ?? draft, dirty: true}));
     this.error.set('');
     this.notice.set('');
   }
@@ -240,7 +256,11 @@ export class ChannelSettingsTab {
 
   async save(): Promise<void> {
     if (!this.canSave()) return;
-    const draft = this.draft();
+    const draft = mergeDraft(this.draft(), draftFor(this.channel()));
+    if (!draft) {
+      this.error.set('A setting you edited has changed. Your edits are still here. Reset to load the latest settings.');
+      return;
+    }
     const settingsAvailable = this.channel()?.settingsAvailable === true;
     if (draft.dirty && draft.extended && !settingsAvailable) {
       this.error.set('Channel settings are currently unavailable. Your edits are still here; reconnect and try again.');

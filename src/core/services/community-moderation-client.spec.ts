@@ -25,6 +25,18 @@ describe('central offence editor adapter',()=>{
   read.mockImplementation(async()=>{invalidateAccountWork();return {scopeId:scope,revision:'1',canManage:true,items:[row]};});
   expect(await client.request(scope,{kind:'list',definition_kind:'offence',enabled:null,cursor:null,limit:50})).toEqual({kind:'error',code:'unauthorized'});
  });
+ it('continues the same definitions through unrelated changes and rejects changed versions',async()=>{
+  const second={...row,id:'offence_'+'b'.repeat(51)+'a'};
+  const query={kind:'list',definition_kind:'offence',enabled:null,cursor:null,limit:1} as const;
+  const original={scopeId:scope,revision:'1',items:[row,second]};
+  read.mockResolvedValue(original);
+  const first=await client.request(scope,query);
+  if(first.kind!=='page'||!first.next_cursor)throw Error('Missing continuation');
+  read.mockResolvedValue({...original,revision:'4'});
+  expect(await client.request(scope,{...query,cursor:first.next_cursor})).toMatchObject({kind:'page',catalog_revision:'1',next_cursor:null,rows:[{id:second.id}]});
+  read.mockResolvedValue({...original,revision:'5',items:[{...row,version:2},second]});
+  expect(await client.request(scope,{...query,cursor:first.next_cursor})).toMatchObject({kind:'error',code:'conflict'});
+ });
  it('rejects stale pagination rather than mixing catalog revisions',async()=>{
   expect(await client.request(scope,{kind:'list',definition_kind:'offence',enabled:null,cursor:'offences:2:1',limit:50})).toEqual({kind:'error',code:'conflict'});
  });

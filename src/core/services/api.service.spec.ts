@@ -30,6 +30,34 @@ function fixture(accountName: string | null) {
 describe('Profile IPC account expectation', () => {
   afterEach(() => TestBed.resetTestingModule());
 
+  it('confirms accepted direct messages even when history is unavailable', async ({onTestFinished}) => {
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
+    const host = centralHost();
+    onTestFinished(() => {vi.restoreAllMocks(); host.disconnect(); vi.unstubAllGlobals();});
+    const {api} = fixture('alice');
+    const own = 'pid_' + 'a'.repeat(52), scopeId = 'scope_' + 'b'.repeat(51) + 'a';
+    vi.spyOn(host.server, 'session').mockResolvedValue({identityId:own} as never);
+    const sync = vi.spyOn(host.message,'sync').mockRejectedValue(new Error('history lag'));
+    const send = vi.spyOn(host.message,'send').mockImplementation(async input => ({
+      requestId:input.requestId, scopeId, status:'accepted' as const, sequence:'42',
+      operationId:btoa('\0'.repeat(32)),
+    }));
+    const result = await api.post('/channels/'+scopeId+'/messages',{message:'hello'});
+    expect(result).toMatchObject({message:{messageID:'op_'+'a'.repeat(52),messageSequence:42,
+      userID:own,channelID:scopeId,message:'hello',deliveryStatus:'delivered'}});
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sync).not.toHaveBeenCalled();
+    const status = vi.spyOn(host.message,'status').mockImplementation(async requestId => ({
+      requestId,scopeId,status:'accepted' as const,sequence:'43',operationId:btoa('\x01'.repeat(32)),
+    }));
+    send.mockRejectedValueOnce(Object.assign(new Error('lost response'),{uncertain:true}));
+    const key='f'.repeat(32);
+    await expect(api.post('/channels/'+scopeId+'/messages',{message:'hello'},{headers:{'Idempotency-Key':key}}))
+      .resolves.toMatchObject({message:{messageSequence:43,deliveryStatus:'delivered'}});
+    expect(status).toHaveBeenCalledWith(key,expect.anything());
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it('restricts pending requests to the viewer and never cancels an already accepted follow', async ({onTestFinished}) => {
     vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
     const host = centralHost();
