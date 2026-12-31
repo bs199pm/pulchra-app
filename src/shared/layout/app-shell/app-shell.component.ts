@@ -246,9 +246,11 @@ export class AppShell implements OnInit {
     }));
     this.messageNotifications.start();
     effect(() => {
-      // Account enrollment emits before the profile session's shield is lifted.
-      // Resume after that session and its invalidation effects have settled.
-      if (this.profileLogin.authenticated()) queueMicrotask(() => void this.resumeJoinLink());
+      // Login navigates to the saved community after authentication. Deliver
+      // the launch link only once that navigation has finished.
+      if (!this.signingIn() && (this.profileLogin.authenticated() || this.authenticatedAccountUsername() !== null)) {
+        queueMicrotask(() => void this.resumeJoinLink());
+      }
     });
     effect(() => {
       if (this.sessionBootstrapPending() || this.signingIn() || this.ui.changingCommunity() || this.focusLockActive()) return;
@@ -415,7 +417,6 @@ export class AppShell implements OnInit {
   protected trackAccountAuthentication(username: string | null): void {
     this.accountLifecycle++;
     this.authenticatedAccountUsername.set(username);
-    if (username !== null) void this.resumeJoinLink();
   }
 
   protected submitFocusPin(pin: string): void {
@@ -665,6 +666,7 @@ export class AppShell implements OnInit {
   private async resumeJoinLink(): Promise<void> {
     if (
       this.pendingJoinLink === null ||
+      this.signingIn() ||
       this.sessionBootstrapPending() ||
       this.focusLockActive() ||
       this.focusUnlockRequest !== null ||

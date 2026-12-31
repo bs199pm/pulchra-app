@@ -102,10 +102,12 @@ async function indexedPackage(target,build){
   });
   draft?.add(target);
 }
-let platforms,checks;
+let platforms;
 function startPlatforms(){
   platforms=Promise.allSettled([
-    indexedPackage('linux-x64',()=>packagePlatform('Docker','Linux package','../packaging/linux-desktop/package.py','pulchra-app',version,output)),
+    // Docker shares the Windows machine. Its live window checks need to run
+    // outside the NSIS compression job, even when the Mac is building in parallel.
+    windows.then(()=>indexedPackage('linux-x64',()=>packagePlatform('Docker','Linux package','../packaging/linux-desktop/package.py','pulchra-app',version,output))),
     indexedPackage('darwin-arm64',packageMac),
   ]);
 }
@@ -114,8 +116,6 @@ process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '0';
 console.log('Local starting Windows installer');
 const windows=packageStep('win32-x64',()=>buildDesktop({effectiveOptionComputed:async()=>{
   await prepareInstallerScript(path.join(root,'.package-work','installer'),installerAppDirectory,version);
-  // The unpacked tree is complete and the installer input manifest is frozen.
-  if(releaseChecks)checks??=Promise.allSettled([verifyWindows(installerAppDirectory)]);
   return false;
 },targets:platform.createTarget(process.argv.includes('--dir')?'dir':'nsis',arch),projectDir:stage,publish:'never',
   config:{appId:'org.pulchra.desktop',productName:'Pulchra Desktop',electronVersion:'44.5.1',
@@ -124,8 +124,7 @@ const windows=packageStep('win32-x64',()=>buildDesktop({effectiveOptionComputed:
       installerAppDirectory=context.appOutDir;
       // Electron can leave a diagnostic log in a reused runtime distribution.
       await rm(path.join(context.appOutDir,'debug.log'),{force:true});
-      // These packages read only the finished resources. NSIS can compress
-      // the Windows tree while the Mac and Linux builders work.
+      // The Mac worker can read the finished resources while NSIS runs.
       if(!process.argv.includes('--dir'))startPlatforms();
     },
     directories:{output},asar:true,npmRebuild:false,
@@ -154,21 +153,16 @@ const windows=packageStep('win32-x64',()=>buildDesktop({effectiveOptionComputed:
 try {
   await windows;
   // Restoring Windows skips electron-builder's afterPack and option hooks.
-  if(cache && !platforms){
-    startPlatforms();
-    checks=Promise.allSettled([verifyWindows(path.join(output,'win-unpacked'))]);
-  }
+  if(cache && !platforms)startPlatforms();
   draft?.add('win32-x64');
 } finally {
   console.log('Local completed Windows installer');
-  await Promise.all([platforms,checks]);
+  await platforms;
   await draft?.finish();
 }
 if(!process.argv.includes('--dir')){
   for(const result of await platforms)if(result.status==='rejected')throw result.reason;
-  if(releaseChecks){
-    if(!checks)throw Error('Windows package checks did not start.');
-    const [result]=await checks;
-    if(result.status==='rejected')throw result.reason;
-  }
+  // Keep interactive Electron checks off the machine during installer compression.
+  // Restored packages skip afterPack, so use the restored unpacked directory there.
+  if(releaseChecks)await verifyWindows(installerAppDirectory ?? path.join(output,'win-unpacked'));
 }
