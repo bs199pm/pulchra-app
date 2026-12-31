@@ -239,6 +239,10 @@ export async function observeNotifications(host,signal){
   try{
     for await(const changed of host.notification.scopeChanges(options)){
       const observed=Date.now();
+      // Subscribe immediately and retain the event time. Discovery enumerates
+      // every channel, post and DM, so let the landing page read first.
+      if(loginFinished) await loginFinished;
+      if(signal.aborted)return;
       const requested=new Set(changed);
       let needsCatalog=changed===null || changed.some(id=>!scopes.has(id));
       let recoveryDelay=500;

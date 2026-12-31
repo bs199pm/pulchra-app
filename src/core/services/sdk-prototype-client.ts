@@ -119,6 +119,24 @@ export class SdkPrototypeClient implements PrototypeClient {
       identity_id:remote.identityId,device_id:remote.deviceId};
   }
 
+  async restoreBoard(communityId: string): Promise<CommunitySummary[]> {
+    // The initial URL can identify a board before this device has a saved
+    // selection. Verify its membership before changing the native preference.
+    const account = accountTransition, revision = this.selectionRevision;
+    const [saved, rows] = await Promise.all([
+      savedSelection(this.catalogHost()),
+      this.listCommunities(communityId, true).catch(error => {
+        if (error?.status === 403) return [];
+        throw error;
+      }),
+    ]);
+    if (account !== accountTransition || revision !== this.selectionRevision) throw new PrototypeBoundaryError('unavailable');
+    const card = rows.find(row => row.community_id === communityId && row.admission_state === 'active');
+    if (!card) return this.listCommunities(undefined, true);
+    if (saved.scopeId !== communityId) await this.selectCommunity(communityId, card);
+    return [card];
+  }
+
   listCommunities(selectedScope?: string, forLogin = false): Promise<CommunitySummary[]> {
     const catalogStamp=()=>JSON.stringify([accountTransition,this.selectionRevision,selectedScope,forLogin]);
     const stamp=catalogStamp();

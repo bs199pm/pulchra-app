@@ -1,3 +1,4 @@
+import {channelIconsLoading} from './channel-icon-queue';
 import {timedMessages} from '@core/utils/timed-messages';
 import {decodePiece, draftVideoPoster, needsVideoConversion, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
@@ -337,7 +338,9 @@ export class MessageBoardService {
   private readonly assetCatalogChanges = inject(NATIVE_CATALOG_CHANGES);
   private readonly emojiScopeEffect = effect(onCleanup => {
     const profile = this.prototype.profile();
-    const scope = this.v05Enabled() && profile && this.ui.view.lock().phase === 'unlocked' ? this.channelScope() : null;
+    // A fresh asset scope reads the current catalog, including changes that
+    // arrived while the opening board was loading its rows and icons.
+    const scope = this.v05Enabled() && profile && !this.prototype.boardOpening?.() && this.ui.view.lock().phase === 'unlocked' ? this.channelScope() : null;
     const community = scope ? this.prototype.activeCommunity()?.community_id ?? null : null;
     untracked(() => {this.communityEmojis.setScope(community, scope); this.communitySoundbites.setScope(community, scope);});
     if (!community) return;
@@ -1118,7 +1121,9 @@ export class MessageBoardService {
     this.stopCentralMessages();
   }
 
-  async initialize(forLogin = false, routeReady?: Promise<void>): Promise<void> {
+  // A renderer reload mounts the board directly, without the login component.
+  // Use the same first-page and unread snapshot path on that first mount.
+  async initialize(forLogin = this.activeBoardSession === null, routeReady?: Promise<void>): Promise<void> {
     this.boardProjectionObserved = true;
     // Clear an internal discussion synchronously, before startup hydration can
     // suspend this method and allow the ordinary boards route to render it.
@@ -1140,7 +1145,8 @@ export class MessageBoardService {
     // On a renderer reload the routed page can mount before the account's
     // community catalog arrives. Capture its cache key only after hydration.
     if (this.activeBoardSession === null || this.cacheAccount !== accountTransition) {
-      await Promise.all([this.ui.initialize(), this.prototype.initialize()]);
+      // resumeSession already applied the verified account session on reload.
+      await Promise.all([this.ui.unlocked() ? undefined : this.ui.initialize(), this.prototype.initialize()]);
     }
     const session = this.boardSession();
     if (this.cacheAccount !== accountTransition || !this.ui.unlocked() || this.ui.view.lock().phase !== 'unlocked') this.clearCommunityCaches();
@@ -1434,8 +1440,12 @@ export class MessageBoardService {
         if (ids.length) void this.refreshUnreadCounts(ids);
         void this.refreshChannelPostingBadges(channels.filter(channel => channel.anonymousEnabled === undefined), current);
       };
-      if (routeReady) void routeReady.then(loadBadges);
-      else loadBadges();
+      if (firstPageReady) {
+        // Let the initial rows enqueue their icons before the per-channel
+        // posting-mode reads fan out into viewer subscriptions.
+        const painted = routeReady ?? new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        void painted.then(() => channelIconsLoading()).then(loadBadges);
+      } else loadBadges();
     } catch(error) {
       if (!current()) return;
       const transient = error instanceof CentralHostError &&

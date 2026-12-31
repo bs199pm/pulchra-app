@@ -16,7 +16,9 @@
   @if (suspendingView() && !focusLockActive()) {
     <!-- Keep private content hidden while checking the account session. -->
     <main id="main-content" tabindex="-1" class="account-main">
-
+      @if (initialBoard && sessionBootstrapPending()) {
+        <app-skeleton-layout layout="community" label="Loading community" />
+      }
     </main>
   }
   @if (focusLockActive()) {

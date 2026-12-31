@@ -312,6 +312,7 @@ export interface PrototypeClient {
   joinPublicCommunity?(listingId: string): Promise<AutomaticSetupState>;
   profileState(selectedScope?: string, selectedCard?: CommunitySummary): Promise<PrototypeProfileState>;
   listCommunities(selectedScope?: string, forLogin?: boolean): Promise<CommunitySummary[]>;
+  restoreBoard?(communityId: string): Promise<CommunitySummary[]>;
   communityImage(
     communityId: string,
     kind: 'avatar' | 'banner',

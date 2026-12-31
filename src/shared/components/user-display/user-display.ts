@@ -152,7 +152,7 @@ export class UserDisplayComponent {
   @Input({ transform: booleanAttribute }) showProfilePicture: boolean = true;
   @Input({ transform: booleanAttribute }) showDisplayName: boolean = true;
   @Input({ transform: booleanAttribute }) showUsername: boolean = true;
-  @Input({ transform: booleanAttribute }) showActivityStatus: boolean = true;
+  readonly showActivityStatus = input(true, { transform: booleanAttribute });
   readonly reserveStatusSpace = input(false, {transform:booleanAttribute});
   readonly storyHandledByParent = input(false);
   protected openStory(event: Event): void {
@@ -254,7 +254,7 @@ export class UserDisplayComponent {
   private readonly observePresence=effect(onCleanup=>{
     const id=this.userIDSignal()??this.userSnapshotSignal()?.userID;
     const ownID=this.userService.myUser()?.userID;
-    if(id&&id!==ownID&&this.showActivityStatus)onCleanup(untracked(()=>this.accountPresence.retain(id)));
+    if(id&&id!==ownID&&this.showActivityStatus())onCleanup(untracked(()=>this.accountPresence.retain(id)));
   });
   readonly activityStatus = computed(() => {
     const supplied = this.presenceStatus();

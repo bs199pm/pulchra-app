@@ -111,9 +111,10 @@
                                             aria-label="Unread messages"
                                         ></span>
                                     }
-                                    @if (userID) {
+                                    @if (userID || channel.archivedDirect) {
                                         <user-display
                                             class="dm-profile-picture"
+                                            [showActivityStatus]="!deferDirectPresence()"
                                             [userID]="userID"
                                             [clickable]="false"
                                             [profilePictureSize]="35"

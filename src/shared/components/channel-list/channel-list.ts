@@ -99,6 +99,9 @@ export class ChannelListComponent {
   readonly canManageChannelGroups = input(false);
   readonly canReorderUncategorizedChannels = input(false);
   readonly centerSelectedChannelOnSidebarOpen = input(false);
+  // Register the first sidebar of contacts together. Each new presence set
+  // reconnects the shared event stream and refreshes all its subscribers.
+  readonly deferDirectPresence = input(false);
   readonly collapsedChannelSectionKeys =
     signal<ReadonlySet<ChannelSectionKey>>(new Set(['pending']));
   private readonly threads = computed(() => new Map(

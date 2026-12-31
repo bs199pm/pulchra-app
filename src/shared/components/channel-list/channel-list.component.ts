@@ -1,4 +1,5 @@
 import {ChannelCapture} from '@core/directives/channel-capture.directive';
+import {channelIconsLoading} from '@core/services/channel-icon-queue';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {DatePipe} from '@angular/common';
 import {CdkContextMenuTrigger} from '@angular/cdk/menu';
@@ -268,8 +269,10 @@ export class ChannelList {
       for (const entry of subscriptions.values()) { entry.active = false; entry.stop(); }
       subscriptions.clear();
     });
-    effect(() => {
+    // Let the rendered rows request their icons before starting call observers.
+    afterRenderEffect(() => {
       const channels = new Set(this.voiceChannels());
+      const loadingIcons = channelIconsLoading();
       untracked(() => {
         for (const [id, entry] of subscriptions) {
           if (channels.has(id)) continue;
@@ -278,7 +281,8 @@ export class ChannelList {
           this.voiceReady.update(previous => { const next = new Set(previous); next.delete(id); return next; });
         }
         if (!subscriptions.size) negotiation = undefined;
-        if (!channels.size) return;
+        // Keep existing calls live and let explicit actions bypass the queue.
+        if (!channels.size || (loadingIcons && !this.calls.inCall() && !this.menuChannelID())) return;
         const added = [...channels].filter(id => !subscriptions.has(id));
         if (!added.length) return;
         negotiation ??= this.calls.initialize().catch((caughtError) => {reportError(caughtError,'channel-list.component.ts:98');return false;});

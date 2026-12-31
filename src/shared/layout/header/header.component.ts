@@ -86,7 +86,7 @@ export class SiteHeader {
   readonly joinedCommunities = computed(() => this.communityOrder.ordered(this.boards.prototype.communities()));
   private readonly listPresence = inject(CommunityListPresence);
   private readonly observeListPresence = effect(() => {
-    this.listPresence.show(this.joinedCommunities()
+    this.listPresence.show(this.boards.prototype.boardOpening?.() ? [] : this.joinedCommunities()
       .filter(row => row.admission_state === 'active').map(row => row.community_id).sort());
   });
   isCommunityOpen(community: CommunitySummary): boolean {

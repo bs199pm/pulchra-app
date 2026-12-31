@@ -1,3 +1,5 @@
+import {channelIconsLoading} from '@core/services/channel-icon-queue';
+import {deferInvitationsForLogin} from '@core/runtime/client.mjs';
 import {ServerTrustDialog} from './server-trust-dialog';
 import {DeviceApprovalDialog} from './device-approval-dialog';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
@@ -16,6 +18,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  afterRenderEffect,
   effect,
   inject,
   isDevMode,
@@ -30,6 +33,7 @@ import {communityTheme} from '@core/utils/community-theme';
 import {CommunityThemePreview} from '@core/services/community-theme-preview';
 import {OverlayContainer} from '@angular/cdk/overlay';
 import {NavigationEnd, NavigationStart, Router, RouterOutlet} from '@angular/router';
+import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {HlmAlertDialogImports} from '@spartan-ng/helm/alert-dialog';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
@@ -73,6 +77,7 @@ export const WINDOW_FOCUS_SHIELD_ENABLED = new InjectionToken<boolean>('Window f
     FocusLockScreen,
     LoginPage,
     RouterOutlet,
+    SkeletonLayout,
     SiteHeader,
     HlmAlertDialogImports,
     HlmButtonImports,
@@ -105,6 +110,7 @@ export class AppShell implements OnInit {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly initialRouteUrl = this.location.path(true) || '/';
+  protected readonly initialBoard = /^\/(?:a\/c\/([^/?#]+)|message-boards)(?:[?#]|$)/u.exec(this.initialRouteUrl);
   private readonly authentication = inject(PULCHRA_AUTHENTICATION_CLIENT);
   private readonly nativeDialogs = inject(NativeDialogTracker);
   private readonly profileApi = inject(ApiService);
@@ -227,6 +233,14 @@ export class AppShell implements OnInit {
   private joinedCommunityActivation: Promise<void> | null = null;
 
   constructor() {
+    // Resume catalog-wide presence and counts after the saved board renders.
+    // Navigation, logout and an unavailable catalog must also release the hold.
+    afterRenderEffect(() => {
+      if (!this.restoringBoard() || this.sessionBootstrapPending()) return;
+      if (this.appReady() && this.routeUrl().split(/[?#]/u)[0] === this.initialRouteUrl.split(/[?#]/u)[0]
+          && (this.boards.channelLoadState() === 'loading' || channelIconsLoading())) return;
+      untracked(() => this.finishBoardStartup());
+    });
     this.router.events.pipe(filter(event => event instanceof NavigationStart), takeUntilDestroyed())
       .subscribe(() => missingStandardLibraryIntegration.set(null));
     let handledCommunityUrl: string | null = null;
@@ -272,7 +286,7 @@ export class AppShell implements OnInit {
         untracked(() => void this.router.navigateByUrl('/community-hub'));
       }
     });
-    inject(DestroyRef).onDestroy(() => { this.accountLifecycle++; });
+    inject(DestroyRef).onDestroy(() => { this.accountLifecycle++; this.resumeDiscovery?.(); });
     effect(() => {
       const concealed = this.focusLockActive() || this.sessionBootstrapPending();
       const shielded = concealed || this.ui.changingCommunity();
@@ -298,7 +312,7 @@ export class AppShell implements OnInit {
 
     effect(onCleanup => {
       const authenticated = this.appReady() || this.authenticatedAccountUsername() !== null;
-      if (!authenticated || this.focusLockActive()) return;
+      if (!authenticated || this.focusLockActive() || this.restoringBoard()) return;
       let closed = false, stop: (() => void) | undefined;
       void listenStandardLibrary('pulchra-native-changed', event => {
         const topics = (event.payload as {topics?: number})?.topics ?? 0;
@@ -588,19 +602,53 @@ export class AppShell implements OnInit {
     await this.router.navigateByUrl(returnUrl, {replaceUrl: true, state});
   }
 
+  private readonly restoringBoard = signal(false);
+  private resumeDiscovery?: () => void;
+
+  private finishBoardStartup(): void {
+    this.resumeDiscovery?.();
+    this.resumeDiscovery = undefined;
+    // A slow authenticated catalog can finish after the discovery deadline.
+    if (this.restoringBoard() || this.prototype.boardOpening?.()) {
+      this.restoringBoard.set(false);
+      this.prototype.finishLogin();
+    }
+  }
+
   private async initializeApp(): Promise<void> {
     const lifecycle = this.accountLifecycle;
+    if (this.initialBoard) {
+      const resume = deferInvitationsForLogin();
+      // Waiting for a rules decision or an unavailable board must never
+      // suspend notifications indefinitely.
+      const deadline = setTimeout(() => this.finishBoardStartup(), 5000);
+      this.resumeDiscovery = () => { clearTimeout(deadline); resume(); };
+    }
     try {
       // A signed-out host has no active Core and rejects network reads.
       // Login/focus resume loads state only after authenticating the session.
       const session = await this.authentication.prepareRendererSession();
       if (lifecycle !== this.accountLifecycle) return;
       if (session.kind === 'authenticated') {
+        if (this.initialBoard) {
+          void import('@pages/message-boards/message-boards.component').catch(error => reportError(error, 'app-shell.preload'));
+        }
         const resumed = await this.ui.resumeSession('authenticated');
         if (lifecycle !== this.accountLifecycle) return;
         if (resumed.kind !== 'ready') {await this.returnToSignIn(); return;}
         this.authenticatedAccountUsername.set(session.username);
-        await this.prototype.refresh();
+        if (this.initialBoard) {
+          // A verified board link can open before the full catalog is ready.
+          this.restoringBoard.set(true);
+          await this.prototype.refresh(true, this.initialBoard[1]);
+          if (lifecycle !== this.accountLifecycle) return;
+          const active = this.prototype.activeCommunity()?.community_id;
+          if (this.initialBoard[1] && this.initialBoard[1] !== active) {
+            await this.prototype.refresh();
+          }
+        } else {
+          await this.prototype.refresh();
+        }
         if (lifecycle !== this.accountLifecycle) return;
         if (this.prototype.profile()?.state === 'ready') this.prototype.startAutomaticConnection();
         if (this.initialRouteUrl === '/' || this.initialRouteUrl.split(/[?#]/u)[0] === '/login') {
@@ -626,6 +674,7 @@ export class AppShell implements OnInit {
       return;
     } finally {
       this.sessionBootstrapPending.set(false);
+      if (this.initialBoard && !this.restoringBoard()) this.finishBoardStartup();
       queueMicrotask(() => void this.resumeJoinLink());
     }
     if (this.appReady()) {

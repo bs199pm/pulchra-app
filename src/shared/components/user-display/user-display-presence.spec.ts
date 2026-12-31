@@ -26,7 +26,10 @@ it('uses local self presence and releases the remote watch when that account bec
  fixture.componentRef.setInput('showProfilePicture',false);
  fixture.componentRef.setInput('userID',first);await fixture.whenStable();
  expect(retain).not.toHaveBeenCalled();
+ fixture.componentRef.setInput('showActivityStatus',false);
  fixture.componentRef.setInput('userID',second);await fixture.whenStable();
+ expect(retain).not.toHaveBeenCalled();
+ fixture.componentRef.setInput('showActivityStatus',true);await fixture.whenStable();
  expect(retain).toHaveBeenCalledExactlyOnceWith(second);
  own.set({userID:second});await fixture.whenStable();
  expect(release).toHaveBeenCalledOnce();expect(retain).toHaveBeenCalledTimes(1);

@@ -23,7 +23,7 @@ import {CommunityNavigation} from '@core/services/community-navigation';
 import {PROTOTYPE_CLIENT} from '@core/interfaces/prototype-api';
 
 @Component({selector: 'channel-list', template: ''})
-class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); readonly draftGroupName = input<string>(); }
+class EmptyChannelList { readonly kind = input<string>(); readonly draftRecipient = input<string>(); readonly draftGroupName = input<string>(); readonly deferDirectPresence = input(false); }
 
 @Component({selector:'send-message', template:''})
 class DraftComposer {

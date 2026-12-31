@@ -10,7 +10,7 @@
 >
   @if (showProfilePicture) {
     @let unknown = !initials() && !profilePicturePreviewUrl() && !displayUser?.profilePicture?.imageMediaID;
-    @let withPresence = showActivityStatus && !unknown && displayUser?.presenceVisible !== false && !isBlocked;
+    @let withPresence = showActivityStatus() && !unknown && displayUser?.presenceVisible !== false && !isBlocked;
     @let ring = (withPresence || showStoryRingWithoutPresence()) && storyGradient();
     @let opensStory = ring && !storyHandledByParent();
     @let storyLabel = 'View story for ' + (displayUser?.displayName || displayUser?.username || 'this user');

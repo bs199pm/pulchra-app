@@ -1,3 +1,4 @@
+import {readChannelIcon} from '@core/services/channel-icon-queue';
 import {releaseMediaUrl} from '@core/services/video-url';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {mediaUrl} from '@core/runtime/client.mjs';
@@ -33,20 +34,6 @@ type MediaView =
       readonly blob: Blob;
     };
 
-// Leave room for foreground requests when a large sidebar mounts at login.
-const pendingIcons: Array<() => void> = [];
-let activeIcons = 0;
-async function readChannelIcon<T>(read: () => Promise<T>): Promise<T> {
-  if (activeIcons < 4) activeIcons++;
-  else await new Promise<void>(resolve => pendingIcons.push(resolve));
-  try {
-    return await read();
-  } finally {
-    const next = pendingIcons.shift();
-    if (next) next();
-    else activeIcons--;
-  }
-}
 
 // Share presentation URLs only while their channel icons remain mounted. Ordinary
 // attachments still reauthorize each read; account transitions cannot reuse icons.

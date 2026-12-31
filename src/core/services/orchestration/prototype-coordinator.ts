@@ -37,6 +37,7 @@ export class PrototypeCoordinator {
   private readonly catalogChanges = inject(NATIVE_CATALOG_CHANGES);
   private readonly presenceChanges = inject(NATIVE_PRESENCE_CHANGES);
   private readonly openingBoard = signal(false);
+  readonly boardOpening = this.openingBoard.asReadonly();
   finishLogin(): void {
     if (!this.openingBoard()) return;
     this.openingBoard.set(false);
@@ -294,12 +295,18 @@ export class PrototypeCoordinator {
     }
   }
 
-  refresh(forLogin = false): Promise<void> {
+  refresh(forLogin = false, initialBoard?: string): Promise<void> {
     const account = accountTransition, generation = this.recoveryGeneration;
     const current = () => !this.lifetime.destroyed && account === accountTransition && generation === this.recoveryGeneration;
     // Metadata reads share the action queue without disabling the current view.
     const refresh = this.transitions.run(async () => {
-      const catalog = this.readWithRecovery(() => forLogin ? this.client.listCommunities(undefined, true) : this.client.listCommunities());
+      const catalog = this.readWithRecovery(() => {
+        if (!forLogin) return this.client.listCommunities();
+        if (initialBoard && /^scope_[a-z2-7]{51}[aq]$/.test(initialBoard) && this.client.restoreBoard) {
+          return this.client.restoreBoard(initialBoard);
+        }
+        return this.client.listCommunities(undefined, true);
+      });
       const [profile, node, communities, automatic] = await Promise.allSettled([
         forLogin ? catalog.catch(() => []).then(rows => {
           const selected = rows.find(row => row.active && row.admission_state === 'active');
