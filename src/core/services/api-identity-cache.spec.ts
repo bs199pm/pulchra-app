@@ -3,6 +3,7 @@ import {TestBed} from '@angular/core/testing';
 import {ApiService,LOCAL_PREFERENCES} from './api.service';
 import {LoginService} from './login.service';
 import {RealtimeService} from './realtime.service';
+import {centralHost} from '@core/runtime/central-host.mjs';
 
 const host={server:{session:vi.fn()},profile:{contributions:vi.fn()}};
 
@@ -27,6 +28,29 @@ describe('Own identity across navigation',()=>{
    {provide:LoginService,useValue:{account,sessionActive,authenticated:sessionActive}},
    {provide:RealtimeService,useValue:{setTransport:vi.fn(),setTypingTransport:vi.fn(),setSession:vi.fn()}},
   ]});
+ });
+ it('opens a bare profile with one simultaneous relationship read for access and follow details',async()=>{
+  const api=TestBed.inject(ApiService);TestBed.tick();
+  const social=centralHost().social;
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  const pair=vi.spyOn(social,'pair').mockImplementationOnce(async()=>{
+   await pending;
+   return {blockedByMe:false,following:false} as never;
+  });
+  const edges=vi.spyOn(social,'edges').mockResolvedValue({items:[],totalCount:'0'} as never);
+  try {
+   const path='/users/'+second;
+   const reads=Promise.all([api.get(path+'/block'),api.get(path+'/follow')]);
+   await vi.waitFor(()=>expect(edges).toHaveBeenCalledTimes(2));
+   release();
+   const [access,details]=await reads;
+   expect(access).toMatchObject({block:{interactionBlocked:false}});
+   expect(details).toMatchObject({follow:{followerCount:0,followingCount:0}});
+   expect(pair).toHaveBeenCalledOnce();
+   pair.mockResolvedValue({blockedByMe:true} as never);
+   expect(await api.get(path+'/block')).toMatchObject({block:{interactionBlocked:true}});
+  }finally{release();pair.mockRestore();edges.mockRestore();}
  });
  it('delivers a view-once DM from its receipt without resending or waiting for history',async()=>{
   const api=TestBed.inject(ApiService);TestBed.tick();

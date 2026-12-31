@@ -14,6 +14,7 @@ import {listenStandardLibrary} from '@core/services/standard-library-events';
 import {AccountTitlebar} from '@shared/components/account-titlebar/account-titlebar.component';
 import {missingStandardLibraryIntegration} from '@core/services/standard-library-bridge';
 import {
+  ApplicationRef,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -34,6 +35,7 @@ import {CommunityThemePreview} from '@core/services/community-theme-preview';
 import {OverlayContainer} from '@angular/cdk/overlay';
 import {NavigationEnd, NavigationStart, Router, RouterOutlet} from '@angular/router';
 import {SkeletonLayout} from '@shared/components/skeleton/skeleton-layout';
+import {ProfileSkeleton} from '@pages/profile/profile-skeleton';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {HlmAlertDialogImports} from '@spartan-ng/helm/alert-dialog';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
@@ -78,6 +80,7 @@ export const WINDOW_FOCUS_SHIELD_ENABLED = new InjectionToken<boolean>('Window f
     LoginPage,
     RouterOutlet,
     SkeletonLayout,
+    ProfileSkeleton,
     SiteHeader,
     HlmAlertDialogImports,
     HlmButtonImports,
@@ -110,6 +113,8 @@ export class AppShell implements OnInit {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly initialRouteUrl = this.location.path(true) || '/';
+  private readonly application = inject(ApplicationRef);
+  protected readonly initialProfile = /^\/(?:profile|a\/u\/[^/?#]+)\/?(?:[?#]|$)/u.test(this.initialRouteUrl);
   protected readonly initialBoard = /^\/(?:a\/c\/([^/?#]+)|message-boards)(?:[?#]|$)/u.exec(this.initialRouteUrl);
   private readonly authentication = inject(PULCHRA_AUTHENTICATION_CLIENT);
   private readonly nativeDialogs = inject(NativeDialogTracker);
@@ -617,11 +622,11 @@ export class AppShell implements OnInit {
 
   private async initializeApp(): Promise<void> {
     const lifecycle = this.accountLifecycle;
-    if (this.initialBoard) {
+    if (this.initialBoard || this.initialProfile) {
       const resume = deferInvitationsForLogin();
       // Waiting for a rules decision or an unavailable board must never
       // suspend notifications indefinitely.
-      const deadline = setTimeout(() => this.finishBoardStartup(), 5000);
+      const deadline = setTimeout(() => this.initialBoard ? this.finishBoardStartup() : this.resumeDiscovery?.(), 5000);
       this.resumeDiscovery = () => { clearTimeout(deadline); resume(); };
     }
     try {
@@ -637,6 +642,14 @@ export class AppShell implements OnInit {
         if (lifecycle !== this.accountLifecycle) return;
         if (resumed.kind !== 'ready') {await this.returnToSignIn(); return;}
         this.authenticatedAccountUsername.set(session.username);
+        // A profile only needs the authenticated account. Community restoration
+        // can continue while the profile route reads the directory and posts.
+        if (this.initialProfile) {
+          this.sessionBootstrapPending.set(false);
+          // Subscribe immediately, but keep the inbox scan out of the initial
+          // profile reads. Neither the catalog nor navigation waits for this.
+          void this.application.whenStable().then(() => this.resumeDiscovery?.());
+        }
         if (this.initialBoard) {
           // A verified board link can open before the full catalog is ready.
           this.restoringBoard.set(true);

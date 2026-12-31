@@ -225,6 +225,8 @@ export class MessageService implements OnDestroy {
   >({});
   private readonly channelMessagePageLoadPromises =
     new Map<string, Promise<ListChannelMessagesResponse>>();
+  // Keep the sidebar's latest reads separate from open/anchored chat windows.
+  private readonly previewPages = new Map<string, Promise<ListChannelMessagesResponse>>();
   private readonly realtimeEventSubscription = new Subscription();
   private readonly appliedMessageSequences = new Map<string, number>();
   private readonly messageCatchUpPromises = new Map<string, Promise<void>>();
@@ -623,6 +625,7 @@ export class MessageService implements OnDestroy {
     this.messagesSignal.set([]);
     this.channelMessagePagesSignal.set({});
     this.channelMessagePageLoadPromises.clear();
+    this.previewPages.clear();
     this.appliedMessageSequences.clear();
     this.messageCatchUpPromises.clear();
   }
@@ -636,6 +639,7 @@ export class MessageService implements OnDestroy {
   }
 
   private invalidateChannel(channel: string, retainVisibleHistory = false): void {
+    this.previewPages.delete(channel);
     this.channelEpochs.set(channel, (this.channelEpochs.get(channel) ?? 0) + 1);
     if (!retainVisibleHistory) {
       this.accessEpochs.set(channel, (this.accessEpochs.get(channel) ?? 0) + 1);
@@ -769,6 +773,26 @@ export class MessageService implements OnDestroy {
     return messages.map(message => this.cloneMessage(message));
   }
 
+  async directMessagePreviewPage(channelID: UUIDv4, refresh = false): Promise<readonly Message[]> {
+    const active = this.channelMessagePageLoadPromises.get(channelID + '::');
+    if (active) return (await active).items;
+    if (!refresh && this.isChannelMessageWindowAtLatest(channelID)) {
+      return this.messagesSignal().filter(row => row.channelID === channelID);
+    }
+    const page = this.listChannelMessagesFromApi(channelID, {limit: 50});
+    this.previewPages.set(channelID, page);
+    if (this.previewPages.size > 20) this.previewPages.delete(this.previewPages.keys().next().value!);
+    try {
+      const {items} = await page;
+      if (items.some(row => row.expiresAtMs || row.galleryIDs?.length || row.forwardedMessage)
+          && this.previewPages.get(channelID) === page) this.previewPages.delete(channelID);
+      return items;
+    } catch (error) {
+      if (this.previewPages.get(channelID) === page) this.previewPages.delete(channelID);
+      throw error;
+    }
+  }
+
   async loadChannelMessagePageFromApi(
     channelID: string,
     request: ListChannelMessagesRequest = {},
@@ -788,11 +812,14 @@ export class MessageService implements OnDestroy {
       return existingPromise.then(response => this.cloneMessageListResponse(response));
     }
 
-    const loadPromise = this.listChannelMessagesFromApi(normalizedChannelID, {
+    const preview = !cursor && !aroundMessageID && request.limit === 50
+      ? this.previewPages.get(normalizedChannelID) : undefined;
+    if (preview) this.previewPages.delete(normalizedChannelID);
+    const loadPromise = (preview ?? this.listChannelMessagesFromApi(normalizedChannelID, {
       ...request,
       cursor,
       ...(aroundMessageID ? { aroundMessageID } : {})
-    })
+    }))
       .then(response => {
         this.assertCurrentSession(session);
         this.assertChannelStamp(normalizedChannelID, stamp);
@@ -980,6 +1007,7 @@ export class MessageService implements OnDestroy {
       this.upsertMessage(message);
     }
 
+    this.previewPages.delete(normalizedChannelID);
     this.acceptedSends.next(message);
     return this.cloneMessage(message);
   }
@@ -1539,6 +1567,7 @@ export class MessageService implements OnDestroy {
       if (!event.channelID || !payload || !Array.isArray(payload['messageIDs'])) return;
       const channel = event.channelID;
       const pending = this.pendingProfileRefreshes.get(channel) ?? {ids: new Set<string>(), refresh: false};
+      this.previewPages.delete(channel);
       for (const id of payload['messageIDs']) if (typeof id === 'string') pending.ids.add(id);
       if (pending.ids.size > 64) { pending.ids.clear(); pending.refresh = true; }
       pending.refresh ||= payload['refresh'] === true;
@@ -1548,26 +1577,31 @@ export class MessageService implements OnDestroy {
 
     this.realtimeEventSubscription.add(
       realtimeService.onEvent('message.created').subscribe(event => {
+        if (event.channelID) this.previewPages.delete(event.channelID);
         void this.upsertRealtimeMessageWithCatchUp(event);
       })
     );
     this.realtimeEventSubscription.add(
       realtimeService.onEvent('message.updated').subscribe(event => {
+        if (event.channelID) this.previewPages.delete(event.channelID);
         this.upsertRealtimeMessage(event);
       })
     );
     this.realtimeEventSubscription.add(
       realtimeService.onEvent('message.deleted').subscribe(event => {
+        if (event.channelID) this.previewPages.delete(event.channelID);
         this.removeRealtimeMessage(event);
       })
     );
     this.realtimeEventSubscription.add(
       realtimeService.onEvent('user.blocked').subscribe(event => {
+        this.previewPages.clear();
         this.maskBlockedUserMessages(event);
       })
     );
     this.realtimeEventSubscription.add(
       realtimeService.onEvent('user.unblocked').subscribe(event => {
+        this.previewPages.clear();
         void this.restoreUnblockedUserMessages(event);
       })
     );

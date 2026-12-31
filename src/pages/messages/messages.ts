@@ -7,6 +7,7 @@ import {reportError} from '@core/services/report-error';
 import {CentralHostError} from '@pulchra/standard-library/browser';
 import {
   afterNextRender,
+  ChangeDetectorRef,
   Component,
   ChangeDetectionStrategy,
   computed,
@@ -19,7 +20,7 @@ import {
   viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCheckCheck,
@@ -117,6 +118,7 @@ export class MessagesComponent implements OnDestroy {
   private readonly api = inject(ApiService);
   private readonly login = inject(LoginService);
   private disposed = false;
+  private readonly detached = signal(false);
   readonly inboxLoading = signal(false);
   readonly inboxError = signal<string | null>(null);
   readonly channelService = inject(ChannelService);
@@ -150,10 +152,12 @@ export class MessagesComponent implements OnDestroy {
     this.selectedUserIDs().length > 0 && !this.directMessagePending()
   );
   readonly selectedDMChannel = computed(() => {
+    if (this.detached()) return undefined;
     const channel = this.channelService.selectedChannel();
     return channel?.kind === 'dm' ? channel : undefined;
   });
   private readonly updateDocumentTitle = effect(() => {
+    if (this.detached()) return;
     this.appTitle.setPageTitle(this.selectedDMChannel()?.name || 'Messages');
   });
   private readonly route = inject(ActivatedRoute);
@@ -173,6 +177,27 @@ export class MessagesComponent implements OnDestroy {
   private readonly selectedChannelIDQueryParam = signal<UUIDv4 | undefined>(undefined);
 
   constructor() {
+    const changes = inject(ChangeDetectorRef);
+    this.router.events.pipe(takeUntilDestroyed()).subscribe(event => {
+      if (!(event instanceof NavigationEnd)) return;
+      const away = this.router.routerState.root.firstChild !== this.route;
+      if (away === this.detached()) return;
+      this.detached.set(away);
+      if (away) {
+        // Keep the sidebar, but tear down the conversation so it cannot mark
+        // messages read, play media or keep a composer active off screen.
+        if (this.headerContent.search() === this.searchTemplate()) this.headerContent.search.set(null);
+        if (this.channelService.selectedChannel()?.kind === 'dm') this.channelService.clearSelectedChannel();
+        if (this.sidebarService.isMobile()) this.sidebarService.setOpenMobile(false);
+        this.directMessageStarterOpen.set(false);
+        this.selectedUsers.set([]);
+        this.requestedRecipient.set(undefined);
+        changes.detectChanges();
+      } else {
+        this.headerContent.search.set(this.searchTemplate());
+        this.openMobileSidebarOnEntry();
+      }
+    });
     effect(onCleanup => {
       const template = this.searchTemplate();
       this.headerContent.search.set(template);
@@ -222,6 +247,7 @@ export class MessagesComponent implements OnDestroy {
       });
 
     effect(() => {
+      if (this.detached()) return;
       if (this.directMessageStarterOpen()) {
         const recipient = this.requestedRecipient();
         const selected = this.selectedUserIDs();
@@ -269,7 +295,7 @@ export class MessagesComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.disposed = true;
-    if (this.channelService.selectedChannel()?.kind === 'dm') {
+    if (!this.detached() && this.channelService.selectedChannel()?.kind === 'dm') {
       this.channelService.clearSelectedChannel();
     }
   }
@@ -443,8 +469,9 @@ export class MessagesComponent implements OnDestroy {
     const open = (channel: Channel) => {
       if (firstMessage) {
         void this.submission.submit({...firstMessage, channelID: channel.channelID}, () => {});
-        if (this.disposed || this.draftRecipient() !== selectedUsers[0].userID) return;
+        if (this.draftRecipient() !== selectedUsers[0].userID) return;
       }
+      if (this.disposed || this.detached()) return;
       this.selectedUsers.set([]);
       this.userSearchQuery.set('');
       this.channelService.setSelectedChannel(channel);

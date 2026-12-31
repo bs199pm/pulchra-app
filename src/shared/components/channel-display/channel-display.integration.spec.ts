@@ -13,6 +13,52 @@ import {toUUIDv4} from '@core/utils/uuid.utils';
 import {OverlayService} from '../../overlay';
 import {ReportDialogService} from '../report-dialog/report-dialog.service';
 import {ChannelDisplayComponent} from './channel-display';
+import {PresenceService} from '@core/services/presence.service';
+import {ActiveStories} from '@core/services/posts/active-stories';
+import {UserDisplayComponent} from '../user-display/user-display';
+import {provideRouter} from '@angular/router';
+
+it('matches the sidebar unknown avatar in the deleted DM header and preserves the label', async () => {
+  const channelID = toUUIDv4('scope_' + 'a'.repeat(52));
+  const channel = {channelID, kind:'dm', dmType:'direct', archivedDirect:true, name:'Deleted account'};
+  TestBed.configureTestingModule({providers:[
+    provideRouter([]),
+    {provide:ChannelService, useValue:{getChannelByID:()=>channel, dmChannels:()=>[channel],
+      loadChannelByID:async()=>channel, directMessagePictureUserID:()=>undefined, loadChannelMembersFromApi:async()=>[]}},
+    {provide:MessageService,useValue:{messagesForChannel:()=>signal([]),loadAllPinnedChannelMessagesFromApi:async()=>[]}},
+    {provide:UserService,useValue:{myUser:()=>undefined}},
+    {provide:ActiveStories,useValue:null},
+    {provide:PresenceService,useValue:{}},
+    {provide:MessageDraftsService,useValue:{}},
+    {provide:BlockService,useValue:{isInteractionBlocked:()=>false}},
+    {provide:MediaService,useValue:{}},
+    {provide:ReportDialogService,useValue:{}},
+    {provide:TypingService,useValue:{setViewedChannel:vi.fn()}},
+    {provide:CallService,useValue:{joinedCall:signal(null),stopWatching:vi.fn()}},
+    {provide:OverlayService,useValue:{openPrompt:()=>({close:vi.fn()})}}
+  ]});
+  const sidebar = TestBed.createComponent(UserDisplayComponent);
+  sidebar.componentRef.setInput('profilePictureSize',35);
+  sidebar.componentRef.setInput('showDisplayName',false);
+  sidebar.componentRef.setInput('showUsername',false);
+  sidebar.componentRef.setInput('clickable',false);
+  const avatar = (root:HTMLElement) => {
+    const picture = root.querySelector<HTMLElement>('.pfp--unknown')!;
+    expect(picture.querySelector('ng-icon[name="lucideUserQuestionMark"]')).toBeTruthy();
+    const {width,height,backgroundColor,borderRadius} = getComputedStyle(picture);
+    return {width,height,backgroundColor,borderRadius};
+  };
+  await sidebar.whenStable();
+  const sidebarAvatar = avatar(sidebar.nativeElement);
+  const fixture = TestBed.createComponent(ChannelDisplayComponent);
+  fixture.componentRef.setInput('channelID',channelID);
+  fixture.componentRef.setInput('channelTab','pins');
+  await fixture.whenStable();
+  const header = fixture.nativeElement.querySelector('channel-header');
+  expect(header.textContent).toContain('Deleted account');
+  expect(header.querySelector('group-dm-icon')).toBeNull();
+  expect(avatar(header)).toEqual(sidebarAvatar);
+});
 
 describe('rendered channel display settings', () => {
   it('retains a draft across tabs, saves through the real template, and resets when selecting another channel', async () => {

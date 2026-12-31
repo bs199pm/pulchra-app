@@ -14,10 +14,12 @@ import { toEpochSecond } from '../../utils/datetime.utils';
 import { toUUID, toUUIDv4, toUUIDv7 } from '../../utils/uuid.utils';
 import { ApiService, type ProfilePostListing } from '../api.service';
 import { MediaAsset, MediaService } from '../media.service';
+import { UserService } from '../user.service';
 import { RealtimeService, type RealtimeEvent } from '../realtime.service';
 
 const VIEW_WINDOW_SECONDS = 86_400;
-const PROFILE_POST_CACHE_TTL_MILLISECONDS = 5 * 60 * 1000;
+const OTHER_PROFILE_POST_CACHE_TTL_MILLISECONDS = 5 * 60 * 1000;
+const MAX_OWN_PROFILE_POSTS = 128;
 const FEED_CACHE_TTL_MILLISECONDS = 5 * 60 * 1000;
 
 interface CachedPostView {
@@ -246,6 +248,8 @@ export class PostService {
   private readonly pendingChanges = new Map<string,{requestId:string;revision:number}>();
   private readonly api = inject(ApiService);
   private readonly media = inject(MediaService);
+  private readonly users = inject(UserService);
+  private readonly ownProfilePosts = new Map<string, ProfilePost>();
   private readonly realtime = inject(RealtimeService, { optional: true });
   private readonly cachedViews = new Map<string, CachedPostView>();
   private readonly viewRequests = new Map<string, Promise<number | null>>();
@@ -268,6 +272,7 @@ export class PostService {
         this.cachedViews.clear();
         this.viewRequests.clear();
         this.cachedProfilePostPages.clear();
+        this.ownProfilePosts.clear();
         this.profilePostPageRequests.clear();
         this.profilePostCacheRevisions.clear();
         this.cachedFeeds.clear();
@@ -321,7 +326,8 @@ export class PostService {
       const cached = this.cachedProfilePostPages.get(cacheKey);
       if (
         cached
-        && Date.now() - cached.validatedAt < PROFILE_POST_CACHE_TTL_MILLISECONDS
+        && (normalizedUserID === this.users.myUser()?.userID
+          || Date.now() - cached.validatedAt < OTHER_PROFILE_POST_CACHE_TTL_MILLISECONDS)
       ) {
         return this.cloneListPostsResponse(cached.response);
       }
@@ -360,14 +366,11 @@ export class PostService {
         cursor: this.cursor(payload.cursor),
       };
       if (
-        initialPage
-        && cacheGeneration === this.viewCacheGeneration
+        cacheGeneration === this.viewCacheGeneration
         && cacheRevision === (this.profilePostCacheRevisions.get(normalizedUserID) ?? 0)
       ) {
-        this.cachedProfilePostPages.set(cacheKey, {
-          response,
-          validatedAt: Date.now(),
-        });
+        if (initialPage) this.cachedProfilePostPages.set(cacheKey, {response, validatedAt: Date.now()});
+        this.rememberOwnPosts([...response.pinnedItems, ...response.items]);
       }
       return this.cloneListPostsResponse(response);
     }).finally(() => {
@@ -381,6 +384,7 @@ export class PostService {
   }
 
   async listAfterPublication(userID: string, current: readonly ProfilePost[], sort: PostSort, direction: PostSortDirection, pageSize: number): Promise<ListPostsResponse> {
+    const revision = this.profilePostCacheRevisions.get(userID);
     const existing = new Map(current.flatMap(post => post.scopeId ? [[post.scopeId, post] as const] : []));
     const session = this.api.sessionToken();
     const items: ProfilePost[] = [];
@@ -398,11 +402,27 @@ export class PostService {
       if (page.cursor && page.cursor === cursor) throw Error('Repeated profile post cursor.');
       cursor = page.cursor;
     } while (cursor && items.length < limit);
+    if (revision === this.profilePostCacheRevisions.get(userID)) this.rememberOwnPosts(items);
     return {pinnedItems: [], items, cursor};
+  }
+
+  private rememberOwnPosts(posts: readonly ProfilePost[]): void {
+    const owner = this.users.myUser()?.userID;
+    for (const post of posts) {
+      if (post.userID !== owner || post.state !== 'posted') continue;
+      this.ownProfilePosts.delete(post.postID);
+      this.ownProfilePosts.set(post.postID, post);
+      if (this.ownProfilePosts.size > MAX_OWN_PROFILE_POSTS) {
+        this.ownProfilePosts.delete(this.ownProfilePosts.keys().next().value!);
+      }
+    }
   }
 
   invalidateProfilePosts(userID: string, notify = false): void {
     const normalizedUserID = toUUID(userID);
+    for (const [id, post] of this.ownProfilePosts) {
+      if (post.userID === normalizedUserID) this.ownProfilePosts.delete(id);
+    }
     if (this.openingListing?.identityId === normalizedUserID) this.openingListing = undefined;
     this.profilePostCacheRevisions.set(
       normalizedUserID,
@@ -448,7 +468,12 @@ export class PostService {
       // Each page has at most four entries. Keep server order while opening independent scopes.
       let pending = true;
       const reads = page.items.map(async (entry, index) => {
-        const post = await this.lookupPost(entry.operationId, entry.identityId, false);
+        // The live feed chooses membership and order. Reuse only our own
+        // hydrated posts, never a shared embed or another author's content.
+        const cached = this.ownProfilePosts.get(entry.operationId);
+        const post = cached && cached.userID === entry.identityId
+          && entry.identityId === this.users.myUser()?.userID
+          ? cached : await this.lookupPost(entry.operationId, entry.identityId, false);
         // Start visible media before slower offscreen posts finish opening.
         if (index === 0 && pending && session === this.api.sessionToken()) onFirstPost?.(post);
         return post;
@@ -631,6 +656,7 @@ export class PostService {
     );
     if (payload.post === null) {
       this.cachedProfilePostPages.clear();
+      this.ownProfilePosts.clear();
       return null;
     }
     const post = this.toPost(payload.post);

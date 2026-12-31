@@ -175,7 +175,9 @@ export class PostFeed {
   readonly postActionsMenu = input.required<TemplateRef<{post: ProfilePost}>>();
   readonly mutatingPostID = input<string | null>(null);
 
-  readonly postsChange = output<readonly ProfilePost[]>();
+  // A page can arrive before Angular delivers the new input. Apply changes
+  // to the parent's current list so a late view or reaction cannot drop it.
+  readonly postsChange = output<(posts: readonly ProfilePost[]) => readonly ProfilePost[]>();
   readonly loadMore = output<void>();
   readonly visiblePostChange = output<string>();
   readonly atTopChange = output<boolean>();
@@ -349,7 +351,7 @@ export class PostFeed {
     this.viewRequests.add(post.postID);
     try {
       const viewCount = await this.postsService.recordView(post.postID,post);
-      this.postsChange.emit(this.posts().map((item) => item.postID === post.postID
+      this.postsChange.emit(posts => posts.map((item) => item.postID === post.postID
         ? {
             ...item,
             viewCount: viewCount === null
@@ -371,7 +373,7 @@ export class PostFeed {
       const result = await this.postsService.setReaction(post.postID, emoji, active, post);
       this.reactionFeedback.update(value => ({postID: post.postID, emoji, revision: value.revision + 1}));
       this.postsService.invalidateProfilePosts(post.userID);
-      this.postsChange.emit(this.posts().map((item) =>
+      this.postsChange.emit(posts => posts.map((item) =>
         item.postID === post.postID
           ? {
               ...item,

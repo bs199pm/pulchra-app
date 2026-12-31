@@ -7,9 +7,10 @@ describe('Username profile routing', () => {
     const listUserProfiles = vi.fn()
       .mockResolvedValueOnce({items: [{userID: 'wrong', username: 'other', displayName: 'alice'}], cursor: 'next'})
       .mockResolvedValueOnce({items: [{userID: 'correct', username: 'alice'}], cursor: null});
-    const service = {loadMyUser, listUserProfiles, lastProfileSearch: []} as unknown as UserService;
+    const service = {myUser:()=>null,loginService:{account:()=> 'person'},loadMyUser, listUserProfiles, lastProfileSearch: []} as unknown as UserService;
     const resolve = (name: string) => UserService.prototype.resolveProfileUsername.call(service, name);
     expect(await resolve('ALICE')).toBe('correct');
+    expect(loadMyUser).not.toHaveBeenCalled();
     expect(listUserProfiles).toHaveBeenLastCalledWith({usernameContains: 'alice', cursor: 'next'});
     listUserProfiles.mockClear();
     expect(await resolve('person')).toBe('owner');

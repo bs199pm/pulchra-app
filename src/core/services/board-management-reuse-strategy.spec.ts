@@ -105,7 +105,7 @@ describe('boards retained during community management', () => {
     await harness.navigateByUrl('/a/u/ada/settings');
     expect(await harness.navigateByUrl('/a/u/ada', BoardsPage)).toBe(posts);
     expect(await harness.navigateByUrl('/a/c/one', BoardsPage)).toBe(board);
-    expect(posts.destroyed).toBe(true);
+    expect(await harness.navigateByUrl('/a/u/ada', BoardsPage)).toBe(posts);
   });
 
   it('retains the decoded board through own and other profile routes', async () => {

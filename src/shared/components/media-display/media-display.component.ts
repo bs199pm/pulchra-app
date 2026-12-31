@@ -1,4 +1,4 @@
-import {readChannelIcon} from '@core/services/channel-icon-queue';
+import {readChannelIcon, type ChannelIconView} from '@core/services/channel-icon-queue';
 import {releaseMediaUrl} from '@core/services/video-url';
 import {NATIVE_CATALOG_CHANGES} from '@core/services/message-board-native-changes';
 import {mediaUrl} from '@core/runtime/client.mjs';
@@ -35,9 +35,9 @@ type MediaView =
     };
 
 
-// Share presentation URLs only while their channel icons remain mounted. Ordinary
-// attachments still reauthorize each read; account transitions cannot reuse icons.
-type MountedIcon = {view: Extract<MediaView, {state: 'ready'}>; owners: number};
+// A sidebar and header can own the same URL. Only the last owner may
+// return it to the board cache, and only after a successful browser load.
+type MountedIcon = {view: ChannelIconView; owners: number; decoded: boolean};
 const mountedIcons = new WeakMap<MessageBoardService, Map<string, MountedIcon>>();
 
 @Component({
@@ -204,6 +204,7 @@ export class MediaDisplay {
   private closeViewer?: () => void;
   private viewerOpening = false;
   private invalidateSharedIcon?: () => void;
+  private displayedIcon?: MountedIcon;
 
   private audioAnimationFrame?: number;
 
@@ -266,6 +267,7 @@ export class MediaDisplay {
 
   imageLoaded(url: string): void {
     if (this.readyView()?.url !== url) return;
+    if (this.displayedIcon) this.displayedIcon.decoded = true;
     const source = this.element.nativeElement.querySelector('img, video');
     const width = source instanceof HTMLImageElement ? source.naturalWidth : source instanceof HTMLVideoElement ? source.videoWidth : 0;
     const height = source instanceof HTMLImageElement ? source.naturalHeight : source instanceof HTMLVideoElement ? source.videoHeight : 0;
@@ -442,6 +444,7 @@ export class MediaDisplay {
       const connected = this.boards.connected();
       this.readyView.set(null);
       this.invalidateSharedIcon = undefined;
+      this.displayedIcon = undefined;
       if (mediaID === null || channelID === null || !canLoad) {
         this.view.set({state: 'fallback'});
         return;
@@ -451,8 +454,10 @@ export class MediaDisplay {
       let objectURL: string | null = null;
       let cancelRetry: (() => void) | undefined;
       let sharedIcon: MountedIcon | undefined;
-      const shareIcon = this.channelIcon() && !this.interactive() && !this.naturalSize() && !this.spoilered();
-      const iconKey = JSON.stringify([accountTransition, connected, channelID, mediaID, animate]);
+      const shareIcon = this.channelIcon() && !this.interactive() && !this.naturalSize() && !this.spoilered() && !forwardReference;
+      const cache = shareIcon && connected ? this.boards.channelIconCache : undefined;
+      const session = cache?.session(channelID, mediaID);
+      const iconKey = JSON.stringify([accountTransition, session, connected, channelID, mediaID, animate]);
       let icons = mountedIcons.get(this.boards);
       if (shareIcon && !icons) mountedIcons.set(this.boards, icons = new Map());
       const forgetIcon = () => {
@@ -465,15 +470,26 @@ export class MediaDisplay {
         cancelRetry?.();
         if (sharedIcon) {
           if (--sharedIcon.owners === 0) {
+            const retain = session && sharedIcon.decoded && icons?.get(iconKey) === sharedIcon
+              && session === cache?.session(channelID, mediaID);
             forgetIcon();
-            URL.revokeObjectURL(sharedIcon.view.url);
+            if (cache && retain) cache.keep(iconKey, sharedIcon.view);
+            else URL.revokeObjectURL(sharedIcon.view.url);
           }
         } else if (objectURL) releaseMediaUrl(objectURL);
       });
-      const existingIcon = shareIcon ? icons?.get(iconKey) : undefined;
+      let existingIcon = shareIcon ? icons?.get(iconKey) : undefined;
+      if (!existingIcon && session && cache) {
+        const view = cache.take(iconKey);
+        if (view) {
+          existingIcon = {view, owners: 0, decoded: true};
+          icons!.set(iconKey, existingIcon);
+        }
+      }
       if (existingIcon) {
         sharedIcon = existingIcon;
         sharedIcon.owners++;
+        this.displayedIcon = sharedIcon;
         this.readyView.set(sharedIcon.view);
         this.view.set(sharedIcon.view);
         return;
@@ -567,9 +583,10 @@ export class MediaDisplay {
             objectURL = null;
             ready = sharedIcon.view;
           } else {
-            sharedIcon = {view: ready, owners: 1};
+            sharedIcon = {view: {...ready, kind: 'image'}, owners: 1, decoded: false};
             icons!.set(iconKey, sharedIcon);
           }
+          this.displayedIcon = sharedIcon;
         }
         this.readyView.set(ready);
         this.view.set(ready);

@@ -403,7 +403,8 @@ export class UserService implements OnDestroy {
         Date.now() - (this.profileValidatedAt.get(match.userID) ?? 0) < PUBLIC_PROFILE_CACHE_TTL_MILLISECONDS) {
       return match.userID;
     }
-    const own = await this.loadMyUser();
+    const own = this.myUser() ?? (this.loginService.account()?.toLowerCase() === username
+      ? await this.loadMyUser() : null);
     if (own?.username === username) return own.userID;
     let cursor: string | undefined;
     do {

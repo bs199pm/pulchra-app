@@ -18,6 +18,8 @@
     <main id="main-content" tabindex="-1" class="account-main">
       @if (initialBoard && sessionBootstrapPending()) {
         <app-skeleton-layout layout="community" label="Loading community" />
+      } @else if (initialProfile && sessionBootstrapPending()) {
+        <profile-skeleton />
       }
     </main>
   }

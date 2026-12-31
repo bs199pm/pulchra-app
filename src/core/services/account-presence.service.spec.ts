@@ -33,7 +33,13 @@ describe('Visible account presence',()=>{
   expect(watch).toHaveBeenCalledTimes(1);
   expect(watch.mock.calls[0][0]).toEqual({scopeId:identity,kind:'presence'});
   first();expect(signals[0].aborted).toBe(false);
-  second();expect(signals[0].aborted).toBe(true);
+  second();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const profile=service.retain(identity);
+  expect(service.status(identity)).toBe('online');
+  expect(watch).toHaveBeenCalledTimes(1);
+  profile();
+  await vi.waitFor(()=>expect(signals[0].aborted).toBe(true));
   expect(service.status(identity)).toBe('unknown');
  });
  it('clears presence and cancels readers when the account locks',async()=>{

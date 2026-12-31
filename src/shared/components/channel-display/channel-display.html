@@ -10,8 +10,9 @@
   @if (showHeader) {
     <channel-header [activePage]="displayedPage()" [pages]="channelPages" (pageChange)="setCurrentPage($event)">
       <ng-content select="[channelLeadingAction]" />
-      @if (headerPeerUserID(); as userID) {
-        <user-display class="channel-header-user-display" [userID]="userID"
+      @if (channel()?.kind === 'dm' && channel()?.dmType === 'direct') {
+        <user-display class="channel-header-user-display" [userID]="headerPeerUserID()"
+          [userSnapshot]="channel()?.archivedDirect ? {unknownAccount: true, displayName: 'Deleted account'} : undefined"
           [clickable]="false" [showUsername]="false" [showActivityStatus]="false" [profilePictureSize]="35" displayNameSize="text-sm" />
       } @else {
         <channel-name [channelID]="channel()?.channelID" [showUnreadCount]="false" />

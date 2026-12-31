@@ -11,7 +11,7 @@ export class AccountPresenceService {
  private readonly host=inject(ACCOUNT_PRESENCE_HOST);
  private readonly listen=inject(ACCOUNT_PRESENCE_EVENTS);
  private readonly values=signal<ReadonlyMap<string,PresenceStatus>>(new Map());
- private readonly readers=new Map<string,{count:number;abort:AbortController}>();
+ private readonly readers=new Map<string,{count:number;abort:AbortController;release?:ReturnType<typeof setTimeout>}>();
  private generation:string|undefined;
  private authenticated=false;
  private disposed=false;
@@ -22,27 +22,35 @@ export class AccountPresenceService {
   }).then(stop=>{if(this.disposed)stop();else destroy.onDestroy(stop);});
   void this.listen('pulchra-native-disconnected',()=>this.session(undefined,false))
    .then(stop=>{if(this.disposed)stop();else destroy.onDestroy(stop);});
-  destroy.onDestroy(()=>{this.disposed=true;for(const reader of this.readers.values())reader.abort.abort();this.readers.clear();});
+  destroy.onDestroy(()=>{
+   this.disposed=true;
+   for(const reader of this.readers.values()){clearTimeout(reader.release);reader.abort.abort();}
+   this.readers.clear();
+  });
  }
  private session(generation:string|undefined,authenticated:boolean):void{
   if(this.generation===generation&&this.authenticated===authenticated)return;
   this.generation=generation;this.authenticated=authenticated;this.values.set(new Map());
   for(const [id,reader] of this.readers){
    reader.abort.abort();reader.abort=new AbortController();
-   if(authenticated)void this.read(id,reader.abort.signal);
+   if(!reader.count){clearTimeout(reader.release);this.readers.delete(id);}
+   else if(authenticated)void this.read(id,reader.abort.signal);
   }
  }
  status(id:string):PresenceStatus{return this.values().get(id)??'unknown';}
  retain(id:string):()=>void{
   if(!/^pid_[a-z2-7]{52}$/.test(id))return ()=>{};
   let reader=this.readers.get(id);
-  if(reader)reader.count++;
+  if(reader){clearTimeout(reader.release);reader.count++;}
   else{reader={count:1,abort:new AbortController()};this.readers.set(id,reader);if(this.authenticated)void this.read(id,reader.abort.signal);}
   return ()=>{
    const current=this.readers.get(id);
    if(!current||--current.count)return;
-   current.abort.abort();this.readers.delete(id);
-   this.values.update(values=>{const next=new Map(values);next.delete(id);return next;});
+   // Route changes destroy the old view before the new header subscribes.
+   current.release=setTimeout(()=>{
+    current.abort.abort();this.readers.delete(id);
+    this.values.update(values=>{const next=new Map(values);next.delete(id);return next;});
+   },250);
   };
  }
  private async read(id:string,signal:AbortSignal):Promise<void>{

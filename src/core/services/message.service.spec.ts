@@ -4,6 +4,7 @@ import {ApiError, ApiService, ConversationReadSupersededError} from './api.servi
 import {ChannelService} from './channel.service';
 import {MessageService} from './message.service';
 import {RealtimeService, type RealtimeEvent} from './realtime.service';
+import {toUUIDv4} from '@core/utils/uuid.utils';
 
 const channelID = '00000000-0000-4000-8000-000000000001';
 const refs = [1, 2, 3].map(index => ({channelID, messageID: `00000000-0000-7000-8000-00000000000${index}`}));
@@ -20,6 +21,27 @@ function fixture() {
 }
 
 describe('Profile chat bounded batch responses', () => {
+  it('shares an in-flight preview only with the latest page and drops it after an inbox change', async () => {
+    const events = new Subject<RealtimeEvent>();
+    const get = vi.fn().mockResolvedValue({items:[message(0)],cursor:'12'});
+    const api = {get, sessionToken: () => 'alice', sessionChanged:new Subject<void>()};
+    const realtime = {onEvent:(type:string) => events.pipe(filter(event => event.type === type))};
+    const service = new MessageService(api as unknown as ApiService, realtime as unknown as RealtimeService);
+    const preview = service.directMessagePreviewPage(toUUIDv4(channelID));
+    await service.loadChannelMessagePageFromApi(channelID,{limit:50});
+    expect(await preview).toMatchObject([message(0)]);
+    expect(get).toHaveBeenCalledTimes(1);
+    await service.directMessagePreviewPage(toUUIDv4(channelID),true);
+    await service.loadChannelMessagePageFromApi(channelID,{limit:50,cursor:'12'});
+    expect(get).toHaveBeenCalledTimes(3);
+    events.next({type:'direct.inbox.changed',channelID,occurredAt:1,payload:{revision:2}});
+    get.mockResolvedValue({items:[message(1)],cursor:null});
+    const page = await service.loadChannelMessagePageFromApi(channelID,{limit:50});
+    expect(page.items).toMatchObject([message(1)]);
+    expect(get).toHaveBeenCalledTimes(4);
+    service.ngOnDestroy();
+  });
+
   it('merges an accepted send with its live echo across an inbox refresh', async () => {
     const events = new Subject<RealtimeEvent>();
     let finish!: (response: unknown) => void;

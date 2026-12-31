@@ -10,7 +10,7 @@ import {ApiError, ApiService} from '@core/services/api.service';
 import {ContributionService} from '@core/services/contribution.service';
 import {LoginService} from '@core/services/login.service';
 import {UserSettingsService} from '@core/services/user-settings.service';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
@@ -30,12 +30,25 @@ import { RealtimeService, type RealtimeEvent } from '@core/services/realtime.ser
 import { PostService } from '@core/services/posts/post.service';
 import { PostDraftService } from '@core/services/posts/post-draft.service';
 import { UserProfileComponent } from './user-profile';
+import {UserDisplayComponent} from '@shared/components/user-display/user-display';
 
 const USER_ID = '00000000-0000-7000-8000-000000000001';
 const FOLLOWER_ID = '00000000-0000-7000-8000-000000000002';
 const FOLLOWING_ID = '00000000-0000-7000-8000-000000000003';
 const NEW_FOLLOWER_ID = '00000000-0000-7000-8000-000000000004';
 const BACKGROUND_MEDIA_ID = '00000000-0000-4000-8000-000000000020';
+
+@Component({template: 'Another tab'})
+class Tab {}
+
+@Component({imports:[UserDisplayComponent],template:`
+  <user-display class="dm-profile-picture" [userID]="peer" [clickable]="false" />
+  <user-display class="dm-author" [userID]="peer" />
+`})
+class DirectPeer {
+  static readonly id = 'pid_' + 'b'.repeat(51) + 'a';
+  readonly peer = DirectPeer.id;
+}
 
 describe('UserProfileComponent', () => {
   let fixture: ComponentFixture<UserProfileComponent>;
@@ -161,10 +174,13 @@ describe('UserProfileComponent', () => {
           provide: UserService,
           useValue: {
             getUserByID,
+            users: signal<User[]>([]),
             resolveProfileUsername: vi.fn(async (value: string) => value === "ada" ? USER_ID : value === "invalid" ? undefined : value),
             getUserProfile,
             loadUserSummaries,
             myUser: currentUser,
+            myUserLoading: signal(false),
+            myUserError: signal(null),
             loadMyUser: async () => currentUser(),
             userCreationTimestampToDisplay,
             userCreationTimestampToISO,
@@ -338,6 +354,91 @@ describe('UserProfileComponent', () => {
     } finally {
       start.mockRestore();
       await page.viewport(...original);
+    }
+  });
+
+  it.each(['blocked', 'ambiguous'])('withholds the cached header for a %s username', async reason => {
+    const user = {userID: DirectPeer.id, username: 'ada'} as User;
+    const users = TestBed.inject(UserService);
+    vi.spyOn(users, 'users').mockReturnValue(reason === 'blocked' ? [user] : [user, {...user, userID: USER_ID} as User]);
+    vi.spyOn(TestBed.inject(BlockService), 'isInteractionBlocked').mockReturnValue(reason === 'blocked');
+    let finish!: () => void;
+    vi.mocked(users.resolveProfileUsername).mockReturnValue(new Promise(resolve => { finish = () => resolve(undefined); }));
+    try {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('profile-skeleton app-skeleton.avatar')).toBeTruthy();
+      expect(getUserProfile).not.toHaveBeenCalled();
+    } finally { finish(); }
+  });
+
+  it.runIf(typeof ResizeObserver !== 'undefined').each(['a/dm', 'notifications'])(
+    'shows the cached avatar and live presence from %s while the username is still resolving', async source => {
+    fixture.destroy();
+    vi.mocked(router.navigate).mockRestore();
+    router.resetConfig([{path:source,component:DirectPeer},...router.config]);
+    const peer = DirectPeer.id;
+    const user = {userID:peer,username:'ada',displayName:'Ada',creationTimestamp:1700000000,
+      profilePicture:{imageMediaID:BACKGROUND_MEDIA_ID}} as User;
+    getUserByID.mockImplementation(id => id===peer ? user : undefined);
+    vi.spyOn(TestBed.inject(UserService), 'users').mockReturnValue([user]);
+    const url='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="red"/></svg>');
+    getMediaAssetByID.mockReturnValue({mediaID:BACKGROUND_MEDIA_ID,mimeType:'image/svg+xml',url,uploadStatus:'ready'});
+    const status=signal<'away'|'online'>('online');
+    vi.spyOn(TestBed.inject(AccountPresenceService),'status').mockImplementation(id=>id===peer?status():'unknown');
+    let resolve!: (id:string)=>void;
+    vi.mocked(TestBed.inject(UserService).resolveProfileUsername).mockReturnValue(new Promise(done=>{resolve=done;}));
+    const harness=await RouterTestingHarness.create('/'+source);
+    const expectAvatar = (selector:string) => {
+      const element=harness.routeNativeElement!.querySelector(selector);
+      expect(element?.querySelector<HTMLImageElement>('img')?.naturalWidth).toBe(32);
+      expect(element?.querySelector('.status-indicator')?.getAttribute('data-status')).toBe(status());
+    };
+    await vi.waitFor(()=>expectAvatar('.dm-profile-picture'));
+    if (source === 'a/dm') {
+      harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.dm-author a.profile-picture-container')!.click();
+    } else {
+      await router.navigateByUrl('/a/u/ada');
+    }
+    try {
+      await vi.waitFor(()=>expectAvatar('profile-skeleton user-display.avatar'));
+      status.set('away');
+      await vi.waitFor(()=>expectAvatar('profile-skeleton user-display.avatar'));
+      expect(getUserProfile).not.toHaveBeenCalled();
+    } finally {resolve(peer);}
+    await vi.waitFor(()=>expectAvatar('.profile-avatar'));
+    expect(loadMediaAssetByID).not.toHaveBeenCalled();
+  });
+
+  it('keeps both pages of my posts through DMs, notifications and feed', async () => {
+    fixture.destroy();
+    vi.mocked(router.navigate).mockRestore();
+    const tabs = ['a/dm', 'notifications', 'my-feed'];
+    router.resetConfig([...tabs.map(path => ({path, component: Tab})), ...router.config]);
+    const user = {userID:USER_ID, username:'ada', displayName:'Ada', creationTimestamp:1700000000,
+      profilePicture:{backgroundColor:'#9333ea'}} as User;
+    currentUser.set(user);
+    getUserByID.mockReturnValue(user);
+    const list = vi.mocked(TestBed.inject(PostService).list);
+    list.mockImplementation(async (_, request) => ({
+      pinnedItems: [], cursor: request?.cursor ? null : 'page-two',
+      items: Array.from({length:24}, (_, i) => ({
+        userID:USER_ID, postID:'post-'+(i+(request?.cursor ? 24 : 0)), media:[], pinned:false,
+      })),
+    } as never));
+    const harness = await RouterTestingHarness.create('/a/u/ada');
+    const profile = harness.routeDebugElement!.componentInstance as UserProfileComponent;
+    const root = harness.routeNativeElement!;
+    await vi.waitFor(() => expect(root.querySelector('.post-tile')).toBeTruthy());
+    await profile.profilePosts()!.loadMore();
+    await vi.waitFor(() => expect(root.querySelectorAll('.post-tile')).toHaveLength(48));
+    const tile = root.querySelectorAll('.post-tile')[32];
+    list.mockClear();
+    for (const tab of tabs) {
+      await harness.navigateByUrl('/'+tab);
+      await harness.navigateByUrl('/profile');
+      await vi.waitFor(() => expect(router.url).toBe('/a/u/ada'));
+      expect(harness.routeNativeElement!.querySelectorAll('.post-tile')[32]).toBe(tile);
+      expect(list).not.toHaveBeenCalled();
     }
   });
 

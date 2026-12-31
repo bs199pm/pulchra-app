@@ -12,6 +12,7 @@ import {MessageBoardService} from '@core/services/message-board.service';
 import {DESKTOP_WINDOW, DesktopWindowService} from '@core/services/desktop-window.service';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter as provideAngularRouter, Router, Routes} from '@angular/router';
+import {Location} from '@angular/common';
 import {PULCHRA_APP_VERSION_READER} from '@core/services/app-version';
 import {PULCHRA_APP_CLIENT} from '@core/services/client-port';
 import {FixturePresentationClient} from '@core/services/fixture-client';
@@ -470,6 +471,37 @@ class TestCommunityHub {}
 class TestOwnProfile {}
 
 describe('App shell', () => {
+  it('shows a private skeleton on profile reload and opens the route before community metadata arrives', async () => {
+    TestBed.configureTestingModule({imports:[AppShell],providers:[
+      {provide:PROFILE_EVENT_LISTEN,useValue:async()=>()=>{}},
+      {provide:COMMUNITY_PRESENCE_LISTEN,useValue:async()=>()=>{}},
+      ...[MESSAGE_BOARD_NATIVE_CHANGES,MESSAGE_BOARD_READINESS_CHANGES,NATIVE_CALL_CHANGES,NATIVE_CATALOG_CHANGES,NATIVE_PRESENCE_CHANGES].map(provide=>({provide,useValue:EMPTY})),
+      {provide:ADMIN_HOST,useValue:()=>({})},
+      provideRouter([{path:'a/u/:userID',component:TestOwnProfile}]),
+      {provide:PULCHRA_APP_CLIENT,useClass:FixturePresentationClient},
+      {provide:PROTOTYPE_CLIENT,useClass:MissingProfilePrototypeClient},
+      {provide:PULCHRA_AUTHENTICATION_CLIENT,useClass:RequiredAuthenticationClient},
+    ]});
+    const router=TestBed.inject(Router);
+    await router.navigateByUrl('/a/u/bob');
+    expect(TestBed.inject(Location).path()).toBe('/a/u/bob');
+    let authenticate!:()=>void, finish!:()=>void;
+    const catalog=new Promise<void>(resolve=>{finish=resolve;});
+    vi.spyOn(TestBed.inject(PULCHRA_AUTHENTICATION_CLIENT),'prepareRendererSession')
+      .mockImplementation(()=>new Promise(resolve=>{authenticate=()=>resolve({kind:'authenticated',username:'alice'});}));
+    vi.spyOn(TestBed.inject(UiCoordinator),'resumeSession').mockResolvedValue({kind:'ready',api_info:null,node:null});
+    const refresh=vi.spyOn(TestBed.inject(PrototypeCoordinator),'refresh').mockReturnValue(catalog);
+    const fixture=TestBed.createComponent(AppShell);
+    try {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Own profile');
+      expect.soft(fixture.nativeElement.querySelector('[aria-label="Loading profile"]')).toBeTruthy();
+      authenticate();
+      await vi.waitFor(()=>expect(refresh).toHaveBeenCalled());
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Own profile');
+    } finally {finish(); await fixture.whenStable();fixture.destroy();}
+  });
   it('refreshes pending invitations on events without idle polling',async()=>{
     const changes=new Subject<readonly string[]|null>();
     TestBed.configureTestingModule({imports:[AppShell],providers:[

@@ -615,7 +615,7 @@
       [sharingAllowed]="postSharingEnabled()"
       (shareRequested)="sharePost($event)"
       [mutatingPostID]="mutatingPostID()"
-      (postsChange)="posts.set($event)"
+      (postsChange)="posts.update($event)"
       (loadMore)="requestLoadMore()"
       (closeRequested)="closePost()"
     />

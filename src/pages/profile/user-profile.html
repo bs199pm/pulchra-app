@@ -44,7 +44,7 @@
   <ng-container [ngTemplateOutlet]="profileBackdrop" />
 
   @if (profileLoading()) {
-    <profile-skeleton [tab]="activeProfileTab()" [userID]="blockedByMe() ? undefined : user()?.userID"
+    <profile-skeleton [tab]="activeProfileTab()" [userID]="loadingUserID()"
       [avatarSize]="profileAvatarSize()" [nameSize]="profileDisplayNameSize()" />
   } @else if (profileNotFound()) {
     <section class="missing-user" role="status">
@@ -97,6 +97,7 @@
             [showUsername]="false"
             [clickable]="false"
             [profilePictureSize]="profileAvatarSize()"
+            [profilePictureLoadImmediately]="true"
           ></user-display>
 
           <div class="profile-identity">

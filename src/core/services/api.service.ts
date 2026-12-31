@@ -89,6 +89,20 @@ export class ApiService {
   private readonly pendingMessageDeletes = new Map<string,Parameters<ReturnType<typeof centralHost>['message']['remove']>[0]>();
   private pendingConversation?: {key:string;input:Parameters<ReturnType<typeof centralHost>['conversation']['create']>[0]};
   private identityRead?: {session:string;promise:Promise<string>};
+  private readonly relationshipReads = new Map<string, ReturnType<ReturnType<typeof centralHost>['social']['pair']>>();
+
+  // A profile asks for access and follow details together. Only share the
+  // outstanding read, so later access checks always get current host state.
+  private readRelationship(key: string, identity: string) {
+    const existing = this.relationshipReads.get(key);
+    if (existing) return existing;
+    const read = centralHost().social.pair(identity).finally(() => {
+      if (this.relationshipReads.get(key) === read) this.relationshipReads.delete(key);
+    });
+    this.relationshipReads.set(key, read);
+    return read;
+  }
+
   private async ownIdentity(options:{signal?:AbortSignal}={}):Promise<string> {
     options.signal?.throwIfAborted();
     const session=this.sessionToken();
@@ -890,10 +904,25 @@ export class ApiService {
         catch(error){if(!(error as {uncertain?:boolean}).uncertain&&this.pendingSocial===pending)this.pendingSocial=null;throw error;}
         if(this.pendingSocial===pending)this.pendingSocial=null;
       }
-      const pair=targetIdentity===own?null:await host.social.pair(targetIdentity,requestOptions);current();
+      const relationshipKey = session + ':' + targetIdentity;
+      if (method !== 'GET') this.relationshipReads.delete(relationshipKey);
+      const relationship = targetIdentity === own ? null : (
+        method === 'GET' && !options.signal
+          ? this.readRelationship(relationshipKey, targetIdentity)
+          : host.social.pair(targetIdentity, requestOptions)
+      );
       // The server deliberately does not disclose another account's block list.
-      if(socialTarget?.[2]==='block')return {block:{userID:targetIdentity,isBlockedByMe:pair?.blockedByMe??false,interactionBlocked:pair?.blockedByMe??false}} as T;
-      const [followers,following]=await Promise.all(['followers','following'].map(kind=>host.social.edges({identityId:targetIdentity,kind,after:'',limit:1},requestOptions)));current();
+      if(socialTarget?.[2]==='block'){
+        const pair=await relationship;
+        current();
+        return {block:{userID:targetIdentity,isBlockedByMe:pair?.blockedByMe??false,interactionBlocked:pair?.blockedByMe??false}} as T;
+      }
+      const [pair,followers,following]=await Promise.all([
+        relationship,
+        host.social.edges({identityId:targetIdentity,kind:'followers',after:'',limit:1},requestOptions),
+        host.social.edges({identityId:targetIdentity,kind:'following',after:'',limit:1},requestOptions),
+      ]);
+      current();
       return {follow:{userID:targetIdentity,isFollowing:pair?.following??false,requestPending:pair?.outgoingPending??false,followerCount:Number(followers.totalCount),followingCount:Number(following.totalCount)}} as T;
     }
     const socialList=route.match(/^\/users\/(pid_[a-z2-7]{52})\/(followers|following|requests|sentRequests)$/);

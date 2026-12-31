@@ -30,8 +30,6 @@ import {
   type UserID
 } from '@core/services/user.service';
 import {MessageService, type Message} from '@core/services/message.service';
-import {centralHost} from '@core/runtime/central-host.mjs';
-import {toUUID,toUUIDv4} from '@core/utils/uuid.utils';
 import { RoleCatalogService } from '@core/services/role-catalog.service';
 import type { UUIDv4 } from '@core/types/id.types';
 import { markdownToPlainText } from '@core/utils/markdown.utils';
@@ -83,12 +81,14 @@ export class ChannelListComponent {
   private readonly realtime = inject(RealtimeService);
   private previewGeneration = 0;
   private readonly previewRevisions = new Map<string, number>();
+  private readonly messageService = inject(MessageService);
   readonly channelService = inject(ChannelService);
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly sidebarService = inject(HlmSidebarService);
   private readonly userService = inject(UserService);
   private readonly roleCatalog = inject(RoleCatalogService);
   private readonly requestedDMPreviewKeys = new Set<string>();
+  private readonly pendingPreviews = signal(0);
   private readonly loadedDMPreviews =
     signal<ReadonlyMap<string, MessagePreview>>(new Map());
   private readonly failedDMPreviews = signal<ReadonlySet<Channel['channelID']>>(new Set());
@@ -171,6 +171,8 @@ export class ChannelListComponent {
 
     this.channelService.dmChannels()
       .forEach(channel => {
+        // Leave one of the local host's four read slots for an opened chat.
+        if (this.pendingPreviews() >= 3) return;
         const latestSequence = channel.latestMessageSequence;
         const cachedMessage = this.loadedDMPreviews().get(channel.channelID);
 
@@ -188,10 +190,11 @@ export class ChannelListComponent {
         }
 
         this.requestedDMPreviewKeys.add(requestKey);
+        this.pendingPreviews.update(count => count + 1);
         const session = this.api.sessionToken();
         const generation = this.previewGeneration;
         const revision = this.previewRevisions.get(channel.channelID) ?? 0;
-        void centralHost().conversation.messages(channel.channelID)
+        void untracked(() => this.messageService.directMessagePreviewPage(channel.channelID, revision > 0 || !!cachedMessage))
           .then(response => {
             if (session !== this.api.sessionToken() || generation !== this.previewGeneration
               || revision !== (this.previewRevisions.get(channel.channelID) ?? 0)) return;
@@ -202,11 +205,7 @@ export class ChannelListComponent {
               return next;
             });
             const latestMessage = this.latestMessageForChannel(
-              response.messages.map(row=>({channelID:channel.channelID,userID:row.anonymous?undefined:toUUID(row.authorIdentity),
-                message:row.text,messageSequence:Number(row.sequence),acceptedAtMs:row.acceptedAtMs ?? undefined,
-                timestamp:row.acceptedAtMs==null?null:Math.floor(row.acceptedAtMs/1000),
-                isAnonymous:row.anonymous,isOwnMessage:row.anonymous?row.anonymousOwned:row.authorIdentity===this.userService.myUser()?.userID,
-                isEdited:row.editedSequence!=null,attachmentIDs:row.attachments.map(toUUIDv4),deliveryStatus:'delivered' as const})),
+              response.filter(row => !row.membership && !row.pinTarget),
               channel.channelID
             );
             if (!latestMessage) {
@@ -222,10 +221,10 @@ export class ChannelListComponent {
           .catch((caughtError) => {reportError(caughtError,'channel-list.ts:189');
             if (session !== this.api.sessionToken() || generation !== this.previewGeneration
               || revision !== (this.previewRevisions.get(channel.channelID) ?? 0)) return;
-            this.requestedDMPreviewKeys.delete(requestKey);
             this.failedDMPreviews.update(failed => failed.has(channel.channelID)
               ? failed : new Set([...failed, channel.channelID]));
-          });
+          })
+          .finally(() => this.pendingPreviews.update(count => count - 1));
       });
   });
   private readonly loadDMParticipantSummaries = effect(() => {
@@ -256,7 +255,7 @@ export class ChannelListComponent {
       this.failedDMPreviews.set(new Set());
     };
     this.api.sessionChanged.pipe(takeUntilDestroyed()).subscribe(clearPreviews);
-    inject(MessageService).messageSent.pipe(takeUntilDestroyed()).subscribe(message => {
+    this.messageService.messageSent.pipe(takeUntilDestroyed()).subscribe(message => {
       const id = message.channelID;
       if (this.kind() !== 'dm' || !this.channelService.dmChannels().some(row => row.channelID === id)) return;
       const current = this.loadedDMPreviews().get(id);

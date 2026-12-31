@@ -2,20 +2,32 @@ import {ApiService} from './api.service';
 import {UserService} from './user.service';
 import {DestroyRef, effect, inject, Injectable, Injector, signal} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {ActivatedRouteSnapshot, BaseRouteReuseStrategy, DetachedRouteHandle, destroyDetachedRouteHandle, Router} from '@angular/router';
+import {ActivatedRouteSnapshot, BaseRouteReuseStrategy, DetachedRouteHandle, destroyDetachedRouteHandle, Router, UrlSegment} from '@angular/router';
 import {MessageBoardService} from './message-board.service';
 import {CommunityAccessEvents} from './community-access-events';
 import {accountTransition} from './standard-library-bridge';
 
 const PROFILE = 'a/u/:userID';
-const SETTINGS = 'a/u/:username/settings';
+const MESSAGES = 'a/dm';
+const mainTabs = new Set(['profile', 'notifications', 'my-feed', 'community-hub', 'message-boards', 'status']);
 
-/** A board can stay detached while its profile visitor opens their own settings. */
+function isMainTab(target: UrlSegment[] | undefined, username?: string): boolean {
+  if (!target?.length) return false;
+  if (target.length === 1) return mainTabs.has(target[0].path);
+  if (target[0].path !== 'a') return false;
+  if (target[1].path === 'dm') return target.length === 2;
+  if (target[1].path === 'c') return target.length === 3 || target[3]?.path === 'community-management';
+  return target[1].path === 'u' && (!username || target[2]?.path === username)
+    && (target.length === 3 || target[3]?.path === 'settings');
+}
+
+/** Retain at most one board, one inbox and the signed-in user's own posts grid. */
 @Injectable()
 export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
   // Resolve the router and boards after router construction to avoid a DI cycle.
   private readonly injector = inject(Injector);
   private retained: {handle: DetachedRouteHandle; session: string} | null = null;
+  private readonly inbox = signal<{handle: DetachedRouteHandle; session: string} | null>(null);
 
   private readonly editing = signal<{
     handle: DetachedRouteHandle;
@@ -34,7 +46,12 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
       const view = this.editing();
       if (view && view.session !== this.profileSession(view.username)) this.discardProfile();
     });
+    effect(() => {
+      const view = this.inbox();
+      if (view && view.session !== this.inboxSession()) this.discardInbox();
+    });
     inject(DestroyRef).onDestroy(() => {
+      this.discardInbox();
       this.discardProfile();
       this.discard();
     });
@@ -51,11 +68,12 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
 
   override shouldDetach(route: ActivatedRouteSnapshot): boolean {
     const target = this.injector.get(Router).currentNavigation()?.finalUrl?.root.children['primary']?.segments;
+    if (route.routeConfig?.path === MESSAGES) return isMainTab(target) && this.inboxSession() !== null;
     if (route.routeConfig?.path === PROFILE) {
       const username = route.paramMap.get('userID');
       return !!username && route.queryParamMap.get('tab') !== 'chat'
-        && target?.length === 4 && target[0].path === 'a' && target[1].path === 'u'
-        && target[2].path === username && target[3].path === 'settings'
+        && !route.queryParamMap.has('postID') && !route.queryParamMap.has('followTab')
+        && isMainTab(target, username)
         && this.profileSession(username) !== null;
     }
     if (route.routeConfig?.path !== 'a/c/:communityId' || !this.session()) return false;
@@ -67,6 +85,14 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
   }
 
   override store(route: ActivatedRouteSnapshot, handle: DetachedRouteHandle | null): void {
+    if (route.routeConfig?.path === MESSAGES) {
+      if (!handle) { this.inbox.set(null); return; }
+      this.discardInbox();
+      const session = this.inboxSession();
+      if (session) this.inbox.set({handle, session});
+      else destroyDetachedRouteHandle(handle);
+      return;
+    }
     if (route.routeConfig?.path === PROFILE) {
       if (!handle) {
         this.editing.set(null);
@@ -88,6 +114,10 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
   }
 
   override shouldAttach(route: ActivatedRouteSnapshot): boolean {
+    if (route.routeConfig?.path === MESSAGES) {
+      const view = this.inbox();
+      return !!view && view.session === this.inboxSession();
+    }
     if (route.routeConfig?.path === PROFILE) {
       const view = this.editing();
       return !!view && route.paramMap.get('userID') === view.username && view.session === this.profileSession(view.username);
@@ -98,6 +128,7 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
 
   override retrieve(route: ActivatedRouteSnapshot): DetachedRouteHandle | null {
     if (!this.shouldAttach(route)) return null;
+    if (route.routeConfig?.path === MESSAGES) return this.inbox()!.handle;
     return route.routeConfig?.path === PROFILE ? this.editing()!.handle : this.retained!.handle;
   }
 
@@ -105,8 +136,8 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
     const destination = future.root.firstChild;
     const path = destination?.routeConfig?.path;
     const view = this.editing();
-    if (view && !(path === SETTINGS && destination?.paramMap.get('username') === view.username)
-        && !(path === PROFILE && destination?.paramMap.get('userID') === view.username)) this.discardProfile();
+    if (view && !isMainTab(destination?.url, view.username)) this.discardProfile();
+    if (this.inbox() && !isMainTab(destination?.url)) this.discardInbox();
     if (this.retained) {
       const community = this.injector.get(MessageBoardService).prototype.activeCommunity()?.community_id;
       if (path !== 'a/c/:communityId' && path !== 'profile' && path !== 'a/u/:userID' && path !== 'a/u/:username/settings'
@@ -114,6 +145,18 @@ export class BoardManagementReuseStrategy extends BaseRouteReuseStrategy {
         && destination?.paramMap.get('communityId') === community)) this.discard();
     }
     return super.shouldReuseRoute(future, current);
+  }
+
+  private inboxSession(): string | null {
+    if (this.injector.get(MessageBoardService).ui.view.lock().phase !== 'unlocked') return null;
+    return this.injector.get(ApiService).sessionToken();
+  }
+
+  private discardInbox(): void {
+    const view = this.inbox();
+    if (!view) return;
+    this.inbox.set(null);
+    destroyDetachedRouteHandle(view.handle);
   }
 
   private profileSession(username: string): string | null {

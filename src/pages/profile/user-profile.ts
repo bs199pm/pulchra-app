@@ -473,6 +473,9 @@ export class UserProfileComponent {
       }
       if (!(event instanceof NavigationEnd)) return;
       const active = this.router.routerState.root.firstChild === this.route;
+      if (!active && !detached && this.headerContent.search() === this.linkSearchTemplate()) {
+        this.headerContent.search.set(null);
+      }
       if (active && detached) {
         this.headerContent.search.set(this.linkSearchTemplate());
         const scroller = this.profileScroller()?.nativeElement;
@@ -561,6 +564,16 @@ export class UserProfileComponent {
   });
   private readonly resolvedProfile = signal<{route: string; id: string; session: ReturnType<ApiService['sessionToken']>} | undefined>(undefined);
   private readonly resolvingProfile = signal(false);
+  // A cached name can preview the header, never authorize profile access.
+  readonly loadingUserID = computed(() => {
+    if (this.validUserID()) return this.blockedByMe() ? undefined : this.user()?.userID;
+    if (!this.resolvingProfile() || !this.loginService.authenticated()) return undefined;
+    const username = this.userID()?.toLowerCase();
+    if (!username) return undefined;
+    const matches = this.userService.users().filter(user => user.username === username);
+    const id = matches.length === 1 ? matches[0].userID : undefined;
+    return id && !this.blockService.isInteractionBlocked(id) ? id : undefined;
+  });
   private readonly routeResolutionFailed = signal(false);
   private readonly resolveUsername = effect(onCleanup => {
     const route = this.userID();

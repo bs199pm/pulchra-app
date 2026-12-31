@@ -5,9 +5,14 @@ import {CommunityAdminClient} from '@core/services/community-admin-client';
 import {CommunityRules, CommunityRulesService} from '@core/services/community-rules.service';
 import {CommunityDownloads} from '@core/services/community-downloads';
 import {CommunityInvitePolicyClient} from '@core/services/community-invite-policy-client';
-import {signal} from '@angular/core';
+import {signal, type WritableSignal} from '@angular/core';
+import {MessagesComponent} from '@pages/messages/messages';
+import {NotificationsComponent} from '@pages/notifications/notifications.component';
+import {MyFeedComponent} from '@pages/my-feed/my-feed.component';
+import {ActiveStories} from '@core/services/posts/active-stories';
 import {TestBed} from '@angular/core/testing';
 import {provideRouter, Router} from '@angular/router';
+import {RouterTestingHarness} from '@angular/router/testing';
 import axe from 'axe-core';
 import {afterEach, vi} from 'vitest';
 import {Subject} from 'rxjs';
@@ -153,6 +158,51 @@ describe('MessageBoards', () => {
         },
       ],
     });
+  });
+
+  it('returns from DMs, notifications and feed with decoded sidebar icons and no new file reads', async () => {
+    const destinations = [
+      {path:'a/dm',component:MessagesComponent},
+      {path:'notifications',component:NotificationsComponent},
+      {path:'my-feed',component:MyFeedComponent,providers:[ActiveStories]},
+    ];
+    TestBed.inject(Router).resetConfig([
+      {path:'message-boards',component:MessageBoards},
+      ...destinations,
+    ]);
+    Object.assign(central.row,{iconFileId:'icon',iconStillFileId:'icon'});
+    const contentPiece = vi.fn(async (fileId:string) => ({
+      fileId,index:0,totalPieces:1,plaintextBytes:1,filename:'icon.png',mimeType:'image/png',contentBase64:'AQ==',
+    }));
+    Object.assign(central.host.file,{contentPiece});
+    let serial=0;
+    vi.stubGlobal('URL',class extends URL {
+      static override createObjectURL = () => 'blob:sidebar-'+(++serial);
+      static override revokeObjectURL = vi.fn();
+    });
+    const harness = await RouterTestingHarness.create('/message-boards');
+    const icon = () => harness.routeNativeElement?.querySelector<HTMLImageElement>('channel-list .channel-icon-still img');
+    await vi.waitFor(() => { harness.detectChanges(); expect(icon()).toBeTruthy(); });
+    const source = icon()!.src;
+    icon()!.dispatchEvent(new Event('load'));
+    harness.detectChanges();
+    const reads = contentPiece.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    for (const {path} of destinations) {
+      await harness.navigateByUrl('/'+path);
+      expect(icon()).toBeFalsy();
+      await harness.navigateByUrl('/message-boards', MessageBoards);
+      harness.detectChanges();
+      expect(contentPiece.mock.calls.length,path).toBe(reads);
+      expect(icon()?.src,path).toBe(source);
+      expect(icon()?.closest('media-display')?.querySelector('app-skeleton'),path).toBeNull();
+    }
+    await harness.navigateByUrl('/notifications');
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(source);
+    const unlocked = TestBed.inject(UiCoordinator).unlocked as WritableSignal<boolean>;
+    unlocked.set(false);
+    harness.detectChanges();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(source);
   });
 
   it('keeps the member sidebar selection through community summary refreshes', async () => {

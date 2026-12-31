@@ -19,7 +19,7 @@
   @if (posts().length || loading()) {
     <post-feed [posts]="posts()" [postActionsMenu]="actions" [viewerID]="users.myUser()?.userID"
       [loadingMore]="loading() && (!posts().length || !!cursor())" [hasMore]="!!cursor() && !failed()" (loadMore)="load()"
-      (postsChange)="posts.set($event)" (shareRequested)="share($event)" />
+      (postsChange)="posts.update($event)" (shareRequested)="share($event)" />
   }
   @if (failed()) {
     <div class="feed-status" [class.more]="posts().length" role="alert">

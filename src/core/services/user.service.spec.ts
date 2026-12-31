@@ -28,7 +28,7 @@ describe('Profile refresh ordering', () => {
     TestBed.configureTestingModule({providers: [
       {provide: ApiService, useValue: {get, sessionChanged: new Subject<void>()}},
       {provide: USER_PROFILE_HOST, useValue: () => ({get: read})},
-      {provide: LoginService, useValue: {authenticated: signal(authenticated), authStateChanges, sessionActive}},
+      {provide: LoginService, useValue: {account:signal('viewer'),authenticated: signal(authenticated), authStateChanges, sessionActive}},
       {provide: RealtimeService, useValue: {onEvent: (type: string) => events.pipe(filter(event => event.type === type))}},
     ]});
     const service = TestBed.inject(UserService);

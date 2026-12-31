@@ -1,4 +1,4 @@
-import {channelIconsLoading} from './channel-icon-queue';
+import {ChannelIconCache, channelIconsLoading} from './channel-icon-queue';
 import {timedMessages} from '@core/utils/timed-messages';
 import {decodePiece, draftVideoPoster, needsVideoConversion, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
@@ -1018,6 +1018,7 @@ export class MessageBoardService {
     this.stopCentralMessages();this.centralChannels.set([]);this.centralMessages.set([]);this.centralPinEvents.set([]);
     this.boardRefreshGeneration++;
     this.communityViews.clear();
+    this.channelIconCache.clear();
     this.messagePages.clear();
     this.readingPositions.clear();
     this.clearImageCache();
@@ -2385,6 +2386,11 @@ export class MessageBoardService {
   private readonly stagedIcons = new Map<string, {session:string; transition:number; ids:string[]}>();
   private readonly imageCache = new Map<string, LoadedMedia>();
   private imageCacheBytes = 0;
+  readonly channelIconCache = new ChannelIconCache((channelID, mediaID) => {
+    if (this.destroyed || !this.ui.unlocked() || this.ui.view.lock().phase !== 'unlocked') return null;
+    const channel = untracked(() => this.boardChannels().find(row => row.channelID === channelID));
+    return channel && (channel.mediaID === mediaID || channel.stillMediaID === mediaID) ? this.boardSession() : null;
+  });
 
   private clearImageCache(): void {
     for (const media of this.imageCache.values()) media.bytes.fill(0);
