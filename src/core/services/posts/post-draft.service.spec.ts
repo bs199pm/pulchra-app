@@ -6,6 +6,7 @@ import {ApiService} from '../api.service';
 import {MediaService} from '../media.service';
 import {PostService} from './post.service';
 import {RealtimeService} from '../realtime.service';
+import {UserService} from '../user.service';
 import {PostDraftService, type PostDraft} from './post-draft.service';
 import {ProtocolMediaTransferService} from '../protocol-media-transfer.service';
 
@@ -133,6 +134,7 @@ describe('Account-scoped profile uploads', () => {
       prepareUploadFile: async (file: File) => file, uploadCentralFile: upload,
     }});
     TestBed.overrideProvider(RealtimeService, {useValue:{onEvent: () => EMPTY}});
+    TestBed.overrideProvider(UserService, {useValue:{myUser: () => null}});
     const controller = new AbortController();
     upload.mockImplementation(async (_scope, _file, _id, _progress, _remote, signal) => {
       expect(signal).toBe(controller.signal);
