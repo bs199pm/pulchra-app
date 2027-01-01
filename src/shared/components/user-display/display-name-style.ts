@@ -6,6 +6,7 @@ import {
 import {nameGradientAnimation, nameGradientBackground} from '@core/utils/name-gradient';
 
 export interface DisplayNameStyleLayers {
+  composite?: Record<string, string>;
   container: Record<string, string>;
   fill: Record<string, string>;
   outline: Record<string, string> | null;
@@ -23,6 +24,7 @@ export function displayNameStyleLayers(
     return null;
   }
 
+  let composite: Record<string, string> | undefined;
   let fill: Record<string, string>;
 
   switch (style.effect) {
@@ -34,6 +36,7 @@ export function displayNameStyleLayers(
 
     case 'gradient': {
       const inheritedSpeed = (style.animated ?? !style.layers) ? style.animationSpeed : 0;
+      const background = style.layers ? nameGradientBackground(style.layers, animate ? inheritedSpeed : undefined) : {};
       fill = {
         'background-image': gradientBackground(style, animate && inheritedSpeed !== 0),
         'background-size': '200% 200%',
@@ -43,10 +46,11 @@ export function displayNameStyleLayers(
         '-webkit-background-clip': 'text',
         color: 'transparent',
         '-webkit-text-fill-color': 'transparent',
-        ...(style.layers ? nameGradientBackground(style.layers, animate ? inheritedSpeed : undefined) : {}),
+        ...background,
         animation: !animate ? 'none' : style.layers ? nameGradientAnimation(style.layers, inheritedSpeed)
           : inheritedSpeed !== 0 ? `display-name-gradient-loop ${12 - Math.abs(inheritedSpeed)}s linear infinite${inheritedSpeed < 0 ? ' reverse' : ''}` : 'none',
       };
+      if (style.layers && style.layers.length > 1) composite = {...background, animation: fill['animation']};
       break;
     }
   }
@@ -88,7 +92,7 @@ export function displayNameStyleLayers(
         }
       : null;
 
-  return { container, fill, outline };
+  return { container, fill, outline, composite };
 }
 
 /** Align actual CSS animations, including ones restarted after being hidden. */

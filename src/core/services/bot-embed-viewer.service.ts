@@ -36,17 +36,18 @@ export class BotEmbedViewerService {
     });
     effect(onCleanup => {
       const scope = this.scope(), channels = this.channels(), epoch = this.epoch();
-      let cancelled = false;
-      onCleanup(() => {cancelled = true;});
+      const controller = new AbortController();
+      onCleanup(() => controller.abort());
       this.snapshots.set({scope, rows: new Map()});
       if (!scope || !channels) return;
-      // Role assignments arrive on the community stream, independently of the
-      // public embed. Read the viewer again after the role catalog catches up.
-      this.catalog.roles();
-      for (const channel of channels.split(',')) void untracked(() => this.commands.viewer(channel,this.prototype.activeCommunity()?.community_id)).then(viewer => {
-        if (!cancelled && viewer && this.scope() === scope && this.epoch() === epoch && this.channels() === channels)
+      // Start with the community change. viewer() checks the role revision
+      // against channel access and catches up without waiting for owner metadata.
+      const refresh = this.catalog.refreshEpoch();
+      for (const channel of channels.split(',')) void untracked(() => this.commands.viewer(channel,this.prototype.activeCommunity()?.community_id,controller.signal)).then(viewer => {
+        if (!controller.signal.aborted && viewer && this.scope() === scope && this.epoch() === epoch && this.channels() === channels
+            && this.catalog.refreshEpoch() === refresh)
           this.snapshots.update(s => ({scope, rows: new Map(s.rows).set(channel, viewer)}));
-      }).catch((caughtError) => {reportError(caughtError,'bot-embed-viewer.service.ts:40'); /* Unavailable native information stays hidden. */ });
+      }).catch(error => {if (!controller.signal.aborted) reportError(error,'bot-embed-viewer.service.ts:40');});
     });
   }
 

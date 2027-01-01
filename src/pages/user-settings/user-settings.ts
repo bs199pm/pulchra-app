@@ -1,3 +1,4 @@
+import {NameFill} from '@shared/components/user-display/name-fill';
 import {DesktopUpdates} from '@core/services/desktop-updates';
 import {NotificationPreviewSetting} from './notification-preview-setting';
 import {IMAGE_INPUT_ACCEPT, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
@@ -86,7 +87,7 @@ import {
   UserService,
 } from '@core/services/user.service';
 import type { UUIDv4 } from '@core/types/id.types';
-import { displayNameStyleLayers, synchronizeDisplayNameAnimation } from '@shared/components/user-display/display-name-style';
+import { displayNameStyleLayers } from '@shared/components/user-display/display-name-style';
 import { Skeleton } from '@shared/components/skeleton/skeleton';
 import { UserDisplayComponent } from '@shared/components/user-display/user-display';
 import { BlockService, type BlockedUserListItem } from '@core/services/block.service';
@@ -147,6 +148,7 @@ function themeColorValidator(optional = false): ValidatorFn {
   styleUrls: ['../../shared/styles/sidebar-category.scss', './user-settings.css', './user-settings.desktop.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NameFill,
     NotificationPreviewSetting,
     HlmInputGroupImports,
     GradientEditorComponent,
@@ -536,7 +538,6 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
     this.formValue();
     return this.form.controls.displayName.value.trim() || 'Your display name';
   });
-  protected readonly synchronizeDisplayNameAnimation = synchronizeDisplayNameAnimation;
   readonly hiddenNameGradientLayers = signal<ReadonlySet<GradientLayerForm>>(new Set());
   readonly previewDisplayNameStyleLayers = computed(() => {
     this.formValue();

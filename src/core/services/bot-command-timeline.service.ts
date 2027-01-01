@@ -22,6 +22,7 @@ interface Invocation {
   message: BoardMessage;
   responseID: string | null;
   replySeen: boolean;
+  dismissing?: boolean;
   submissionError?: string;
   state: 'pending' | 'completed' | 'expired' | 'unconfirmed' | 'failed';
 }
@@ -138,15 +139,39 @@ export class BotCommandTimelineService {
       original: this.visible().find(row => row.message.messageID === messageID)?.id});
   }
 
-  async refreshCard(messageID: string) {
-    const scope = this.scope();
-    const generation = this.generation, session = this.boards.ui.unlockReceipt();
-    if (this.refreshInFlight) await this.refreshInFlight;
+  async refreshCard(messageID: string, request: BotInteractionSubmission, result: BotCommandStatus) {
+    const scope = this.scope(), generation = this.generation, session = this.boards.ui.unlockReceipt();
+    if (!scope) return;
+    const tracked = this.interactions.find(row => row.scope === scope && row.id === request.operation_id);
+    if (tracked) this.finishInteraction(tracked, result);
+    // The original receipt stream can deliver the edit before the click receipt.
+    // Only read that one private card if its visible revision is still behind.
+    const original = this.visible().find(row => row.message.messageID === messageID);
+    if (!original || result.reply || result.state !== 'completed'
+        || original.message.embed?.revision !== request.action.source.revision) return original?.message.embed;
+    const attribution = original.placeholder.commandInvocation;
+    const latest = await this.commands.status(original.id, original.interaction ?? false,
+      attribution ? {bot: original.placeholder.userID.replace(/^profile05_/, ''), attribution} : undefined);
     if (scope !== this.scope() || generation !== this.generation || session !== this.boards.ui.unlockReceipt()) return;
-    this.invocations.update(rows => rows.map(row => row.scope === scope && row.message.messageID === messageID
-      ? {...row, state: 'pending'} : row));
-    await this.refresh();
+    if (this.visible().includes(original) && (latest.reply || latest.state === 'dismissed')) this.applyReceipt(original, latest);
     return this.visible().find(row => row.message.messageID === messageID)?.message.embed;
+  }
+
+  private finishInteraction(interaction: (typeof this.interactions)[number], result: BotCommandStatus) {
+    if (!this.interactions.includes(interaction) || result.state === 'pending') return;
+    const {scope, id, original} = interaction;
+    this.clearExpiry(id);
+    this.interactions = this.interactions.filter(row => row !== interaction);
+    if (result.state === 'dismissed') {
+      this.invocations.update(rows => rows.filter(row => row.scope !== scope || row.id !== original
+        || row.message.messageID !== result.responseID));
+    } else if (result.reply && !this.visible().some(row => row.id === id)) {
+      const placeholder: BoardMessage = {messageID: `bot-command_${id}`, channelID: interaction.channelID,
+        userID: result.reply.bot, message: '', createdAtMs: interaction.createdAtMs, state: 'pending', validationState: null};
+      const row: Invocation = {scope, id, interaction: true, placeholder, message: placeholder, responseID: null, replySeen: false, state: 'pending'};
+      this.invocations.update(rows => [...rows, row]);
+      this.applyReceipt(row, result);
+    }
   }
 
   refresh(): Promise<void> {
@@ -283,23 +308,7 @@ export class BotCommandTimelineService {
         try {
           const result = await this.commands.status(interaction.id, true);
           if (!current()) return;
-          if (result.state !== 'pending') this.clearExpiry(interaction.id);
-          if (result.state === 'dismissed') {
-            this.interactions = this.interactions.filter(row => row !== interaction);
-            this.invocations.update(rows => rows.filter(row => row.scope !== scope || row.id !== interaction.original
-              || row.message.messageID !== result.responseID));
-          } else if (result.state === 'completed' || result.state === 'failed') {
-            this.interactions = this.interactions.filter(row => row !== interaction);
-            if (result.reply) {
-              const placeholder: BoardMessage = {messageID: `bot-command_${interaction.id}`, channelID: interaction.channelID,
-                userID: result.reply.bot, message: '', createdAtMs: interaction.createdAtMs, state: 'pending', validationState: null};
-              this.invocations.update(rows => rows.some(row => row.scope === scope && row.id === interaction.id) ? rows : [...rows,
-                {scope, id: interaction.id, interaction: true, placeholder, message: placeholder, responseID: null, replySeen: false, state: 'pending'}]);
-            } else {
-              this.invocations.update(rows => rows.map(row => row.scope === scope && row.id === interaction.original
-                ? {...row, state: 'pending'} : row));
-            }
-          }
+          this.finishInteraction(interaction, result);
         } catch (caughtError) {reportError(caughtError,'bot-command-timeline.service.ts:168');
           if (!current()) return;
           if (Date.now() >= interaction.expires) this.interactions = this.interactions.filter(row => row !== interaction);
@@ -352,10 +361,15 @@ export class BotCommandTimelineService {
     const scope = this.scope();
     const reply=this.invocations().find(row=>row.scope===scope && row.message.messageID===id && row.message.ephemeral);
     if(reply) {
+      if(reply.dismissing)return;
+      // Keep the live receipt in place so a failed dismissal reveals the
+      // latest authorized version, including any edits received meanwhile.
+      this.invocations.update(rows=>rows.map(row=>row===reply?{...row,dismissing:true}:row));
       try {await this.commands.dismiss(reply.placeholder.channelID,id,reply.id);}
       catch(error) {
+        this.invocations.update(rows=>rows.map(row=>row.scope===scope && row.id===reply.id?{...row,dismissing:false}:row));
         reportError(error,'bot-command-timeline.service.ts:dismiss');
-        this.notifications.sendAppNotification({level:'error',message:'Could not dismiss this reply. Please try again.'});
+        if(this.scope()===scope)this.notifications.sendAppNotification({level:'error',message:'Could not dismiss this reply. Please try again.'});
         return;
       }
       this.receiptWatches.get(reply.id)?.abort();
@@ -372,7 +386,7 @@ export class BotCommandTimelineService {
     const messages = this.boards.messages().filter(message => message.channelID === channelID);
     // Ordinary central conversations do not require a community bot context.
     if (!this.scope()) return messages;
-    const invocations = this.visible().filter(row => row.placeholder.channelID === channelID);
+    const invocations = this.visible().filter(row => !row.dismissing && row.placeholder.channelID === channelID);
     const replies = new Map(messages.map(message => [message.messageID, message]));
     const responseIDs = new Set(invocations.map(row => row.responseID));
     const rows = messages.filter(message => !responseIDs.has(message.messageID)).map(message => ({message, time: message.createdAtMs ?? 0}));

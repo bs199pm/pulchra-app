@@ -8,10 +8,29 @@ let observation, latest, refresh;
 let revision = 0;
 let sessionWork = new AbortController();
 const conversationPages = new Map();
+// A command reply has its own timeline watcher. It can never be a new
+// conversation, channel or post that needs notification discovery.
+const botReplyScopes = new Set();
+// Give interactive command traffic a turn between pages of bulk catch-up.
+// Snapshot the deadline so continuous submissions cannot starve a page.
+let commandPriorityUntil = 0;
+export function prioritizeCommand() {
+  commandPriorityUntil = performance.now() + 1000;
+}
+export function yieldBulkRead() {
+  const remaining = commandPriorityUntil - performance.now();
+  if (remaining > 0) return new Promise(resolve => setTimeout(resolve, remaining));
+}
+export function rememberBotReplyScope(scopeId) {
+  botReplyScopes.add(scopeId);
+  if(botReplyScopes.size>256)botReplyScopes.delete(botReplyScopes.values().next().value);
+}
 const targets = new Map();
 let observedState, notificationView, notificationWatch;
 let presenceAudience, viewingLease;
 function invalidate() {
+  commandPriorityUntil=0;
+  botReplyScopes.clear();
   conversationPages.clear();
   observedState=undefined;
   presenceAudience=undefined; viewingLease=undefined;
@@ -189,13 +208,14 @@ export async function conversationPage(host,identityId,after,signal) {
   }
 }
 
-async function* notificationScopes(host,options) {
+async function* notificationScopes(host,options,catchUp) {
   const catalog=await host.community.list(options);
   for(const community of catalog.communities){
     if(community.kind!=='community'||community.status!=='accepted'||community.name==null)continue;
     yield {id:community.scopeId,name:community.name,community:community.scopeId,direct:false};
     let after=0;
     for(;;){
+      if(catchUp)await yieldBulkRead();
       const page=await host.channel.list({parentScopeId:community.scopeId,after},options);
       for(const channel of page.channels){
         if(channel.keyStatus==='available')yield {id:channel.scopeId,name:channel.name??community.name,icon:channel.iconStillFileId??channel.iconFileId,community:community.scopeId,direct:false};
@@ -208,6 +228,7 @@ async function* notificationScopes(host,options) {
   const {identityId}=await host.server.session(options);
   let postCursor='';
   do{
+    if(catchUp)await yieldBulkRead();
     const page=await host.post.list({identityId,after:postCursor},options);
     for(const post of page.items)yield {id:post.scopeId,post:true};
     if(!page.next)break;
@@ -243,14 +264,14 @@ export async function observeNotifications(host,signal){
       // every channel, post and DM, so let the landing page read first.
       if(loginFinished) await loginFinished;
       if(signal.aborted)return;
-      const requested=new Set(changed);
-      let needsCatalog=changed===null || changed.some(id=>!scopes.has(id));
+      const requested=new Set(changed?.filter(id=>!botReplyScopes.has(id)));
+      let needsCatalog=changed===null || [...requested].some(id=>!scopes.has(id));
       let recoveryDelay=500;
       while(!signal.aborted){
         try{
           if(needsCatalog){
             const catalog=new Map();
-            for await(const scope of notificationScopes(host,options)){
+            for await(const scope of notificationScopes(host,options,changed===null)){
               // Newly joined communities can expose years of unread history.
               // A new DM may be discovered by its first incoming message.
               scope.liveSince=scopes.get(scope.id)?.liveSince ?? (scope.direct ? started : observed);
@@ -261,6 +282,10 @@ export async function observeNotifications(host,signal){
             needsCatalog=false;
           }
           for(const id of requested){
+            if(changed===null && requested.size>1){
+              await yieldBulkRead();
+              signal.throwIfAborted();
+            }
             const scope=scopes.get(id);
             if(!scope)continue;
             try{

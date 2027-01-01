@@ -1,3 +1,4 @@
+import {NameFill} from '../user-display/name-fill';
 import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {notificationArtwork} from '@core/runtime/client.mjs';
 import {NgStyle} from '@angular/common';
@@ -5,7 +6,7 @@ import {CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition} from '@an
 import {CdkTrapFocus} from '@angular/cdk/a11y';
 import {ChangeDetectionStrategy, Component, computed, effect, input, signal} from '@angular/core';
 import type {UserDisplaySnapshot} from '../user-display/user-display';
-import {displayNameStyleLayers, synchronizeDisplayNameAnimation} from '../user-display/display-name-style';
+import {displayNameStyleLayers} from '../user-display/display-name-style';
 import {MarkdownRendererComponent, type MarkdownPreviewContext} from '../markdown-renderer/markdown-renderer';
 import {NOTIFICATION_MUTE_DURATIONS} from '@core/services/channel-notification-preferences.service';
 
@@ -30,7 +31,7 @@ export interface MessageNotificationToastData {
 
 @Component({
   selector: 'app-message-notification-toast',
-  imports: [ChannelCapture, NgStyle, MarkdownRendererComponent, CdkConnectedOverlay, CdkOverlayOrigin, CdkTrapFocus],
+  imports: [NameFill, ChannelCapture, NgStyle, MarkdownRendererComponent, CdkConnectedOverlay, CdkOverlayOrigin, CdkTrapFocus],
   template: `
     <article [channelCapture]="data().captureProtection" class="message-notification" [attr.aria-label]="headerName() + ' notification'">
       <header class="notification-brand">
@@ -91,8 +92,7 @@ export interface MessageNotificationToastData {
               @if (nameLayers()?.outline; as outline) {
                 <span class="display-name-outline" aria-hidden="true" [ngStyle]="outline">{{ data().displayName }}</span>
               }
-              <span class="display-name-fill" [ngStyle]="nameLayers()?.fill ?? null"
-                (animationstart)="synchronizeAnimation($event)">{{ data().displayName }}</span>
+              <span class="display-name-fill" [nameFill]="nameLayers()" [nameText]="data().displayName"></span>
             </span>
           </strong>
           <markdown-renderer class="preview" [markdown]="data().markdown ?? data().preview" [previewContext]="previewContext()" />
@@ -128,7 +128,6 @@ export class MessageNotificationToast {
   readonly avatarArtwork = computed(() => this.data().anonymous || this.avatarImageFailed() ? undefined : this.data().avatarArtwork ?? this.loadedArtwork().avatarArtwork);
   readonly nameLayers = computed(() => this.data().anonymous ? null : displayNameStyleLayers(this.data().sender?.displayNameStyle, true));
   readonly headerName = computed(() => this.data().communityName || (this.data().direct ? 'Direct message' : this.data().channelName));
-  readonly synchronizeAnimation = synchronizeDisplayNameAnimation;
 
   toggleMute(): void { if (!this.savingMute()) {this.muteOpen.update(value => !value); this.muteError.set('');} }
   closeMute(): void { if (!this.savingMute()) this.muteOpen.set(false); }

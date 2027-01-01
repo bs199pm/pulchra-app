@@ -3,9 +3,10 @@ channel-name {
 }
 
 .dm-channel-summary {
+  --avatar-gap: 0.5rem;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--avatar-gap);
   min-width: 0;
   position: relative;
   width: 100%;
@@ -54,6 +55,12 @@ channel-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+
+/* Let glyphs and outlines extend into the gap without moving the text or date. */
+user-display.dm-display-name {
+  margin-inline-start: calc(-1 * var(--avatar-gap));
+  padding-inline-start: var(--avatar-gap);
 }
 
 .dm-group-name {

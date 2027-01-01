@@ -399,6 +399,16 @@ describe('Bot embed security boundary', () => {
     await expect.poll(async () => {await fixture.whenStable(); return root.querySelector('section')!.getAttribute('aria-busy');}).toBe('false');
     expect(root.querySelector('[role=status]')!.textContent).toBe('');
   });
+  it('finishes a public acknowledgement without rereading the unchanged card', async () => {
+    const messageID='op_'+'a'.repeat(52);
+    commands.status.mockResolvedValueOnce({state:'completed',responseID:messageID,reply:null});
+    const {fixture,root}=await mount({...message(eventCard()),messageID});
+    root.querySelector('input')!.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledOnce();
+    expect(commands.embeds).not.toHaveBeenCalled();
+    expect(root.querySelector('section')!.getAttribute('aria-busy')).toBe('false');
+  });
   it('stays busy until the callback response has updated the displayed card', async () => {
     let resolve!: (value: Map<string, BotEmbedNode>) => void;
     commands.embeds.mockReturnValueOnce(new Promise(r => {resolve = r;}));
@@ -577,7 +587,7 @@ describe('Bot embed security boundary', () => {
     expect(commands.prepareInteraction).toHaveBeenCalledWith(message().channelID, bot,
       {post_id: '12'.repeat(32), button: 0, revision: '56'.repeat(32)}, 'welcome_leave.save', {enabled: false});
     expect(TestBed.inject(BotCommandTimelineService).track).not.toHaveBeenCalled();
-    expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledWith(message().messageID);
+    expect(TestBed.inject(BotCommandTimelineService).refreshCard).toHaveBeenCalledWith(message().messageID, expect.anything(), expect.objectContaining({state: 'completed'}));
     expect(root.querySelector('[role=status]')?.textContent).toBe('');
   });
   it('retries the same callback after an unconfirmed submission', async () => {

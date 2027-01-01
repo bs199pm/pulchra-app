@@ -5,7 +5,7 @@ import {EmbedMemberName} from './member-name.component';
 import {EmbedMemberAvatar} from './member-avatar.component';
 import {EmbedFormattedMessage} from './formatted-message.component';
 import {BotCommandTimelineService} from '@core/services/bot-command-timeline.service';
-import {BotCommandsService, type BotCommandSubmission, type BotInteractionSubmission} from '@core/services/bot-commands.service';
+import {BotCommandsService, type BotCommandStatus, type BotCommandSubmission, type BotInteractionSubmission} from '@core/services/bot-commands.service';
 import type {BoardMessage} from '@core/interfaces/message-board';
 import {BOT_EMBED_STYLES} from '@core/interfaces/bot-embed-renderer';
 import {BOT_EMBED_POLICY, botEmbedControls, embedNodeInert, validateBotEmbed, type BotEmbedNode} from '@core/interfaces/bot-embed';
@@ -146,9 +146,16 @@ export class BotEmbed {
     if (!pending || !this.checked || this.checked.revision !== pending.base.revision) return;
     this.applyLocal({...pending.base, viewer_state: this.checked.viewer_state}); pending.restore();
   }
-  private async confirmInteraction(source: BoardMessage, current: () => boolean) {
-    const privateTree = await this.injector.get(BotCommandTimelineService).refreshCard(source.messageID);
+  private async confirmInteraction(source: BoardMessage, current: () => boolean, attempt: BotInteractionSubmission, result: BotCommandStatus) {
+    const privateTree = await this.injector.get(BotCommandTimelineService).refreshCard(source.messageID, attempt, result);
     if (!current()) return;
+    // An acknowledgement pointing back to this public post carries no edit.
+    // Viewer visibility still comes from the verified membership stream.
+    if (!source.ephemeral && result.state === 'completed' && !result.reply &&
+        result.responseID === source.messageID && source.messageID.startsWith('op_')) {
+      this.rollbackOptimistic();
+      return;
+    }
     const updated = source.ephemeral ? privateTree : (await this.commands.embeds(source.channelID, [source.messageID])).get(source.messageID);
     if (!current()) return;
     if (updated) {this.optimistic = undefined; this.applyLocal(validateBotEmbed(updated)); this.updateScripts(this.checked!);}
@@ -256,7 +263,7 @@ export class BotEmbed {
             for await (const result of this.watchReceipt(attempt)) {
               if (!current()) return;
               if (result.state === 'completed' || result.state === 'dismissed') {
-                await this.confirmInteraction(source, current);
+                await this.confirmInteraction(source, current, attempt as BotInteractionSubmission, result);
                 attempt = undefined;
                 return;
               }
@@ -361,7 +368,7 @@ export class BotEmbed {
       for await (const result of this.watchReceipt(attempt)) {
         if (!current()) return;
         if (result.state === 'completed' || result.state === 'dismissed') {
-          await this.confirmInteraction(source, current);
+          await this.confirmInteraction(source, current, attempt as BotInteractionSubmission, result);
           this.attempts.delete(attemptKey);
           return;
         }

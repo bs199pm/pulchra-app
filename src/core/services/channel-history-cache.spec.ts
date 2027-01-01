@@ -223,6 +223,19 @@ it('shows ordinary messages in order while the bot card is pending', async () =>
   ]);
 });
 
+it('starts a changed card before newer unchanged cards on a live board',async()=>{
+  const board=fixture(), read=vi.fn(async(row:{objectRevision:string})=>({revision:row.objectRevision}));
+  board.botCommands={publicCardReader:()=>read};
+  board.centralMessage=(_scope:string,row:{operationId:string})=>({messageID:row.operationId});
+  const rows=Array.from({length:8},(_,i)=>({operationId:String(i),objectRevision:i===0?'2':'1',
+    text:'{"format":"pulchra.bot-form.v1","title":"Game"}'}));
+  board.centralMessages.set(rows.map(row=>({messageID:row.operationId,botReplyScope:'a',embed:{revision:'1'}})));
+  const result=await board.channelMessages('a',rows,new AbortController().signal);
+  expect(read.mock.calls[0][0]).toBe(rows[0]);
+  expect(result[0].embed.revision).toBe('2');
+  expect(result[7].messageID).toBe('7');
+});
+
 it('displays a completed recent card while an older card is still waiting', async () => {
   const board = fixture();
   let release!: () => void;

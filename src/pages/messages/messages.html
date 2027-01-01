@@ -119,6 +119,7 @@
                             <strong class="truncate">{{ name }}</strong>
                         } @else {
                             <user-display class="block min-w-0 flex-1" [userID]="peer" [clickable]="false"
+                                [animateDisplayName]="true"
                                 [showUsername]="false" [showActivityStatus]="false" [profilePictureSize]="35" displayNameSize="text-sm" />
                         }
                     </channel-header>

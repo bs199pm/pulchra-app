@@ -66,7 +66,13 @@ svg { display:block; max-width:100%; max-height:480px; overflow:hidden; }
     :host { display:block; box-sizing:border-box; width:100%;
       overflow:auto; contain:layout paint style; container-type:inline-size; container-name:embed; isolation:isolate; border:1px solid #64748b;
       border-radius:8px; background:transparent; color:#f8fafc; font:14px/1.5 sans-serif; }
-    :host > section {padding:8px;outline-offset:-3px;} p[role=status]:empty {display:none;}
+    :host > section {padding:8px;outline-offset:-3px;position:relative;}
+    :host > section[aria-busy=true]::after {content:"";pointer-events:none;position:absolute;inset:2px 8px auto;
+      height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,currentColor,transparent) 100% 0/200% 100%;
+      animation:embed-progress 1s ease-in-out infinite alternate;}
+    @keyframes embed-progress {to {background-position:0 0;}}
+    @media (prefers-reduced-motion:reduce) {:host > section[aria-busy=true]::after {animation:none;background:currentColor;}}
+    p[role=status]:empty {display:none;}
     p[role=status] {padding:8px;margin:0;} * {box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere;}
     p,h2,h3,pre {margin:0 0 8px;} pre {white-space:pre-wrap;} button,summary {cursor:pointer;}
     button {color:#f8fafc;background:#1e293b;border:1px solid #cbd5e1;border-radius:6px;

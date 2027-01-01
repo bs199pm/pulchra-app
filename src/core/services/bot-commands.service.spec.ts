@@ -2,9 +2,54 @@ import {boardHost,boardId,communityId,memberId,closeBoardHost} from '@core/testi
 import {TestBed} from '@angular/core/testing';
 import {BotCommandsService, CENTRAL_BOT_API, parseCommandChoices} from './bot-commands.service';
 import {SDK_REQUEST} from './standard-library-bridge';
+import {centralBotForm} from '../interfaces/central-bot-form';
 
 
 describe('Bot command attribution transport', () => {
+  it('reuses a verified public revision only after rechecking the bot and device', async () => {
+    const {host}=boardHost();
+    try {
+      const action={actionId:'action_'+'a'.repeat(52),permissions:0};
+      const tree=centralBotForm({format:'pulchra.bot-form.v1',title:'Board',fields:{},values:{}},'1',[action]);
+      const blob=new Response(JSON.stringify({tree})).body!.pipeThrough(new CompressionStream('gzip'));
+      const presentation=btoa(String.fromCharCode(...new Uint8Array(await new Response(blob).arrayBuffer())));
+      const card={text:JSON.stringify({format:'pulchra.bot-form.v1',presentation}),operationId:'one',
+        anonymous:false,anonymousOwned:false,attachments:[],authorDevice:'device',authorIdentity:memberId,
+        keyEpoch:1,sequence:'1',objectRevision:'1'};
+      const list=vi.fn().mockResolvedValue({scopeId:boardId,rootScopeId:communityId,next:null,
+        items:[{scopeId:communityId,botIdentity:memberId,botDevice:'device',status:'available'}]});
+      const replyState=vi.fn().mockResolvedValue({form:{},objectRevision:'1',controls:[action]});
+      Object.assign(host.bot,{replyState});
+      TestBed.configureTestingModule({providers:[{provide:SDK_REQUEST,useValue:vi.fn()},{provide:CENTRAL_BOT_API,useValue:{list}}]});
+      const service=TestBed.inject(BotCommandsService);
+      const first=await service.publicCardReader(boardId)(card);
+      expect(first?.revision).toBe('1');
+      expect(await service.publicCardReader(boardId)(card,first!)).toBe(first);
+      expect(replyState).toHaveBeenCalledOnce();
+      expect(await service.publicCardReader(boardId)({...card,objectRevision:'2'},first!)).toBeNull();
+      expect(replyState).toHaveBeenCalledTimes(2);
+      list.mockResolvedValue({scopeId:boardId,items:[],next:null});
+      expect(await service.publicCardReader(boardId)(card,first!)).toBeNull();
+      expect(list).toHaveBeenCalledTimes(4);
+    } finally {closeBoardHost();}
+  });
+  it('shares simultaneous card checks only for the same revision and rechecks later', async () => {
+    boardHost();
+    try {
+      const list = vi.fn().mockResolvedValue({scopeId: boardId, items: [], next: null});
+      TestBed.configureTestingModule({providers: [{provide: SDK_REQUEST, useValue: vi.fn()}, {provide: CENTRAL_BOT_API, useValue: {list}}]});
+      const service = TestBed.inject(BotCommandsService);
+      const read = () => service.publicCardReader(boardId);
+      const card = {text: '{"format":"pulchra.bot-form.v1","title":"example"}', operationId: 'one',
+        anonymous: false, anonymousOwned: false, attachments: [], authorDevice: 'device', authorIdentity: memberId,
+        keyEpoch: 1, sequence: '1'};
+      const check = (revision: number) => read()({...card, objectRevision: String(revision)});
+      expect(await Promise.all([check(1), check(1), check(2)])).toEqual([null, null, null]);
+      expect(list).toHaveBeenCalledTimes(2);
+      await check(1);
+      expect(list).toHaveBeenCalledTimes(3);
+    } finally {closeBoardHost();}
+  });
   it('uses verified membership when the local role list lags channel access',async()=>{
     const {host}=boardHost();
     try{

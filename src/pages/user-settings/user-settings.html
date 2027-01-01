@@ -383,7 +383,7 @@
                   @if (previewDisplayNameStyleLayers()?.outline) {
                     <span class="name-style-preview__outline" aria-hidden="true" [ngStyle]="previewDisplayNameStyleLayers()?.outline ?? null">{{ previewDisplayName() }}</span>
                   }
-                  <span class="name-style-preview__fill" [ngStyle]="previewDisplayNameStyleLayers()?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ previewDisplayName() }}</span>
+                  <span class="name-style-preview__fill" [nameFill]="previewDisplayNameStyleLayers()" [nameText]="previewDisplayName()"></span>
                 </span>
               </div>
               <div class="name-style-preview__actions">
@@ -918,7 +918,7 @@
           @if (importedStyle().valid) {
             <span class="name-style-preview__name" [class.name-style-preview__name--styled]="!!importedStyleLayers()" [ngStyle]="importedStyleLayers()?.container ?? null">
               @if (importedStyleLayers()?.outline) { <span class="name-style-preview__outline" aria-hidden="true" [ngStyle]="importedStyleLayers()?.outline ?? null">{{ previewDisplayName() }}</span> }
-              <span class="name-style-preview__fill" [ngStyle]="importedStyleLayers()?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ previewDisplayName() }}</span>
+              <span class="name-style-preview__fill" [nameFill]="importedStyleLayers()" [nameText]="previewDisplayName()"></span>
             </span>
           } @else { <span class="text-sm text-muted-foreground">Paste a valid code to preview its style.</span> }
         </div>

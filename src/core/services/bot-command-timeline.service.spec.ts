@@ -1,6 +1,7 @@
 import {ApplicationRef, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {BotCommandTimelineService} from './bot-command-timeline.service';
+import {AppNotificationService} from './app-notification.service';
 import {BotCommandsService, type BotCommandStatus, type BotCommandSubmission} from './bot-commands.service';
 import {MessageBoardService} from './message-board.service';
 import {Subject} from 'rxjs';
@@ -269,8 +270,14 @@ describe('Separate private interaction replies', () => {
     TestBed.configureTestingModule({providers: [{provide: BotCommandsService, useValue: {...quietReceiptStreams, status,dismiss}}, {provide: MessageBoardService, useValue: boards}]});
     const service = TestBed.inject(BotCommandTimelineService);
     await TestBed.inject(ApplicationRef).whenStable();
-    service.trackInteraction({kind: 'write', operation_id: interaction, channel_id: channel, action: {kind: 'interact', bot,
-      source: {post_id: source.messageID, button: 0, revision: '34'.repeat(32)}, action_id: 'open', arguments: {}, expires_at_ms: Date.now() + 60000}}, source.messageID);
+    const request = {kind: 'write', operation_id: interaction, channel_id: channel, action: {kind: 'interact', bot,
+      source: {post_id: source.messageID, button: 0, revision: '34'.repeat(32)}, action_id: 'open', arguments: {}, expires_at_ms: Date.now() + 60000}} as const;
+    service.trackInteraction(request, source.messageID);
+    const receipt = await status();
+    status.mockClear();
+    await service.refreshCard(source.messageID, request, receipt);
+    expect(status).not.toHaveBeenCalled();
+    expect(service.timeline(source.channelID)).toHaveLength(2);
     await service.refresh();
     await service.refresh();
     expect(service.timeline(source.channelID)).toHaveLength(2);
@@ -282,7 +289,22 @@ describe('Separate private interaction replies', () => {
     boards.ui.unlocked.set(true); boards.ui.unlockReceipt.set(2); await TestBed.inject(ApplicationRef).whenStable();
     await service.refresh();
     expect(service.timeline(source.channelID)).toHaveLength(2);
-    await service.dismiss(response); await service.refresh();
+    const notify=vi.spyOn(TestBed.inject(AppNotificationService),'sendAppNotification');
+    let refuse!: (reason:Error)=>void;
+    dismiss.mockImplementationOnce(()=>new Promise((_resolve,reject)=>{refuse=reject;}));
+    const pending=service.dismiss(response);
+    expect(service.timeline(source.channelID)).toEqual([source]);
+    await service.dismiss(response);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    await service.refresh();
+    expect(service.timeline(source.channelID)).toEqual([source]);
+    refuse(new Error('Dismissal rejected'));
+    await pending;
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({level:'error'}));
+    expect(service.timeline(source.channelID)[1]).toMatchObject({messageID:response,ephemeral:true});
+    const retry=service.dismiss(response);
+    expect(service.timeline(source.channelID)).toEqual([source]);
+    await retry; await service.refresh();
     expect(dismiss).toHaveBeenCalledWith(source.channelID,response,interaction);
     expect(service.timeline(source.channelID)).toEqual([source]);
   });

@@ -29,7 +29,7 @@ if(metadata.hostLocalContractSha256!==expectedContract)throw Error(`SDK ${metada
 // Story change notifications shipped with the 0.2.311 bindings. Patch-only
 // releases must keep matching this source pin until the bindings change.
 const storyBindings = sdkPatch >= 311;
-const expectedSource = sdkPatch >= 323 ? 'aa011195edfdd7113759b6e2d8e56728e40d3d815f089e167c6aa7400965bbec' : sdkPatch >= 322 ? 'd5848133b5c618b506d0561d340059dc7e8e278050422de39893d35e219e3fdd' :
+const expectedSource = sdkPatch >= 337 ? '66b4b74de22bf863e5f6a3f460ab6ae33dba1c7ad87bfdd4a24baf870be86932' : sdkPatch >= 323 ? 'aa011195edfdd7113759b6e2d8e56728e40d3d815f089e167c6aa7400965bbec' : sdkPatch >= 322 ? 'd5848133b5c618b506d0561d340059dc7e8e278050422de39893d35e219e3fdd' :
   sdkPatch >= 321 ? '4bc08890662510268336e6beb7c47875d78a44283e6734feb236f39b797c5338' :
   sdkPatch >= 319 ? '14d486eadec709119267d5a581cf7b4e8b0915e9276aa913536bfd6e4e66151a' : vaultBindings ? 'c8ab64cbd337c1f0899197ed8f2fb3b6b428d0af4b6648a3e937cdb2f03583f1' : storyBindings ? '564dd5f166a02bde0a8ef91804291b161adf722ca2d9079d12e736d26e2946c5' : currentBindings ? 'cb908682288d3aba9fa2818ffae2dc7f7aa517e645f3be202dca4d89e82b96dc' : expectedVersion === '0.2.280'
   ? '6fb1189f4206246e1004daa94cd5f2fa683d711508ab093a00d8734452805589'

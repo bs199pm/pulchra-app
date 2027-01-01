@@ -1,3 +1,4 @@
+import {yieldBulkRead} from '@core/runtime/client.mjs';
 import {ChannelIconCache, channelIconsLoading, readChannelIcon} from './channel-icon-queue';
 import {timedMessages} from '@core/utils/timed-messages';
 import {decodePiece, draftVideoPoster, needsVideoConversion, videoUrl} from '@core/services/video-url';
@@ -972,6 +973,7 @@ export class MessageBoardService {
     const markers=new Map(this.pendingReadMarkers),request=Symbol();
     for(const id of channelIDs)this.unreadRequests.set(id,request);
     for(const id of channelIDs){
+      if(channelIDs.length>1)await yieldBulkRead();
       if(!current())return;
       try {
         const host=this.readHost();
@@ -1647,6 +1649,12 @@ export class MessageBoardService {
       if(!row.forwardReference && row.text.startsWith('{"format":"pulchra.bot-form.v1",')) cards.push({row,index});
     }
     if(cards.length){
+      const visible=new Map(this.centralMessages().filter(row=>row.botReplyScope===scope && row.embed)
+        .map(row=>[row.messageID,row.embed] as const));
+      // Workers pop from the end. Start updated cards before unchanged siblings,
+      // retaining newest-first order within each group.
+      const changed=(row:CentralMessage)=>visible.get(row.operationId)?.revision!==row.objectRevision;
+      if(visible.size)cards.sort((a,b)=>Number(changed(a.row))-Number(changed(b.row)));
       const preview=onPending ? messages.slice() : null;
       if(preview && onPending){
         for(const {index} of cards) preview[index]={...messages[index],message:'',pendingBotCard:true};
@@ -1661,7 +1669,7 @@ export class MessageBoardService {
           signal.throwIfAborted();
           const {row,index}=card, message=messages[index];
           try{
-            const embed=await readCard(row);
+            const embed=await readCard(row,visible.get(row.operationId));
             if(embed)messages[index]={...message,embed,message:'',botReplyScope:scope};
           }catch(error){signal.throwIfAborted();reportError(error,'message-board.bot-card');}
           if(preview && onPending && !signal.aborted){

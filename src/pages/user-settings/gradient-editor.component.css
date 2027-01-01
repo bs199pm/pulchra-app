@@ -2,6 +2,9 @@
 .gradient-editor { display: grid; gap: 0.875rem; }
 .gradient-preview { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
 .gradient-preview { height: 7rem; }
+@media (prefers-reduced-motion: reduce) {
+  .gradient-preview > div { animation: none !important; }
+}
 .gradient-preview > div { position: absolute; inset: 0; }
 .gradient-stop-editor { margin: 1.5rem 0.75rem 0; }
 .gradient-ramp { position: relative; height: 2.5rem; }

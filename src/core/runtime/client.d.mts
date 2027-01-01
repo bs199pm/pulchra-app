@@ -20,3 +20,6 @@ export function switchServer(url:string): Promise<void>;
 export function deferInvitationsForLogin(): () => void;
 type ConversationHost = ReturnType<typeof import('./central-host.mjs').centralHost>;
 export function conversationPage(host:ConversationHost,identityId:string,after:string,signal?:AbortSignal):ReturnType<ConversationHost['conversation']['list']>;
+export function rememberBotReplyScope(scopeId:string):void;
+export function prioritizeCommand():void;
+export function yieldBulkRead():Promise<void>|undefined;

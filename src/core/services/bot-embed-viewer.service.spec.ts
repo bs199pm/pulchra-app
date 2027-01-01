@@ -14,12 +14,12 @@ describe('Trusted embed viewer snapshots', () => {
   it('shares channel reads and fails closed across invalidation, stale responses, lock and community changes', async () => {
     const changes = new Subject<unknown>(), community = signal({community_id: 'first'}), unlocked = signal(true);
     const pending: ((value: EmbedViewer | null) => void)[] = [], release = vi.fn();
-    const viewer = vi.fn(() => new Promise<EmbedViewer | null>(done => pending.push(done)));
+    const viewer = vi.fn((_channel:string,_community:string, _signal:AbortSignal) => new Promise<EmbedViewer | null>(done => pending.push(done)));
     const initial: EmbedViewer = {member_id: 'ab'.repeat(32), role_ids: ['cd'.repeat(32)], permissions: '129'};
-    const roles = signal<readonly unknown[]>([]);
+    const refreshEpoch = signal(0);
     TestBed.configureTestingModule({providers: [
       {provide: BotCommandsService, useValue: {viewer}}, {provide: CommunityAccessEvents, useValue: {changes}},
-      {provide: CommunityRoleCatalogService, useValue: {roles}},
+      {provide: CommunityRoleCatalogService, useValue: {refreshEpoch}},
       {provide: PrototypeCoordinator, useValue: {activeCommunity: community, profile: () => ({state: 'ready', identity_id: 'me', device_id: 'device', network_id: 'network'})}},
       {provide: UiCoordinator, useValue: {unlocked, unlockReceipt: () => 'session'}},
       {provide: MessageBoardService, useValue: {watchManagementAccess: () => release}},
@@ -32,7 +32,15 @@ describe('Trusted embed viewer snapshots', () => {
     pending.shift()!(initial); await Promise.resolve(); expect(service.forChannel('channel')).toBeNull();
     TestBed.tick(); pending.shift()!({...initial, role_ids: [], permissions: '1'}); await Promise.resolve();
     expect(service.forChannel('channel')?.role_ids).toEqual([]);
-    roles.set([{members: [initial.member_id]}]); TestBed.tick();
+    refreshEpoch.set(1); TestBed.tick();
+    const superseded=viewer.mock.lastCall![2];
+    expect(superseded.aborted).toBe(false);
+    refreshEpoch.set(2);
+    pending.shift()!(initial); await Promise.resolve();
+    expect(service.forChannel('channel')).toBeNull();
+    TestBed.tick();
+    expect(superseded.aborted).toBe(true);
+    expect(viewer.mock.lastCall![2].aborted).toBe(false);
     pending.shift()!(initial); await Promise.resolve();
     expect(service.forChannel('channel')?.role_ids).toEqual(initial.role_ids);
     unlocked.set(false); expect(service.forChannel('channel')).toBeNull(); TestBed.tick(); expect(release).toHaveBeenCalled();

@@ -67,6 +67,9 @@ export class RealtimeService {
       }
     }).then(stop => {if (disposed) stop(); else stopResync = stop;});
     // This hint contains no account data. Readers reload using the current session.
+    void inject(PROFILE_EVENT_LISTEN)('pulchra-conversation-changed', () => {
+      if(this.session!==null)this.publish({type:'direct.channel.changed',occurredAt:Math.floor(Date.now()/1000),payload:{}});
+    }).then(stop=>{if(disposed)stop();else destroy.onDestroy(stop);});
     void inject(PROFILE_EVENT_LISTEN)('pulchra-inbox-changed', () => {
       if(this.session!==null)this.publish({type:'profile.notifications.changed',occurredAt:Math.floor(Date.now()/1000),payload:{}});
     }).then(stop=>{if(disposed)stop();else destroy.onDestroy(stop);});

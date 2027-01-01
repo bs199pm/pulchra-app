@@ -20,6 +20,7 @@ export class CommunityRoleCatalogService {
   private readonly ui = inject(UiCoordinator);
   private readonly boards = inject(MessageBoardService);
   private readonly epoch = signal(0);
+  readonly refreshEpoch = this.epoch.asReadonly();
   private readonly rows = signal<readonly RoleCatalogEntry[]>([]);
   readonly roles = this.rows.asReadonly();
   private readonly communityID = computed(() => this.prototype.activeCommunity()?.community_id);

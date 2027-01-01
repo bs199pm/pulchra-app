@@ -2,13 +2,14 @@ import {TestBed} from '@angular/core/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {PROFILE_EVENT_LISTEN, RealtimeService, type RealtimeEvent, type ProfileWatchRequest} from './realtime.service';
 
-const native = {inbox: (_event: {payload: unknown}) => {}, session: (_event: {payload: unknown}) => {}, receive: (_event: {payload: unknown}) => {}, resync: (_event: {payload: unknown}) => {}, stop: vi.fn()};
+const native = {conversation: (_event: {payload: unknown}) => {}, inbox: (_event: {payload: unknown}) => {}, session: (_event: {payload: unknown}) => {}, receive: (_event: {payload: unknown}) => {}, resync: (_event: {payload: unknown}) => {}, stop: vi.fn()};
 
 describe('Account profile event isolation', () => {
   beforeEach(() => {
     TestBed.resetTestingModule(); vi.clearAllMocks();
     TestBed.configureTestingModule({providers: [{provide: PROFILE_EVENT_LISTEN,
       useValue: async (_name: string, receive: typeof native.receive) => {
+        if (_name === 'pulchra-conversation-changed') native.conversation = receive;
         if (_name === 'pulchra-inbox-changed') native.inbox = receive;
         if (_name === 'pulchra-notification-session') native.session = receive;
         if (_name === 'pulchra-social-changed') native.receive = receive;
@@ -22,11 +23,17 @@ describe('Account profile event isolation', () => {
   it('reloads the current inbox when login completes after the host session announcement',async()=>{
     const service=TestBed.inject(RealtimeService),reload=vi.fn();
     service.onEvent('profile.notifications.changed').subscribe(reload);
+    const refreshDMs=vi.fn();
+    service.onEvent('direct.channel.changed').subscribe(refreshDMs);
     native.session({payload:{authenticated:true,generation:'one'}});
     service.setSession('alice');
     native.inbox({payload:null});
+    native.conversation({payload:null});
+    expect(refreshDMs).toHaveBeenCalledOnce();
     expect(reload).toHaveBeenCalledOnce();
     service.setSession(null);
+    native.conversation({payload:null});
+    expect(refreshDMs).toHaveBeenCalledOnce();
     native.inbox({payload:null});
     expect(reload).toHaveBeenCalledOnce();
   });
@@ -342,6 +349,6 @@ describe('Account profile event isolation', () => {
     expect(receive).not.toHaveBeenCalled();
     await Promise.resolve();
     TestBed.resetTestingModule();
-    expect(native.stop).toHaveBeenCalledTimes(4);
+    expect(native.stop).toHaveBeenCalledTimes(5);
   });
 });

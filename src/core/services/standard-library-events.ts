@@ -39,9 +39,7 @@ function stream(owner:AbortController):void {
             if(authenticated){for(const payload of page.events)emit('pulchra-social-changed',payload);
               if(page.resync_required){emit('pulchra-social-resync',null);emit('pulchra-message-board-changed',null);emit('pulchra-native-changed',{topics:32});}}
           }else if(frame.event==='conversation-changed'){
-            if(authenticated && frame.generation===generation)emit('pulchra-social-changed',{
-              session:'control-'+generation, events:[{type:'direct.channel.changed',occurredAt:Math.floor(Date.now()/1000),payload:{}}],
-            });
+            if(authenticated && frame.generation===generation)emit('pulchra-conversation-changed',null);
           }else if(frame.event==='inbox-changed'){
             if(authenticated&&frame.generation===generation)emit('pulchra-inbox-changed',null);
           }else if(frame.event==='notification'){

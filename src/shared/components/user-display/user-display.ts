@@ -1,3 +1,4 @@
+import {NameFill} from './name-fill';
 import {ActiveStories} from '@core/services/posts/active-stories';
 import {storyRingGradient, VIEWED_STORY_RING} from '@core/utils/story-ring';
 import { NgClass, NgStyle, NgTemplateOutlet } from '@angular/common';
@@ -40,7 +41,7 @@ import type {PresenceStatus} from '@core/interfaces/message-board';
 import { BlockService } from '@core/services/block.service';
 import { GoogleIconComponent } from '../google-icon/google-icon';
 import { MediaDisplayComponent } from '../media-display/media-display';
-import { displayNameStyleLayers, synchronizeDisplayNameAnimation } from './display-name-style';
+import { displayNameStyleLayers } from './display-name-style';
 import {NameFontReadinessDirective} from './name-font-readiness.directive';
 
 export const HIDE_STORY_RINGS = new InjectionToken<boolean>('Hide story rings');
@@ -63,6 +64,7 @@ export interface UserDisplaySnapshot {
   templateUrl: './user-display.html',
   styleUrls: ['./user-display.css', './user-display.desktop.css'],
   imports: [
+    NameFill,
     NameFontReadinessDirective,
     MiniProfileMembership,
     ProfileWallpaperDirective,
@@ -227,7 +229,6 @@ export class UserDisplayComponent {
     return this.userService.getUserByID(userID);
   });
 
-  protected readonly synchronizeDisplayNameAnimation = synchronizeDisplayNameAnimation;
 
   // Directory/presence refreshes should not recompute unchanged scalar styles.
   private readonly displayNameStyle = computed(() => this.user()?.displayNameStyle, {

@@ -155,7 +155,7 @@
             @if (displayNameLayers?.outline) {
               <span class="display-name-outline" aria-hidden="true" [ngStyle]="displayNameLayers?.outline ?? null">{{ concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user') }}</span>
             }
-            <span class="display-name-fill" [ngStyle]="displayNameLayers?.fill ?? null" (animationstart)="synchronizeDisplayNameAnimation($event)">{{ concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user') }}</span>
+            <span class="display-name-fill" [nameFill]="displayNameLayers" [nameText]="concealIdentity ? 'Blocked user' : (displayUser?.displayName ?? 'Unknown user')"></span>
           </span>
           @if (visibleRoleIcon; as icon) {
             <img class="role-icon" [src]="icon.url" (mouseenter)="roleIconImage.src = icon.animatedUrl || icon.url" (mouseleave)="roleIconImage.src = icon.url" #roleIconImage [alt]="'Role: ' + icon.name" [attr.data-role-id]="icon.roleId" [hlmTooltip]="icon.name" position="top" width="16" height="16" />

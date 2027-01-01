@@ -2,6 +2,7 @@ import type {Message} from '@pulchra/standard-library/central';
 import {CentralHostError} from '@pulchra/standard-library/browser';
 import {embedIdentityHex} from '../utils/uuid.utils';
 import {commandSpan} from './command-trace';
+import {prioritizeCommand,rememberBotReplyScope} from '@core/runtime/client.mjs';
 import {jsonByteLength} from '@core/services/sdk-json';
 import {inject, Injectable, InjectionToken} from '@angular/core';
 import {SDK_REQUEST,accountTransition} from './standard-library-bridge';
@@ -131,14 +132,50 @@ export class BotCommandsService {
     };
   }
 
+  // Board projections and click receipts often request the very same signed
+  // revision together. Never retain its authorization after the read settles.
+  private readonly pendingCards = new Map<string, {read: Promise<BotEmbedNode|null>; signal?: AbortSignal}>();
+  // Public controls are immutable per object revision. Retain provenance only
+  // while the board holds the verified tree. Never reuse a catalog decision.
+  private readonly verifiedCards = new WeakMap<BotEmbedNode,string>();
+
   publicCardReader(scope:string,signal?:AbortSignal) {
     const authorized=this.botCatalogReader(scope,signal);
     const decode=cardPresentationReader();
-    return (message:Message) => this.publicCard(scope,message,authorized,decode,signal);
+    return async (message:Message, previous?:BotEmbedNode) => {
+      if(message.anonymous||!message.text.startsWith('{"format":"pulchra.bot-form.v1",'))return null;
+      const epoch=accountTransition;
+      const key=JSON.stringify([epoch,scope,message.operationId,message.objectRevision,message.authorIdentity,message.authorDevice]);
+      if(previous && this.verifiedCards.get(previous)===key){
+        const allowed=await authorized(message);
+        signal?.throwIfAborted();
+        if(epoch!==accountTransition)throw Error('Account changed.');
+        return allowed ? previous : null;
+      }
+      const pending=this.pendingCards.get(key);
+      if(pending && !pending.signal?.aborted){
+        try{
+          const card=await pending.read;
+          signal?.throwIfAborted();
+          if(epoch!==accountTransition)throw Error('Account changed.');
+          return card;
+        }catch(error){
+          if(!pending.signal?.aborted || signal?.aborted || epoch!==accountTransition)throw error;
+        }
+      }
+      signal?.throwIfAborted();
+      const read=this.publicCard(scope,message,authorized,decode,signal);
+      this.pendingCards.set(key,{read,signal});
+      try{
+        const tree=await read;
+        if(tree)this.verifiedCards.set(tree,key);
+        return tree;
+      }
+      finally{if(this.pendingCards.get(key)?.read===read)this.pendingCards.delete(key);}
+    };
   }
 
   private async publicCard(scope:string,message:Message,authorized:(message:Message)=>Promise<boolean>,decode:typeof centralCardPresentation,signal?:AbortSignal):Promise<BotEmbedNode|null>{
-    if(message.anonymous||!message.text.startsWith('{"format":"pulchra.bot-form.v1",'))return null;
     const client=centralHost(),epoch=accountTransition;
     if(!await authorized(message))return null;
     const state=await client.bot.replyState({scopeId:scope,operationId:message.operationId},{signal});
@@ -258,6 +295,7 @@ export class BotCommandsService {
   async submit(request: BotCommandSubmission | BotInteractionSubmission): Promise<string> {
     if(!id(request.operation_id)||!/^scope_[a-z2-7]{51}[aq]$/.test(request.channel_id))throw Error('Invalid bot invocation.');
     const epoch=accountTransition,action=request.action;
+    prioritizeCommand();
     let receipt;
     if(action.kind==='invoke'){
       if(!action.command_id||!action.catalog_scope_id)throw Error('Command catalog context unavailable.');
@@ -267,6 +305,7 @@ export class BotCommandsService {
       receipt=await this.bots.call({requestId:request.operation_id.slice(0,32),sourceScopeId:request.channel_id,botIdentity:action.bot,entities:[],invocation:{kind:'interaction',scopeId:action.source.scope_id,operationId:action.source.post_id,objectRevision:Number(action.source.revision),actionId:action.action_id,values:action.arguments}});
     }
     if(epoch!==accountTransition)throw Error('Account changed.');
+    rememberBotReplyScope(receipt.scopeId);
     return receipt.scopeId;
   }
 
@@ -393,10 +432,10 @@ export class BotCommandsService {
     return {state:'completed',responseID:message.operationId,reply:{id:message.operationId,scopeId:scopeId,bot:botIdentity,body,...(embed?{embed}:{}),...(submitted?{commandInvocation:submitted.attribution}:{})}};
   }
 
-  async viewer(channelID: string,communityId?:string): Promise<EmbedViewer | null> {
+  async viewer(channelID: string,communityId?:string,signal?:AbortSignal): Promise<EmbedViewer | null> {
     if(!communityId)return null;
     const host=centralHost(),epoch=accountTransition;
-    const [session,access]=await Promise.all([host.server.session(),currentRoleAccess(host,communityId,channelID)]);
+    const [session,access]=await Promise.all([host.server.session({signal}),currentRoleAccess(host,communityId,channelID,signal)]);
     if(epoch!==accountTransition || !session.authenticated || !access)return null;
     const {roles,capabilities}=access;
     return validateEmbedViewer({member_id:embedIdentityHex(session.identityId),permissions:String(capabilities.permissions),
