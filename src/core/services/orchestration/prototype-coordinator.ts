@@ -88,7 +88,7 @@ export class PrototypeCoordinator {
   private unreadRefreshInFlight = false;
   private unreadRefreshPending = false;
   private readonly resumeCatalogRefresh = effect(() => {
-    if (!this.busyState()) untracked(() => {
+    if (!this.openingBoard() && !this.busyState()) untracked(() => {
       if (this.unreadRefreshPending) void this.refreshCommunityUnreadCounts();
     });
   });
@@ -295,7 +295,7 @@ export class PrototypeCoordinator {
     }
   }
 
-  refresh(forLogin = false, initialBoard?: string): Promise<void> {
+  refresh(forLogin = false, initialBoard?: string, onSelection?: (scope:string)=>void): Promise<void> {
     const account = accountTransition, generation = this.recoveryGeneration;
     const current = () => !this.lifetime.destroyed && account === accountTransition && generation === this.recoveryGeneration;
     // Metadata reads share the action queue without disabling the current view.
@@ -305,14 +305,24 @@ export class PrototypeCoordinator {
         if (initialBoard && /^scope_[a-z2-7]{51}[aq]$/.test(initialBoard) && this.client.restoreBoard) {
           return this.client.restoreBoard(initialBoard);
         }
-        return this.client.listCommunities(undefined, true);
+        return this.client.listCommunities(undefined, true, onSelection);
       });
+      const connection = this.readWithRecovery(() => this.client.nodeStatus());
       const [profile, node, communities, automatic] = await Promise.allSettled([
-        forLogin ? catalog.catch(() => []).then(rows => {
+        forLogin ? catalog.catch(() => []).then(async rows => {
           const selected = rows.find(row => row.active && row.admission_state === 'active');
+          // This login already checked the local session and obtained the
+          // authenticated identity. Never reuse a previous login's node state.
+          const status = selected ? await connection.catch(() => null) : null;
+          if (selected && current() && status?.phase === 'authenticated'
+            && status.server?.identity_id && status.server.device_id) {
+            return {state:'ready' as const, disposable:false, network_id:selected.community_id,
+              community_name:selected.community_name, default_channel_id:null,
+              identity_id:status.server.identity_id, device_id:status.server.device_id};
+          }
           return this.readWithRecovery(() => this.client.profileState(selected?.community_id, selected));
         }) : this.readWithRecovery(() => this.client.profileState()),
-        this.readWithRecovery(() => this.client.nodeStatus()),
+        connection,
         catalog,
         forLogin ? catalog.then(rows => rows.some(row => row.active) ? null
           : this.readWithRecovery(() => this.client.pollAutomaticSetup()))
@@ -327,6 +337,14 @@ export class PrototypeCoordinator {
         const rows = openingBoard ? communities.value : await this.branding.loadCommunityImages(communities.value);
         if (!current()) return;
         this.communitiesState.set(rows);
+        // The selected membership can open before its appearance sync finishes.
+        if (openingBoard) {
+          const artwork = rows.length === 1 && this.client.loginBranding?.(rows[0]);
+          const images = artwork ? artwork.then(card => [card]) : this.branding.loadCommunityImages(rows);
+          void images.then(hydrated => {
+            if (current() && this.communitiesState() === rows) this.communitiesState.set(hydrated);
+          }).catch(error => reportError(error, 'login.community-images'));
+        }
       }
       if (automatic.status === 'fulfilled' && automatic.value) {
         this.automaticState.set(
@@ -350,6 +368,7 @@ export class PrototypeCoordinator {
 
   /** Removes protected metadata from the webview while retaining only account existence. */
   clearProtectedState(): void {
+    this.unreadRefreshPending = false;
     this.openingBoard.set(false);
     this.recoveryGeneration++;
     this.joinRequestsRevision++;
@@ -394,7 +413,7 @@ export class PrototypeCoordinator {
 
   /** Refresh counts and branding, downloading images only when changed or missing. */
   async refreshCommunityUnreadCounts(): Promise<void> {
-    if (this.busyState() || this.unreadRefreshInFlight) {
+    if (this.openingBoard() || this.busyState() || this.unreadRefreshInFlight) {
       this.unreadRefreshPending = true;
       return;
     }

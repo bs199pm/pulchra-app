@@ -589,9 +589,7 @@ describe('MessageBoards', () => {
     expect(getComputedStyle(messagePage).flexDirection).toBe('column');
     expect(getComputedStyle(messageArea).flexGrow).toBe('1');
     expect(getComputedStyle(sendArea).flexGrow).toBe('0');
-    expect(
-      root.querySelector('channel-users-tab [data-slot="input-group-control"]'),
-    ).not.toBeNull();
+    expect(root.querySelector('channel-users-tab')).toBeNull();
     expect(root.querySelector('channel-pins-tab [data-slot="empty"]')).not.toBeNull();
     expect(root.querySelector('channel-media-tab')).toBeNull();
     expect(root.querySelector('channel-settings-tab')).toBeNull();
@@ -602,6 +600,11 @@ describe('MessageBoards', () => {
     ).toBe(true);
     expect(findButton(root, 'Create uncategorized message board')).toBeTruthy();
     expect(presentation.channelQueries).toEqual([]);
+    fixture.componentInstance.channelTab.set('users');
+    await vi.waitFor(async () => {
+      await fixture.whenStable();
+      expect(root.querySelector('channel-users-tab [data-slot="input-group-control"]')).not.toBeNull();
+    });
   });
 
   it('renders and creates permission-controlled shared channel groups through central host', async () => {

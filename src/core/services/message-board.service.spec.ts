@@ -12,12 +12,34 @@ import {UsersTyping} from '../../shared/components/users-typing/users-typing.com
 import {PresenceService} from './presence.service';
 import {BlockService} from './block.service';
 import {Subject} from 'rxjs';
-import {MESSAGE_BOARD_NATIVE_CHANGES, MESSAGE_BOARD_READINESS_CHANGES} from './message-board-native-changes';
+import {communityCatalogChanges, MESSAGE_BOARD_NATIVE_CHANGES, MESSAGE_BOARD_READINESS_CHANGES, NATIVE_CATALOG_CHANGES} from './message-board-native-changes';
 import {TestBed} from '@angular/core/testing';
 import type {CommunityRealtimeProfile} from '@core/interfaces/prototype-api';
 import {PrototypeCoordinator} from './orchestration/prototype-coordinator';
 import {UiCoordinator} from './orchestration/ui-coordinator';
 import {AttachmentImportError, MessageBoardService} from './message-board.service';
+
+it('refreshes the active catalog immediately and retains the final hint in a burst', () => {
+  const hints = new Subject<readonly string[] | null>();
+  TestBed.configureTestingModule({providers: [{provide: NATIVE_CATALOG_CHANGES, useValue: hints}]});
+  vi.useFakeTimers();
+  const refresh = vi.fn();
+  const subscription = TestBed.runInInjectionContext(() => communityCatalogChanges(() => 'active').subscribe(refresh));
+  try {
+    hints.next(['other']);
+    hints.next(['active']);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(['active']);
+    hints.next(['active']);
+    hints.next(null);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(100);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenLastCalledWith(null);
+  } finally {
+    subscription.unsubscribe();
+    vi.useRealTimers();
+  }
+});
 
 describe('MessageBoardService local identity presentation', () => {
   let nativeChanges = new Subject<void>();

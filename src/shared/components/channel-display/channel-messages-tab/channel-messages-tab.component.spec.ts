@@ -260,6 +260,18 @@ describe('Channel history scrolling', () => {
     return {fixture, area};
   }
 
+  it('mounts a screen of recent history without waiting for repeated resize callbacks', async () => {
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(960);
+    try {
+      messages.set(Array.from({length: 120}, (_, i) => post(String(i), i * 1000)));
+      const {fixture} = await mount();
+      expect(fixture.componentInstance.messages().map(row => row.messageID))
+        .toEqual(messages().slice(-12).map(row => row.messageID));
+      expect(loadOlder).not.toHaveBeenCalled();
+      fixture.destroy();
+    } finally { height.mockRestore(); }
+  });
+
   it('pages a long local timeline and makes earlier rows reachable without another host read', async () => {
     const {fixture} = await mount();
     messages.set(Array.from({length:1200}, (_, i) => ({...post(String(i), i * 1000), ephemeral:true})));

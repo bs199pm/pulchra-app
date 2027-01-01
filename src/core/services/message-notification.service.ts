@@ -127,6 +127,9 @@ export class MessageNotificationService {
   }
 
   private reportPresence(): void {
+    // Track this even if the session callback has not arrived yet. Releasing
+    // the login hold must report presence without another navigation.
+    const opening = this.boards.prototype?.boardOpening?.();
     if (!this.started || !this.session?.authenticated || !this.login.authenticated() || this.disposed) {
       this.pendingPresence = undefined;
       return;
@@ -134,7 +137,7 @@ export class MessageNotificationService {
     const route = this.router.url.split(/[?#]/u)[0];
     // Router navigation reports the landing view after authentication.
     // Avoid scanning every channel for notifications while login is still open.
-    if (route === '/login') return;
+    if (route === '/login' || opening) return;
     const direct = route === '/a/dm';
     const channelID = direct ? this.channels.selectedChannel()?.channelID
       : (/^\/a\/c\/[^/]+$/u.test(route) || ['/message-boards', '/a/home', '/content'].includes(route)) ? this.boards.selectedChannel()?.channelID : null;

@@ -97,11 +97,23 @@ export class CommunityRulesService {
     }
   }
 
+  private opening?: {community:string; account:number; read:Promise<RulesResult>};
+
+  prepareLogin(community:string, ready:Promise<void>): void {
+    const opening = this.opening = {community, account:accountTransition, read:this.read(community)};
+    void ready.then(() => { if (this.opening === opening) this.opening = undefined; });
+  }
+
   async refresh(): Promise<void> {
     const scope = this.scope(), community = this.community(), epoch = ++this.epoch;
     if (!scope || !community || this.ui.changingCommunity?.()) return;
+    // Consume once. A later policy change always starts a new read and
+    // supersedes this one through the existing epoch check.
+    const opening = this.opening;
+    this.opening = undefined;
     if (!await this.boards.ensureManagementAccess() || scope !== this.scope() || epoch !== this.epoch || this.ui.changingCommunity?.()) return;
-    const result = await this.read(community);
+    const result = await (opening?.community === community && opening.account === accountTransition
+      ? opening.read : this.read(community));
     if (scope === this.scope() && epoch === this.epoch && !this.ui.changingCommunity?.()) {
       const wasBlocked = this.blocked();
       // Keep the last confirmed policy for warm navigation, then replace it

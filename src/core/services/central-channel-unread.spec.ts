@@ -16,9 +16,9 @@ it('loads unread state for background-synced channels and renders empty ones mut
     prototype:{activeCommunity:()=>({community_id:'community'})},ui:{unlocked:()=>true},
     channelCatalogScope:signal(null),channelLoadStateValue:signal('ready'),channelRecoveryAttempts:signal(0),
     communityAccess:signal(null),creationAccess:signal(null),centralChannels:rows,
-    messagePages:new Map(),canOpenChannel:()=>true,
+    messagePages:new Map(),loginIcons:new Map(),canOpenChannel:()=>true,
     unreadScope:signal('community'),unreadCounts:signal(new Map()),pendingReadMarkers:new Map(),unreadRequests:new Map(),
-    readChannelGroups:async()=>null,retainValidSelection:()=>{},selectedChannel:()=>null,
+    readChannelGroups:async()=>null,retainValidSelection:()=>{},selectedChannel:()=>null,selectedChannelID:()=>null,
     boardChannels:rows,
   });
   const channels=['empty','unread'].map(scopeId=>({scopeId,keyStatus:'available',name:scopeId,position:0,permissions:1,revision:'1',nsfw:scopeId==='empty'}));
@@ -37,9 +37,18 @@ it('loads unread state for background-synced channels and renders empty ones mut
   expect(service.channelRecoveryAttempts()).toBe(1);
   let rendered!: () => void;
   const routeReady = new Promise<void>(resolve => { rendered = resolve; });
-  host.channel.list.mockResolvedValueOnce({channels:[{...channels[0],unreadCount:0},channels[1]],hasMore:false});
-  await service.refreshChannels(false, vi.fn(), undefined, routeReady);
-  expect(host.channel.list).toHaveBeenLastCalledWith({parentScopeId:'community',after:0,unread:true});
+  host.channel.list.mockClear()
+    .mockResolvedValueOnce({channels:[{...channels[0],unreadCount:0}],hasMore:true,next:32})
+    .mockResolvedValueOnce({channels:[channels[1]],hasMore:false});
+  service.prepareLoginCatalog('community',routeReady);
+  await Promise.resolve();
+  expect(host.channel.list).toHaveBeenCalledTimes(2);
+  expect(rows()).toHaveLength(0);
+  const firstPage = vi.fn(() => expect(service.loginWorkPending()).toBe(true));
+  await service.refreshChannels(false, firstPage, undefined, routeReady);
+  expect(firstPage).toHaveBeenCalledOnce();
+  expect(host.channel.list).toHaveBeenCalledTimes(2);
+  expect(host.channel.list).toHaveBeenLastCalledWith({parentScopeId:'community',after:32,unread:true});
   expect(service.isChannelRead('empty')).toBe(true);
   expect(rows()).toHaveLength(2);
   expect(host.channel.postingMode).not.toHaveBeenCalled();

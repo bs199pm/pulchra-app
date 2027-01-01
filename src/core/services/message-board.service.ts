@@ -1,4 +1,4 @@
-import {ChannelIconCache, channelIconsLoading} from './channel-icon-queue';
+import {ChannelIconCache, channelIconsLoading, readChannelIcon} from './channel-icon-queue';
 import {timedMessages} from '@core/utils/timed-messages';
 import {decodePiece, draftVideoPoster, needsVideoConversion, videoUrl} from '@core/services/video-url';
 import {imageInputType, needsImagePreparation, prepareImageInput} from '@core/utils/image-input';
@@ -9,6 +9,7 @@ import {readSharedPostMessage,sharedProfilePostWarning} from './shared-profile-p
 import {fileBase64} from './browser-files';
 import {CentralHostError, newRequestId} from '@pulchra/standard-library/browser';
 import {centralHost} from '@core/runtime/central-host.mjs';
+import {messageProgress} from './message-progress';
 import type {Message as CentralMessage, PinHistoryEntry} from '@pulchra/standard-library/central';
 import type {MessageReadingPosition} from '@shared/components/channel-display/message-viewport';
 import {readLinkPreview, type LinkPreview} from '@core/utils/link-preview';
@@ -421,6 +422,15 @@ export class MessageBoardService {
   readonly olderMessagesError = signal<string | null>(null);
   private channelRefreshGeneration = 0;
   private openingCatalogGeneration?: number;
+
+  loginWorkPending(): boolean {
+    // The first page can be interactive while a continuation is still
+    // bringing in channels. Keep automatic refreshes behind that work.
+    return this.openingCatalogGeneration === this.channelRefreshGeneration
+      || this.channelLoadState() === 'loading'
+      || (!!this.selectedChannel() && (this.messageLoadState() === 'loading'
+        || this.messages().some(message => message.isOwnMessage && message.state === 'pending')));
+  }
   private sequence = 0;
   private v05EventsRunning = false;
   private v05EventsRequested = false;
@@ -1004,11 +1014,15 @@ export class MessageBoardService {
   private channelCatalogLoad: Promise<void> | null = null;
   private initializedBoardSession: string | null = null;
 
+  // Refreshing counts and artwork replaces the card without changing the
+  // session. Keep mounted icon reads alive when only that metadata changes.
+  private readonly boardCommunityID = computed(() => this.prototype.activeCommunity()?.community_id ?? '');
   private boardSession(): string {
-    return `${accountTransition}:${this.channelScope()}:${this.prototype.activeCommunity()?.community_id ?? ''}`;
+    return `${accountTransition}:${this.channelScope()}:${this.boardCommunityID()}`;
   }
 
   private clearCommunityCaches(): void {
+    this.loginIcons.clear();
     this.cancelPreload();this.channelVisits.clear();this.centralAnonymous=[];this.centralThrough='0';
     this.conversationView.set(null);
     this.clearCentralReactions();
@@ -1222,8 +1236,47 @@ export class MessageBoardService {
     if (!current()) return;
     const remembered = preferred && this.communityChannels().find(row => row.channelID === preferred);
     if (remembered) this.selectChannel(remembered);
-    await this.ensureMessages();
+    // A missing login count means the local index may trail the channel.
+    // Catch up in batches before reading history instead of replaying the
+    // backlog through the live iterator two messages at a time.
+    const selected = this.selectedChannel();
+    // The message tab needs the verified posting mode before mounting the
+    // editor. Start that check with history, before the tab is constructed.
+    if (routeReady && selected?.kind === 'board') this.anonymous.select(selected.channelID);
+    if (routeReady && selected && !this.unreadCounts().has(selected.channelID)) {
+      // Routed consumers join openingMessages while the sidebar renders.
+      void this.ensureMessages(true).catch(error => reportError(error, 'message-board.login-history'));
+    } else await this.ensureMessages();
     if (enabled && session === this.boardSession()) this.initializedBoardSession = session;
+  }
+
+  // The host authorizes the saved selection before returning it. Start the
+  // directory alongside the membership details, but only publish it through
+  // refreshChannels after unlock and the normal account and scope checks.
+  private loginCatalog?: ReturnType<MessageBoardService['startLoginCatalog']>;
+
+  private startLoginCatalog(community: string) {
+    const client = this.readHost();
+    const account = accountTransition;
+    const channels = client.channel.list({parentScopeId:community, after:0, unread:true});
+    // Follow just one verified continuation while the community opens. Never
+    // guess a cursor or scan the rest of a large directory speculatively.
+    const continuation = channels.then(first => {
+      if (!first.hasMore || first.next <= 0 || account !== accountTransition) return null;
+      return client.channel.list({parentScopeId:community, after:first.next, unread:true});
+    });
+    return {
+      community, account, channels, continuation,
+      groups: this.readChannelGroups(community),
+      access: client.channel.capabilities(community),
+    };
+  }
+
+  prepareLoginCatalog(community: string, ready: Promise<void>): void {
+    const catalog = this.loginCatalog = this.startLoginCatalog(community);
+    // An interrupted login may never consume these promises.
+    void Promise.allSettled([catalog.continuation, catalog.groups, catalog.access]);
+    void ready.then(() => { if (this.loginCatalog === catalog) this.loginCatalog = undefined; });
   }
 
   private async readChannelGroups(community: string, signal?: AbortSignal) {
@@ -1318,9 +1371,15 @@ export class MessageBoardService {
       let retryMetadata = false, retryGroups = false;
       const loginCounts = new Set<string>();
       const initialRequests = firstPageReady ? new Map(this.unreadRequests) : null;
-      const readChannelPage = async (after: number) => {
+      const opening = routeReady && this.loginCatalog?.account === session && this.loginCatalog.community === community
+        ? this.loginCatalog : undefined;
+      if (opening) this.loginCatalog = undefined;
+      const readChannelPage = async (after: number, second = false) => {
         const query = {parentScopeId: community, after, ...(firstPageReady ? {unread: true} : {})};
-        let page = await client.channel.list(query);
+        const prepared = opening && (after === 0 ? opening.channels : second ? opening.continuation : null);
+        // Start the visible channel list before the other scope listeners
+        // occupy the browser's connections to the host.
+        let page = (prepared ? await prepared : null) ?? await client.channel.list(query);
         // Let the existing metadata recovery pass catch up behind the usable
         // login catalog. Never project a pending channel as available.
         if (firstPageReady && (page.hasMore || page.channels.some(row => row.keyStatus === 'available'))) return page;
@@ -1346,28 +1405,32 @@ export class MessageBoardService {
         }
         return page;
       };
-      const [access,groupPage,firstChannels]=await Promise.all([
-        client.channel.capabilities(community).then(access => {
+      const [firstChannels,access,groupPage]=await Promise.all([
+        readChannelPage(0),
+        (opening?.access ?? client.channel.capabilities(community)).then(access => {
           if (current()) this.communityAccess.set({scope, permissions: BigInt(access.permissions)});
           return access;
         }),
         // Category metadata can lag a role/category commit. It must not erase
         // channels whose independent access and catalog reads still succeed.
-        this.readChannelGroups(community).catch(error => {
+        (opening?.groups ?? this.readChannelGroups(community)).then(page => {
+          if (background && page && current() && hasCatalog()) this.applyChannelGroups(scope, page);
+          return page;
+        }).catch(error => {
           if (current()) reportError(error, 'message-board.channel-groups');
           retryGroups = error instanceof CentralHostError &&
             (['unavailable','transport','catalog_changed'].includes(error.code) || error.status === 429 || (error.status ?? 0) >= 500);
           return null;
         }),
-        readChannelPage(0),
       ]);
       if (!current()) return;
       const channels: BoardChannel[] = [];
       const pendingChannels = new Set<string>();
       let after = 0;
       for (let page = 0; page < 2501 && current(); page++) {
-        const result = page===0?firstChannels:await readChannelPage(after);
+        const result = page===0?firstChannels:await readChannelPage(after, page===1);
         if (!current()) return;
+        const pageStart = channels.length;
         const counts = initialRequests ? new Map(this.unreadCounts()) : null;
         for (const row of result.channels) {
           if (row.keyStatus !== 'available' || !('name' in row)) {
@@ -1384,7 +1447,8 @@ export class MessageBoardService {
           channels.push({channelID:row.scopeId,channelGroupID:row.groupId,position:row.position,kind:'board',name:row.name,description:row.description,nsfw:row.nsfw,captureProtection:row.captureProtection,nsfwMessage:row.nsfwMessage,mentionColor:row.mentionColor,slowmodeSeconds:row.slowmodeSeconds,historyDays:row.historyDays,callingEnabled:row.callingEnabled,revision:row.revision,
             permissions:row.permissions,settingsAvailable:true,mediaID:row.iconFileId as AttachmentId ?? undefined,stillMediaID:row.iconStillFileId as AttachmentId ?? undefined});
         }
-        // Publish verified counts with their page, before the first icon fetch.
+        if (routeReady) this.prepareLoginIcons(channels.slice(pageStart), current, routeReady);
+        // Publish verified counts with their page.
         if (counts && this.unreadScope() === scope) this.unreadCounts.set(counts);
         if (!result.hasMore) break;
         if (result.next <= after || page === 2500) throw new Error('Channel catalog exceeded its bounded continuation.');
@@ -1540,6 +1604,7 @@ export class MessageBoardService {
         this.loadedMessagesChannelID=channel.channelID;this.loadedMessagesSession=this.boardSession();
         this.messagesNeedRefresh=false;this.messageLoadStateValue.set('ready');
         void this.refreshUnreadCounts([channel.channelID]);
+        this.centralRead=null;
         this.watchCentralMessages(channel.channelID,through);
         this.schedulePreload();
         return;
@@ -1547,6 +1612,12 @@ export class MessageBoardService {
         if (!current()) return;
         if(error instanceof CentralHostError && (['transport','unavailable'].includes(error.code)
           || [429,502,503,504].includes(error.status ?? 0))) {
+          // Keep authorized local history available during a slow reconnect.
+          // The live iterator will resume catch-up from its verified cursor.
+          if (operation === 'message-board.history-sync' && this.prototype.boardOpening?.()) {
+            syncFirst = false;
+            continue;
+          }
           this.messageLoadStateValue.set('unavailable');
           reportError(error,operation);
           // Only an unfinished history load retries. Navigation/locking cancels
@@ -1674,12 +1745,19 @@ export class MessageBoardService {
       .catch(error=>{if(current())reportError(error,'message-board.typing');});
     void (async()=>{
       try {
+        const progress=messageProgress(after);
         for await(const event of centralHost().message.events(channelID,{after,signal:controller.signal})) {
           if(!current())break;
-          after=event.type==='message'?event.message.sequence:event.through;
-          if(event.type==='message'&&!event.message.anonymous){const projected=await this.channelMessages(channelID,[event.message],controller.signal);if(!current())break;this.centralMessages.update(rows=>[...rows.filter(row=>row.messageID!==event.message.operationId),...projected]);this.reconcileSentMessages(projected);void updateUnread();}
-          // The event iterator has already synchronized this change with the host.
-          else await this.loadChannelHistory(false);
+          if(event.type==='message'&&!event.message.anonymous){
+            const projected=await this.channelMessages(channelID,[event.message],controller.signal);
+            if(!current())break;
+            this.centralMessages.update(rows=>[...rows.filter(row=>row.messageID!==event.message.operationId),...projected]);
+            this.reconcileSentMessages(projected);
+            progress.appended(event.message.sequence);
+            void updateUnread();
+          }else if(event.type==='scope_changed'&&!progress.needsHistory(event.through)&&!this.centralRead){
+            this.centralThrough=event.through;
+          }else await this.loadChannelHistory(false);
         }
       }catch(error){if(current()){
         if(error instanceof CentralHostError&&error.code==='scope_deleted'){
@@ -2386,6 +2464,36 @@ export class MessageBoardService {
   private readonly stagedIcons = new Map<string, {session:string; transition:number; ids:string[]}>();
   private readonly imageCache = new Map<string, LoadedMedia>();
   private imageCacheBytes = 0;
+  // Start bounded first-piece reads from the authorized catalog while the
+  // router and message history are still opening. The renderer consumes each
+  // once, through the same validation and decoding path as an ordinary read.
+  private readonly loginIcons = new Map<string, ReturnType<ReturnType<typeof centralHost>['file']['contentPiece']>>();
+
+  private prepareLoginIcons(channels: readonly BoardChannel[], current: () => boolean, ready: Promise<void>): void {
+    const session = this.boardSession();
+    if (this.loginIcons.size >= 20 || !channels.some(row => row.stillMediaID || row.mediaID)) return;
+    // Submit one bounded batch before the shell mounts. Waiting for JS to
+    // refill individual slots leaves the host idle during the first render.
+    // Downloads and subsequent pieces still use the normal renderer queue.
+    void readChannelIcon(async () => {
+      if (!current()) return;
+      const reads = [];
+      for (const channel of channels) {
+        if (this.loginIcons.size >= 20) break;
+        const file = channel.stillMediaID ?? channel.mediaID;
+        if (!file || !this.canOpenChannel(channel)) continue;
+        const key = JSON.stringify([session, channel.channelID, file]);
+        if (this.loginIcons.has(key)) continue;
+        const task = this.readHost().file.contentPiece(file, 0);
+        this.loginIcons.set(key, task);
+        const discard = () => { if (this.loginIcons.get(key) === task) this.loginIcons.delete(key); };
+        reads.push(task.catch(discard));
+        void ready.then(discard);
+      }
+      await Promise.all(reads);
+    }).catch(error => reportError(error, 'message-board.login-icons'));
+  }
+
   readonly channelIconCache = new ChannelIconCache((channelID, mediaID) => {
     if (this.destroyed || !this.ui.unlocked() || this.ui.view.lock().phase !== 'unlocked') return null;
     const channel = untracked(() => this.boardChannels().find(row => row.channelID === channelID));
@@ -2461,7 +2569,10 @@ export class MessageBoardService {
         const resolved=await host.forward.resolve(forwardReference);
         if(!current()||resolved.historyPending||!resolved.message?.attachments.includes(attachmentID))return null;
       }
-      const content=await host.file.contentPiece(attachmentID,0).catch(async error=>{
+      const key=JSON.stringify([session,channelID,attachmentID]);
+      const opening=isIcon()?this.loginIcons.get(key):undefined;
+      if(opening)this.loginIcons.delete(key);
+      const content=await (opening??host.file.contentPiece(attachmentID,0)).catch(async error=>{
         if(!(error instanceof CentralHostError)||error.code!=='rejected'||error.status!==403||!current())throw error;
         const download=await host.file.download(attachmentID);
         if(!current()||!download.availableLocally||download.fileId!==attachmentID)throw error;

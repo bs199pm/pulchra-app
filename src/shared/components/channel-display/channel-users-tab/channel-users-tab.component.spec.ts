@@ -67,6 +67,15 @@ it('automatically restores the member list after a temporary read failure',async
   await vi.waitFor(()=>{fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Owner online');},{timeout:4000});fixture.destroy();
 });
 
+it('keeps the roster subscription when login replaces the selected channel metadata',async()=>{
+  const {members,selected,create}=setup();
+  members.mockResolvedValue(page('general',[member('owner','Owner')]));
+  const fixture=create();await fixture.whenStable();
+  selected.set({channelID:'general'});await fixture.whenStable();
+  expect(members).toHaveBeenCalledOnce();
+  fixture.destroy();
+});
+
 it('discards an earlier channel response after switching channels',async()=>{
   const {members,selected,create}=setup();let finish!:(value:unknown)=>void;
   members.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;})).mockResolvedValueOnce(page('private',[member('owner','Owner')]));

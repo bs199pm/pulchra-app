@@ -62,8 +62,11 @@ export class MessageTextEditor {
     afterRenderEffect(() => {
       const element = this.editor()?.nativeElement;
       const value = this.value();
-      this.emojis.revision();
-      this.mentionUsers(); this.mentionChannels(); this.mentionRoles();
+      // An empty draft has no inline assets to refresh as the catalog arrives.
+      if (value || this.current) {
+        this.emojis.revision();
+        this.mentionUsers(); this.mentionChannels(); this.mentionRoles();
+      }
       if (!element) return;
       const externalChanged = value !== this.externalValue;
       this.externalValue = value;
@@ -292,7 +295,7 @@ export class MessageTextEditor {
   private updateMultiline(): void {
     const editor = this.editor()?.nativeElement;
     if (!editor) return;
-    const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+    const lineHeight = this.current ? Number.parseFloat(getComputedStyle(editor).lineHeight) : NaN;
     const multiline = this.current.includes('\n') || (Number.isFinite(lineHeight) && editor.scrollHeight > lineHeight * 1.5);
     if (multiline === this.multiline) return;
     this.multiline = multiline;

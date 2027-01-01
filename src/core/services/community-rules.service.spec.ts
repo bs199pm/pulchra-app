@@ -50,6 +50,19 @@ describe('Community rules acceptance', () => {
     service = TestBed.inject(CommunityRulesService);
   });
   afterEach(() => vi.useRealTimers());
+  it('keeps the login gate blocked until access is checked and refreshes subsequent policy changes', async () => {
+    state={...initial,enabled:true,revision,markdown:'# Rules',accepted:false};
+    service.prepareLogin('first',new Promise<void>(()=>{}));
+    expect(service.blocked()).toBe(true);
+    TestBed.tick();
+    await vi.waitFor(()=>expect(service.rules()?.revision).toBe(revision));
+    expect(service.blocked()).toBe(true);
+    expect(invoke).toHaveBeenCalledOnce();
+    state={...initial};
+    await service.refresh();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(service.blocked()).toBe(false);
+  });
   it('does not retry a permission denial on a timer',async()=>{
     vi.useFakeTimers();
     invoke.mockRejectedValue(Object.assign(new CentralHostError('rejected'),{status:403}));

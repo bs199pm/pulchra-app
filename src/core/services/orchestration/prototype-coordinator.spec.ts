@@ -554,6 +554,15 @@ describe('PrototypeCoordinator community switching', () => {
     member_count: 2, admission_state: 'active' as const, unread_count: 8,
   };
 
+  it('opens the selected membership with the identity verified by this login', async () => {
+    const {coordinator,client}=setup();
+    client.listCommunities.mockResolvedValue([community]);
+    Object.assign(client,{nodeStatus:vi.fn(async()=>({phase:'authenticated',server:{identity_id:'verified',device_id:'device'}}))});
+    await coordinator.refresh(true);
+    expect(coordinator.profile()).toMatchObject({identity_id:'verified',device_id:'device',network_id:community.community_id});
+    expect(client.profileState).not.toHaveBeenCalled();
+  });
+
   it('unlocks the active community again when only its persisted profile is ready', async () => {
     const {coordinator, client, ui, steps} = setup();
     client.listCommunities.mockResolvedValue([community]);

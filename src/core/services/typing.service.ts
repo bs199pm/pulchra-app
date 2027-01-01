@@ -33,6 +33,7 @@ export class TypingService {
   private viewedChannelID?: UUIDv4;
   private localTypingChannelID?: UUIDv4;
   private idleTimeoutID?: ReturnType<typeof setTimeout>;
+  private typingStart?: ReturnType<typeof setTimeout>;
   private lastTypingUpdateAt = 0;
   private revision = 0;
   private watchRevision = 0;
@@ -131,6 +132,21 @@ export class TypingService {
     }
 
     this.scheduleIdleStop();
+    // Match the board composer. A quick paste and send should not compete
+    // with a pair of short-lived typing announcements.
+    if (!this.localTypingChannelID && normalizedChannelID.startsWith('scope_')) {
+      this.typingStart ??= setTimeout(() => {
+        this.typingStart = undefined;
+        if (this.started && this.viewedChannelID === normalizedChannelID && this.realtimeService.isConnected()) {
+          this.publishTyping(normalizedChannelID);
+        }
+      }, 300);
+      return;
+    }
+    this.publishTyping(normalizedChannelID);
+  }
+
+  private publishTyping(normalizedChannelID: UUIDv4): void {
     const now = Date.now();
     if (
       this.localTypingChannelID === normalizedChannelID
@@ -148,6 +164,10 @@ export class TypingService {
 
   stopTyping(channelID?: UUIDv4 | string): void {
     const normalizedChannelID = channelID ? toUUIDv4(channelID) : this.localTypingChannelID;
+    if (this.typingStart !== undefined && (!channelID || normalizedChannelID === this.viewedChannelID)) {
+      this.resetLocalTypingState();
+      return;
+    }
     if (!normalizedChannelID || this.localTypingChannelID !== normalizedChannelID) {
       return;
     }
@@ -220,6 +240,8 @@ export class TypingService {
   }
 
   private resetLocalTypingState(): void {
+    clearTimeout(this.typingStart);
+    this.typingStart = undefined;
     this.clearIdleTimer();
     this.localTypingChannelID = undefined;
     this.lastTypingUpdateAt = 0;

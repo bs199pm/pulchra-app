@@ -14,6 +14,7 @@ describe('incoming notification presentation', () => {
   const id = '11111111-1111-4111-8111-111111111111';
   let receive: Map<string, (event: {payload: unknown}) => void>;
   let authenticated: ReturnType<typeof signal<boolean>>;
+  let opening: ReturnType<typeof signal<boolean>>;
   let notifications: {sendAppNotification: ReturnType<typeof vi.fn>; dismissAppNotification: ReturnType<typeof vi.fn>};
   let router: {url: string; events: Subject<unknown>; navigate: ReturnType<typeof vi.fn>};
   let service: MessageNotificationService;
@@ -23,6 +24,7 @@ describe('incoming notification presentation', () => {
   const incoming = (generation = 'one') => emit('pulchra-app-notification', {id, generation, data: {displayName: 'Bob', preview: 'Hello', channelName: 'General', direct: false, anonymous: false}});
   beforeEach(() => {
     receive = new Map(); authenticated = signal(true);
+    opening = signal(false);
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     refreshPreferences.mockClear();
     notifications = {sendAppNotification: vi.fn().mockReturnValue('toast'), dismissAppNotification: vi.fn()};
@@ -31,7 +33,7 @@ describe('incoming notification presentation', () => {
     vi.mocked(activateNotification).mockReset().mockResolvedValue({direct:false,channelID:'channel',messageID:'message'});
     TestBed.configureTestingModule({providers: [
       {provide: AppNotificationService, useValue: notifications}, {provide: Router, useValue: router},
-      {provide: MessageBoardService, useValue: {selectedChannel: signal(null)}},
+      {provide: MessageBoardService, useValue: {selectedChannel: signal(null),prototype:{boardOpening:opening}}},
       {provide: ChannelService, useValue: {selectedChannel: signal(null)}},
       {provide: LoginService, useValue: {authenticated,account:signal('Alice')}},
       {provide: ChannelNotificationPreferencesService, useValue: {refresh:refreshPreferences}},
@@ -73,6 +75,17 @@ describe('incoming notification presentation', () => {
     authenticated.set(true); TestBed.tick();
     expect(updateNotificationPresence).not.toHaveBeenCalled();
     session('unlocked');
+    expect(updateNotificationPresence).toHaveBeenCalledOnce();
+  });
+  it('starts notification discovery after the opening board without another navigation',async()=>{
+    await Promise.resolve();
+    updateNotificationPresence.mockClear();
+    opening.set(true); TestBed.tick();
+    router.url='/a/c/community';
+    router.events.next({});
+    session('new');
+    expect(updateNotificationPresence).not.toHaveBeenCalled();
+    opening.set(false); TestBed.tick();
     expect(updateNotificationPresence).toHaveBeenCalledOnce();
   });
   it('drops queued presence when the session disconnects', async () => {

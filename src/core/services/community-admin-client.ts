@@ -79,7 +79,7 @@ export class CommunityAdminClient {
   private readonly pending=new Map<string,{fingerprint:string;input:Parameters<ReturnType<typeof centralHost>['roles']['change']>[0]|Parameters<ReturnType<typeof centralHost>['member']['remove']>[0]|Parameters<ReturnType<typeof centralHost>['channel']['access']>[0]|Parameters<ReturnType<typeof centralHost>['channel']['setPlacement']>[0]}>();
   private async roleCatalog(scope:string,sync=true){
     const epoch=accountTransition;
-    if(sync){for(let i=0;i<8;i++){const page=await this.host().message.sync(scope);if(!('hasMore' in page))throw Error('Community is no longer available');if(!page.hasMore)break;if(i===7)throw Error('Role history is still pending');}}
+    if(sync){for(let i=0;i<8;i++){const page=await this.host().message.sync(scope,{catchUp:true});if(!('hasMore' in page))throw Error('Community is no longer available');if(!page.hasMore)break;if(i===7)throw Error('Role history is still pending');}}
     const access=await currentRoleAccess(this.host(),scope,scope);
     if(epoch!==accountTransition||!access)throw Error('Role authority changed or history is pending');
     const {roles,capabilities}=access;

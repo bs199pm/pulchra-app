@@ -1,5 +1,7 @@
 import {DeviceAuthorizationService} from '@core/services/device-authorization.service';
 import {ChannelService} from '@core/services/channel.service';
+import {channelIconsLoading} from '@core/services/channel-icon-queue';
+import {accountTransition} from '@core/services/standard-library-bridge';
 import {deferInvitationsForLogin} from '@core/runtime/client.mjs';
 import {serverControls} from '@core/runtime/server-controls.mjs';
 import {switchServer} from '@core/runtime/client.mjs';
@@ -231,10 +233,9 @@ export class LoginPage {
   });
   private authenticationObservedProfilePhase: 'missing' | 'ready' | 'locked' | null | undefined = undefined;
 
+  private readonly rules = inject(CommunityRulesService);
+
   constructor() {
-    // Begin the reactive rules read as soon as the authenticated community is
-    // available, alongside local chat loading rather than after route creation.
-    inject(CommunityRulesService);
     void this.loadAppVersion();
     void this.loadServers();
     effect(onCleanup => {
@@ -313,13 +314,45 @@ export class LoginPage {
     this.authenticationBusy.set(true);
     this.signingInChange.emit(true);
     const resumeInvitations = deferInvitationsForLogin();
+    let rendered!: () => void;
+    const routeReady = new Promise<void>(resolve => { rendered = resolve; });
     try {
-      await this.authenticateAndOpenAccount();
+      await this.authenticateAndOpenAccount(routeReady);
     } finally {
       this.authenticationBusy.set(false);
       this.signingInChange.emit(false);
+      const account = accountTransition;
+      if (this.prototype.boardOpening?.()) {
+        // The shell mounts its outlet only after signingInChange. Let the
+        // sidebar enqueue its icon reads before starting catalog-wide work.
+        // A gap between icon batches doesn't mean history has painted.
+        // Require two quiet frames, with a deadline for background windows.
+        await new Promise<void>(resolve => {
+          let quietSince = 0;
+          let lastInput = -Infinity;
+          const typing = () => { lastInput = performance.now(); };
+          document.addEventListener('input', typing);
+          const finish = () => {
+            document.removeEventListener('input', typing);
+            cancelAnimationFrame(frame);
+            clearTimeout(deadline);
+            resolve();
+          };
+          const check = (now:number) => {
+            // A long layout between callbacks isn't an idle frame. Give an
+            // active composer priority while the user types and submits.
+            const pending = channelIconsLoading() || this.boards.loginWorkPending() || now - lastInput < 400;
+            if (account !== accountTransition || (!pending && quietSince && now - quietSince < 50)) return finish();
+            quietSince = pending ? 0 : now;
+            frame = requestAnimationFrame(check);
+          };
+          let frame = requestAnimationFrame(check);
+          const deadline = setTimeout(finish, 5000);
+        });
+      }
+      rendered();
       resumeInvitations();
-      this.prototype.finishLogin();
+      if (account === accountTransition) this.prototype.finishLogin();
     }
   }
 
@@ -338,7 +371,7 @@ export class LoginPage {
     return true;
   }
 
-  private async authenticateAndOpenAccount(): Promise<void> {
+  private async authenticateAndOpenAccount(routeReady: Promise<void>): Promise<void> {
     const completingMfa = this.mfaRequired();
     const username = this.username().trim();
     try {
@@ -394,7 +427,12 @@ export class LoginPage {
     this.mfaRequired.set(false);
     // Resolve the authenticated landing page once. A saved community can open
     // before the unread totals and artwork for every community are available.
-    await this.prototype.refresh(true);
+    // Compile the route while the authenticated host opens its server session.
+    void import('@pages/message-boards/message-boards.component').catch(error => reportError(error, 'login.preload'));
+    await this.prototype.refresh(true, undefined, scope => {
+      this.rules.prepareLogin(scope, routeReady);
+      this.boards.prepareLoginCatalog(scope, routeReady);
+    });
     this.authenticatedUsername.set(username);
     this.setAccountAuthenticated(true);
     this.authenticationStatus.set({kind: 'ready'});
@@ -412,16 +450,8 @@ export class LoginPage {
       // Load the authorized local projection before starting networking.
       // Native network startup otherwise queues ahead of the first channel reads.
       if (openBoards) {
-        // Load the route code alongside the first authorized channel read.
-        void import('@pages/message-boards/message-boards.component').catch(error => reportError(error, 'login.preload'));
-        let rendered!: () => void;
-        const routeReady = new Promise<void>(resolve => { rendered = resolve; });
-        try {
-          await this.boards.initialize(true, routeReady);
-          await this.router.navigateByUrl(`/a/c/${encodeURIComponent(profile.network_id!)}?tab=messages`);
-        } finally {
-          requestAnimationFrame(rendered);
-        }
+        await this.boards.initialize(true, routeReady);
+        await this.router.navigateByUrl(`/a/c/${encodeURIComponent(profile.network_id!)}?tab=messages`);
       } else {
         await this.router.navigateByUrl(this.prototype.communities().length === 0 ? '/profile' : '/community-hub');
       }

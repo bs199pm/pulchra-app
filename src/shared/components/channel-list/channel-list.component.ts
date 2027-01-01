@@ -272,7 +272,11 @@ export class ChannelList {
     // Let the rendered rows request their icons before starting call observers.
     afterRenderEffect(() => {
       const channels = new Set(this.voiceChannels());
-      const loadingIcons = channelIconsLoading();
+      const loadingIcons = this.boards.prototype?.boardOpening?.() || channelIconsLoading();
+      const readyChannels = this.voiceReady();
+      const menu = this.menuChannelID();
+      const active = this.calls.inCall() ? this.calls.activeChannelID() : null;
+      const selected = this.boards.selectedChannel()?.channelID;
       untracked(() => {
         for (const [id, entry] of subscriptions) {
           if (channels.has(id)) continue;
@@ -282,8 +286,19 @@ export class ChannelList {
         }
         if (!subscriptions.size) negotiation = undefined;
         // Keep existing calls live and let explicit actions bypass the queue.
-        if (!channels.size || (loadingIcons && !this.calls.inCall() && !this.menuChannelID())) return;
-        const added = [...channels].filter(id => !subscriptions.has(id));
+        if (!channels.size) return;
+        // Each observer opens a roster and active-call read. Leave room for
+        // history and the first send, replenishing slots on initial snapshots.
+        const pending = [...subscriptions.keys()].filter(id => !readyChannels.has(id)).length;
+        let slots = loadingIcons ? 0 : Math.max(0, 4 - pending);
+        const added = [...channels].filter(id => {
+          if (subscriptions.has(id)) return false;
+          if (id === menu || id === active) return true;
+          if (loadingIcons) return false;
+          if (id !== selected && slots <= 0) return false;
+          slots--;
+          return true;
+        });
         if (!added.length) return;
         negotiation ??= this.calls.initialize().catch((caughtError) => {reportError(caughtError,'channel-list.component.ts:98');return false;});
         for (const channelID of added) {
@@ -299,6 +314,7 @@ export class ChannelList {
               this.voiceReady.update(previous => previous.has(channelID) ? previous : new Set([...previous, channelID]));
               const active = update.activeCall;
               this.observedCalls.update(previous => {
+                if (!active && !previous.has(channelID)) return previous;
                 const next = new Map(previous);
                 if (active?.channelID === channelID) next.set(channelID, active);
                 else next.delete(channelID);

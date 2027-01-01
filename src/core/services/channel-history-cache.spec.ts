@@ -49,6 +49,23 @@ it('opens the December 22 page after a denied sync and multiple grant scans past
   expect(board.watchCentralMessages).toHaveBeenCalledWith('a','15');
 });
 
+it('opens local history and resumes live catch-up if the login sync is unavailable',async()=>{
+  const board=fixture();
+  const message={
+    sync:vi.fn().mockRejectedValue(new CentralHostError('transport')),
+    history:vi.fn().mockResolvedValue({messages:[{text:'Local page'}],localThrough:'15'})
+  };
+  Object.assign(board,{
+    prototype:{boardOpening:()=>true},readHost:()=>({message}),channelScope:()=> 'community',
+    conversationChannel:()=>null,channelMessages:async (_id:string,rows:unknown[])=>rows,
+    reconcileSentMessages:vi.fn(),refreshUnreadCounts:vi.fn(),schedulePreload:vi.fn()
+  });
+  await board.loadChannelHistory(true);
+  expect(message.sync).toHaveBeenCalledOnce();
+  expect(board.centralMessages()).toEqual([{text:'Local page'}]);
+  expect(board.watchCentralMessages).toHaveBeenCalledWith('a','15');
+});
+
 it('stops a grant scan that wraps to the message cursor without a grant',async()=>{
   const board=fixture();
   const refresh=vi.fn()
@@ -143,6 +160,27 @@ it('preloads a popular channel without selecting it or writing a read marker, th
     expect(board.refreshMessages).not.toHaveBeenCalled();
     expect(board.watchCentralMessages).toHaveBeenCalledWith('b','8');
   }finally{vi.clearAllTimers();vi.useRealTimers();}
+});
+
+it('shares the authorized login icon read once and rechecks access on later visits',async()=>{
+  const board=fixture();
+  const contentPiece=vi.fn(async(fileId:string,index:number)=>({fileId,index,totalPieces:1,plaintextBytes:1,
+    filename:'icon.png',mimeType:'image/png',contentBase64:btoa('x')}));
+  Object.assign(board,{loginIcons:new Map(),imageCache:new Map(),imageCacheBytes:0,isChannelIcon:()=>true,
+    messages:()=>[],centralPins:()=>[],readHost:()=>({file:{contentPiece}}),canOpenChannel:()=>true});
+  let done!:()=>void;
+  const ready=new Promise<void>(resolve=>{done=resolve;});
+  const channels=[{channelID:'a',mediaID:'animated',stillMediaID:'still'},{channelID:'b',mediaID:'other'}];
+  board.prepareLoginIcons(channels,()=>true,ready);
+  board.prepareLoginIcons(channels,()=>true,ready);
+  expect(contentPiece).toHaveBeenCalledTimes(2);
+  const load=()=>board.readAuthorizedMedia('a','still',false,()=>{},false,()=>{});
+  expect((await load()).bytes[0]).toBe(120);
+  expect(contentPiece).toHaveBeenCalledTimes(2);
+  done();await ready;
+  expect(board.loginIcons.size).toBe(0);
+  await load();
+  expect(contentPiece).toHaveBeenCalledTimes(3);
 });
 
 it('reuses image bytes after authorization without sharing mutable buffers with views',async()=>{

@@ -93,6 +93,26 @@ describe('message attachment viewer', () => {
     return {host, fixture, root, overlays: TestBed.inject(OverlayService)};
   }
 
+  it.each([false, true])('only freezes PNG channel icons containing animation metadata (animated=%s)', async animated => {
+    const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='), c => c.charCodeAt(0));
+    // The decoder is mocked. Insert an animation control chunk before IDAT.
+    const icon = animated ? new Uint8Array([...bytes.slice(0,33), 0,0,0,8,97,99,84,76, ...new Uint8Array(12), ...bytes.slice(33)]) : bytes;
+    loadMedia.mockResolvedValueOnce({bytes:icon, presentation:{media_type:'image/png',display_name:'icon.png'}});
+    const decode = vi.fn(async () => ({width:1,height:1,close:vi.fn()}));
+    vi.stubGlobal('createImageBitmap', decode);
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return {drawImage: vi.fn()}; }
+      async convertToBlob() { return new Blob(['still']); }
+    });
+    const fixture = TestBed.createComponent(MediaDisplay);
+    for (const [key,value] of Object.entries({channelID:'channel',mediaID:'icon',interactive:false,channelIcon:true,animate:false})) {
+      fixture.componentRef.setInput(key,value);
+    }
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+    expect(decode).toHaveBeenCalledTimes(animated ? 1 : 0);
+  });
+
   it('limits simultaneous icon reads and skips unmounted queued icons', async () => {
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; })

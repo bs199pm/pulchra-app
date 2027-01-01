@@ -8,6 +8,7 @@ import {reportError} from './report-error';
 import {DestroyRef, effect, inject, Injectable, InjectionToken, signal, untracked} from '@angular/core';
 import {Subject} from 'rxjs';
 import {centralHost} from '@core/runtime/central-host.mjs';
+import {messageProgress} from './message-progress';
 import {conversationPage} from '@core/runtime/client.mjs';
 import {newRequestId} from '@pulchra/standard-library/browser';
 import {missingStandardLibraryIntegration} from './standard-library-bridge';
@@ -189,9 +190,16 @@ export class ApiService {
       previous=users;
     }).catch(error=>{if(!controller.signal.aborted)reportError(error,'conversation.typing');});
     void(async()=>{
+      const progress=messageProgress(after);
       for await(const event of centralHost().message.events(scope,{after,signal:controller.signal})){
         if(controller.signal.aborted||session!==this.sessionToken())return;
-        if(event.type==='message')this.realtime.publish({type:'message.created',channelID:scope,occurredAt:Math.floor(Date.now()/1000),payload:{message:await this.conversationMessage(scope,own,event.message)}});
+        if(event.type==='message'){
+          const message=await this.conversationMessage(scope,own,event.message);
+          if(controller.signal.aborted||session!==this.sessionToken())return;
+          this.realtime.publish({type:'message.created',channelID:scope,occurredAt:Math.floor(Date.now()/1000),payload:{message}});
+          progress.appended(event.message.sequence);
+        }
+        else if(!progress.needsHistory(event.through))continue;
         else this.realtime.publish({type:'direct.chat.changed',channelID:scope,occurredAt:Math.floor(Date.now()/1000),payload:{messageIDs:[],refresh:true}});
       }
     })().catch(error=>{
@@ -639,11 +647,16 @@ export class ApiService {
       if(!body||typeof body.active!=='boolean')throw new ApiError('Invalid activity request.',400,'invalid_input',route,null);
       if(conversationWatch[2]==='watch'&&!body.active){this.conversationWatches.get(conversationWatch[1])?.abort();this.conversationWatches.delete(conversationWatch[1]);return {watch:{stateVersion:''}} as T;}
       const host=centralHost(),scope=conversationWatch[1],requestOptions={signal:options.signal};
-      if(conversationWatch[2]==='typing')await host.signals.publish({scopeId:scope,kind:'typing',active:body.active},requestOptions);
-      else if(body.active&&!this.conversationWatches.has(scope))await host.message.sync(scope,requestOptions);
+      if(conversationWatch[2]==='typing'){
+        await host.signals.publish({scopeId:scope,kind:'typing',active:body.active},requestOptions);
+        return undefined as T;
+      }
+      if(!this.conversationWatches.has(scope))await host.message.sync(scope,requestOptions);
       const state=await host.readState.get({scopeId:scope},requestOptions);
       options.signal?.throwIfAborted();if(session!==this.sessionToken()||!this.login.sessionActive())throw new ConversationReadSupersededError();
-      if(conversationWatch[2]==='watch'){const own=await this.ownIdentity(requestOptions);options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();this.watchConversation(scope,own,state.localThrough,session);}
+      const own=await this.ownIdentity(requestOptions);
+      options.signal?.throwIfAborted();if(session!==this.sessionToken())throw new ConversationReadSupersededError();
+      this.watchConversation(scope,own,state.localThrough,session);
       return {watch:{stateVersion:state.localThrough}} as T;
     }
     const conversationDetail=route.match(/^\/channels\/(scope_[a-z2-7]{51}[aq])$/);

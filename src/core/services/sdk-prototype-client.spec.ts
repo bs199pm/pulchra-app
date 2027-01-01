@@ -71,11 +71,27 @@ describe('SdkPrototypeClient', () => {
       list:async()=>({communities:[{...community,name:'Cached'},{...community,scopeId:'other'}]}),
       selection:async()=>({scopeId:scope}),get,summary,
     });
-    host.community.appearance.mockResolvedValue({scopeId:scope,details:{themeColor:'#ea3434'}});
-    expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true,theme_color:'#ea3434'}]);
+    let finish!: (value:unknown)=>void;
+    host.community.appearance.mockResolvedValue({scopeId:scope,details:{}}).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+    const content=vi.fn().mockResolvedValue({mimeType:'image/webp',contentBase64:'YWJj'});
+    const download=vi.fn();
+    Object.assign(host,{file:{content,download}});
+    const [card]=await client.listCommunities(undefined,true);
+    expect(card).toMatchObject({community_name:'Current',active:true});
+    finish({scopeId:scope,details:{themeColor:'#ea3434',avatarFileId:'avatar'}});
+    expect(await client.loginBranding!(card)).toMatchObject({theme_color:'#ea3434',avatar_url:'data:image/webp;base64,YWJj'});
+    expect(content).toHaveBeenCalledWith('avatar');
+    expect(download).not.toHaveBeenCalled();
+    expect(host.community.appearance).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(scope);
     expect(summary).not.toHaveBeenCalled();
     expect(host.community.appearance).toHaveBeenCalledWith(scope);
+    host.community.appearance.mockResolvedValueOnce({scopeId:scope,details:{bannerFileId:'remote'}});
+    content.mockRejectedValueOnce({status:403});
+    download.mockResolvedValueOnce({availableLocally:true});
+    const [remote]=await client.listCommunities(undefined,true);
+    expect(await client.loginBranding!(remote)).toMatchObject({banner_url:'data:image/webp;base64,YWJj'});
+    expect(download).toHaveBeenCalledWith('remote');
     host.community.appearance.mockRejectedValueOnce({status:503});
     expect(await client.listCommunities(undefined,true)).toMatchObject([{community_name:'Current',active:true}]);
     get.mockRejectedValueOnce({status:403});

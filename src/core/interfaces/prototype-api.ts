@@ -311,7 +311,8 @@ export interface PrototypeClient {
   searchPublicCommunities?(query: string): Promise<PublicCommunitySearch>;
   joinPublicCommunity?(listingId: string): Promise<AutomaticSetupState>;
   profileState(selectedScope?: string, selectedCard?: CommunitySummary): Promise<PrototypeProfileState>;
-  listCommunities(selectedScope?: string, forLogin?: boolean): Promise<CommunitySummary[]>;
+  listCommunities(selectedScope?: string, forLogin?: boolean, onSelection?: (scope:string)=>void): Promise<CommunitySummary[]>;
+  loginBranding?(card: CommunitySummary): Promise<CommunitySummary> | undefined;
   restoreBoard?(communityId: string): Promise<CommunitySummary[]>;
   communityImage(
     communityId: string,

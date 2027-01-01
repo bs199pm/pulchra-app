@@ -314,7 +314,9 @@ async function notificationProtection(host,scope,options){
 }
 async function deliverScopeNotifications(host,scope,view,options){
   const scopeId=scope.id;
-  const result=await host.message.sync(scopeId,options);
+  // Match the live message iterator so the host shares an in-flight
+  // verified page when both listeners wake for the same scope.
+  const result=await host.message.sync(scopeId,{...options,catchUp:true});
   options.signal.throwIfAborted();
   const page=await host.notification.list({scopeId,after:0},options);
   options.signal.throwIfAborted();

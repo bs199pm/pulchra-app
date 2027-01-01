@@ -272,10 +272,15 @@ export class CommunityRolesComponent {
         this.loadRetry.reset();
         const role = this.editorPage ? result.rows.find(role => role.id === this.roleId) : undefined;
         const botId=this.roleId?.startsWith('bot:')?this.roleId.slice(4):null;
+        // The directory adds member counts and bot display names. Show verified
+        // roles while it loads, keeping edits locked until the scan finishes.
+        const previous = this.catalog();
+        if (!this.editorPage) this.catalog.set({...result, rows: result.rows.map(row =>
+          row.kind === 'bot' ? {...row, name: previous?.rows.find(old => old.id === row.id)?.name ?? 'Managed bot'} : row
+        )});
         const members = !this.editorPage || role || botId ? await this.loadMembers(scope.id, result, epoch, role) : null;
         if (this.destroyRef.destroyed || this.context.scope() !== scope || epoch !== this.changeEpoch) return;
         const preserveDraft = this.hasUnsavedChanges();
-        const previous = this.catalog();
         const changed = previous?.policy_revision !== result.policy_revision || previous?.governance_revision !== result.governance_revision;
         const catalog = {...result, rows: result.rows.map(row => {
           if (row.kind !== 'bot') return row;

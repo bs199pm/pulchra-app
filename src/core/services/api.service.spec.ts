@@ -30,6 +30,21 @@ function fixture(accountName: string | null) {
 describe('Profile IPC account expectation', () => {
   afterEach(() => TestBed.resetTestingModule());
 
+  it('publishes typing without fetching a conversation read marker', async ({onTestFinished}) => {
+    vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
+    const host = centralHost();
+    onTestFinished(() => {vi.restoreAllMocks(); host.disconnect(); vi.unstubAllGlobals();});
+    const {api} = fixture('alice');
+    const scopeId = 'scope_' + 'b'.repeat(51) + 'a';
+    const publish = vi.spyOn(host.signals,'publish').mockResolvedValue(undefined as never);
+    const get = vi.spyOn(host.readState,'get').mockRejectedValue(new Error('unexpected read'));
+    for (const active of [true,false]) {
+      await api.post(`/channels/${scopeId}/typing`, {active});
+      expect(publish).toHaveBeenCalledWith({scopeId,kind:'typing',active},expect.anything());
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('confirms accepted direct messages even when history is unavailable', async ({onTestFinished}) => {
     vi.stubGlobal('pulchraDesktop', {hostOrigin:'http://127.0.0.1:43210',hostToken:'a'.repeat(64)});
     const host = centralHost();

@@ -28,6 +28,29 @@ function setup() {
 describe('anonymous typing presentation', () => {
   afterEach(() => { TestBed.resetTestingModule(); vi.useRealTimers(); });
 
+  it('skips transient DM typing and still announces longer activity', () => {
+    vi.useFakeTimers();
+    const {service,send,closed} = setup();
+    const scope = 'scope_' + 'a'.repeat(52);
+    service.setViewedChannel(scope);
+    send.mockClear();
+    service.recordActivity(scope);
+    service.stopTyping(scope);
+    vi.advanceTimersByTime(301);
+    expect(send).not.toHaveBeenCalled();
+    service.recordActivity(scope);
+    closed.next();
+    vi.advanceTimersByTime(301);
+    expect(send).not.toHaveBeenCalled();
+    service.recordActivity(scope);
+    vi.advanceTimersByTime(200);
+    service.recordActivity(scope);
+    vi.advanceTimersByTime(100);
+    expect(send).toHaveBeenCalledWith({action:'typing.update',channelID:scope,active:true,revision:1});
+    service.stopTyping(scope);
+    expect(send).toHaveBeenLastCalledWith({action:'typing.update',channelID:scope,active:false,revision:2});
+  });
+
   it('sends copied composer activity and renders expiring counts without named users', () => {
     vi.useFakeTimers();
     const {service, events, send, named} = setup();

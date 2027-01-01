@@ -120,11 +120,12 @@ export class ChannelMessagesTab {
   });
   // The host pages channel history, but session-local private replies also enter
   // this timeline. Page the combined view before creating message components.
-  // Start with a small batch. ResizeObserver adds rows until the viewport and
-  // its scroll buffer are full, including on tall displays or after resizing.
+  // Mount about one screen of ordinary posts on entry. Keep the initial
+  // work bounded for media-heavy channels and use small steps for scrolling.
   private readonly renderBatchSize = 2;
   private readonly latestRowCount = linkedSignal({
-    source: this.channelID, computation: () => this.renderBatchSize,
+    source: this.channelID, computation: () => Math.max(this.renderBatchSize,
+      Math.min(16, Math.ceil(this.document.documentElement.clientHeight / 80))),
   });
   private readonly firstReadingID = linkedSignal<string, string | null>({
     source: this.channelID, computation: () => null,

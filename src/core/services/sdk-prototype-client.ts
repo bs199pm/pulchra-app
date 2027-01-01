@@ -137,7 +137,12 @@ export class SdkPrototypeClient implements PrototypeClient {
     return [card];
   }
 
-  listCommunities(selectedScope?: string, forLogin = false): Promise<CommunitySummary[]> {
+  // Tie the in-flight presentation to the exact verified card, never to a
+  // reusable scope ID that could survive a lock or account switch.
+  private readonly openingCards = new WeakMap<CommunitySummary, Promise<CommunitySummary>>();
+  loginBranding(card: CommunitySummary) { return this.openingCards.get(card); }
+
+  listCommunities(selectedScope?: string, forLogin = false, onSelection?: (scope:string)=>void): Promise<CommunitySummary[]> {
     const catalogStamp=()=>JSON.stringify([accountTransition,this.selectionRevision,selectedScope,forLogin]);
     const stamp=catalogStamp();
     if(this.catalogLoad?.stamp===stamp)return this.catalogLoad.promise;
@@ -150,16 +155,28 @@ export class SdkPrototypeClient implements PrototypeClient {
       if(selection.scopeId===undefined)throw new PrototypeBoundaryError('unavailable');
       const rows:CommunitySummary[]=[];
       if(forLogin && selection.scopeId){
+        if (!selectedScope && stamp===catalogStamp()) onSelection?.(selection.scopeId);
         // Fetch the selected theme alongside membership. Artwork and counts can wait.
-        const [selected,appearance]=await Promise.all([
-          host.community.get(selection.scopeId),
-          this.readAppearance(selection.scopeId).catch(()=>null),
-        ]);
+        const appearanceRead=this.readAppearance(selection.scopeId).catch(()=>null);
+        const selected=await host.community.get(selection.scopeId);
         if(selected.scopeId!==selection.scopeId)throw new PrototypeBoundaryError('unavailable');
         if(selected.kind==='community' && selected.status==='accepted' && selected.metadataState!=='pending'){
           const card=await this.centralCommunity(selected,selection.scopeId,true);
           if(stamp!==catalogStamp())throw new PrototypeBoundaryError('unavailable');
-          return [appearance?.scopeId===selected.scopeId ? {...card,theme_color:appearance.details.themeColor} : card];
+          const epoch=accountTransition;
+          this.openingCards.set(card,appearanceRead.then(async appearance=>{
+            if(epoch!==accountTransition || appearance?.scopeId!==selected.scopeId)return card;
+            const image=async(kind:'avatar'|'banner',file?:string|null)=>{
+              if(!file)return null;
+              const result=await this.communityImage(selected.scopeId,kind,file).catch(()=>null);
+              return result?.kind==='available'?result.data_url:null;
+            };
+            const {themeColor,avatarFileId,bannerFileId}=appearance.details;
+            const [avatar_url,banner_url]=await Promise.all([image('avatar',avatarFileId),image('banner',bannerFileId)]);
+            return {...card,theme_color:themeColor,branding_revision:appearance.brandingRevision,
+              has_avatar:!!avatarFileId,has_banner:!!bannerFileId,avatar_url,banner_url};
+          }));
+          return [card];
         }
       }
       const catalog=fullCatalog??await host.community.list();
@@ -276,7 +293,7 @@ export class SdkPrototypeClient implements PrototypeClient {
 
   private readonly imageReads = new Map<string, Promise<CommunityImageContent>>();
 
-  async communityImage(communityId: string, kind: 'avatar' | 'banner'): Promise<CommunityImageContent> {
+  async communityImage(communityId: string, kind: 'avatar' | 'banner', verifiedFile?: string): Promise<CommunityImageContent> {
     if(!/^scope_[a-z2-7]{51}[aq]$/.test(communityId)||!['avatar','banner'].includes(kind))throw new PrototypeBoundaryError('invalid_input');
     const epoch=accountTransition,host=this.catalogHost();
     const current=()=>{if(epoch!==accountTransition)throw new PrototypeBoundaryError('unavailable');};
@@ -289,10 +306,24 @@ export class SdkPrototypeClient implements PrototypeClient {
       for (let attempt=0; ; attempt++) {
         current();
         try {
-          const appearance = await this.readAppearance(communityId);
-          current();
-          const fileId = kind==='avatar' ? appearance.details.avatarFileId : appearance.details.bannerFileId;
+          let fileId: string | null | undefined = verifiedFile;
+          if (!fileId) {
+            const appearance = await this.readAppearance(communityId);
+            current();
+            fileId = kind==='avatar' ? appearance.details.avatarFileId : appearance.details.bannerFileId;
+          }
           if (!fileId) return {kind:'unavailable'};
+          if (verifiedFile) {
+            // The authenticated host checks access even for local bytes.
+            try {
+              const content=await host.file.content(fileId);
+              current();
+              return catalogImageContent(content);
+            } catch (error) {
+              current();
+              if ((error as {status?:number})?.status!==403) throw error;
+            }
+          }
           return await readCatalogImage(host,fileId,current);
         } catch (error) {
           current();
@@ -875,6 +906,10 @@ export async function readCatalogImage(host: ReturnType<typeof centralHost>, fil
   for(let step=0;step<70;step++){const status=await host.file.download(fileId);current();if(status.availableLocally){complete=true;break;}}
   if(!complete)throw new PrototypeBoundaryError('unavailable');
   const content=await host.file.content(fileId);current();
+  return catalogImageContent(content);
+}
+
+function catalogImageContent(content: {mimeType:string;contentBase64:string}): CommunityImageContent {
   if(!['image/webp','image/apng'].includes(content.mimeType)||content.contentBase64.length>5592408)throw new PrototypeBoundaryError('unavailable');
   const result:CommunityImageContent={kind:'available',data_url:'data:'+content.mimeType+';base64,'+content.contentBase64};
   if(!isCommunityImageContent(result))throw new PrototypeBoundaryError('unavailable');return result;

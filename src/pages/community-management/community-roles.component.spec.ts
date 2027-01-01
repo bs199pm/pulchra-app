@@ -53,6 +53,18 @@ describe('Community roles editor', () => {
     const field = root.querySelector<HTMLInputElement>(selector)!; field.value = value; field.dispatchEvent(new Event('input', {bubbles: true}));
   }
 
+  it('shows verified role names before member counts arrive and keeps editing locked', async () => {
+    let finish!: (value: CommunityMemberResult) => void;
+    client.members.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const f = await mount();
+    try {
+      expect(f.nativeElement.textContent).toContain('Helpers');
+      expect(button(f.nativeElement, 'Create role').disabled).toBe(true);
+      finish(members([]));
+      await vi.waitFor(() => expect(button(f.nativeElement, 'Create role').disabled).toBe(false));
+    } finally { f.destroy(); }
+  });
+
   it('shows the managed bot name and active count on direct Roles navigation after a removal', async () => {
     const bot = 'pid_' + 'a'.repeat(52);
     const active = {identityId: bot, state: 'active', managedBotRole: true, profile: {displayName: 'Morsbot'}};

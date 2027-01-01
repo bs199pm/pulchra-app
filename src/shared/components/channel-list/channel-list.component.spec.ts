@@ -373,6 +373,21 @@ describe('sidebar voice participants', () => {
     fixture.destroy();
   });
 
+  it('limits initial call reads and gives the channel menu priority', async () => {
+    channels.set(Array.from({length: 12}, (_, index) => channel('room-' + index)));
+    const fixture = TestBed.createComponent(ChannelList);
+    await fixture.whenStable();
+    expect(observeCall).toHaveBeenCalledTimes(4);
+    await fixture.componentInstance.prepareMenu(channels()[9]);
+    await fixture.whenStable();
+    expect(listeners.has('room-9')).toBe(true);
+    expect(observeCall).toHaveBeenCalledTimes(5);
+    for (const [id, listener] of [...listeners]) listener(update(id, []));
+    await fixture.whenStable();
+    expect(observeCall).toHaveBeenCalledTimes(9);
+    fixture.destroy();
+  });
+
   it('retains existing voice subscriptions and participants while channels are added', async () => {
     const fixture = TestBed.createComponent(ChannelList);
     await fixture.whenStable();
@@ -382,6 +397,7 @@ describe('sidebar voice participants', () => {
     for (let index = 0; index < 10; index++) {
       channels.update(rows => [...rows, channel(`new-${index}`)]);
       await fixture.whenStable();
+      listeners.get(`new-${index}`)!(update(`new-${index}`, []));
     }
     expect(observeCall).toHaveBeenCalledTimes(12);
     expect(generalStop).not.toHaveBeenCalled();

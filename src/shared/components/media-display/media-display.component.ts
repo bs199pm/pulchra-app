@@ -535,7 +535,8 @@ export class MediaDisplay {
         // (VP8X) can animate, so static channel icons need no canvas round trip.
         const stillWebp = shareIcon && blob.type === 'image/webp' &&
           /^RIFF[\s\S]{4}WEBPVP8[ L]$/.test(String.fromCharCode(...ownedBytes.subarray(0, 16)));
-        if (!animate && !stillWebp && mediaKind(loaded.presentation.media_type) === 'image') {
+        const stillPng = shareIcon && blob.type === 'image/png' && smallStillPng(ownedBytes);
+        if (!animate && !stillWebp && !stillPng && mediaKind(loaded.presentation.media_type) === 'image') {
           const bitmap = await createImageBitmap(blob);
           try {
             if (cancelled) return;
@@ -604,6 +605,21 @@ export class MediaDisplay {
     if (byteLength < 1024 * 1024) return `${(byteLength / 1024).toFixed(1)} KB`;
     return `${(byteLength / (1024 * 1024)).toFixed(1)} MB`;
   }
+}
+
+// APNG requires an acTL chunk before the first IDAT, even for image/png.
+// Leave large images on the existing resize path.
+function smallStillPng(bytes: Uint8Array): boolean {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 33 || data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a
+    || data.getUint32(8) !== 13 || data.getUint32(12) !== 0x49484452
+    || data.getUint32(16) > 256 || data.getUint32(20) > 256) return false;
+  for (let offset = 33; offset + 12 <= bytes.length; offset += data.getUint32(offset) + 12) {
+    const type = data.getUint32(offset + 4);
+    if (type === 0x6163544c) return false; // acTL
+    if (type === 0x49444154) return true; // IDAT
+  }
+  return false;
 }
 
 function mediaKind(mediaType: string): 'image' | 'video' | 'audio' | 'download' {

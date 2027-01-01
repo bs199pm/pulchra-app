@@ -64,7 +64,9 @@
     <channel-pins-tab [active]="channelTab() === 'pins'" [channelID]="channelID()" (messageSelected)="showPinnedMessage($event)" />
   </div>
   <div hlmTabsContent="users" class="channel-tab-panel">
-    <channel-users-tab />
+    @defer (when channelTab() === 'users') {
+      <channel-users-tab />
+    }
   </div>
   <div hlmTabsContent="media" class="channel-tab-panel">
     @for (id of [channelID()]; track id) {

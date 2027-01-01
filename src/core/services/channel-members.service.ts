@@ -25,10 +25,15 @@ export class ChannelMembersService {
     });
   });
   constructor(){
+    // Unread counts, artwork and posting badges replace the directory rows
+    // during login. They don't change which roster this subscription owns.
+    const channelID=computed(()=>this.boards.selectedChannel()?.channelID);
+    const communityID=computed(()=>this.prototype.activeCommunity()?.community_id);
+    const identityID=computed(()=>this.prototype.profile()?.identity_id);
     effect(onCleanup=>{
-      const channel=this.boards.selectedChannel()?.channelID;
-      const community=this.prototype.activeCommunity()?.community_id;
-      const identity=this.prototype.profile()?.identity_id;
+      const channel=channelID();
+      const community=communityID();
+      const identity=identityID();
       const unlocked=this.ui.unlocked();
       this.rows.set([]);this.failed.set(false);this.loading.set(!!channel&&unlocked);
       if(!channel||!community||!identity||!unlocked)return;

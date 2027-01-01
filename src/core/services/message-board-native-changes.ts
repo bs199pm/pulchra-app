@@ -1,5 +1,5 @@
 import {inject, InjectionToken} from '@angular/core';
-import {auditTime, filter, Observable, Subject} from 'rxjs';
+import {asyncScheduler, filter, Observable, Subject, throttleTime} from 'rxjs';
 import {listenStandardLibrary} from './standard-library-events';
 import {centralHost} from '@core/runtime/central-host.mjs';
 import {reportError} from './report-error';
@@ -42,7 +42,7 @@ export function communityCatalogChanges(community: () => string | undefined | nu
   return inject(NATIVE_CATALOG_CHANGES).pipe(filter(scopes => {
     const id = community();
     return !!id && (scopes === null || scopes.includes(id));
-  }), auditTime(100));
+  }), throttleTime(100, asyncScheduler, {leading: true, trailing: true}));
 }
 
 /** Startup readiness is separate from high-volume message commit notifications. */
