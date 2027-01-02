@@ -1,3 +1,4 @@
+import {nameFontStyles} from '@core/utils/name-fonts';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {PendingJoinRequests} from './pending-join-requests';
@@ -78,7 +79,7 @@ export class CommunityCurrentJoinComponent {
     },
   } satisfies BoardUser & {preview:UserDisplayPreview|null}])));
   protected readonly loadError=this.pending.loadError;
-  protected readonly selection=signal<{request:JoinDecision;name:string;bot:boolean;role:PendingCommunityJoin['bot_role'];scope:NonNullable<ReturnType<CommunityManagementContext['scope']>>}|null>(null);
+  protected readonly selection=signal<{request:JoinDecision;name:string;font:ReturnType<typeof nameFontStyles>;bot:boolean;role:PendingCommunityJoin['bot_role'];scope:NonNullable<ReturnType<CommunityManagementContext['scope']>>}|null>(null);
   protected readonly requestedPermissions=computed(()=>COMMUNITY_PERMISSIONS.filter(p=>(BigInt(this.selection()?.role?.permissions ?? '0')&p.bit)!==0n));
   constructor(){
     this.filters.valueChanges.pipe(takeUntilDestroyed()).subscribe(()=>this.page.set(0));
@@ -95,7 +96,7 @@ export class CommunityCurrentJoinComponent {
     const scope=this.context.scope();
     if(!scope||!this.canReview()||this.busy())return;
     const request={host_device:row.host_device,request_id:row.request_id,identity_id:row.identity_id,device_id:row.device_id,approve,...(approve&&row.bot_role?{botPermissions:Number(row.bot_role.permissions)}:{})};
-    if(this.pending.available(request))this.selection.set({scope,name:row.profile?.display_name ?? row.username,bot:!!row.bot_channel,role:row.bot_role,request});
+    if(this.pending.available(request))this.selection.set({scope,name:row.profile?.display_name ?? row.username,font:nameFontStyles(row.profile?.display_name_style?.font),bot:!!row.bot_channel,role:row.bot_role,request});
   }
   protected async confirm():Promise<void>{
     const selected=this.selection();

@@ -104,6 +104,7 @@ export interface PostUploadReservation {
 }
 
 export interface ListPostsRequest {
+  cacheUntilChanged?: boolean;
   listing?: ProfilePostListing;
   cursor?: string | null;
   limit?: number;
@@ -278,9 +279,22 @@ export class PostService {
         this.cachedFeeds.clear();
         this.feedPageRequests.clear();
       });
-    this.realtime?.onEvent<ProfilePostsChangedPayload>('profile.posts.changed')
-      .pipe(takeUntilDestroyed())
-      .subscribe((event) => this.applyProfilePostsChanged(event));
+    this.realtime?.onEvent('profile.resync').pipe(takeUntilDestroyed()).subscribe(() => {
+      this.cachedProfilePostPages.clear();
+      this.profilePostPageRequests.clear();
+    });
+    for (const event of ['user.followed', 'user.unfollowed'] as const) {
+      this.realtime?.onEvent<{followerUserID?: string; followedUserID?: string}>(event)
+        .pipe(takeUntilDestroyed()).subscribe(({payload}) => {
+          if (payload?.followerUserID && payload.followerUserID === this.users.myUser()?.userID && payload.followedUserID) {
+            this.invalidateProfilePosts(payload.followedUserID);
+          }
+        });
+    }
+    for (const event of ['user.blocked', 'user.unblocked', 'post.posted', 'profile.posts.changed'] as const) {
+      this.realtime?.onEvent<ProfilePostsChangedPayload>(event)
+        .pipe(takeUntilDestroyed()).subscribe(change => this.applyProfilePostsChanged(change));
+    }
     this.realtime?.onEvent<FeedUpdatedPayload>('feed.updated')
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.markCachedFeedUpdated('following'));
@@ -326,7 +340,7 @@ export class PostService {
       const cached = this.cachedProfilePostPages.get(cacheKey);
       if (
         cached
-        && (normalizedUserID === this.users.myUser()?.userID
+        && (request.cacheUntilChanged || normalizedUserID === this.users.myUser()?.userID
           || Date.now() - cached.validatedAt < OTHER_PROFILE_POST_CACHE_TTL_MILLISECONDS)
       ) {
         return this.cloneListPostsResponse(cached.response);
@@ -366,7 +380,8 @@ export class PostService {
         cursor: this.cursor(payload.cursor),
       };
       if (
-        cacheGeneration === this.viewCacheGeneration
+        this.profilePostPageRequests.get(requestKey) === load
+        && cacheGeneration === this.viewCacheGeneration
         && cacheRevision === (this.profilePostCacheRevisions.get(normalizedUserID) ?? 0)
       ) {
         if (initialPage) this.cachedProfilePostPages.set(cacheKey, {response, validatedAt: Date.now()});
@@ -832,7 +847,7 @@ export class PostService {
       return;
     }
     try {
-      this.invalidateProfilePosts(userID, true);
+      this.invalidateProfilePosts(userID, event.type === 'profile.posts.changed');
     } catch (caughtError) {reportError(caughtError,'post.service.ts:617');
       // Ignore malformed realtime payloads without disrupting later events.
     }

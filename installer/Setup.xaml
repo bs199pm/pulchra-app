@@ -105,7 +105,11 @@
      </StackPanel>
      <StackPanel x:Name="Failure" Visibility="Collapsed" VerticalAlignment="Center">
       <TextBlock x:Name="FailureHeading" Text="Installation failed" FontSize="30" FontWeight="SemiBold"/>
-      <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0"><TextBlock x:Name="FailureText" Foreground="#D2C5DF"/></ScrollViewer>
+      <ScrollViewer MaxHeight="190" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0"><TextBlock x:Name="FailureText" Foreground="#D2C5DF"/></ScrollViewer>
+      <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+       <Button x:Name="ShowLog" Content="Show log file"/>
+       <Button x:Name="ExportLog" Margin="10,0,0,0" Content="Export diagnostics ZIP"/>
+      </StackPanel>
       <TextBlock x:Name="FailureNote" Text="Your existing account data is kept." Foreground="#B8ADC6" Margin="0,20,0,0"/>
      </StackPanel>
     </Grid>

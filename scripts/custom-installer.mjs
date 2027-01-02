@@ -13,14 +13,14 @@ export async function compileSetup(output,version,{extraSources=[],main='Pulchra
   await mkdir(path.dirname(output),{recursive:true});
   const info=path.join(path.dirname(output),'Setup.AssemblyInfo.cs');
   await writeFile(info,`using System.Reflection; [assembly:AssemblyVersion("${version}.0")] [assembly:AssemblyProduct("Pulchra Desktop")] [assembly:AssemblyTitle("Pulchra Desktop Setup")] [assembly:AssemblyCompany("Pulchra Project")]`);
-  const references=['System.dll','System.Core.dll','System.Xaml.dll','System.Windows.Forms.dll',
+  const references=['System.dll','System.Core.dll','System.IO.Compression.dll','System.Web.Extensions.dll','System.Xaml.dll','System.Windows.Forms.dll',
     'WPF/WindowsBase.dll','WPF/PresentationCore.dll','WPF/PresentationFramework.dll'];
   execFileSync(path.join(framework,'csc.exe'),['/nologo','/codepage:65001','/target:winexe','/platform:x64','/optimize+',`/main:${main}`,`/out:${output}`,
     `/win32icon:${path.join(root,'public/favicon.ico')}`,`/win32manifest:${path.join(root,'installer/setup.manifest')}`,
     ...references.map(file=>`/reference:${path.join(framework,file)}`),
     `/resource:${path.join(root,'installer/Setup.xaml')},Setup.xaml`,`/resource:${path.join(root,'public/logo-colorized.png')},Logo.png`,
     ...(uninstallBackend?[`/resource:${uninstallBackend},UninstallEngine.exe`]:[]),
-    path.join(root,'installer/Setup.cs'),path.join(root,'installer/Uninstall.cs'),info,...extraSources],{windowsHide:true,stdio:'pipe'});
+    path.join(root,'installer/Setup.cs'),path.join(root,'installer/Diagnostics.cs'),path.join(root,'installer/Uninstall.cs'),info,...extraSources],{windowsHide:true,stdio:'pipe'});
 }
 export async function appendPayload(wrapper,backend) {
   const [shell,payload]=await Promise.all([readFile(wrapper),readFile(backend)]);

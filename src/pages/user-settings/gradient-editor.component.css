@@ -35,18 +35,18 @@ label { display: grid; gap: 0.3rem; font-size: 0.8rem; }
 .gradient-position { flex: 0 0 6rem; }
 .gradient-error { flex-basis: 100%; font-size: 0.8rem; color: var(--destructive); }
 
-.gradient-layer-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.gradient-layer-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .gradient-layer-heading h3 { margin: 0; font-size: .95rem; font-weight: 600; }
 .gradient-advanced { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: .75rem; }
-.gradient-advanced summary { width: fit-content; cursor: pointer; color: var(--muted-foreground); font-size: .875rem; font-weight: 500; }
+.gradient-advanced summary { display: flex; align-items: center; gap: .75rem; width: fit-content; color: var(--muted-foreground); font-size: .875rem; font-weight: 500; }
 .gradient-advanced summary:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
 .gradient-advanced-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; margin-top: 1rem; }
 .gradient-advanced-fields > * { min-width: 0; }
 
-.gradient-layer-heading { cursor: pointer; list-style: none; }
-.gradient-layer-heading::-webkit-details-marker { display: none; }
-.gradient-layer-heading::before { content: ''; width: .45rem; height: .45rem; flex-shrink: 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
-.gradient-layer[open] > .gradient-layer-heading::before { transform: rotate(45deg); }
+.gradient-layer summary { cursor: pointer; list-style: none; }
+.gradient-layer summary::-webkit-details-marker { display: none; }
+.gradient-layer summary::before { content: ''; width: .45rem; height: .45rem; flex-shrink: 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+:is(.gradient-layer, .gradient-advanced)[open] > summary::before { transform: rotate(45deg); }
 .gradient-layer-heading h3 { flex: 1; }
 .gradient-layer-heading:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); border-radius: var(--radius); }
 

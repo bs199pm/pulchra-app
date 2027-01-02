@@ -1,3 +1,6 @@
+window.addEventListener('error', event => {
+    if (event.message) void setup.interfaceError(event.message + ' at setup.js line ' + event.lineno);
+});
 const el = id => document.getElementById(id);
 const pages = ['welcome', 'options', 'progress'];
 function show(id) {
@@ -14,7 +17,8 @@ async function start() {
     el('location').textContent = state.location;
     el('shortcut').checked = state.desktop;
     el('browser').checked = state.browser;
-    el('browser-help').textContent = 'Your computer may ask for permission to configure the local browser address and certificate.';
+    const address = state.platform === 'macOS' ? 'https://pulchra.mors' : 'https://pulchra.mors:8443';
+    el('browser-help').textContent = `The usual address is ${address}. Use Open in browser to find the current address. Your computer may ask for permission to configure the local address and certificate.`;
     el('remove').hidden = !state.installed;
     el('portable').hidden = !state.portable;
     if (state.installed)
@@ -56,4 +60,4 @@ async function start() {
     el('remove').onclick = () => apply(true);
     show('welcome');
 }
-start().catch(error => { show('progress'); el('heading').textContent = 'Could not open setup'; el('status').textContent = error.message; });
+start().catch(error => { void setup.interfaceError(error.message); show('progress'); el('heading').textContent = 'Could not open setup'; el('status').textContent = error.message; });

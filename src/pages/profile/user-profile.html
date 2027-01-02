@@ -322,20 +322,22 @@
         </div>
         <div class="profile-tab-controls">
         <div hlmTabsList variant="line" class="profile-tabs-list" aria-label="Profile views">
-          <button
-            hlmTabsTrigger="chat"
-            type="button"
-            [attr.aria-label]="profileChatTabAriaLabel()"
-            [disabled]="postReordering()"
-          >
-            <span class="profile-chat-tab-icon">
-              <ng-icon name="lucideMessageCircle" [size]="profileTabIconSize()" />
-              @if (profileChatUnreadCount() > 0) {
-                <span class="profile-chat-unread-dot" aria-hidden="true"></span>
-              }
-            </span>
-            <span class="profile-tab-label">Chat</span>
-          </button>
+          @if (showProfileChat()) {
+            <button
+              hlmTabsTrigger="chat"
+              type="button"
+              [attr.aria-label]="profileChatTabAriaLabel()"
+              [disabled]="postReordering()"
+            >
+              <span class="profile-chat-tab-icon">
+                <ng-icon name="lucideMessageCircle" [size]="profileTabIconSize()" />
+                @if (profileChatUnreadCount() > 0) {
+                  <span class="profile-chat-unread-dot" aria-hidden="true"></span>
+                }
+              </span>
+              <span class="profile-tab-label">Chat</span>
+            </button>
+          }
           <button
             hlmTabsTrigger="posts"
             type="button"
@@ -457,31 +459,32 @@
       </div>
 
       </div>
-      <div hlmTabsContent="chat" class="profile-tab-panel chat-tab-panel">
-        @if (activeProfileChat(); as channel) {
-          <channel-display
-            [channelID]="channel.channelID"
-            [selectedMessageID]="selectedProfileMessageID()"
-            (selectedMessageIDChange)="onProfileMessageSelected($event)"
-            channelTab="messages"
-            [showHeader]="false"
-          ></channel-display>
-        }
-        @else {
-          <div hlmEmpty class="chat-coming-soon" role="status">
-            <div hlmEmptyHeader>
-              <div hlmEmptyMedia variant="icon">
-                <ng-icon name="lucideMessageCircle" />
+      @if (showProfileChat()) {
+        <div hlmTabsContent="chat" class="profile-tab-panel chat-tab-panel">
+          @if (activeProfileChat(); as channel) {
+            <channel-display
+              [channelID]="channel.channelID"
+              [selectedMessageID]="selectedProfileMessageID()"
+              (selectedMessageIDChange)="onProfileMessageSelected($event)"
+              channelTab="messages"
+              [showHeader]="false"
+            ></channel-display>
+          }
+          @else {
+            <div hlmEmpty class="chat-coming-soon" role="status">
+              <div hlmEmptyHeader>
+                <div hlmEmptyMedia variant="icon">
+                  <ng-icon name="lucideMessageCircle" />
+                </div>
+                <p hlmEmptyTitle>Profile chat unavailable</p>
+                <p hlmEmptyDescription>
+                  This chat is still provisioning. Try again shortly.
+                </p>
               </div>
-              <p hlmEmptyTitle>Profile chat unavailable</p>
-              <p hlmEmptyDescription>
-                This chat is still provisioning. Try again shortly.
-              </p>
             </div>
-          </div>
-        }
-      </div>
-
+          }
+        </div>
+      }
       <div hlmTabsContent="posts" class="profile-tab-panel posts-tab-panel">
         @if (validUserID(); as profileUserID) {
           <profile-posts

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sameMacHost} from './host-lifecycle.mjs';
 import path from 'node:path';
-import {mkdir,writeFile,realpath,cp} from 'node:fs/promises';
+import {mkdir,writeFile,realpath,cp,readFile} from 'node:fs/promises';
 import {testDirectory} from '../acceptance/test-workspace.mjs';
 import {macUpdateTarget,relaunchMacBundle} from './update-mac.mjs';
 import {firstLaunch,shortcuts} from './setup/install.mjs';
@@ -30,11 +30,13 @@ test('Mac reinstall refreshes a managed shortcut and preserves unrelated links',
 
 const sh=process.platform==='win32'?'C:/Program Files/Git/bin/bash.exe':'/bin/sh';
 test('Mac setup retries only busy launches and keeps the exact installed path and arguments',
-  {skip:!existsSync(sh)},async()=>{
+  {skip:!existsSync(sh)},async t=>{
+    const directory=await testDirectory(t,'mac-launch-');
+    const log=path.join(directory,'setup failure.log');
     const {relaunchInstalledMac}=await import('./setup/install.mjs');
     const target="/Users/Test User's Home/Applications/Pulchra Desktop.app";
     let launch;
-    relaunchInstalledMac({relaunch:options=>{launch=options;}},target,['--apply-setup','--open-browser']);
+    relaunchInstalledMac({getVersion:()=>'1.2.3',relaunch:options=>{launch=options;}},target,['--apply-setup','--open-browser'],log);
     assert.equal(launch.execPath,'/bin/sh');
     const [option,script,...args]=launch.args;
     const run=input=>spawnSync(sh,[option,`
@@ -57,6 +59,9 @@ test('Mac setup retries only busy launches and keeps the exact installed path an
     assert.match(persistent.stdout,/Eject the Pulchra Desktop installer disk/);
     const denied=run('Permission denied\n');
     assert.equal(denied.status,1);
+    const saved=await readFile(log,'utf8');
+    assert.match(saved,/Pulchra 1.2.3 macOS .*launch failed after 4 attempt/);
+    assert.match(saved,/Permission denied/);
     assert.equal(denied.stdout.split(call).length-1,1);
     assert.ok(denied.stdout.includes('Open the installed app at '+target+'. Permission denied'));
   });

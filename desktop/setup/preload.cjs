@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('setup', {
+    interfaceError: message => ipcRenderer.invoke('setup:action', 'interface-error', message),
     state: () => ipcRenderer.invoke('setup:action', 'state'),
     install: options => ipcRenderer.invoke('setup:action', 'install', options),
     remove: () => ipcRenderer.invoke('setup:action', 'remove'),

@@ -387,7 +387,7 @@
                 </span>
               </div>
               <div class="name-style-preview__actions">
-                <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Randomize style" hlmTooltip="Randomize style" [disabled]="saving()" (click)="randomizeNameStyle()"><ng-icon name="lucideDices" aria-hidden="true" /></button>
+                <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Randomize style" hlmTooltip="Randomize style" [disabled]="saving() || allFeaturesLocked()" (click)="randomizeNameStyle()"><ng-icon name="lucideDices" aria-hidden="true" /></button>
                 <button hlmBtn type="button" variant="ghost" size="icon-sm" aria-label="Copy style" [class.copied]="styleCopied()" [hlmTooltip]="styleCopied() ? 'Copied!' : 'Copy style'" [disabled]="saving()" (click)="copyNameStyle()">
                   <span class="copy-icons" aria-hidden="true"><ng-icon class="copy-original" name="lucideCopy" /><ng-icon class="copy-check" name="lucideCheck" /></span>
                   <span class="sr-only" role="status">{{ styleCopied() ? 'Style copied.' : '' }}</span>
@@ -396,9 +396,26 @@
               </div>
             </section>
 
+            <ng-template #styleLock let-feature let-group="group">
+              @let inherited = (!!group && lockedFeatures().has(group))
+                || (feature === 'fill type' && form.controls.displayNameFill.value === 'gradient' && lockedNameGradientLayers().size > 0);
+              @let locked = inherited || lockedFeatures().has(feature);
+              @let partial = !locked && hasLockedDetails(feature);
+              <button type="button" class="style-lock" [attr.aria-pressed]="partial ? 'mixed' : locked" [disabled]="inherited"
+                [attr.aria-label]="'Lock ' + feature + ' during randomization'"
+                [hlmTooltip]="partial ? 'Individual settings locked. Lock all ' + feature + ' settings'
+                  : (locked ? 'Unlock ' : 'Lock ') + feature + ' during randomization' + (group && group !== 'fill' && !locked ? ' and keep ' + group + ' on' : '')"
+                (click)="toggleStyleLock(feature)">
+                <ng-icon aria-hidden="true" [name]="locked ? 'lucideLock' : 'lucideLockOpen'" />
+              </button>
+            </ng-template>
+
             <section class="name-style-section" aria-labelledby="name-font-heading">
               <div class="name-style-section__heading">
-                <h2 id="name-font-heading">Font</h2>
+                <div class="style-lock-heading">
+                  <h2 id="name-font-heading">Font</h2>
+                  <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'font'}" />
+                </div>
               </div>
               <div class="name-font-grid" role="radiogroup" aria-labelledby="name-font-heading">
                 @for (font of nameFonts; track font.id) {
@@ -414,12 +431,18 @@
 
             <section class="name-style-section" aria-labelledby="name-fill-heading">
               <div class="name-style-section__heading">
-                <h2 id="name-fill-heading">Fill</h2>
-                <hlm-toggle-group type="single" variant="outline" aria-label="Name fill" [value]="form.controls.displayNameFill.value" (valueChange)="setChoice(form.controls.displayNameFill, $event)" class="choice-group">
-                  <button hlmToggleGroupItem type="button" value="default">Default</button>
-                  <button hlmToggleGroupItem type="button" value="solid">Solid</button>
-                  <button hlmToggleGroupItem type="button" value="gradient">Gradient</button>
-                </hlm-toggle-group>
+                <div class="style-lock-heading">
+                  <h2 id="name-fill-heading">Fill</h2>
+                  <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'fill'}" />
+                </div>
+                <div class="style-lock-heading">
+                  <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'fill type', group: 'fill'}" />
+                  <hlm-toggle-group type="single" variant="outline" aria-label="Name fill" [value]="form.controls.displayNameFill.value" (valueChange)="setChoice(form.controls.displayNameFill, $event)" class="choice-group">
+                    <button hlmToggleGroupItem type="button" value="default">Default</button>
+                    <button hlmToggleGroupItem type="button" value="solid">Solid</button>
+                    <button hlmToggleGroupItem type="button" value="gradient">Gradient</button>
+                  </hlm-toggle-group>
+                </div>
               </div>
               @if (form.controls.displayNameFill.value === 'solid') {
                 <div hlmField [forceInvalid]="colorInvalid(form.controls.colorStop1)">
@@ -433,19 +456,26 @@
               }
 
               @if (form.controls.displayNameFill.value === 'gradient') {
-                <app-gradient-editor [layers]="form.controls.gradientLayers" [(hiddenLayers)]="hiddenNameGradientLayers" />
+                <app-gradient-editor [layers]="form.controls.gradientLayers" [(hiddenLayers)]="hiddenNameGradientLayers"
+                  [(lockedLayers)]="lockedNameGradientLayers" [fillLocked]="lockedFeatures().has('fill')" />
               }
             </section>
 
               <section class="name-style-section" aria-labelledby="name-glow-heading">
                 <div class="name-style-section__heading">
-                  <h2 id="name-glow-heading"><label for="name-glow-enabled">Glow</label></h2>
+                  <div class="style-lock-heading">
+                    <h2 id="name-glow-heading"><label for="name-glow-enabled">Glow</label></h2>
+                    <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow'}" />
+                  </div>
                   <hlm-switch inputId="name-glow-enabled" [checked]="form.controls.glowEnabled.value"
                     (checkedChange)="setBooleanChoice(form.controls.glowEnabled, $event)" />
                 </div>
                 @if (form.controls.glowEnabled.value) {
                   <div hlmField [forceInvalid]="colorInvalid(form.controls.glowColor)">
-                    <label hlmFieldLabel for="glow-color">Glow color</label>
+                    <span class="style-lock-heading">
+                      <label hlmFieldLabel for="glow-color">Glow color</label>
+                      <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow color', group: 'glow'}" />
+                    </span>
                     <app-color-input inputId="glow-color" pickerLabel="Choose glow color" [control]="form.controls.glowColor"
                     [describedBy]="colorInvalid(form.controls.glowColor) ? 'glow-color-error' : null" />
                     @if (colorInvalid(form.controls.glowColor)) {
@@ -454,37 +484,66 @@
                   </div>
                   <div class="range-pair">
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="glow-radius">Glow size</label><output for="glow-radius">{{ form.controls.glowRadius.value }}</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="glow-radius">Glow size</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow size', group: 'glow'}" />
+                        </span>
+                        <output for="glow-radius">{{ form.controls.glowRadius.value }}</output>
+                      </div>
                       <hlm-slider id="glow-radius" aria-label="Glow size" [value]="[form.controls.glowRadius.value]" [min]="displayNameStyleLimits.glowRadius.min" [max]="displayNameStyleLimits.glowRadius.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowRadius, $event)" />
                     </div>
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="glow-intensity">Glow intensity</label><output for="glow-intensity">{{ form.controls.glowIntensity.value }}%</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="glow-intensity">Glow intensity</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow intensity', group: 'glow'}" />
+                        </span>
+                        <output for="glow-intensity">{{ form.controls.glowIntensity.value }}%</output>
+                      </div>
                       <hlm-slider id="glow-intensity" aria-label="Glow intensity" [value]="[form.controls.glowIntensity.value]" [min]="displayNameStyleLimits.glowIntensity.min" [max]="displayNameStyleLimits.glowIntensity.max" [step]="5" (valueChange)="setSliderValue(form.controls.glowIntensity, $event)" />
                     </div>
                   </div>
                   <div class="range-pair">
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="glow-offset-x">Horizontal offset</label><output for="glow-offset-x">{{ form.controls.glowOffsetX.value }}</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="glow-offset-x">Horizontal offset</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow horizontal offset', group: 'glow'}" />
+                        </span>
+                        <output for="glow-offset-x">{{ form.controls.glowOffsetX.value }}</output>
+                      </div>
                       <hlm-slider id="glow-offset-x" aria-label="Glow horizontal offset" [value]="[form.controls.glowOffsetX.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowOffsetX, $event)" />
                     </div>
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="glow-offset-y">Vertical offset</label><output for="glow-offset-y">{{ form.controls.glowOffsetY.value }}</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="glow-offset-y">Vertical offset</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'glow vertical offset', group: 'glow'}" />
+                        </span>
+                        <output for="glow-offset-y">{{ form.controls.glowOffsetY.value }}</output>
+                      </div>
                       <hlm-slider id="glow-offset-y" aria-label="Glow vertical offset" [value]="[form.controls.glowOffsetY.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.glowOffsetY, $event)" />
                     </div>
                   </div>
-                  <p hlmFieldDescription>Positive offsets move right and down; negative offsets move left and up.</p>
                 }
 
               </section>
               <section class="name-style-section" aria-labelledby="name-outline-heading">
                 <div class="name-style-section__heading">
-                  <h2 id="name-outline-heading"><label for="name-outline-enabled">Outline</label></h2>
+                  <div class="style-lock-heading">
+                    <h2 id="name-outline-heading"><label for="name-outline-enabled">Outline</label></h2>
+                    <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'outline'}" />
+                  </div>
                   <hlm-switch inputId="name-outline-enabled" [checked]="form.controls.outlineEnabled.value"
                     (checkedChange)="setBooleanChoice(form.controls.outlineEnabled, $event)" />
                 </div>
                 @if (form.controls.outlineEnabled.value) {
                   <div hlmField [forceInvalid]="colorInvalid(form.controls.outlineColor)">
-                    <label hlmFieldLabel for="outline-color">Outline color</label>
+                    <span class="style-lock-heading">
+                      <label hlmFieldLabel for="outline-color">Outline color</label>
+                      <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'outline color', group: 'outline'}" />
+                    </span>
                     <app-color-input inputId="outline-color" pickerLabel="Choose outline color" [control]="form.controls.outlineColor"
                     [describedBy]="colorInvalid(form.controls.outlineColor) ? 'outline-color-error' : null" />
                     @if (colorInvalid(form.controls.outlineColor)) {
@@ -492,28 +551,44 @@
                     }
                   </div>
                   <div hlmField>
-                    <div class="range-control__heading"><label hlmFieldLabel for="outline-width">Outline width</label><output for="outline-width">{{ form.controls.outlineWidth.value }}</output></div>
+                    <div class="range-control__heading">
+                      <span class="style-lock-heading">
+                        <label hlmFieldLabel for="outline-width">Outline width</label>
+                        <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'outline width', group: 'outline'}" />
+                      </span>
+                      <output for="outline-width">{{ form.controls.outlineWidth.value }}</output>
+                    </div>
                     <hlm-slider id="outline-width" aria-label="Outline width" [value]="[form.controls.outlineWidth.value]" [min]="displayNameStyleLimits.outlineWidth.min" [max]="displayNameStyleLimits.outlineWidth.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineWidth, $event)" />
                   </div>
                   <div class="range-pair">
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="outline-offset-x">Horizontal offset</label><output for="outline-offset-x">{{ form.controls.outlineOffsetX.value }}</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="outline-offset-x">Horizontal offset</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'outline horizontal offset', group: 'outline'}" />
+                        </span>
+                        <output for="outline-offset-x">{{ form.controls.outlineOffsetX.value }}</output>
+                      </div>
                       <hlm-slider id="outline-offset-x" aria-label="Outline horizontal offset" [value]="[form.controls.outlineOffsetX.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineOffsetX, $event)" />
                     </div>
                     <div hlmField>
-                      <div class="range-control__heading"><label hlmFieldLabel for="outline-offset-y">Vertical offset</label><output for="outline-offset-y">{{ form.controls.outlineOffsetY.value }}</output></div>
+                      <div class="range-control__heading">
+                        <span class="style-lock-heading">
+                          <label hlmFieldLabel for="outline-offset-y">Vertical offset</label>
+                          <ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'outline vertical offset', group: 'outline'}" />
+                        </span>
+                        <output for="outline-offset-y">{{ form.controls.outlineOffsetY.value }}</output>
+                      </div>
                       <hlm-slider id="outline-offset-y" aria-label="Outline vertical offset" [value]="[form.controls.outlineOffsetY.value]" [min]="displayNameStyleLimits.effectOffset.min" [max]="displayNameStyleLimits.effectOffset.max" [step]="1" (valueChange)="setSliderValue(form.controls.outlineOffsetY, $event)" />
                     </div>
                   </div>
-                  <p hlmFieldDescription>Positive offsets move right and down; negative offsets move left and up.</p>
                 }
 
               </section>
               <section class="name-style-section" aria-label="Letter spacing">
                 <div hlmField>
-                  <div class="range-control__heading"><label hlmFieldLabel for="letter-spacing">Letter spacing</label><output for="letter-spacing">{{ form.controls.letterSpacing.value }}</output></div>
+                  <div class="range-control__heading"><span class="style-lock-heading"><label hlmFieldLabel for="letter-spacing">Letter spacing</label><ng-container *ngTemplateOutlet="styleLock; context: {$implicit: 'letter spacing'}" /></span><output for="letter-spacing">{{ form.controls.letterSpacing.value }}</output></div>
                   <hlm-slider id="letter-spacing" aria-label="Letter spacing" [value]="[form.controls.letterSpacing.value]" [min]="displayNameStyleLimits.letterSpacing.min" [max]="displayNameStyleLimits.letterSpacing.max" [step]="1" (valueChange)="setSliderValue(form.controls.letterSpacing, $event)" />
-                  <p hlmFieldDescription>Negative values tighten the letters; positive values spread them out.</p>
                 </div>
               </section>
           </div>

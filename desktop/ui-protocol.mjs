@@ -4,7 +4,7 @@ import path from 'node:path';
 /** Local packaged resources, handled inside Electron; this opens no listener. */
 export function installUiProtocol({protocol,root,hostOrigin:fixedHostOrigin,getHostOrigin=()=>fixedHostOrigin}) {
   const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json',
-    '.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.wasm':'application/wasm'};
+    '.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.otf':'font/otf','.wasm':'application/wasm'};
   protocol.handle('pulchra-ui',async request=>{
     try {
       const url=new URL(request.url);

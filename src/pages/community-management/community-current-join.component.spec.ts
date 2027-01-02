@@ -38,6 +38,19 @@ describe('Shared pending join review',()=>{
   });
   afterEach(()=>vi.restoreAllMocks());
   const button=(text:string)=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()===text)!;
+  it('preserves the applicant font on just the name in the decision dialog',async()=>{
+    const name='\uf8ff_APPLES_\uf8ff';
+    list.mockResolvedValue({rows:[{...request(),profile:{display_name:name,
+      display_name_style:{font:'unifrakturcook',effect:'solid',colorStop1:'#ff00ff',letterSpacing:0}}}],can_review:true});
+    const f=TestBed.createComponent(CommunityCurrentJoinComponent);
+    await f.whenStable();
+    button('Approve join').click();
+    await f.whenStable();
+    const title=document.querySelector('h2[hlmAlertDialogTitle]')!;
+    expect(title.textContent).toBe('Approve '+name+'?');
+    expect(title.querySelector('span')?.style.fontFamily).toContain('Pulchra UnifrakturCook');
+    f.destroy();
+  });
   it.each([
     [true, true, 'Join request approved.'],
     [false, true, 'Rejection recorded.'],

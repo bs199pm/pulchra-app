@@ -1,6 +1,8 @@
+import {createServer} from 'node:net';
+import {once} from 'node:events';
 import {spawn} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {readFile,writeFile,rename,mkdir,realpath} from 'node:fs/promises';
+import {stat,readFile,writeFile,rename,mkdir,unlink,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {homedir} from 'node:os';
 import {connectCentralHost} from '@pulchra/standard-library/central';
@@ -24,13 +26,26 @@ export function ensureHost(options) {
 export function superviseHost(options,{onError=()=>{},onRestart=()=>{},intervalMs=5000}={}) {
  let stopped=false;
  const timer=setInterval(()=>{if(!stopped)void ensureHost(options).then(connection=>{
-   if(!stopped&&!connection.reused)onRestart();
+   if(!stopped&&!connection.reused)return onRestart(connection);
  }).catch(error=>{if(!stopped)onError(error);});},intervalMs);timer.unref();
  return ()=>{stopped=true;clearInterval(timer);};
 }
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const alive=pid=>{try{process.kill(pid,0);return true;}catch(e){if(e.code==='ESRCH')return false;throw e;}};
-async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,launcher,launcherApp,onStarted=()=>{}}) {
+// Pick a loopback port without guessing the machine's ephemeral range. Another
+// process can claim it before the host binds, so retry only proven bind failures.
+async function freePort(address){
+ const listener=createServer();
+ listener.listen({host:address,port:0,exclusive:true});
+ await once(listener,'listening');
+ const port=listener.address().port;
+ await new Promise(resolve=>listener.close(resolve));
+ return port;
+}
+
+async function ensure(options,attempt=0) {
+ const {sha256,stateFile,safeStorage,monitorRoot,launcher,launcherApp,onStarted=()=>{},browserPort}=options;
+ let {binary,config}=options;
  if(!path.isAbsolute(binary??'')||!path.isAbsolute(config??'')||!path.isAbsolute(stateFile??'')||!/^[0-9a-f]{64}$/.test(sha256??''))throw Error('Explicit pinned host/configuration required.');
  if(!safeStorage?.isEncryptionAvailable()||(process.platform==='linux' && safeStorage.getSelectedStorageBackend?.()==='basic_text'))throw Error('OS-protected local credential storage unavailable.');
  binary=await realpath(binary);config=await realpath(config);
@@ -61,12 +76,29 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,la
   }else{
   const token=safeStorage.decryptString(Buffer.from(saved.protectedToken,'base64'));
   if(!/^[0-9a-f]{64}$/.test(token))throw Error('Invalid protected local credential.');
-  try{await probe(token);return {endpoint,token,pid:saved.pid,reused:true};}
-  catch(error){if(alive(saved.pid))throw Error('Existing host is running but unavailable; refusing a competing process.');reusableToken=token;}
+  // A stale endpoint can now belong to a different local application.
+  if(alive(saved.pid)){
+   try{await probe(token);return {endpoint,token,pid:saved.pid,reused:true};}
+   catch(error){if(alive(saved.pid))throw Error('Existing host is running but unavailable; refusing a competing process.');}
+  }
+  reusableToken=token;
   }
  }
  const token=reusableToken??randomBytes(32).toString('hex');
- const child=spawn(binary,['--config',config],{cwd:path.dirname(binary),env:{...process.env,PULCHRA_MONITOR_ROOT:monitorRoot,PULCHRA_SERVER_LAUNCHER:launcher,PULCHRA_SERVER_LAUNCHER_APP:launcherApp},windowsHide:true,detached:true,stdio:['pipe','pipe','ignore']});
+ const env={...process.env,PULCHRA_MONITOR_ROOT:monitorRoot,PULCHRA_SERVER_LAUNCHER:launcher,PULCHRA_SERVER_LAUNCHER_APP:launcherApp};
+ if(browserPort!==undefined)env.PULCHRA_V2_BROWSER_TLS_PORT=String(browserPort);
+ if(process.platform==='darwin' && browserPort!==undefined && env.PULCHRA_V2_BROWSER_DIRECTORY){
+  const {macBrowserSockets}=await import('./setup/browser.mjs');
+  Object.assign(env,await macBrowserSockets(env.PULCHRA_V2_BROWSER_DIRECTORY,browserPort!==0,
+   (port,error)=>options.onPortBusy?.(port===443?'browser':'redirect',port,port===443?browserPort:'disabled',error.code??error.name)));
+ }
+ const child=spawn(binary,['--config',config],{cwd:path.dirname(binary),env,windowsHide:true,detached:true,stdio:['pipe','pipe','pipe']});
+ // The host can fail while its protected bootstrap record is being written.
+ // Observe close immediately, after stderr has drained, even on that path.
+ let closed=false,diagnostic='';
+ child.once('close',()=>{closed=true;});
+ child.stderr.setEncoding('utf8');
+ child.stderr.on('data',text=>{diagnostic=(diagnostic+text).slice(-4096);});
  let spawned=false;child.stdin.on('error',()=>{});
  try{
   await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});spawned=true;
@@ -76,13 +108,45 @@ async function ensure({binary,sha256,config,stateFile,safeStorage,monitorRoot,la
   const record={version:1,binary:binaryIdentity,sha256,config,configHash,endpoint,pid:child.pid,protectedToken:safeStorage.encryptString(token).toString('base64')};
   const temporary=stateFile+'.pending';await writeFile(temporary,JSON.stringify(record),{mode:0o600});await rename(temporary,stateFile);
   const ready=new Promise((resolve,reject)=>{
-   let data='';const finish=(error)=>{clearTimeout(timer);child.stdout.off('data',read);child.off('exit',exit);error?reject(error):resolve();};
-   const exit=()=>finish(Error('Host exited before readiness.'));
+   let data='';const finish=(error)=>{clearTimeout(timer);child.stdout.off('data',read);child.off('close',exit);error?reject(error):resolve();};
+   const exit=()=>finish(Object.assign(Error('Host exited before readiness.'),{
+     exitCode:child.exitCode,signal:child.signalCode,reason:diagnostic.trim() || 'No diagnostic output',port:Number(match[2])
+   }));
    const read=bytes=>{data+=bytes.toString('utf8');if(data.length>4096)return finish(Error('Invalid host readiness response.'));if(data.includes('\n'))finish(data.split('\n')[0].trim()==='listening '+cfg.bind?null:Error('Unexpected host endpoint.'));};
-   const timer=setTimeout(()=>finish(Error('Host readiness deadline.')),15000);child.stdout.on('data',read);child.once('exit',exit);
+   const timer=setTimeout(()=>finish(Error('Host readiness deadline.')),15000);child.stdout.on('data',read);if(closed)exit();else child.once('close',exit);
   });
   child.stdin.end(token);await ready;await probe(token);
-  child.stdout.destroy();child.unref();onStarted(child.pid);
+  child.stdout.destroy();child.stderr.destroy();child.unref();onStarted(child.pid);
   return {endpoint,token,pid:child.pid,reused:false};
- }catch(error){if(spawned&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill();await exited;}child.stdout?.destroy();throw error;}
+ }catch(error){
+  if(spawned && child.exitCode===null && child.signalCode===null){
+   const exited=new Promise(resolve=>child.once('exit',resolve));
+   child.kill();await exited;
+  }
+  child.stdout.destroy();child.stderr.destroy();
+  if(diagnostic.trim() && !error.reason)error.reason=diagnostic.trim();
+  const cause=error.reason?.split('\n').at(-1)?.trim();
+  if(error.exitCode===1 && cause==='browser HTTPS port unavailable' && browserPort>0){
+   // The host supports port zero for HTTPS and publishes its actual port.
+   options.onPortBusy?.('browser',browserPort);
+   return ensure({...options,browserPort:0},attempt);
+  }
+  if(error.exitCode===1 && cause==='local listener unavailable' && options.autoPort && attempt<3){
+   const port=await freePort(match[1]==='[::1]'?'::1':match[1]);
+   options.onPortBusy?.('desktop',Number(match[2]),port);
+   // Only our failed child owned this bootstrap record. Drop it before the
+   // atomic config replacement so interruption cannot leave a stale hash.
+   const next=config+'.port-pending';
+   await writeFile(next,JSON.stringify({...cfg,bind:match[1]+':'+port}),{mode:0o600});
+   await unlink(stateFile);
+   await rename(next,config);
+   return ensure(options,attempt+1);
+  }
+  // A file at the configured data root can fail during server discovery
+  // before native vault initialization. Record the condition without the path.
+  try{
+   if(!(await stat(cfg.data_dir)).isDirectory())error.storageIssue='Data root is not a directory';
+  }catch(check){if(check.code!=='ENOENT')error.storageIssue=check.code;}
+  throw error;
+ }
 }

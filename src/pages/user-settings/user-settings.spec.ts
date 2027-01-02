@@ -598,6 +598,233 @@ describe('profile settings loading', () => {
     expect(previews.compareDocumentPosition(page.querySelector('#blocked-users-heading')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('locks individual effect settings without freezing their siblings', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    const form = test.component.form;
+    form.patchValue({outlineEnabled:true, outlineColor:'#ff0000', outlineWidth:3,
+      glowEnabled:true, glowOffsetX:2, glowOffsetY:1});
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    const lock = (name: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Lock ${name} during randomization"]`)!;
+    const roll = root.querySelector<HTMLButtonElement>('[aria-label="Randomize style"]')!;
+    lock('outline color').click();
+    lock('glow horizontal offset').click();
+    await test.fixture.whenStable();
+    expect(form.pristine).toBe(true);
+    expect(lock('outline').getAttribute('aria-pressed')).toBe('mixed');
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.getRawValue()).toMatchObject({outlineEnabled:true, outlineColor:'#ff0000',
+        glowEnabled:true, glowOffsetX:2, glowOffsetY:6});
+      expect(form.controls.outlineWidth.value).not.toBe(3);
+      lock('outline').click();
+      await test.fixture.whenStable();
+      expect(lock('outline width').disabled).toBe(true);
+      const width = form.controls.outlineWidth.value;
+      random.mockReturnValue(0);
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.controls.outlineWidth.value).toBe(width);
+      lock('outline').click();
+      await test.fixture.whenStable();
+      expect(lock('outline color').getAttribute('aria-pressed')).toBe('true');
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.getRawValue()).toMatchObject({outlineColor:'#ff0000', outlineWidth:1, glowOffsetX:2, glowOffsetY:-6});
+      form.controls.outlineEnabled.setValue(false);
+      await test.fixture.whenStable();
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.controls.outlineEnabled.value).toBe(false);
+      form.controls.outlineEnabled.setValue(true);
+      await test.fixture.whenStable();
+      lock('outline color').click();
+      await test.fixture.whenStable();
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.controls.outlineColor.value).toBe('#ffffff');
+      for (const name of ['font', 'fill', 'letter spacing', 'outline color', 'outline width',
+        'outline horizontal offset', 'outline vertical offset', 'glow color', 'glow size',
+        'glow intensity', 'glow vertical offset']) lock(name).click();
+      await test.fixture.whenStable();
+      expect(roll.disabled).toBe(true);
+      lock('glow size').click();
+      await test.fixture.whenStable();
+      expect(roll.disabled).toBe(false);
+    } finally { random.mockRestore(); }
+  });
+
+  it('locks individual gradient layers through rolls and reordering', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    const form = test.component.form;
+    form.controls.displayNameFill.setValue('gradient');
+    const pinned = gradientLayerForm({...defaultNameGradient(), angle: 17, animationSpeed: 7});
+    form.controls.gradientLayers.push(pinned);
+    const original = pinned.getRawValue();
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+    const click = async (name: string) => {
+      button(name).click();
+      await test.fixture.whenStable();
+    };
+    await click('Lock layer 2 during randomization');
+    expect(form.pristine).toBe(true);
+    expect(root.querySelectorAll('details.gradient-layer[open]')).toHaveLength(2);
+    expect(button('Lock fill type during randomization').disabled).toBe(true);
+    await click('Layer 2 preview visibility');
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.55);
+    try {
+      await click('Randomize style');
+      expect(form.controls.displayNameFill.value).toBe('gradient');
+      expect(form.controls.gradientLayers.length).toBe(2);
+      expect(form.controls.gradientLayers.at(1)).toBe(pinned);
+      expect(form.controls.gradientLayers.at(0).controls.angle.value).not.toBe(90);
+      await click('Move layer 2 up');
+      expect(button('Lock layer 1 during randomization').getAttribute('aria-pressed')).toBe('true');
+      const previous = form.controls.gradientLayers.at(1).getRawValue();
+      random.mockReturnValue(0);
+      await click('Randomize style');
+      expect(form.controls.gradientLayers.at(0)).toBe(pinned);
+      expect(pinned.getRawValue()).toEqual(original);
+      expect(form.controls.gradientLayers.at(1).getRawValue()).not.toEqual(previous);
+      expect(test.component.hiddenNameGradientLayers().has(pinned)).toBe(true);
+      await click('Lock fill during randomization');
+      expect(button('Lock layer 1 during randomization').disabled).toBe(true);
+      await click('Lock fill during randomization');
+      await click('Remove layer 1');
+      await click('Randomize style');
+      expect(form.controls.displayNameFill.value).toBe('default');
+    } finally { random.mockRestore(); }
+  });
+
+  it('locks the fill type while rolling new gradients or solid colors', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const choose = async (type: string) => {
+      root.querySelector<HTMLButtonElement>(`[aria-label="Name fill"] button[value="${type}"]`)!.click();
+      await test.fixture.whenStable();
+      expect(test.component.form.controls.displayNameFill.value).toBe(type);
+    };
+    const roll = button('Randomize style');
+    const typeLock = button('Lock fill type during randomization');
+    const fillLock = button('Lock fill during randomization');
+    const controls = test.component.form.controls;
+    await choose('gradient');
+    typeLock.click();
+    await test.fixture.whenStable();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.55);
+    try {
+      roll.click();
+      await test.fixture.whenStable();
+      expect(controls.displayNameFill.value).toBe('gradient');
+      const first = controls.gradientLayers.getRawValue();
+      random.mockReturnValue(0.25);
+      roll.click();
+      await test.fixture.whenStable();
+      expect(controls.displayNameFill.value).toBe('gradient');
+      expect(controls.gradientLayers.getRawValue()).not.toEqual(first);
+      expect(root.querySelector('app-gradient-editor')).toBeTruthy();
+      fillLock.click();
+      await test.fixture.whenStable();
+      expect(typeLock.disabled).toBe(true);
+      const frozen = controls.gradientLayers;
+      roll.click();
+      await test.fixture.whenStable();
+      expect(controls.gradientLayers).toBe(frozen);
+      fillLock.click();
+      await test.fixture.whenStable();
+      expect(typeLock.getAttribute('aria-pressed')).toBe('true');
+      await choose('solid');
+      random.mockReturnValue(0);
+      roll.click();
+      await test.fixture.whenStable();
+      expect(controls.displayNameFill.value).toBe('solid');
+      expect(controls.colorStop1.value).toBe('#ffffff');
+      typeLock.click();
+      await test.fixture.whenStable();
+      roll.click();
+      await test.fixture.whenStable();
+      expect(controls.displayNameFill.value).toBe('default');
+      typeLock.click();
+      for (const feature of ['font', 'glow', 'outline', 'letter spacing']) {
+        button(`Lock ${feature} during randomization`).click();
+      }
+      await test.fixture.whenStable();
+      expect(roll.disabled).toBe(true);
+      await choose('gradient');
+      expect(roll.disabled).toBe(false);
+    } finally { random.mockRestore(); }
+  });
+
+  it('keeps a locked gradient through repeated rolls and lets other features change', async () => {
+    const test = setup(true);
+    await test.fixture.whenStable();
+    test.reads[0].resolve(profile('Alice Example'));
+    await vi.waitFor(() => expect(test.component.loading()).toBe(false));
+    test.component.activeTab.set('name-style');
+    const form = test.component.form;
+    form.patchValue({displayNameFill: 'gradient', nameFont: 'lobster', letterSpacing: 3});
+    const layers = form.controls.gradientLayers;
+    layers.push(gradientLayerForm({...defaultNameGradient(), angle: 17}));
+    await test.fixture.whenStable();
+    const root = test.fixture.nativeElement as HTMLElement;
+    const lock = (feature: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Lock ${feature} during randomization"]`)!;
+    const roll = root.querySelector<HTMLButtonElement>('[aria-label="Randomize style"]')!;
+    root.querySelector<HTMLButtonElement>('[aria-label="Layer 1 preview visibility"]')!.click();
+    lock('fill').click();
+    await test.fixture.whenStable();
+    expect(lock('fill').getAttribute('aria-pressed')).toBe('true');
+    expect(form.pristine).toBe(true);
+    const angle = root.querySelector<HTMLInputElement>('#gradient-angle-1')!;
+    angle.value = '42';
+    angle.dispatchEvent(new Event('input', {bubbles:true}));
+    await test.fixture.whenStable();
+    const original = layers.getRawValue();
+    expect(original[1].angle).toBe(42);
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.controls.nameFont.value).toBe('default');
+      expect(form.controls.letterSpacing.value).toBe(-2);
+      random.mockReturnValue(0.99);
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.controls.displayNameFill.value).toBe('gradient');
+      expect(form.controls.gradientLayers).toBe(layers);
+      expect(layers.getRawValue()).toEqual(original);
+      expect(test.component.hiddenNameGradientLayers().has(layers.at(0))).toBe(true);
+      for (const feature of ['font', 'glow', 'outline', 'letter spacing']) lock(feature).click();
+      await test.fixture.whenStable();
+      expect(roll.disabled).toBe(true);
+      lock('fill').click();
+      await test.fixture.whenStable();
+      random.mockReturnValue(0);
+      roll.click();
+      await test.fixture.whenStable();
+      expect(form.getRawValue()).toMatchObject({displayNameFill:'default', nameFont:'caesar-dressing',
+        glowEnabled:false, outlineEnabled:false, letterSpacing:6});
+      expect(test.update).not.toHaveBeenCalled();
+    } finally { random.mockRestore(); }
+  });
+
   it('randomizes through the icon, previews default-fill effects, and saves only on request', async () => {
     const test = setup(true);
     await test.fixture.whenStable();
@@ -628,9 +855,9 @@ describe('profile settings loading', () => {
       random.mockReturnValue(0.999999);
       button.click();
       await test.fixture.whenStable();
-      expect(test.component.form.controls.nameFont.value).toBe('press-start-2p');
-      expect(test.fixture.nativeElement.querySelector('input[name="nameFont"]:checked').closest('label').textContent.trim()).toBe('Arcade');
-      expect(test.component.previewDisplayNameStyleLayers()?.container['font-family']).toContain('Pulchra Press Start 2P');
+      expect(test.component.form.controls.nameFont.value).toBe('caesar-dressing');
+      expect(test.fixture.nativeElement.querySelector('input[name="nameFont"]:checked').closest('label').textContent.trim()).toBe('Ancient');
+      expect(test.component.previewDisplayNameStyleLayers()?.container['font-family']).toContain('Pulchra Caesar Dressing');
     } finally { random.mockRestore(); }
   });
 
@@ -663,14 +890,17 @@ describe('profile settings loading', () => {
     expect(test.update).toHaveBeenCalledWith(expect.objectContaining({displayNameStyle: expect.objectContaining({layers: original})}));
   });
 
-  it.each(['permanent-marker', 'unifrakturcook', 'press-start-2p'] as const)('previews, saves and reloads the %s font with default fill', async font => {
+  it.each([
+    ['permanent-marker', 'Scribble'], ['unifrakturcook', 'Gothic'], ['press-start-2p', 'Arcade'],
+    ['cherry-bomb-one', 'Bubble'], ['noto-sans-mono', 'Terminal'], ['lobster', 'Cursive'],
+    ['neuropol', 'Future'], ['electroharmonix', 'Manga'], ['caesar-dressing', 'Ancient'],
+  ] as const)('previews, saves and reloads the %s font with default fill', async (font, label) => {
     const test = setup(true);
     await test.fixture.whenStable();
     test.reads[0].resolve(profile('Alice Example'));
     await vi.waitFor(() => expect(test.component.loading()).toBe(false));
     test.component.activeTab.set('name-style');
     await test.fixture.whenStable();
-    const label = test.component.nameFonts.find(item => item.id === font)!.label;
     const tile = Array.from(test.fixture.nativeElement.querySelectorAll('.name-font-tile') as NodeListOf<HTMLLabelElement>)
       .find(element => element.textContent?.trim() === label)!;
     const radio = tile.querySelector('input')!;
@@ -680,7 +910,7 @@ describe('profile settings loading', () => {
     expect(test.component.form.dirty).toBe(true);
 
     expect(test.component.previewDisplayNameStyleLayers()!.container['font-family']).toContain('var(--font-sans)');
-    expect(test.fixture.nativeElement.querySelectorAll('.name-font-tile')).toHaveLength(4);
+    expect(test.fixture.nativeElement.querySelectorAll('.name-font-tile')).toHaveLength(10);
     await test.component.save();
     expect(test.component.saveSuccess()).toBe(true);
     expect(test.update).toHaveBeenCalledWith(expect.objectContaining({displayNameStyle: expect.objectContaining({font})}));

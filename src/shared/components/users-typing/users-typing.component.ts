@@ -1,4 +1,5 @@
-﻿import {ChangeDetectionStrategy, Component, computed, effect, inject, input, untracked} from '@angular/core';
+﻿import {nameFontStyles} from '@core/utils/name-fonts';
+import {ChangeDetectionStrategy, Component, computed, effect, inject, input, untracked} from '@angular/core';
 import type {CommunityRealtimeProfile} from '@core/interfaces/prototype-api';
 import {CommunityProfileService} from '@core/services/community-profile.service';
 import {UserService, type UserID} from '@core/services/user.service';
@@ -19,7 +20,11 @@ import {UserDisplayComponent} from '../user-display/user-display';
             </div>
           }
         </div>
-        <p>{{ label() }}</p>
+        @if (single(); as person) {
+          <p><span [style]="person.font">{{ person.name }}</span>{{ person.suffix }}</p>
+        } @else {
+          <p>{{ label() }}</p>
+        }
       </div>
     }
   `,
@@ -63,13 +68,24 @@ export class UsersTyping {
     });
   });
 
+  readonly single = computed(() => {
+    const users = this.visibleUsers();
+    if (users.length !== 1 || this.anonymousCount()) return null;
+    const {profile} = users[0];
+    return {
+      name: profile.displayName,
+      font: nameFontStyles('displayNameStyle' in profile ? profile.displayNameStyle?.font : undefined),
+      suffix: ` is ${profile.typingIndicator ?? 'typing'}\u2026`,
+    };
+  });
+
   readonly label = computed(() => {
     const count = this.anonymousCount();
     if (count > 0) return count === 1 ? '1 anonymous user is typing…' : `${count} anonymous users are typing…`;
     if (this.users().length > 3 || this.directUsers().length > 3) return 'Several people are typing…';
-    const names = this.visibleUsers().map(user => user.profile.displayName);
-    if (names.length === 0) return '';
-    if (names.length === 1) return `${names[0]} is ${this.visibleUsers()[0].profile.typingIndicator ?? 'typing'}\u2026`;
-    return `${names.length} people are typing\u2026`;
+    const person = this.single();
+    if (person) return person.name + person.suffix;
+    const total = this.visibleUsers().length;
+    return total ? `${total} people are typing\u2026` : '';
   });
 }

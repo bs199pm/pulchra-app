@@ -21,6 +21,41 @@
       "source": "ofl/pressstart2p/PressStart2P-Regular.ttf",
       "weight": 400,
       "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d"
+    },
+    {
+      "id": "cherry-bomb-one",
+      "family": "Cherry Bomb One",
+      "source": "ofl/cherrybombone/CherryBombOne-Regular.ttf",
+      "weight": 400,
+      "sha256": "9596c6793eb0335057d655b13751ce7ccb50ef0cd15cb52c58465fb62de2bb8f"
+    },
+    {
+      "id": "lobster",
+      "family": "Lobster",
+      "source": "ofl/lobster/Lobster-Regular.ttf",
+      "weight": 400,
+      "sha256": "d6568e697fd50cedc0be04d8aae4127fe95add607e7bff954ca88604be80c205"
+    },
+    {
+      "id": "caesar-dressing",
+      "family": "Caesar Dressing",
+      "source": "ofl/caesardressing/CaesarDressing-Regular.ttf",
+      "weight": 400,
+      "sha256": "009dea24a4d4a3a7e02d683087babb1738acc0b949cce38c485fab325c9e9295"
+    },
+    {
+      "id": "neuropol",
+      "family": "Neuropol",
+      "source": "https://typodermicfonts.com/assets/downloads/cc0-fonts/neuropol.zip",
+      "weight": 400,
+      "sha256": "5b6b7b0536019ebda9c73c48dd1f71ae079a11ae7e3590fd4017f5759f338fc5"
+    },
+    {
+      "id": "electroharmonix",
+      "family": "Electroharmonix",
+      "source": "https://typodermicfonts.com/assets/downloads/cc0-fonts/electroharmonix.zip",
+      "weight": 400,
+      "sha256": "3ff1b88a34c696ed6af71935c0fbf2e008c727ed3abc93f6e72af90933a0a02e"
     }
   ]
 }

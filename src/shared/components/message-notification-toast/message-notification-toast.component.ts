@@ -1,3 +1,4 @@
+import {nameFontStyles, nameInitial} from '@core/utils/name-fonts';
 import {NameFill} from '../user-display/name-fill';
 import {ChannelCapture} from '@core/directives/channel-capture.directive';
 import {notificationArtwork} from '@core/runtime/client.mjs';
@@ -40,7 +41,7 @@ export interface MessageNotificationToastData {
         } @else if (communityArtwork(); as image) {
           <img class="community-artwork" [src]="image" alt="" width="20" height="20" (error)="communityImageFailed.set(true)" />
         } @else {
-          <span class="community-artwork placeholder" aria-hidden="true">{{ headerName().charAt(0).toUpperCase() }}</span>
+          <span class="community-artwork placeholder" aria-hidden="true">{{ nameInitial(headerName()) }}</span>
         }
         <span class="community-name">{{ headerName() }}</span>
         @if (data().communityName) {
@@ -84,7 +85,7 @@ export interface MessageNotificationToastData {
         @if (avatarArtwork(); as image) {
           <img class="notification-avatar" [src]="image" alt="" (error)="avatarImageFailed.set(true)" />
         } @else {
-          <span class="notification-avatar placeholder" aria-hidden="true">{{ data().displayName.charAt(0).toUpperCase() }}</span>
+          <span class="notification-avatar placeholder" aria-hidden="true" [style]="initialFont()">{{ nameInitial(data().displayName) }}</span>
         }
         <span class="copy">
           <strong class="heading">
@@ -126,6 +127,8 @@ export class MessageNotificationToast {
   readonly artwork = computed(() => this.imageFailed() ? undefined : this.data().artwork ?? this.loadedArtwork().artwork);
   readonly communityArtwork = computed(() => this.communityImageFailed() ? undefined : this.data().communityArtwork ?? this.loadedArtwork().communityArtwork);
   readonly avatarArtwork = computed(() => this.data().anonymous || this.avatarImageFailed() ? undefined : this.data().avatarArtwork ?? this.loadedArtwork().avatarArtwork);
+  readonly nameInitial = nameInitial;
+  readonly initialFont = computed(() => nameFontStyles(this.data().anonymous ? undefined : this.data().sender?.displayNameStyle?.font));
   readonly nameLayers = computed(() => this.data().anonymous ? null : displayNameStyleLayers(this.data().sender?.displayNameStyle, true));
   readonly headerName = computed(() => this.data().communityName || (this.data().direct ? 'Direct message' : this.data().channelName));
 

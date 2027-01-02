@@ -4,9 +4,86 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { mkdir, readFile, writeFile, rm, access, rename, mkdtemp } from 'node:fs/promises';
 import { randomBytes, X509Certificate } from 'node:crypto';
+import { createServer, createConnection } from 'node:net';
+import { once } from 'node:events';
 const exec = promisify(execFile);
 const host = 'pulchra.mors';
-export const browserAddress = 'https://pulchra.mors:8443';
+const label = name => 'org.pulchra.browser.' + name;
+const domain = () => 'gui/' + process.getuid();
+
+async function stopRelay(name) {
+    // Only jobs in this user's login session, never system services.
+    try {
+        await exec('/bin/launchctl', ['bootout', domain() + '/' + label(name)]);
+    } catch (error) {
+        if (error.code !== 3 && error.code !== 113) throw error;
+    }
+}
+
+async function startRelay(directory, name, port) {
+    const file = path.join(directory, name + '.plist');
+    const socket = path.join(directory, name + '.sock');
+    const folder = directory.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    // launchd can bind low ports in the user's GUI session. nc passes raw
+    // bytes to the private socket, without terminating TLS or handling keys.
+    await writeFile(file, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>${label(name)}</string>
+<key>WorkingDirectory</key><string>${folder}</string>
+<key>ProgramArguments</key><array><string>/usr/bin/nc</string><string>-U</string><string>${name}.sock</string></array>
+<key>inetdCompatibility</key><dict><key>Wait</key><false/></dict>
+<key>Sockets</key><dict><key>Listener</key><dict>
+<key>SockNodeName</key><string>127.0.0.1</string>
+<key>SockFamily</key><string>IPv4</string>
+<key>SockServiceName</key><string>${port}</string>
+</dict></dict></dict></plist>`, {mode: 0o600});
+    await rm(socket, {force: true});
+    // bootstrap can succeed even if another application owns the port.
+    // Verify the route before advertising it, sending nothing to the occupant.
+    const nonce = randomBytes(16);
+    const probe = createServer(client => {
+        client.on('error', () => {});
+        client.end(nonce);
+    });
+    probe.listen(socket);
+    await once(probe, 'listening');
+    try {
+        await exec('/bin/launchctl', ['bootstrap', domain(), file]);
+        const connection = createConnection(port, '127.0.0.1');
+        try {
+            const [reply] = await once(connection, 'data', {signal: AbortSignal.timeout(1500)});
+            if (!nonce.equals(reply)) throw Error('Unexpected browser listener.');
+        } finally {
+            connection.destroy();
+        }
+    } finally {
+        probe.close();
+    }
+}
+
+export async function macBrowserSockets(directory, useHttps, onUnavailable) {
+    if (!directory || !await exists(path.join(directory, 'tls.json')) || await exists(path.join(directory, 'disabled'))) return;
+    const sockets = {};
+    for (const [name, port] of [['https', 443], ['http', 80]]) {
+        try {
+            await stopRelay(name);
+            if (name === 'https' && !useHttps) continue;
+            await startRelay(directory, name, port);
+            const key = name === 'https' ? 'PULCHRA_V2_BROWSER_TLS_SOCKET' : 'PULCHRA_V2_BROWSER_HTTP_SOCKET';
+            sockets[key] = path.join(directory, name + '.sock');
+        } catch (error) {
+            await stopRelay(name).catch(() => {});
+            onUnavailable(port, error);
+        }
+    }
+    return sockets;
+}
+export async function installedBrowserAddress(directory) {
+    const port = (await readFile(path.join(directory, 'port'), 'utf8')).trim();
+    if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535)
+        throw Error('Invalid local browser port.');
+    return 'https://' + host + (port === '443' ? '' : ':' + port);
+}
 export async function exists(file) {
     try {
         await access(file);
@@ -24,7 +101,7 @@ async function run(tool, args) {
     }
     catch (error) {
         throw Error(error.code === 'ENOENT' ? 'Browser setup requires ' + path.basename(tool) + '. Install it and try again.' :
-            path.basename(tool) + ' could not complete browser setup. ' + (error.stderr?.trim() || 'Check permissions and try again.'));
+            path.basename(tool) + ' could not complete browser setup. ' + (error.stderr?.trim() || 'Check permissions and try again.'), {cause: Object.assign(Error(path.basename(tool)), {code:error.code, syscall:error.syscall})});
     }
 }
 async function hosts(enable) {
@@ -82,6 +159,7 @@ async function trust(cert, enable) {
 export async function configureBrowser(directory, enable) {
     const cert = path.join(directory, 'server.pem'), settings = path.join(directory, 'tls.json');
     if (!enable) {
+        if (process.platform === 'darwin') await Promise.all(['https', 'http'].map(stopRelay));
         if (!await exists(directory))
             return;
         await writeFile(path.join(directory, 'disabled'), '');

@@ -14,7 +14,7 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 namespace Pulchra.Setup {
-    public static class Engine {
+    public static partial class Engine {
         // Appended payload: native NSIS installer, SHA-256 (32), length (8), magic (16).
         const string Magic = "PULCHRA-SETUP-v1";
         public static string Executable { get { return Assembly.GetExecutingAssembly().Location; } }
@@ -88,31 +88,27 @@ namespace Pulchra.Setup {
                 CopyPayload(Executable, output, status);
             return Process.Start(start);
         }
-        internal static string FailureLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pulchra", "Logs", "last-setup-failure.txt");
         public static int Run(string arguments, Action<double, string> status, bool update = false, bool silent = false) {
+            Begin(arguments, update);
             string last = "Preparing setup";
+            var watchdog = new System.Threading.Timer(_ => Record("No installer progress for 30 seconds: "+last),null,30000,30000);
             int code = 1;
             try {
                 string reason;
                 code = RunEngine(arguments, (percent, message) => {
+                    watchdog.Change(30000,30000);
+                    if (last != message) Record(message);
                     last = message;
                     status(percent, message);
                 }, update, out reason);
-                if (code == 0) return 0;
+                if (code == 0) { Record("Installation complete"); return 0; }
                 if (reason.Length == 0) reason = "The installation engine stopped unexpectedly.";
                 throw new InvalidOperationException(reason + "\r\nInstaller exit code " + code);
             } catch (Exception error) {
-                string details = error.Message + "\r\n\r\nLast progress: " + last +
-                    "\r\nPulchra Setup " + Assembly.GetExecutingAssembly().GetName().Version.ToString(3) +
-                    "  |  " + DateTimeOffset.Now.ToString("u");
-                try {
-                    Directory.CreateDirectory(Path.GetDirectoryName(FailureLog));
-                    File.WriteAllText(FailureLog, details);
-                    details += "\r\nReport saved to " + FailureLog;
-                } catch (IOException) {} catch (UnauthorizedAccessException) {}
+                string details = Record(last, error);
                 if (silent) return code;
                 throw new InvalidOperationException(details, error);
-            }
+            } finally { watchdog.Dispose(); End(); }
         }
         static int RunEngine(string arguments, Action<double, string> status, bool update, out string reason) {
             string directory = Path.Combine(Path.GetTempPath(), "Pulchra-Setup-" + Guid.NewGuid().ToString("N"));
@@ -123,6 +119,7 @@ namespace Pulchra.Setup {
                 string progressFile = Path.Combine(directory, "progress.txt");
                 string errorFile = Path.Combine(directory, "setup-error.txt");
                 var start = new ProcessStartInfo(engine, arguments) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory };
+                start.EnvironmentVariables["PULCHRA_SETUP_ATTEMPT"] = Attempt;
                 start.EnvironmentVariables["PULCHRA_SETUP_EXECUTABLE"] = Executable;
                 start.EnvironmentVariables["PULCHRA_SETUP_ERROR_FILE"] = errorFile;
                 start.EnvironmentVariables["PULCHRA_SETUP_PROGRESS_FILE"] = progressFile;
@@ -295,16 +292,24 @@ namespace Pulchra.Setup {
                     if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) Control<TextBox>("Location").Text = dialog.SelectedPath;
                 }
             };
+            Control<Button>("ExportLog").Click += (s, e) => {
+                try { Process.Start("explorer.exe", "/select,\"" + Engine.ExportReport() + "\""); }
+                catch (Exception error) { Control<TextBlock>("Hint").Text = "Could not export. "+error.Message; }
+            };
+            Control<Button>("ShowLog").Click += (s, e) => {
+                try { Process.Start("explorer.exe", "/select,\"" + Engine.FailureLog + "\""); }
+                catch (Exception error) { Control<TextBlock>("Hint").Text = error.Message; }
+            };
             Control<Button>("OpenDesktop").Click += (s, e) => Launch(Path.Combine(Control<TextBox>("Location").Text, "Pulchra Desktop.exe"));
             Control<Button>("OpenBrowser").Click += (s, e) => {
                 try { Launch(Engine.BrowserAddress(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pulchra", "browser"))); }
-                catch (Exception error) { Control<TextBlock>("Hint").Text = error.Message; }
+                catch (Exception error) { Engine.Record("Opening browser access", error); Control<TextBlock>("Hint").Text = error.Message; }
             };
             Show(0);
         }
         void Launch(string target) {
-            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); Window.Close(); }
-            catch (Exception error) { Control<TextBlock>("Hint").Text = "Couldn't open Pulchra: " + error.Message; }
+            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, Arguments = target.StartsWith("https://") ? "" : "--setup-attempt=" + Engine.Attempt }); Window.Close(); }
+            catch (Exception error) { Engine.Record("Launching installed application", error); Control<TextBlock>("Hint").Text = "Couldn't open Pulchra: " + error.Message; }
         }
         public void Show(int page) {
             Page = page;
@@ -370,7 +375,7 @@ namespace Pulchra.Setup {
         async Task Install() {
             string location;
             try { location = Engine.ValidateLocation(Control<TextBox>("Location").Text); }
-            catch (Exception error) { Control<TextBlock>("Hint").Text = error.Message; Control<TextBox>("Location").Focus(); return; }
+            catch (Exception error) { Engine.Record("Checking installation folder", error); Control<TextBlock>("Hint").Text = error.Message; Control<TextBox>("Location").Focus(); return; }
             Control<TextBox>("Location").Text = location;
             bool browser = Control<CheckBox>("BrowserAccess").IsChecked == true;
             string args = "/S --currentuser" + (Control<CheckBox>("Shortcut").IsChecked == true ? "" : " --no-desktop-shortcut")
@@ -384,6 +389,7 @@ namespace Pulchra.Setup {
                 }))));
                 Show(3);
             } catch (Exception error) {
+                Control<Button>("ExportLog").Visibility = Control<Button>("ShowLog").Visibility = Engine.LogSaved ? Visibility.Visible : Visibility.Collapsed;
                 Control<TextBlock>("FailureText").Text = error.Message;
                 Show(4);
             }
@@ -401,9 +407,16 @@ namespace Pulchra.Setup {
                     Engine.CopyPayload(Engine.Executable, Stream.Null);
                     return 0;
                 }
+                Engine.Record("Starting Windows setup");
+                AppDomain.CurrentDomain.UnhandledException += (sender, eventArgs) =>
+                    Engine.Record("Unhandled setup error", eventArgs.ExceptionObject as Exception);
                 bool created;
                 using (var mutex = new Mutex(true, installMutex, out created)) {
-                    if (!created) return 1618;
+                    if (!created) {
+                        var report = Engine.Record("Starting Windows setup", new InvalidOperationException("Another setup is running (1618)."));
+                        if (!args.Contains("/S")) MessageBox.Show(report, "Pulchra Setup", MessageBoxButton.OK, MessageBoxImage.Error);
+                        return 1618;
+                    }
                     if (args.Any(a => a == "/S")) {
                         // Preserve the original NSIS command line, especially its unquoted final /D= path.
                         string raw = Environment.CommandLine;
@@ -417,7 +430,8 @@ namespace Pulchra.Setup {
                     return app.Run(new SetupWindow().Window);
                 }
             } catch (Exception error) {
-                if (!args.Any(a => a == "/S" || a == "--verify-payload")) MessageBox.Show(error.Message, "Pulchra Setup", MessageBoxButton.OK, MessageBoxImage.Error);
+                string details = Engine.Record("Starting setup or verifying installer", error);
+                if (!args.Any(a => a == "/S" || a == "--verify-payload")) MessageBox.Show(details, "Pulchra Setup", MessageBoxButton.OK, MessageBoxImage.Error);
                 return 1;
             }
         }

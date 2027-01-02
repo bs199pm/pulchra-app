@@ -336,6 +336,74 @@ describe('DiscordMessageFormat', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('reuses posts, contributions and role controls on repeat mouse hovers', async ({onTestFinished}) => {
+    const userID = 'pid_' + 'b'.repeat(51) + 'a';
+    const get = vi.fn().mockResolvedValue({items: [{userID, postID:'018f21af-02cc-7000-8000-000000000001',
+      createdAt:1700000000, audience:'anyone', state:'posted', position:0, progress:100, spoilered:true}], cursor:null});
+    const changes = new Subject();
+    const resync = new Subject();
+    TestBed.overrideProvider(ApiService, {useValue: {sessionChanged:new Subject(), get}});
+    TestBed.overrideProvider(RealtimeService, {useValue: {onEvent:(name:string) =>
+      name === 'contributions.changed' ? changes : name === 'profile.resync' ? resync : new Subject()}});
+    TestBed.overrideProvider(MediaService, {useValue:{}});
+    TestBed.overrideProvider(CommunityRoleCatalogService, {useValue:{roles:signal([])}});
+    const memberRoleOptions = vi.fn().mockResolvedValue({revision:'1', options:[{id:'artist',name:'Artist'}]});
+    TestBed.overrideProvider(CommunityAdminClient, {useValue:{memberRoleOptions}});
+    vi.spyOn(TestBed.inject(MessageBoardService), 'hasCommunityPermission').mockReturnValue(true);
+    const fixture = TestBed.createComponent(DiscordMessageFormat);
+    fixture.componentRef.setInput('message', {...message, userID});
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button[aria-label="Show profile for Alice"]');
+    const hover = async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+      await vi.waitFor(() => expect(document.querySelector('.mini-profile')).toBeTruthy());
+      await fixture.whenStable();
+      return document.querySelector('.mini-profile')!;
+    };
+    const leave = async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerleave'));
+      await vi.waitFor(() => expect(document.querySelector('.mini-profile')).toBeNull());
+    };
+    let readyAtFirstFrame = false;
+    const observer = new MutationObserver(() => {
+      const card = document.querySelector('.mini-profile');
+      if (!card) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        readyAtFirstFrame = !!(card.textContent?.includes('345') &&
+          card.querySelector('[aria-label="Edit member roles"]') && card.querySelector('[aria-label="Recent posts"]'));
+      });
+    });
+    for (let i = 0; i < 2; ++i) {
+      if (i === 1) {
+        const later = Date.now() + 24 * 60 * 60 * 1000;
+        const clock = vi.spyOn(Date, 'now').mockImplementation(() => later + Math.floor(performance.now()));
+        onTestFinished(() => clock.mockRestore());
+        observer.observe(document.body, {childList:true, subtree:true});
+      }
+      const card = await hover();
+      expect(card.textContent).toContain('345');
+      expect(card.querySelector('[aria-label="Edit member roles"]')).toBeTruthy();
+      expect(card.querySelector('[aria-label="Recent posts"]')).toBeTruthy();
+      await leave();
+    }
+    expect(readyAtFirstFrame).toBe(true);
+    const summary = TestBed.inject(ContributionService).getSummary;
+    expect([get, summary, memberRoleOptions].map(fn => vi.mocked(fn).mock.calls.length)).toEqual([1,1,1]);
+    changes.next({payload:{userID}});
+    TestBed.inject(PostService).invalidateProfilePosts(userID);
+    get.mockResolvedValue({items:[], cursor:null});
+    expect((await hover()).querySelector('[aria-label="Recent posts"]')).toBeNull();
+    expect(summary).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(2);
+    await leave();
+    resync.next({payload:null});
+    await hover();
+    expect(summary).toHaveBeenCalledTimes(3);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(memberRoleOptions).toHaveBeenCalledTimes(2);
+  });
+
   it('shows recent visible post tiles below roles and conceals sensitive previews', async () => {
     const identity = 'pid_' + 'b'.repeat(51) + 'a';
     const list = vi.fn().mockResolvedValue({items:[
@@ -354,7 +422,7 @@ describe('DiscordMessageFormat', () => {
     await fixture.whenStable();
     const card = document.querySelector<HTMLElement>('.mini-profile')!;
     const section = card.querySelector('section[aria-label="Recent posts"]')!;
-    expect(list).toHaveBeenCalledWith(identity, {sort:'age', direction:'desc', limit:3, force:true});
+    expect(list).toHaveBeenCalledWith(identity, {sort:'age', direction:'desc', limit:3, cacheUntilChanged:true});
     expect(card.querySelector('.mini-profile-roles')!.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const tiles = section.querySelectorAll('button');
     expect(tiles).toHaveLength(3);
@@ -417,7 +485,7 @@ describe('DiscordMessageFormat', () => {
       myUser: () => ({userID: viewer, username: 'viewer'}),
       getUserByID: () => undefined,
     }});
-    TestBed.overrideProvider(PostService, {useValue: {list: async () => ({items: []})}});
+    TestBed.overrideProvider(PostService, {useValue: {list: async () => ({items: []}), invalidateProfilePosts: vi.fn()}});
     const openCard = async (userID: string) => {
       const fixture = TestBed.createComponent(DiscordMessageFormat);
       fixture.componentRef.setInput('message', {...message, userID});
@@ -445,6 +513,8 @@ describe('DiscordMessageFormat', () => {
     const followUser = vi.fn().mockResolvedValue({...follow, isFollowing: true});
     const unfollowUser = vi.fn().mockResolvedValue(follow);
     const blockUser = vi.fn().mockResolvedValue({});
+    const invalidateProfilePosts = vi.fn();
+    TestBed.overrideProvider(PostService, {useValue:{list:async () => ({items:[]}), invalidateProfilePosts}});
     TestBed.overrideProvider(FollowService, {useValue: {getFollowSummary: async () => follow, followUser, unfollowUser}});
     TestBed.overrideProvider(BlockService, {useValue: {isInteractionBlocked: () => false, blockUser}});
     TestBed.overrideProvider(AccountUserService, {useValue: {
@@ -490,6 +560,7 @@ describe('DiscordMessageFormat', () => {
     button('Unfollow').click();
     await fixture.whenStable();
     expect(unfollowUser).toHaveBeenCalledWith(identity);
+    expect(invalidateProfilePosts).toHaveBeenCalledTimes(2);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
     button('Send a direct message').click();
     await fixture.whenStable();

@@ -823,6 +823,8 @@ export class ApiService {
         if(!chat)throw new ApiError('Profile chat could not be loaded.',503,'unavailable',route,null);
         this.pendingChatCreation=undefined;
       }
+      // A disabled chat can still have a scope from an earlier visit.
+      if(chat?.postingPolicy===2 && identity!==own)return {items:[],cursor:null} as T;
       let canPost=identity===own;
       if(chat&&identity!==own){
         const key=JSON.stringify([session,identity,chat.scopeId]);

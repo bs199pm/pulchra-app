@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -29,8 +31,12 @@ export function firstLaunch(paths, argv) {
 }
 // Electron starts this after Setup exits. Keep the bundle path and launch
 // arguments out of the script, including when the home directory has spaces.
-export function relaunchInstalledMac(app, target, args) {
+export function relaunchInstalledMac(app, target, args, file = '') {
     const launch = `
+        log=$1
+        version=$2
+        id=$3
+        shift 3
         for attempt in 1 2 3 4; do
             error=$(/usr/bin/open "$@" 2>&1) && exit 0
             case "$error " in
@@ -43,10 +49,17 @@ export function relaunchInstalledMac(app, target, args) {
             *-47[!0-9]*) detail="Eject the Pulchra Desktop installer disk. $detail. If the app is still busy, restart your Mac and try again." ;;
             *) detail="$detail. $error" ;;
         esac
+        umask 077
+        safe_error=$(printf '%s' "$error" | /usr/bin/sed -E 's#(/Users/[^/ ]+|https?://[^ ]+|[[:xdigit:]]{64,})#[redacted]#g; /([Tt]oken|[Pp]assword|[Ss]ecret|[Bb]earer|[Aa]uthorization)/s/.*/[redacted]/')
+        if [ -n "$log" ] && printf '%s Pulchra %s macOS %s %s launch failed after %s attempt(s) [%s]: %.4096s\\n' \\
+            "$(/bin/date -u +%FT%TZ)" "$version" "$(/usr/bin/sw_vers -productVersion)" "$(/usr/bin/uname -m)" "$attempt" "$id" "$safe_error" >> "$log"; then
+            detail="$detail
+Log file: $log"
+        fi
         /usr/bin/osascript -e 'on run argv' -e 'display alert "Pulchra Desktop is installed but could not open" message (item 1 of argv)' -e 'end run' "$detail"
         exit 1
     `;
-    app.relaunch({execPath:'/bin/sh', args:['-c',launch,'pulchra-setup',target,'--args',...args]});
+    app.relaunch({execPath:'/bin/sh', args:['-c',launch,'pulchra-setup',file,app.getVersion?.() ?? 'unknown',args.find(arg=>arg.startsWith('--setup-attempt='))?.slice(16) ?? 'unknown',target,'--args',...args]});
 }
 export async function packageManaged(paths) {
     return !paths.mac && paths.source === paths.target && await exists('/usr/lib/pulchra-desktop/version') && await exists(path.join(path.dirname(paths.target), 'seed-version'));
@@ -56,7 +69,41 @@ async function validateBundle(bundle) {
     if (stdout.trim() !== 'org.pulchra.desktop')
         throw Error('The installation folder already contains another app.');
 }
-export async function installPayload(paths) {
+async function digest(file) {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    return hash.digest('hex');
+}
+export async function installationDetails(paths, installed, previous, version, browser) {
+    const details = {mode: installed ? 'existing' : 'fresh'};
+    if (paths.mac) {
+        try {
+            await exec('/usr/bin/xattr', ['-p', 'com.apple.quarantine', paths.source], {timeout: 3000});
+            details.quarantined = true;
+        } catch (e) { details.quarantineCheck = e.code; }
+        if (installed) {
+            try {
+                const {stdout} = await exec('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleShortVersionString', path.join(paths.target,'Contents/Info.plist')], {timeout: 3000});
+                previous = stdout.trim();
+            } catch (e) { details.previousVersionCheck = e.code; }
+        }
+    }
+    if (!paths.mac && browser) {
+        const tools = ['/usr/bin/openssl', '/usr/bin/pkexec', path.join(process.resourcesPath, 'pulchra-certutil')];
+        details.missingBrowserTools = [];
+        for (const tool of tools) {
+            try { if (!await exists(tool)) details.missingBrowserTools.push(path.basename(tool)); }
+            catch (error) { details.toolCheck = error.code; }
+        }
+    }
+    if (installed && /^\d+\.\d+\.\d+$/.test(previous)) {
+        details.previousVersion = previous;
+        const diff = version.localeCompare(previous, 'en', {numeric:true});
+        details.mode = diff > 0 ? 'upgrade' : diff < 0 ? 'downgrade' : 'reinstall';
+    }
+    return details;
+}
+export async function installPayload(paths, step = () => {}) {
     if (paths.source === paths.target)
         return;
     const parent = path.dirname(paths.target);
@@ -67,9 +114,12 @@ export async function installPayload(paths) {
         const next = path.join(tmp, path.basename(paths.target));
         if (paths.mac) {
             await exec('/usr/bin/ditto', [paths.source, next]);
+            step('Checking macOS application identity');
             await validateBundle(next);
+            step('Verifying macOS code signature');
             await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', next]);
             if (await exists(paths.target)) {
+                step('Checking existing application');
                 await validateBundle(paths.target);
                 // Keep the old app until the verified copy is in place. Never run staged helpers.
                 const previous = path.join(tmp, 'Previous.app');
@@ -79,8 +129,11 @@ export async function installPayload(paths) {
         }
         else {
             await copyFile(paths.source, next);
+            step('Verifying copied Linux application');
+            if (await digest(paths.source) !== await digest(next)) throw Error('The copied AppImage differs from the installer.');
             await chmod(next, 0o755);
         }
+        step('Moving application into place');
         await rename(next, paths.target);
         backup = undefined;
     }

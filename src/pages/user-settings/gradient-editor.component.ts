@@ -6,7 +6,8 @@ import {toObservable, toSignal} from '@angular/core/rxjs-interop';
 import {FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
 import {map, startWith, switchMap} from 'rxjs';
 import {NgIcon, provideIcons} from '@ng-icons/core';
-import {lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff} from '@ng-icons/lucide';
+import {lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff, lucideLock, lucideLockOpen} from '@ng-icons/lucide';
+import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {HlmButtonImports} from '@spartan-ng/helm/button';
 import {HlmCheckboxImports} from '@spartan-ng/helm/checkbox';
 import {HlmInputImports} from '@spartan-ng/helm/input';
@@ -46,8 +47,8 @@ type GradientStopForm = ReturnType<typeof gradientStopForm>;
 
 @Component({
   selector: 'app-gradient-editor',
-  imports: [ReactiveFormsModule, ColorInputComponent, HlmButtonImports, HlmCheckboxImports, HlmSliderImports, HlmInputImports, AngleInputComponent, HlmSelectImports, NgIcon],
-  providers: [provideIcons({lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff})],
+  imports: [ReactiveFormsModule, ColorInputComponent, HlmButtonImports, HlmTooltipImports, HlmCheckboxImports, HlmSliderImports, HlmInputImports, AngleInputComponent, HlmSelectImports, NgIcon],
+  providers: [provideIcons({lucideArrowUp, lucideArrowDown, lucideTrash2, lucideEye, lucideEyeOff, lucideLock, lucideLockOpen})],
   templateUrl: './gradient-editor.component.html',
   styleUrl: './gradient-editor.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,7 +56,17 @@ type GradientStopForm = ReturnType<typeof gradientStopForm>;
 export class GradientEditorComponent extends GradientDrag {
   readonly layers = input.required<GradientLayersForm>();
   readonly compact = input(false);
-  // Debug state lives outside the form and is never serialized.
+  // Track controls rather than positions so preview state and locks follow reordering.
+  readonly lockedLayers = model<ReadonlySet<GradientLayerForm>>(new Set());
+  readonly fillLocked = input(false);
+  toggleLock(layer: GradientLayerForm, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const next = new Set(this.lockedLayers());
+    if (!next.delete(layer)) next.add(layer);
+    this.lockedLayers.set(next);
+  }
+
   readonly hiddenLayers = model<ReadonlySet<GradientLayerForm>>(new Set());
   toggleVisibility(layer: GradientLayerForm, event: Event): void {
     event.preventDefault();
@@ -154,7 +165,15 @@ export class GradientEditorComponent extends GradientDrag {
     this.layers().markAsDirty();
   }
   removeLayer(index: number): void {
-    if (this.layers().length > 1) { this.layers().removeAt(index); this.layers().markAsDirty(); }
+    const layers = this.layers();
+    if (layers.length <= 1) return;
+    const layer = layers.at(index);
+    for (const state of [this.hiddenLayers, this.lockedLayers]) {
+      const next = new Set(state());
+      if (next.delete(layer)) state.set(next);
+    }
+    layers.removeAt(index);
+    layers.markAsDirty();
   }
   moveLayer(index: number, delta: number): void {
     const layers = this.layers(), next = index + delta;

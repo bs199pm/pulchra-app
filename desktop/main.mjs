@@ -1,3 +1,4 @@
+import {installation} from './installation.mjs';
 import {loadGif} from '../src/core/runtime/gif-media.mjs';
 import {resolveLinkPreview} from './link-preview.mjs';
 import {confirmServer,confirmTrustReset,resetTrust,trustFiles,trustedFingerprint,warnIfChanged} from './server-trust.mjs';
@@ -79,15 +80,25 @@ else {
   void app.whenReady().then(async()=>{
   if(process.platform==='win32')app.setAppUserModelId('org.pulchra.desktop');
 
+  installation.step('Reading desktop and host configuration');
+  if(backgroundHost || process.argv.includes('--apply-setup'))installation.preflight(dataRoot,{area:'desktop data'});
   const hostCompatibility=JSON.parse(await readFile(path.join(app.isPackaged?process.resourcesPath:root,'node_modules','@pulchra','standard-library','SDK_COMPATIBILITY.json'),'utf8'));
   const binary=process.env.PULCHRA_V2_BINARY??path.join(app.isPackaged?process.resourcesPath:root,'host',process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2');
-  const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostFiles[process.platform+'-'+process.arch][process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'];
+  const sha256=process.env.PULCHRA_V2_SHA256??hostCompatibility.hostFiles[process.platform+'-'+process.arch]?.[process.platform==='win32'?'pulchra-host-v2.exe':'pulchra-host-v2'];
+  if(app.isPackaged && !process.env.PULCHRA_V2_BINARY){
+    const files=hostCompatibility.hostFiles[process.platform+'-'+process.arch];
+    const {verifyRuntime}=await import('./installation-log.mjs');
+    await verifyRuntime(path.dirname(binary),files);
+  }
   const managed=!process.env.PULCHRA_V2_CONFIG && !process.env.PULCHRA_SERVER_URL;
   let list=managed ? await serverList(dataRoot) : {active:process.env.PULCHRA_SERVER_URL,servers:[]};
   if(managed && !await readFile(path.join(dataRoot,'servers.json')).then(()=>true,error=>{
     if(error.code!=='ENOENT')throw error;
     return false;
   }))await storeServers(dataRoot,list);
+  const autoPort=!process.env.PULCHRA_HOST_ORIGIN && !process.env.PULCHRA_V2_CONFIG;
+  const browserPort=process.env.PULCHRA_V2_BROWSER_TLS_PORT===undefined
+    ? (process.platform==='win32'?443:8443) : undefined;
   async function prepareHost(selection){
     const activeRoot=managed ? (selection.active ? serverDirectory(dataRoot,selection,selection.active) : path.join(dataRoot,'unconfigured')) : dataRoot;
     let route=null;
@@ -113,13 +124,21 @@ else {
     if(route){
       const settings=JSON.parse(await readFile(hostConfig,'utf8'));
       hostConfig=path.join(activeRoot,'route-host.json');
+      // Route configs are regenerated. Preserve a previously recovered local
+      // port without inheriting any server settings from the old route.
+      if(autoPort){
+        const previous=await readFile(hostConfig,'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;});
+        if(previous)settings.bind=JSON.parse(previous).bind;
+      }
       await writeFile(hostConfig+'.tmp',JSON.stringify({...settings,default_server_url:route.origin,
         server_transport_url:selection.active,server_ca_certificate:route.certificate ?? settings.server_ca_certificate}),{mode:0o600});
       await rename(hostConfig+'.tmp',hostConfig);
     }
     if(managed && selection.active)await syncMirrors(dataRoot,selection,selection.active);
     const hostOptions={
-      binary,sha256,monitorRoot:managed ? dataRoot : undefined,
+      binary,sha256,autoPort,browserPort,
+      onPortBusy:(listener,port,replacement,reason)=>installation.step('Retrying unavailable local port',{listener,port,reason,replacement:replacement??'automatic'}),
+      monitorRoot:managed ? dataRoot : undefined,
       launcher:managed ? process.execPath : undefined,
       launcherApp:managed && !app.isPackaged ? fileURLToPath(import.meta.url) : undefined,
       config:hostConfig,stateFile:path.join(activeRoot,route?'route-host-session.json':'host-session.json'),safeStorage,
@@ -129,25 +148,37 @@ else {
       version:app.getVersion(),hostVersion:hostCompatibility.hostReleaseVersion};
     return {hostOptions,selectedChannels:channelSelections(path.join(selectionRoot,'channel-selections.json')),reporting};
   }
+  installation.step('Preparing the local host',{hostVersion:hostCompatibility.hostReleaseVersion});
   let {hostOptions,selectedChannels,reporting}=await prepareHost(list);
   const updateMonitor = async()=>{
     try { await syncMonitor(dataRoot,list); }
-    catch(error){log.error('server_monitor',error);}
+    catch(error){installation.failure(error,'Starting server monitor');log.error('server_monitor',error);}
   };
   if(managed)await updateMonitor();
   reports=errorReports(reporting);
+  installation.step('Starting the local host');
   let hostConnection=await ensureHost(hostOptions);
   if(process.platform!=='win32' && process.argv.includes('--apply-setup') && hostConnection.reused){
+    installation.step('Restarting the host after setup');
     await stopHost(hostConnection.pid);
     hostConnection=await ensureHost(hostOptions);
   }
+  installation.step('Local host ready',{reused:hostConnection.reused,port:Number(new URL(hostConnection.endpoint).port)||80});
   hostOrigin=hostConnection.endpoint;
   if(process.platform!=='win32' && process.argv.includes('--open-browser')){
-    const {browserAddress}=await import('./setup/browser.mjs');
-    await shell.openExternal(browserAddress);
+    const {installedBrowserAddress}=await import('./setup/browser.mjs');
+    installation.step('Opening browser access');
+    await shell.openExternal(await installedBrowserAddress(process.env.PULCHRA_V2_BROWSER_DIRECTORY));
   }
   const supervise=()=>superviseHost(hostOptions,{onError:error=>log.error('host_restart',error),
-    onRestart:()=>reports.error('host_restart')});
+    onRestart:connection=>{
+      const changed=hostOrigin!==connection.endpoint || hostConnection.token!==connection.token;
+      hostConnection=connection;
+      hostOrigin=connection.endpoint;
+      reports.error('host_restart');
+      // The preload and document CSP both pin the local endpoint.
+      if(changed && window && !window.isDestroyed())window.webContents.reload();
+    }});
   let stopSupervision=()=>{};
   let switching=false;
   const warned=new Set();
@@ -248,8 +279,8 @@ else {
       }catch(error){
         if(nextConnection)await stopHost(nextConnection.pid);
         hostConnection=await ensureHost(hostOptions);
-        // Rollback creates a new local credential for the previous server.
-        if(nextConnection && window)await window.loadURL(origin+'/login');
+        hostOrigin=hostConnection.endpoint;
+        if((nextConnection || previousEndpoint!==hostOrigin) && window)await window.loadURL(origin+'/login');
         throw error;
       }finally{
         if(nextConnection && list.active===updated.active){
@@ -321,7 +352,7 @@ else {
   handleServerRequest=id=>processRequest(id).catch(error=>log.error('browser_server_request',error));
   if(requestId)await handleServerRequest(requestId);
   for(const id of waitingRequests.splice(0))await handleServerRequest(id);
-  if(backgroundHost){log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
+  if(backgroundHost){installation.complete('Background host ready');log.event('background_host_ready',{pid:hostConnection.pid});await log.close();app.quit();return;}
   window=new BrowserWindow({width:1100,height:760,minWidth:600,minHeight:500,title:'Pulchra Desktop',
     ...(process.platform==='darwin' ? {titleBarStyle:'hidden',trafficLightPosition:{x:12,y:12}} : {frame:false}),
     show:false,icon:path.join(uiRoot,'favicon.ico'),webPreferences:{preload:path.join(root,'desktop','preload.cjs'),
@@ -364,10 +395,11 @@ else {
         installerLaunched=true;
         app.quit();
       } catch(error){
-        try {await ensureHost(hostOptions);}
+        const previousEndpoint=hostOrigin;
+        try {hostConnection=await ensureHost(hostOptions);hostOrigin=hostConnection.endpoint;}
         finally {
           stopSupervision=supervise();
-          if(process.platform!=='win32')await window.loadURL(origin);
+          if(process.platform!=='win32' || previousEndpoint!==hostOrigin)await window.loadURL(origin);
         }
         throw error;
       }
@@ -416,9 +448,10 @@ else {
       await stopHost(current.pid);
     },recover:async()=>{
       hostConnection=await ensureHost(hostOptions);
+      hostOrigin=hostConnection.endpoint;
       stopSupervision=supervise();
       await window.loadURL(origin);
-    },finish:()=>{installerLaunched=true;app.quit();}});
+    },finish:()=>{installerLaunched=true;app.quit();}}).catch(error=>{installation.report('Could not open Pulchra setup',error);throw error;});
   });
   ipcMain.on('desktop:server',event=>{event.returnValue=trusted(event)&&managed ? list.active : null;});
   ipcMain.on('desktop:saved-servers',event=>{event.returnValue=trusted(event)&&managed ? list.servers : null;});
@@ -582,9 +615,19 @@ else {
   window.webContents.on('did-navigate',(_event,url)=>log.event('navigation',{route:debugRoute(url)}));
   window.webContents.on('did-navigate-in-page',(_event,url,main)=>{if(main)log.event('navigation',{route:debugRoute(url)});});
   window.webContents.on('console-message',details=>recordRendererConsole(log,details));
-  window.webContents.on('preload-error',(_event,_path,error)=>log.error('preload',error));
-  window.webContents.on('did-fail-load',(_event,code,description)=>log.error('renderer_load',Object.assign(new Error(description),{code})));
-  window.webContents.on('render-process-gone',(_event,details)=>log.event('renderer_stopped',{reason:details.reason,exitCode:details.exitCode}));
+  window.webContents.on('preload-error',(_event,_path,error)=>{
+    installation.report('Pulchra could not load the desktop interface',error,{operation:'Loading desktop preload'});
+    log.error('preload',error);
+  });
+  window.webContents.on('did-fail-load',(_event,code,description,_url,mainFrame)=>{
+    const error=Object.assign(new Error(description),{code});
+    if(mainFrame && code!==-3)installation.failure(error,'Loading desktop interface');
+    log.error('renderer_load',error);
+  });
+  window.webContents.on('render-process-gone',(_event,details)=>{
+    installation.failure(Object.assign(Error(details.reason),{exitCode:details.exitCode}),'Desktop renderer stopped');
+    log.event('renderer_stopped',{reason:details.reason,exitCode:details.exitCode});
+  });
   window.webContents.on('will-navigate',(event,url)=>{if(uiOrigin(url)!==origin) event.preventDefault();});
   window.webContents.setWindowOpenHandler(({url,frameName})=>{
     if (url === 'about:blank') return openProtectedRegion(frameName);
@@ -594,8 +637,10 @@ else {
   installDesktopPermissions(window, origin);
   installScreenSharing(window, origin, {desktopCapturer, ipcMain, log, BrowserWindow, screen});
   installDesktopFocus(window);
+  installation.step('Loading the desktop interface');
   window.once('ready-to-show',()=>{window.show();window.maximize();});
   await window.loadURL(origin);
+  installation.complete('Desktop loaded');
   app.on('before-quit',event=>{
     if(quitting)return;event.preventDefault();
     if(handleUpdateOnClose())return;
@@ -605,11 +650,8 @@ else {
   });
 
   }).catch(async error=>{
-    log.error('startup_failed',error);await log.close();console.error('Desktop startup failed:',error);
-    if(!backgroundHost)dialog.showErrorBox('Pulchra could not start',
-      ['transport','unavailable'].includes(error.code) || error?.cause?.cause?.code==='ECONNREFUSED'
-        ? 'Pulchra couldn’t connect to its local service. Please reopen Pulchra.'
-        : `Desktop startup failed: ${error.message}\n\nDetails: ${path.join(app.getPath('userData'),'debug.log')}`);
+    installation.report('Pulchra could not start',error,{silent:backgroundHost});
+    log.error('startup_failed',error);await log.close();
     app.exit(1);
   });
 }

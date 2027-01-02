@@ -1280,6 +1280,16 @@ describe('UserProfileComponent', () => {
     expect(dialog.querySelector('.remove-follower-button')).toBeNull();
   });
 
+  it('keeps a visitor on Posts when a chat link targets a disabled or missing chat', async () => {
+    currentUser.set({userID: FOLLOWER_ID} as User);
+    profileChatChannels.set([{channelID: '00000000-0000-4000-8000-000000000030', kind: 'profile_chat', profileUserID: USER_ID} as Channel]);
+    queryParams.next(convertToParamMap({tab: 'chat'}));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.activeProfileTab()).toBe('posts');
+    expect(fixture.nativeElement.querySelector('[hlmTabsTrigger="chat"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.chat-tab-panel')).toBeNull();
+  });
+
   it('restores the profile tab and open people list from query parameters', async () => {
     queryParams.next(convertToParamMap({ tab: 'chat', followTab: 'following' }));
     await fixture.whenStable();
@@ -1333,7 +1343,7 @@ describe('UserProfileComponent', () => {
     expect(fixture.componentInstance.activeProfileChat()).toBeUndefined();
 
     await fixture.whenStable();
-    fixture.componentInstance.activeProfileTab.set('chat');
+    fixture.componentInstance.setActiveProfileTab('chat');
     expect(fixture.componentInstance.activeProfileChat()).toBe(profileChat);
   });
 

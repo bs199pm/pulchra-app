@@ -65,14 +65,19 @@
 }
 
 /* Profile settings includes nested editors that share the same accent controls. */
+.settings-shell hlm-slider {
+  --muted: var(--input);
+}
+.settings-shell .name-font-tile,
 .settings-shell [data-slot='toggle-group-item'] {
   color: var(--profile-field-text);
   border-color: var(--input);
   &:hover {
-    background-color: color-mix(in oklch, var(--profile-accent) 15%, var(--background));
+    background-color: color-mix(in oklch, var(--profile-accent) 15%, transparent);
   }
 }
 .settings-shell [hlmBtn][variant='outline'],
+.settings-shell .name-font-tile:has(input:checked),
 .settings-shell [data-slot='toggle-group-item']:is([aria-pressed='true'], [data-state='on']) {
   background-color: var(--primary);
   color: var(--primary-foreground);
@@ -261,6 +266,7 @@ html:has(.cdk-overlay-backdrop, .overlay-backdrop) .desktop-titlebar > hlm-sheet
   --app-profile-background: oklch(0.115 0.022 296);
   --app-profile-foreground: oklch(0.97 0.012 300);
   --app-profile-secondary: oklch(0.74 0.025 300);
+  --name-preview-backdrop: rgb(0 0 0 / 66%);
   --profile-card-shadow: 0 16px 38px rgb(0 0 0 / 65%), 0 3px 10px rgb(0 0 0 / 50%);
   --background: var(--app-profile-background);
   --foreground: oklch(0.97 0.012 300);

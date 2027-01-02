@@ -1,5 +1,5 @@
 import {DatePipe, DecimalPipe} from '@angular/common';
-import {ChangeDetectionStrategy, Component, computed, inject, Injector, input, linkedSignal, output, resource, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, inject, Injectable, Injector, input, linkedSignal, output, resource, signal} from '@angular/core';
 import {Dialog} from '@angular/cdk/dialog';
 import {cssClassesToArray} from '@spartan-ng/brain/dialog';
 import {hlmDialogOverlayClass} from '@spartan-ng/helm/dialog';
@@ -15,7 +15,9 @@ import {HlmTooltipImports} from '@spartan-ng/helm/tooltip';
 import {BlockService} from '@core/services/block.service';
 import {AppNotificationService} from '@core/services/app-notification.service';
 import {toUUID} from '@core/utils/uuid.utils';
-import {ContributionService} from '@core/services/contribution.service';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {RealtimeService} from '@core/services/realtime.service';
+import {ContributionService, type ContributionSummary} from '@core/services/contribution.service';
 import {FollowService} from '@core/services/follow.service';
 import {UserService} from '@core/services/user.service';
 import {CommunityProfileService} from '@core/services/community-profile.service';
@@ -25,6 +27,58 @@ import {roleIconUrl} from '@core/interfaces/role-icon';
 import {CommunityAvatar} from '../community-avatar/community-avatar.component';
 import {PostService, postContentWarning} from '@core/services/posts/post.service';
 import {MediaDisplayComponent} from '../media-display/media-display';
+
+// The CDK destroys the overlay between hovers. Keep pending requests and
+// successful results together, so leaving mid-request also warms the next card.
+class PreviewRequests<T> {
+  private context?: string | object;
+  private readonly entries = new Map<string, Promise<T>>();
+
+  read(key: string, context: string | object, load: () => Promise<T>): Promise<T> {
+    if (this.context !== context) {
+      this.context = context;
+      this.entries.clear();
+    }
+    const cached = this.entries.get(key);
+    if (cached) {
+      this.entries.delete(key);
+      this.entries.set(key, cached);
+      return cached;
+    }
+    if (this.entries.size >= 64) this.entries.delete(this.entries.keys().next().value!);
+    const request = load();
+    this.entries.set(key, request);
+    request.catch(() => {
+      if (this.entries.get(key) === request) this.entries.delete(key);
+    });
+    return request;
+  }
+
+  clear() { this.entries.clear(); }
+  invalidate(key: string) { this.entries.delete(key); }
+}
+
+@Injectable({providedIn: 'root'})
+class MiniProfileCache {
+  readonly contributions = new PreviewRequests<ContributionSummary>();
+  readonly roles = new PreviewRequests<MemberRoleOptions | null>();
+
+  constructor() {
+    const realtime = inject(RealtimeService);
+    realtime.onEvent('profile.resync').pipe(takeUntilDestroyed()).subscribe(() => {
+      this.contributions.clear();
+      this.roles.clear();
+    });
+    realtime.onEvent<{message?: {userID?: string}}>('message.created').pipe(takeUntilDestroyed()).subscribe(({payload}) => {
+      if (payload?.message?.userID) this.contributions.invalidate(payload.message.userID);
+    });
+    for (const event of ['contributions.changed', 'profile.posts.changed', 'post.posted', 'user.blocked', 'user.unblocked'] as const) {
+      realtime.onEvent<{userID?: string}>(event).pipe(takeUntilDestroyed()).subscribe(({payload}) => {
+        if (payload?.userID) this.contributions.invalidate(payload.userID);
+      });
+    }
+  }
+}
 
 @Component({
   selector: 'pm-mini-profile-membership',
@@ -192,12 +246,16 @@ export class MiniProfileMembership {
     if (!member || !scope || !this.boards.hasCommunityPermission(20)) return undefined;
     return {scope, member, viewer: this.users.myUser()?.userID, session: accountTransition};
   }, {equal: (a, b) => a?.scope === b?.scope && a?.member === b?.member && a?.viewer === b?.viewer && a?.session === b?.session});
+  private readonly cache = inject(MiniProfileCache);
   private readonly roleOptions = resource({
     params: () => {
       const target = this.editorTarget();
       return target && {target, catalog: this.roleCatalog.roles()};
     },
-    loader: ({params: {target}}) => this.injector.get(CommunityAdminClient).memberRoleOptions(target.scope, target.member),
+    loader: ({params: {target, catalog}}) => this.cache.roles.read(
+      JSON.stringify([target.session, target.viewer, target.scope, target.member]), catalog,
+      () => this.injector.get(CommunityAdminClient).memberRoleOptions(target.scope, target.member),
+    ),
   });
   readonly editableRoles = linkedSignal<ReturnType<typeof this.editorTarget>, MemberRoleOptions | null>({
     source: this.editorTarget,
@@ -230,9 +288,12 @@ export class MiniProfileMembership {
   });
   readonly postContentWarning = postContentWarning;
   readonly recentPosts = resource({
-    params: () => this.isBot() || !this.username() ? undefined : this.accountID(),
+    params: () => {
+      const id = this.accountID();
+      return id && !this.isBot() && this.username() && !this.blocks.isInteractionBlocked(id) ? id : undefined;
+    },
     loader: async ({params}) => (await this.injector.get(PostService).list(params, {
-      sort: 'age', direction: 'desc', limit: 3, force: true,
+      sort: 'age', direction: 'desc', limit: 3, cacheUntilChanged: true,
     })).items,
   });
   openPost(postID: string) {
@@ -251,12 +312,17 @@ export class MiniProfileMembership {
     const id = this.actionTarget();
     if (!id || this.busy() || !this.follows.hasValue()) return;
     const summary = this.follows.value();
+    const posts = this.injector.get(PostService);
     this.busy.set(true);
     try {
       const updated = summary.isFollowing || summary.requestPending
         ? await this.followService.unfollowUser(id)
         : await this.followService.followUser(id);
-      if (this.accountID() === id) this.follows.set(updated);
+      posts.invalidateProfilePosts(id);
+      if (this.accountID() === id) {
+        this.follows.set(updated);
+        this.recentPosts.reload();
+      }
     } catch {
       this.notifications.sendAppNotification({level: 'error', message: 'Unable to update this follow. Please try again.'});
     } finally {
@@ -287,9 +353,12 @@ export class MiniProfileMembership {
   readonly contributions = resource({
     params: () => {
       const id = this.accountID();
-      return id ? {id, own: id === this.users.myUser()?.userID} : undefined;
+      const viewer = this.users.myUser()?.userID;
+      return id ? {id, viewer, session: accountTransition} : undefined;
     },
-    loader: ({params}) => this.contributionService.getSummary(params.id, params.own),
+    loader: ({params: {id, viewer, session}}) => this.cache.contributions.read(
+      id, `${session}:${viewer}`, () => this.contributionService.getSummary(id, id === viewer),
+    ),
   });
 
   readonly member = computed(() => {

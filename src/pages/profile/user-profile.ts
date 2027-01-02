@@ -262,7 +262,10 @@ export class UserProfileComponent {
   private readonly followTabQueryParam = signal<FollowListTab | undefined>(undefined);
   private navigationDecision?: (allow: boolean) => void;
 
-  readonly activeProfileTab = signal<ProfileContentTab>('posts');
+  private readonly requestedProfileTab = signal<ProfileContentTab>('posts');
+  readonly activeProfileTab = computed<ProfileContentTab>(() =>
+    this.requestedProfileTab() === 'chat' && this.showProfileChat() ? 'chat' : 'posts',
+  );
   readonly profileTabTransitionEnabled = signal(false);
   readonly postsHeaderCollapsed = signal(false);
   private readonly profileScroller = viewChild<ElementRef<HTMLElement>>('profileScroller');
@@ -527,7 +530,7 @@ export class UserProfileComponent {
         const rawFollowTab = queryParams.get(FOLLOW_TAB_QUERY_PARAM);
         const followTab = this.toFollowListTab(rawFollowTab);
 
-        this.activeProfileTab.set(profileTab);
+        this.requestedProfileTab.set(profileTab);
         this.followTabQueryParam.set(followTab);
 
         if (followTab) {
@@ -642,8 +645,11 @@ export class UserProfileComponent {
     return profileUserID !== undefined && this.userService.myUser()?.userID === profileUserID;
   });
 
+  private readonly verifiedChatOwner = signal<UserID | undefined>(undefined);
+  readonly showProfileChat = computed(() => this.isOwnProfile() || !!this.profileChat());
   readonly profileChat = computed(() => {
     const profileUserID = this.validUserID();
+    if (!this.isOwnProfile() && this.verifiedChatOwner() !== profileUserID) return undefined;
     return profileUserID
       ? this.channelService.profileChatChannels().find(
         channel => channel.profileUserID === profileUserID
@@ -671,13 +677,19 @@ export class UserProfileComponent {
     return `Chat, ${unreadCount} unread ${unreadCount === 1 ? 'message' : 'messages'}`;
   });
 
-  private readonly loadProfileChat = effect(() => {
+  private readonly loadProfileChat = effect((onCleanup) => {
     const profileUserID = this.validUserID();
     this.apiService.sessionToken();
     if (!profileUserID || !this.loginService.authenticated() || this.profilePrivate()) {
       return;
     }
-    untracked(() => void this.loadOrProvisionProfileChat(profileUserID));
+    // Never open a cached visitor channel before rechecking its current policy.
+    let current = true;
+    onCleanup(() => {
+      current = false;
+      this.verifiedChatOwner.set(undefined);
+    });
+    untracked(() => void this.loadOrProvisionProfileChat(profileUserID, () => current));
   });
 
   private readonly profileWatchChannel = computed(() => this.loginService.authenticated() && !this.profilePrivate()
@@ -699,7 +711,7 @@ export class UserProfileComponent {
     }
   });
 
-  private async loadOrProvisionProfileChat(profileUserID: UserID): Promise<void> {
+  private async loadOrProvisionProfileChat(profileUserID: UserID, current: () => boolean): Promise<void> {
     const session = this.apiService.sessionToken();
     const channels = await this.channelService.loadChannelsFromApi({
       kind: 'profile_chat',
@@ -707,10 +719,13 @@ export class UserProfileComponent {
     }).catch((caughtError) => {reportError(caughtError,'user-profile.ts:529');return [];});
 
     if (
-      this.destroyRef.destroyed || session !== this.apiService.sessionToken() || channels.length > 0
-      || profileUserID !== this.validUserID()
-      || !this.isOwnProfile()
-    ) {
+      !current() || session !== this.apiService.sessionToken() || profileUserID !== this.validUserID()
+    ) return;
+    if (channels.length > 0) {
+      this.verifiedChatOwner.set(profileUserID);
+      return;
+    }
+    if (!this.isOwnProfile()) {
       return;
     }
 
@@ -1082,7 +1097,7 @@ export class UserProfileComponent {
   setActiveProfileTab(tab: ProfileContentTab): void {
     if (this.postReordering() && tab !== 'posts') return;
     if (tab !== this.activeProfileTab()) this.profileTabTransitionEnabled.set(true);
-    this.activeProfileTab.set(tab);
+    this.requestedProfileTab.set(tab);
     void this.updateProfileQueryParams({ [PROFILE_TAB_QUERY_PARAM]: tab });
   }
 

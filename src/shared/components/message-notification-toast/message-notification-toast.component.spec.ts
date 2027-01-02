@@ -3,6 +3,18 @@ import axe from 'axe-core';
 import {MessageNotificationToast} from './message-notification-toast.component';
 
 describe('shared message notification card', () => {
+  it('keeps the sender font and complete initials when artwork is missing', async () => {
+    const fixture=TestBed.createComponent(MessageNotificationToast);
+    fixture.componentRef.setInput('data',{displayName:'\uf8ff_APPLES_\uf8ff',channelName:'General',communityName:'\u{1f469}\u200d\u{1f4bb} Team',
+      direct:false,anonymous:false,preview:'Hello',sender:{displayNameStyle:{font:'unifrakturcook',effect:'solid',colorStop1:'#ff00ff',letterSpacing:0}}});
+    fixture.componentRef.setInput('onActivate',()=>{});
+    await fixture.whenStable();
+    const root:HTMLElement=fixture.nativeElement;
+    expect(root.querySelector('.community-artwork')?.textContent).toBe('\u{1f469}\u200d\u{1f4bb}');
+    expect(root.querySelector('.notification-avatar')?.getAttribute('style')).toContain('Pulchra UnifrakturCook');
+    expect(root.querySelector('.display-name-paint')?.getAttribute('style')).toContain('Pulchra UnifrakturCook');
+  });
+
   it('shows the channel icon and sender avatar alongside an embed notification', async () => {
     TestBed.configureTestingModule({imports:[MessageNotificationToast]});
     const fixture=TestBed.createComponent(MessageNotificationToast);

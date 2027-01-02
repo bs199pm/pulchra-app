@@ -61,7 +61,7 @@
 </section>
 <hlm-alert-dialog [state]="selection() ? 'open' : 'closed'" (stateChanged)="$event === 'closed' && selection.set(null)">
   <hlm-alert-dialog-content *hlmAlertDialogPortal>
-    <hlm-alert-dialog-header><h2 hlmAlertDialogTitle>{{selection()?.request?.approve ? 'Approve' : 'Reject'}} {{selection()?.name}}?</h2>
+    <hlm-alert-dialog-header><h2 hlmAlertDialogTitle>{{selection()?.request?.approve ? 'Approve' : 'Reject'}} <span [style]="selection()?.font">{{selection()?.name}}</span>?</h2>
       <p hlmAlertDialogDescription>{{selection()?.request?.approve ? (selection()?.bot ? 'Approve the installation permissions requested by this bot. Other roles and channel overrides also apply. You can remove the bot in User Management.' : 'Approve this user and device for community membership.') : 'Reject this request without revoking the invite link.'}}</p></hlm-alert-dialog-header>
     @if(selection()?.bot && selection()?.request?.approve){
       <div class="max-h-64 overflow-y-auto">

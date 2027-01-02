@@ -6,11 +6,11 @@ import {HeaderContent} from '@shared/layout/header/header-content.service';
 import {HlmInputGroupImports} from '@spartan-ng/helm/input-group';
 import {SETTINGS_SEARCH, type SettingResult, type SettingsTab} from './settings-search';
 import {NAME_FONTS, type NameFont} from '@core/utils/name-fonts';
-import {randomNameStyle} from './random-name-style';
+import {EFFECT_FIELDS, NAME_STYLE_FEATURES, type DisplayNameFillChoice, type NameStyleFeature, randomNameStyle} from './random-name-style';
 import {encodeNameStyleCode, decodeNameStyleCode} from '@core/utils/name-style-code';
 import {reportError} from '@core/services/report-error';
 import {Clipboard} from '@angular/cdk/clipboard';
-import { NgStyle } from '@angular/common';
+import { NgStyle, NgTemplateOutlet } from '@angular/common';
 import { afterRenderEffect, ElementRef, TemplateRef, viewChild, ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -37,7 +37,7 @@ import {
   lucideRotateCcw,
   lucideSave,
   lucideHardDrive,
-  lucideDices,
+  lucideDices, lucideLock, lucideLockOpen,
   lucideCopy,
   lucideClipboardPaste,
   lucideCheck,
@@ -104,10 +104,9 @@ import {DEFAULT_STORY_RING, storyRingGradient} from '@core/utils/story-ring';
 import {AngleInputComponent} from './angle-input.component';
 import {ColorInputComponent} from '@shared/components/color-input/color-input.component';
 import {SurfaceEditorComponent} from './surface-editor.component';
-import {GradientEditorComponent, gradientLayersForm, type GradientLayerForm} from './gradient-editor.component';
+import {GradientEditorComponent, gradientLayerForm, gradientLayersForm, type GradientLayerForm} from './gradient-editor.component';
 import {defaultNameGradient, type NameGradientLayer} from '@core/utils/name-gradient';
 
-type DisplayNameFillChoice = 'default' | 'solid' | 'gradient';
 
 const SETTINGS_TAB_QUERY_PARAM = 'tab';
 
@@ -161,7 +160,7 @@ function themeColorValidator(optional = false): ValidatorFn {
     ReactiveFormsModule,
     RouterLink,
     NgIcon,
-    NgStyle,
+    NgStyle, NgTemplateOutlet,
     HlmAlertImports,
     HlmAlertDialogImports,
     HlmButtonImports,
@@ -197,7 +196,7 @@ function themeColorValidator(optional = false): ValidatorFn {
       lucideRotateCcw,
       lucideSave,
       lucideHardDrive,
-      lucideDices,
+      lucideDices, lucideLock, lucideLockOpen,
       lucideCopy,
       lucideClipboardPaste,
       lucideCheck,
@@ -389,11 +388,58 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
   readonly styleCopied = signal(false);
   private styleCopyTimer?: ReturnType<typeof setTimeout>;
 
+  readonly lockedNameGradientLayers = signal<ReadonlySet<GradientLayerForm>>(new Set());
+  readonly lockedFeatures = signal<ReadonlySet<NameStyleFeature>>(new Set());
+  private readonly randomizationLocks = computed(() => {
+    const locked = new Set(this.lockedFeatures());
+    const form = this.formValue();
+    const pinned = this.lockedNameGradientLayers();
+    if (form.displayNameFill === 'gradient' && pinned.size) {
+      locked.add('fill type');
+      if (this.form.controls.gradientLayers.controls.every(layer => pinned.has(layer))) locked.add('fill');
+    }
+    if (locked.has('fill type') && form.displayNameFill === 'default') locked.add('fill');
+    for (const effect of ['glow', 'outline'] as const) {
+      const fields = EFFECT_FIELDS[effect];
+      // A locked detail keeps its effect visible unless the user switched it off.
+      const enabled = effect === 'glow' ? form.glowEnabled : form.outlineEnabled;
+      if (fields.every(field => locked.has(field)) || (!enabled && fields.some(field => locked.has(field)))) {
+        locked.add(effect);
+      }
+    }
+    return locked;
+  });
+  readonly allFeaturesLocked = computed(() => NAME_STYLE_FEATURES.every(feature => this.randomizationLocks().has(feature)));
+
+  hasLockedDetails(feature: NameStyleFeature): boolean {
+    if (feature === 'fill') return this.randomizationLocks().has('fill type');
+    return (feature === 'glow' || feature === 'outline')
+      && EFFECT_FIELDS[feature].some(field => this.lockedFeatures().has(field));
+  }
+
+  toggleStyleLock(feature: NameStyleFeature): void {
+    const next = new Set(this.lockedFeatures());
+    if (!next.delete(feature)) next.add(feature);
+    this.lockedFeatures.set(next);
+  }
+
   randomizeNameStyle(): void {
-    if (this.saving()) return;
-    this.hiddenNameGradientLayers.set(new Set());
-    const {layers, values} = randomNameStyle();
-    if (layers) this.form.setControl('gradientLayers', gradientLayersForm(layers));
+    if (this.saving() || this.allFeaturesLocked()) return;
+    const locked = this.randomizationLocks();
+    const pinned = this.lockedNameGradientLayers();
+    const current = this.form.controls.gradientLayers;
+    const {layers, values} = randomNameStyle(Math.random, locked, this.form.controls.displayNameFill.value,
+      pinned.size ? current.length : undefined);
+    if (!locked.has('fill')) {
+      this.hiddenNameGradientLayers.update(hidden => new Set([...hidden].filter(layer => pinned.has(layer))));
+    }
+    if (layers && pinned.size) {
+      layers.forEach((layer, index) => {
+        if (!pinned.has(current.at(index))) current.setControl(index, gradientLayerForm(layer));
+      });
+    } else if (layers) {
+      this.form.setControl('gradientLayers', gradientLayersForm(layers));
+    }
     this.form.patchValue(values);
     this.form.markAsDirty();
     this.saveSuccess.set(false);
@@ -960,6 +1006,7 @@ export class UserSettingsComponent implements OnInit, OnDestroy {
 
   private nameStyleValues(style: DisplayNameStyle | null | undefined) {
     this.hiddenNameGradientLayers.set(new Set());
+    this.lockedNameGradientLayers.set(new Set());
     let layers = [defaultNameGradient()];
     if (style?.effect === 'gradient') {
       const colors = [style.colorStop1, style.colorStop2, style.colorStop3].filter((color): color is string => !!color);

@@ -11,15 +11,22 @@
       <summary class="gradient-layer-heading" [hidden]="compact()">
       <h3 [id]="idPrefix() + '-layer-heading-' + i">Layer {{ i + 1 }}{{ i === 0 ? ' · top' : '' }}</h3>
         <div class="gradient-layer-actions">
+          @let locked = fillLocked() || lockedLayers().has(layer);
+          <button hlmBtn [variant]="locked ? 'default' : 'ghost'" size="icon-sm" type="button"
+            [attr.aria-label]="'Lock layer ' + (i + 1) + ' during randomization'"
+            [attr.aria-pressed]="locked" [disabled]="fillLocked()" (click)="toggleLock(layer, $event)"
+            [hlmTooltip]="locked ? 'Unlock layer' : 'Lock layer'">
+            <ng-icon aria-hidden="true" [name]="locked ? 'lucideLock' : 'lucideLockOpen'" />
+          </button>
           <button hlmBtn variant="ghost" size="icon-sm" type="button"
-            title="Toggle layer visibility in previews only; saved and copied styles include all layers"
+            [hlmTooltip]="hiddenLayers().has(layer) ? 'Show in preview' : 'Hide in preview'"
             [attr.aria-label]="'Layer ' + (i + 1) + ' preview visibility'"
             [attr.aria-pressed]="!hiddenLayers().has(layer)" (click)="toggleVisibility(layer, $event)">
             <ng-icon [name]="hiddenLayers().has(layer) ? 'lucideEyeOff' : 'lucideEye'" aria-hidden="true" />
           </button>
-          <button hlmBtn variant="ghost" size="icon-sm" type="button" title="Move layer up" [attr.aria-label]="'Move layer ' + (i + 1) + ' up'" [disabled]="i === 0" (click)="moveLayer(i, -1)"><ng-icon name="lucideArrowUp" aria-hidden="true" /></button>
-          <button hlmBtn variant="ghost" size="icon-sm" type="button" title="Move layer down" [attr.aria-label]="'Move layer ' + (i + 1) + ' down'" [disabled]="i === layers().length - 1" (click)="moveLayer(i, 1)"><ng-icon name="lucideArrowDown" aria-hidden="true" /></button>
-          <button hlmBtn variant="destructive-ghost" size="icon-sm" type="button" title="Remove layer" [attr.aria-label]="'Remove layer ' + (i + 1)" [disabled]="layers().length === 1" (click)="removeLayer(i)"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" hlmTooltip="Move up" [attr.aria-label]="'Move layer ' + (i + 1) + ' up'" [disabled]="i === 0" (click)="moveLayer(i, -1)"><ng-icon name="lucideArrowUp" aria-hidden="true" /></button>
+          <button hlmBtn variant="ghost" size="icon-sm" type="button" hlmTooltip="Move down" [attr.aria-label]="'Move layer ' + (i + 1) + ' down'" [disabled]="i === layers().length - 1" (click)="moveLayer(i, 1)"><ng-icon name="lucideArrowDown" aria-hidden="true" /></button>
+          <button hlmBtn variant="destructive-ghost" size="icon-sm" type="button" hlmTooltip="Remove layer" [attr.aria-label]="'Remove layer ' + (i + 1)" [disabled]="layers().length === 1" (click)="removeLayer(i)"><ng-icon name="lucideTrash2" aria-hidden="true" /></button>
         </div>
       </summary>
       <div class="gradient-fields">
@@ -106,7 +113,7 @@
         <div class="gradient-blend">
           <label [for]="idPrefix() + '-blend-' + i">Blend</label>
           <hlm-select [formControl]="layer.controls.blendMode" [itemToString]="blendLabel">
-            <hlm-select-trigger [buttonId]="idPrefix() + '-blend-' + i" class="w-full" title="Blend with the layers below"><hlm-select-value /></hlm-select-trigger>
+            <hlm-select-trigger [buttonId]="idPrefix() + '-blend-' + i" class="w-full" hlmTooltip="Blend with layers below"><hlm-select-value /></hlm-select-trigger>
             <hlm-select-content *hlmSelectPortal [aria-label]="'Layer ' + (i + 1) + ' blend mode'">
               @for (mode of blendModes; track mode) {
                 <hlm-select-item [value]="mode">{{ blendLabel(mode) }}</hlm-select-item>
@@ -117,7 +124,7 @@
         <label>Tile size (px)<input hlmInput type="number" min="0" max="256" [formControl]="layer.controls.size" /></label>
         <label>Offset X (px)<input hlmInput type="number" min="-256" max="256" [formControl]="layer.controls.x" /></label>
         <label>Offset Y (px)<input hlmInput type="number" min="-256" max="256" [formControl]="layer.controls.y" /></label>
-        <label [for]="idPrefix() + '-speed-' + i">Animation speed<input hlmInput type="number" min="-10" max="10" step="1" [id]="idPrefix() + '-speed-' + i" [attr.aria-label]="'Layer ' + (i + 1) + ' animation speed (0 is static)'" title="0 is static; negative reverses direction; magnitude 1 is slow, 10 is fast" [formControl]="layer.controls.animationSpeed" /></label>
+        <label [for]="idPrefix() + '-speed-' + i">Animation speed<input hlmInput type="number" min="-10" max="10" step="1" [id]="idPrefix() + '-speed-' + i" [attr.aria-label]="'Layer ' + (i + 1) + ' animation speed (0 is static)'" hlmTooltip="0 stops motion. Negative values reverse it." [formControl]="layer.controls.animationSpeed" /></label>
         <div class="gradient-motion">
           <label [for]="idPrefix() + '-motion-' + i">Motion</label>
           <hlm-select [formControl]="layer.controls.motion" [itemToString]="motionLabel">

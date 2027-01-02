@@ -13,6 +13,36 @@ describe('GradientEditorComponent', () => {
     return {fixture, layers, root, ramp};
   }
 
+  it('shows short Spartan tooltips for gradient layer actions', async () => {
+    const {fixture, root} = await setup();
+    fixture.componentInstance.addLayer();
+    fixture.componentInstance.addLayer();
+    await fixture.whenStable();
+    const actions = root.querySelectorAll('.gradient-layer-actions')[1];
+    expect(actions.querySelector('[title]')).toBeNull();
+    const hover = async (label: string, text: string) => {
+      const button = actions.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+      button.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}));
+      await vi.waitFor(() => {
+        const tooltip = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+        expect(tooltip?.textContent?.trim()).toBe(text);
+      }, {timeout: 2000});
+      button.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'}));
+      return button;
+    };
+    const lock = 'Lock layer 2 during randomization';
+    const visibility = 'Layer 2 preview visibility';
+    (await hover(lock, 'Lock layer')).click();
+    await fixture.whenStable();
+    await hover(lock, 'Unlock layer');
+    (await hover(visibility, 'Hide in preview')).click();
+    await fixture.whenStable();
+    await hover(visibility, 'Show in preview');
+    await hover('Move layer 2 up', 'Move up');
+    await hover('Move layer 2 down', 'Move down');
+    await hover('Remove layer 2', 'Remove layer');
+  }, 15000);
+
   it('toggles preview visibility without changing the form and follows layers when reordered', async () => {
     const {fixture, layers, root} = await setup();
     fixture.componentInstance.addLayer();

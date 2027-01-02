@@ -51,13 +51,13 @@
           >
             <span
               mediaFallback
-              class="avatar-initials avatar-fallback"
+              class="avatar-initials avatar-fallback" [style]="initialFont()"
               aria-hidden="true"
               [style.background-color]="displayUser?.profilePicture?.backgroundColor ?? defaultProfilePictureBackgroundColor()"
             >{{ initials() }}</span>
           </media-display>
         } @else {
-          <span class="avatar-initials">{{ initials() }}</span>
+          <span class="avatar-initials" [style]="initialFont()">{{ initials() }}</span>
         }
       </div>
 

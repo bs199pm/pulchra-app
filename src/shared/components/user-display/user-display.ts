@@ -41,6 +41,7 @@ import type {PresenceStatus} from '@core/interfaces/message-board';
 import { BlockService } from '@core/services/block.service';
 import { GoogleIconComponent } from '../google-icon/google-icon';
 import { MediaDisplayComponent } from '../media-display/media-display';
+import { nameFontStyles, nameInitial } from '@core/utils/name-fonts';
 import { displayNameStyleLayers } from './display-name-style';
 import {NameFontReadinessDirective} from './name-font-readiness.directive';
 
@@ -243,12 +244,13 @@ export class UserDisplayComponent {
       : null
   );
 
+  readonly initialFont = computed(() => nameFontStyles(this.showDisplayNameStyles() ? this.displayNameStyle()?.font : undefined));
   readonly initials = computed(() => {
     const user = this.user();
     if (user && 'unknownAccount' in user && user.unknownAccount) return '';
     const name = user?.displayName?.trim() || user?.username?.trim() || '';
     return name.split(/\s+/).filter(Boolean).slice(0, 2)
-      .map(word => word[0]?.toUpperCase()).join('');
+      .map(nameInitial).join('');
   });
 
   private readonly accountPresence=inject(AccountPresenceService);

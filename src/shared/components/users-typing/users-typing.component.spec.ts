@@ -16,7 +16,7 @@ import {MediaDisplayComponent} from '../media-display/media-display';
 
 describe('typing indicator presentation', () => {
   it('shows the DM peer above the composer and hides their avatar when typing stops', async () => {
-    const peer = {userID: 'a'.repeat(64), username: 'alice', displayName: 'Alice', typingIndicator: 'venting',
+    const peer = {userID: 'a'.repeat(64), username: 'alice', displayName: 'Alice', displayNameStyle: {font:'unifrakturcook'}, typingIndicator: 'venting',
       profilePicture: {imageMediaID: 'alice-avatar'}};
     const retain = vi.fn();
     TestBed.configureTestingModule({providers: [
@@ -45,6 +45,7 @@ describe('typing indicator presentation', () => {
     expect(picture).toHaveProperty('avatarOwner', peer.userID);
     expect(picture).toHaveProperty('loadImmediately', true);
     expect(area.querySelector('[role="status"]')?.textContent).toContain('Alice is venting…');
+    expect(area.querySelector('p span')?.getAttribute('style')).toContain('Pulchra UnifrakturCook');
     expect(retain).not.toHaveBeenCalled();
     fixture.componentRef.setInput('typingUserIDs', []);
     await fixture.whenStable();
